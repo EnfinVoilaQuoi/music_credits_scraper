@@ -184,6 +184,77 @@ def _partage_un_morceau(chansons: list[dict], de_la_base: set[int]) -> bool:
     )
 
 
+class AjoutRefuse(Exception):
+    """Un artiste sans page Genius qu'on ne peut pas ajouter tel que demandé."""
+
+
+def ajouter_sans_genius(
+    runtime: Runtime,
+    nom: str,
+    *,
+    deezer_id: int,
+    spotify_id: str | None = None,
+    lire_artiste_deezer=None,
+) -> Artist:
+    """Ajoute un artiste qu'AUCUNE page Genius ne connaît (Redbong, 2026-11-08) :
+    sa discographie viendra de Deezer (`discographie.run`).
+
+    Comme `resoudre`, rien ne se choisit par une recherche : l'ID Deezer est
+    DONNÉ (un profil Deezer peut mêler deux homonymes, Anton Serra), et son nom
+    doit être exactement le nôtre. Refusé si Genius connaît un artiste de ce nom
+    exact (il faut alors `--genius-id`), ou si l'artiste est déjà en base sous
+    une autre identité Deezer. `lire_artiste_deezer(id) -> dict | None` est
+    injectable (défaut : `DeezerAPI().get_artist`). L'ID Spotify n'est pas
+    vérifié ici : le gate d'identité le prend pour l'URI de l'artiste."""
+    from src.utils.title_matching import normalize_name
+
+    deja = charger(runtime, nom)
+    if deja is not None:
+        if deja.deezer_id and int(deja.deezer_id) != int(deezer_id):
+            raise AjoutRefuse(
+                f"« {deja.name} » est déjà en base avec l'ID Deezer {deja.deezer_id}, "
+                f"pas {deezer_id}"
+            )
+        logger.info(f"✅ « {deja.name} » déjà en base")
+        return deja
+    if lire_artiste_deezer is None:
+        from src.api.deezer_api import DeezerAPI
+
+        lire_artiste_deezer = DeezerAPI().get_artist
+    fiche = lire_artiste_deezer(int(deezer_id))
+    if not fiche or not fiche.get("name"):
+        raise AjoutRefuse(f"ID Deezer {deezer_id} : aucun artiste (ou Deezer injoignable)")
+    if normalize_name(fiche["name"]) != normalize_name(nom):
+        raise AjoutRefuse(
+            f"ID Deezer {deezer_id} = « {fiche['name']} », pas « {nom} » (nom exact exigé)"
+        )
+    try:
+        candidats = runtime.genius_api.search_artist_candidates(nom)
+    except Exception as e:  # dernier ressort : sans réponse de Genius, on ne conclut pas
+        logger.exception("Recherche de candidats Genius échouée")
+        raise AjoutRefuse(f"Genius injoignable, absence de page non prouvée : {e}") from e
+    homonymes = [c for c in candidats if normalize_name(c.name) == normalize_name(nom)]
+    if homonymes:
+        raise AjoutRefuse(
+            f"Genius connaît « {homonymes[0].name} » (--genius-id {homonymes[0].genius_id}) : "
+            "ajouter l'artiste par sa page Genius"
+        )
+    artist = Artist(name=nom, genius_id=None)
+    runtime.data_manager.save_artist(artist)
+    runtime.data_manager.update_artist_deezer_id(artist.id, int(deezer_id))
+    artist.deezer_id = int(deezer_id)
+    if spotify_id:
+        runtime.data_manager.update_artist_spotify_id(artist.id, spotify_id)
+        artist.spotify_id = spotify_id
+    artist.tracks = []
+    logger.info(
+        f"✅ Artiste ajouté SANS page Genius : {artist.name} (Deezer {deezer_id}"
+        + (f", Spotify {spotify_id}" if spotify_id else "")
+        + ")"
+    )
+    return artist
+
+
 def charger_ou_ajouter(runtime: Runtime, nom: str, *, genius_id: int | None = None) -> Artist:
     """L'artiste chargé s'il existe, sinon résolu puis sauvé (discographie vide)."""
     artist = charger(runtime, nom)

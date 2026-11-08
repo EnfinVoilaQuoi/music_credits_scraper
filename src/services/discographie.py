@@ -705,6 +705,12 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     logger.info(f"📦 {len(existants)} morceaux déjà en base avant récupération")
     bilan.ids_avant = frozenset(t.id for t in existants if t.id is not None)
 
+
+    if not artist.genius_id:
+        # Aucune page Genius d'artiste (Redbong, 2026-11-08) : le catalogue
+        # Deezer, tranché à l'ajout (`artiste.ajouter_sans_genius`), est la source.
+        return _run_par_deezer(runtime, artist, options, hooks, bilan)
+
     known_genius_ids = None
     roles_connus = None
     if options.update_only and existants:
@@ -825,6 +831,21 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
             f"({len(bilan.oublies)}): {', '.join(bilan.oublies[:8])}"
         )
 
+    _apres_les_ecritures(runtime, artist, bilan)
+    bilan.albums_api = sum(1 for t in bilan.traitees if t.album)
+    bilan.dates_api = sum(1 for t in bilan.traitees if t.release_date)
+    logger.info(
+        f"✅ Merge terminé : {bilan.nouveaux} nouveaux, {bilan.mis_a_jour} mis à jour, "
+        f"{bilan.sauves} sauvegardés, {bilan.doublons_evites} doublons évités"
+    )
+    return bilan
+
+
+def _apres_les_ecritures(runtime: Runtime, artist: Artist, bilan: BilanDisco) -> None:
+    """L'aval commun aux deux sources de la discographie (Genius, Deezer) :
+    doublons inédits, éditions, versions, medleys, lignes des tiers, pages
+    vides remplies. `artist.tracks` en sort rechargé."""
+    dm = runtime.data_manager
     # Le badge « nouveautés » listait des titres que ce run vient peut-être de
     # récupérer : son cache du jour ne vaut plus rien.
     from src.utils import nouveautes_cache
@@ -886,11 +907,93 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     regrouper_projets(dm, artist)
     bilan.total_en_base = len(artist.tracks)
     bilan.featurings_total = sum(1 for t in artist.tracks if t.is_featuring)
-    bilan.albums_api = sum(1 for t in bilan.traitees if t.album)
-    bilan.dates_api = sum(1 for t in bilan.traitees if t.release_date)
+
+
+#: Ordre de création des écarts Deezer : une piste parue en single PUIS sur
+#: l'album devient la fiche de l'ALBUM (le single la rejoint par son ISRC).
+_RANG_DU_DISQUE = {"album": 0, "ep": 1, "compile": 2, "single": 3}
+
+
+def ordre_de_creation(ecarts: list) -> list:
+    """PUR. Les écarts triés album → EP → compilation → single, puis par date de
+    sortie ; l'ordre de Deezer (le plus récent d'abord) donnait sinon à une
+    fiche le titre du single sorti avant l'album."""
+    return sorted(
+        ecarts,
+        key=lambda e: (
+            _RANG_DU_DISQUE.get((e.album.record_type or "").lower(), 4),
+            e.album.release_date or "9999",
+        ),
+    )
+
+
+def a_creer_d_office(ecarts: list) -> list:
+    """PUR. Ce que l'artiste sans page Genius reçoit sans regard humain : les
+    écarts COCHÉS d'office (ce qu'un `deezer --creer` créerait), jamais un
+    disque étranger ; le reste (versions, candidats, apparitions) passe au
+    panneau par l'étape identité."""
+    return ordre_de_creation([e for e in ecarts if e.coche and not e.disque_etranger])
+
+
+def _run_par_deezer(
+    runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks, bilan: BilanDisco
+) -> BilanDisco:
+    """La discographie d'un artiste SANS page Genius : son catalogue Deezer
+    (`ecarts_deezer`), l'ID Deezer DONNÉ à l'ajout — jamais une recherche par
+    nom. Idempotent : une piste déjà en base (ID Deezer, ISRC) n'est que liée."""
+    from src.concurrency import async_loop
+    from src.services import ecarts_deezer
+
+    dm = runtime.data_manager
+    if not artist.deezer_id:
+        bilan.interrompu(
+            "ni page Genius ni ID Deezer : `artiste add <nom> --sans-genius --deezer-id <ID>`"
+        )
+        logger.warning(f"{artist.name} : {bilan.motif}")
+        return bilan
+    logger.info(f"🎧 {artist.name} sans page Genius : discographie Deezer ({artist.deezer_id})")
+    lecture = ecarts_deezer.detecter(
+        runtime,
+        artist,
+        deezer_id=int(artist.deezer_id),
+        should_stop=hooks.should_stop,
+        genius_api=runtime.genius_api,
+    )
+    if not lecture.complete:
+        bilan.interrompu(f"catalogue Deezer : {lecture.motif}")
+    choisis = a_creer_d_office(lecture.ecarts)
+    if options.respect_deleted:
+        # Une fiche supprimée à la main ne revient pas (sa piste Deezer est notée).
+        supprimes = runtime.deleted.load_deleted_deezer_ids(artist.name)
+        gardes = [e for e in choisis if e.piste.id not in supprimes]
+        bilan.supprimes_ignores = len(choisis) - len(gardes)
+        choisis = gardes
+    bilan.recuperes = len(choisis)
+    avant = {t.id for t in dm.get_artist_tracks(artist.id)}
+    client, http = runtime.data_enricher.deezer_client, runtime.data_enricher.http
+    comptes = ecarts_deezer.creer_lignes(
+        dm,
+        artist,
+        choisis,
+        lire_piste=lambda tid: async_loop.run_sync(client.get_track_async(http, tid)),
+        should_stop=hooks.should_stop,
+    )
+    for ligne in comptes:
+        logger.info(f"   {ligne}")
+    if hooks.should_stop() and bilan.complete:
+        bilan.interrompu("arrêt demandé pendant la création")
+    crees = [t for t in dm.get_artist_tracks(artist.id) if t.id not in avant]
+    bilan.nouveaux = bilan.sauves = len(crees)
+    bilan.mis_a_jour = sum(1 for e in choisis if e.existing_track is not None)
+    bilan.albums_api = sum(1 for t in crees if t.album)
+    bilan.dates_api = sum(1 for t in crees if t.release_date)
+    if options.download_images and crees and not hooks.should_stop():
+        _images_des_fiches_creees(runtime, artist, crees, hooks, bilan)
+    _apres_les_ecritures(runtime, artist, bilan)
     logger.info(
-        f"✅ Merge terminé : {bilan.nouveaux} nouveaux, {bilan.mis_a_jour} mis à jour, "
-        f"{bilan.sauves} sauvegardés, {bilan.doublons_evites} doublons évités"
+        f"✅ Discographie Deezer : {bilan.nouveaux} fiche(s) créée(s), "
+        f"{bilan.mis_a_jour} liée(s), {len(lecture.ecarts) - len(choisis)} écart(s) laissé(s) "
+        "au panneau"
     )
     return bilan
 
@@ -921,6 +1024,37 @@ def _remplacer_les_pages_mortes(runtime, artist, mortes, hooks, bilan) -> None:
     if faits:
         bilan.pages_recreees += faits
         artist.tracks = runtime.data_manager.get_artist_tracks(artist.id)
+
+
+def _images_des_fiches_creees(runtime, artist, crees, hooks, bilan) -> None:
+    """Photo de l'artiste et pochettes des fiches créées par Deezer : `apply_images`
+    MUTE les objets, on sauve ensuite ceux dont une image a changé."""
+    from src.api.deezer_api import DeezerAPI
+    from src.utils.media_enricher import apply_images
+
+    dm = runtime.data_manager
+    avant = {t.id: (t.media.cover_path, t.media.yt_thumbnail_path) for t in crees}
+    try:
+        rapport = apply_images(
+            artist,
+            crees,
+            deezer=DeezerAPI(),
+            genius=runtime.genius_api,
+            should_stop=hooks.should_stop,
+            deezer_ids_connus=dm.deezer_ids_des_artistes(),
+            pistes_des_fiches={t.id: t.deezer_id for t in crees if t.deezer_id},
+        )
+    except Exception:  # dernier ressort, comme la voie Genius : une image ne fait pas tomber
+        logger.exception("Téléchargement des images échoué")
+        bilan.erreurs.append("images")
+        return
+    if artist.image_path:
+        dm.set_artist_image_path(artist.id, artist.image_path)
+    for t in crees:
+        if (t.media.cover_path, t.media.yt_thumbnail_path) != avant[t.id]:
+            dm.save_track(t)
+    bilan.images = rapport.total_downloaded()
+    logger.info(f"🖼️ Images: {bilan.images} téléchargée(s)")
 
 
 def fusionner_doublons_inedits(dm, artist, tracks) -> list[str]:

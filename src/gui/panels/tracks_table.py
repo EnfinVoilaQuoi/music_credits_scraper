@@ -477,7 +477,7 @@ def delete_track_by_index(app, index):
         # Mémoriser la suppression (genius_id) pour éviter le réajout au prochain import
         try:
             app.deleted_tracks_manager.add_deleted(
-                app.current_artist.name, track.genius_id, track.title
+                app.current_artist.name, track.genius_id, track.title, deezer_id=track.deezer_id
             )
         except (OSError, ValueError) as e:
             logger.debug(f"Mémo suppression échec: {e}")

@@ -33,7 +33,7 @@ def _sans_effets(monkeypatch):
 def _artist():
     from src.models import Artist
 
-    a = Artist(name="A")
+    a = Artist(name="A", genius_id=1)
     a.id = 1
     a.tracks = []
     return a

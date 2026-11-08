@@ -274,7 +274,7 @@ def _sans_effets(monkeypatch):
 
 class TestRun:
     def test_ordre_save_puis_record_pending_par_morceau(self):
-        artist = Artist(name="A")
+        artist = Artist(name="A", genius_id=1)
         artist.id = 1
         artist.tracks = []
         dm = _DM([])
@@ -310,7 +310,7 @@ class TestRun:
         assert not bilan.complete and "coupée" in bilan.motif and constats == [1]
 
     def test_supprimes_ignores_quand_respect_deleted(self):
-        artist = Artist(name="A")
+        artist = Artist(name="A", genius_id=1)
         artist.id = 1
         artist.tracks = []
         dm = _DM([])
@@ -358,7 +358,7 @@ class TestRun:
         assert recu["groupes"] == ("Casseurs Flowters",)
 
     def test_aucun_morceau_rend_un_bilan_incomplet(self):
-        artist = Artist(name="A")
+        artist = Artist(name="A", genius_id=1)
         artist.id = 1
         artist.tracks = []
         bilan = disco.run(_runtime(_DM([]), []), artist, disco.OptionsDisco(), Hooks())
@@ -367,7 +367,7 @@ class TestRun:
     def test_arret_pendant_les_details_ecrit_les_fiches_lues(self):
         """Un run coupé a écrit ce qu'il a lu — il n'est PAS complet, et les
         pages non lues attendent le run suivant (2026-12-06)."""
-        artist = Artist(name="A")
+        artist = Artist(name="A", genius_id=1)
         artist.id = 1
         artist.tracks = []
         dm = _DM([])

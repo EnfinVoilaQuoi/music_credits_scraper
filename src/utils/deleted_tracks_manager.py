@@ -16,6 +16,11 @@ from src.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
+def _cle_deezer(deezer_id) -> str:
+    """Clé d'une entrée sans `genius_id` : jamais lue comme un `genius_id` (non entière)."""
+    return f"deezer:{int(deezer_id)}"
+
+
 class DeletedTracksManager:
     """Persiste l'historique des morceaux supprimés pour chaque artiste."""
 
@@ -47,6 +52,8 @@ class DeletedTracksManager:
                 gid = e.get("genius_id")
                 if gid is not None:
                     out[str(gid)] = e
+                elif e.get("deezer_id") is not None:
+                    out[_cle_deezer(e["deezer_id"])] = e
             return out
         except (OSError, json.JSONDecodeError, TypeError) as e:
             logger.error(f"Erreur lecture morceaux supprimés pour {artist_name}: {e}")
@@ -67,25 +74,44 @@ class DeletedTracksManager:
             logger.error(f"Erreur écriture morceaux supprimés pour {artist_name}: {e}")
             return False
 
-    def add_deleted(self, artist_name: str, genius_id: int | None, title: str = "") -> bool:
-        """Ajoute un morceau à l'historique des supprimés (no-op si pas de genius_id)."""
-        if not genius_id:
-            logger.debug(f"Suppression non mémorisée (pas de genius_id): {title}")
+    def add_deleted(
+        self,
+        artist_name: str,
+        genius_id: int | None,
+        title: str = "",
+        *,
+        deezer_id: int | None = None,
+    ) -> bool:
+        """Ajoute un morceau à l'historique des supprimés. Clé : son `genius_id`,
+        sinon sa piste Deezer — la discographie d'un artiste sans page Genius
+        vient de Deezer et recréerait sinon la fiche supprimée (2026-11-08).
+        No-op sans l'un ni l'autre."""
+        if not genius_id and not deezer_id:
+            logger.debug(f"Suppression non mémorisée (ni genius_id ni deezer_id): {title}")
             return False
         entries = self._read(artist_name, pour_ecrire=True)
         if entries is None:
             return False
-        entries[str(genius_id)] = {
-            "genius_id": genius_id,
-            "title": title,
-            "deleted_at": str(datetime.now()),
-        }
+        entree = {"genius_id": genius_id or None, "title": title, "deleted_at": str(datetime.now())}
+        if deezer_id:
+            entree["deezer_id"] = int(deezer_id)
+        entries[str(genius_id) if genius_id else _cle_deezer(deezer_id)] = entree
         ok = self._write(artist_name, entries)
         if ok:
-            logger.info(
-                f"🗂️ Mémorisé comme supprimé pour {artist_name}: {title} (genius_id={genius_id})"
-            )
+            cle = f"genius_id={genius_id}" if genius_id else f"deezer_id={deezer_id}"
+            logger.info(f"🗂️ Mémorisé comme supprimé pour {artist_name}: {title} ({cle})")
         return ok
+
+    def load_deleted_deezer_ids(self, artist_name: str) -> set[int]:
+        """Set des pistes Deezer supprimées (int), quelle que soit la clé de l'entrée."""
+        out = set()
+        for e in self._read(artist_name).values():
+            try:
+                if e.get("deezer_id") is not None:
+                    out.add(int(e["deezer_id"]))
+            except (TypeError, ValueError):
+                pass
+        return out
 
     def load_deleted_ids(self, artist_name: str) -> set[int]:
         """Set des genius_id supprimés (int)."""

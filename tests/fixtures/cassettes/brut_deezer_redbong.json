@@ -1,0 +1,1791 @@
+{
+ "albums": {
+  "424745": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    {
+     "id": 6608146,
+     "name": "Souljah'zz"
+    },
+    {
+     "id": 4822,
+     "name": "Requiem"
+    }
+   ],
+   "explicit_lyrics": false,
+   "genres": {
+    "data": [
+     {
+      "name": "Rap/Hip Hop"
+     }
+    ]
+   },
+   "id": 424745,
+   "label": "Yes Music",
+   "link": "https://www.deezer.com/album/424745",
+   "nb_tracks": 18,
+   "record_type": "album",
+   "release_date": "2009-10-20",
+   "title": "Divisés (Pour mieux régner)",
+   "upc": "3661585187004"
+  },
+  "48916": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "explicit_lyrics": true,
+   "genres": {
+    "data": [
+     {
+      "name": "Electro"
+     },
+     {
+      "name": "Dans"
+     },
+     {
+      "name": "Rap/Hip Hop"
+     }
+    ]
+   },
+   "id": 48916,
+   "label": "Facto records",
+   "link": "https://www.deezer.com/album/48916",
+   "nb_tracks": 14,
+   "record_type": "album",
+   "release_date": "2007-11-15",
+   "title": "La France qui se leve tard ....",
+   "upc": "3700426903387"
+  },
+  "7899237": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    {
+     "id": 5189807,
+     "name": "DJ O'legg"
+    },
+    {
+     "id": 5927503,
+     "name": "Thioum C"
+    },
+    {
+     "id": 5927505,
+     "name": "Tremolo Boy"
+    },
+    {
+     "id": 5927511,
+     "name": "Romstic"
+    },
+    {
+     "id": 2220481,
+     "name": "Mans"
+    },
+    {
+     "id": 5927513,
+     "name": "Piloophaz"
+    },
+    {
+     "id": 5927515,
+     "name": "Skizominus Crew"
+    },
+    {
+     "id": 4822,
+     "name": "Requiem"
+    }
+   ],
+   "explicit_lyrics": false,
+   "genres": {
+    "data": [
+     {
+      "name": "Rap/Hip Hop"
+     }
+    ]
+   },
+   "id": 7899237,
+   "label": "Yes Music",
+   "link": "https://www.deezer.com/album/7899237",
+   "nb_tracks": 11,
+   "record_type": "album",
+   "release_date": "2014-06-04",
+   "title": "La crise sur le gâteau",
+   "upc": "3610156867357"
+  }
+ },
+ "albums_de_l_artiste": [
+  {
+   "id": 7899237,
+   "record_type": "album",
+   "title": "La crise sur le gâteau"
+  },
+  {
+   "id": 424745,
+   "record_type": "album",
+   "title": "Divisés (Pour mieux régner)"
+  },
+  {
+   "id": 48916,
+   "record_type": "album",
+   "title": "La France qui se leve tard ...."
+  }
+ ],
+ "artist": {
+  "id": 58651,
+  "name": "Redbong"
+ },
+ "artiste": "Redbong",
+ "deezer_id": 58651,
+ "details": {
+  "310117": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 132,
+   "explicit_lyrics": true,
+   "id": 310117,
+   "isrc": "FR6V80714769",
+   "link": "https://www.deezer.com/track/310117",
+   "title": "9h30",
+   "title_short": "9h30",
+   "title_version": "",
+   "track_position": 1
+  },
+  "310118": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 222,
+   "explicit_lyrics": true,
+   "id": 310118,
+   "isrc": "FR6V80714770",
+   "link": "https://www.deezer.com/track/310118",
+   "title": "Bug",
+   "title_short": "Bug",
+   "title_version": "",
+   "track_position": 2
+  },
+  "310119": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 373,
+   "explicit_lyrics": true,
+   "id": 310119,
+   "isrc": "FR6V80714771",
+   "link": "https://www.deezer.com/track/310119",
+   "title": "Monde de merde",
+   "title_short": "Monde de merde",
+   "title_version": "",
+   "track_position": 3
+  },
+  "310120": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 366,
+   "explicit_lyrics": true,
+   "id": 310120,
+   "isrc": "FR6V80714772",
+   "link": "https://www.deezer.com/track/310120",
+   "title": "2sectivore",
+   "title_short": "2sectivore",
+   "title_version": "",
+   "track_position": 4
+  },
+  "310121": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 25,
+   "explicit_lyrics": true,
+   "id": 310121,
+   "isrc": "FR6V80714773",
+   "link": "https://www.deezer.com/track/310121",
+   "title": "13h04",
+   "title_short": "13h04",
+   "title_version": "",
+   "track_position": 5
+  },
+  "310122": {
+   "artist": {
+    "id": 88451,
+    "name": "Redbong - High Tone"
+   },
+   "contributors": [
+    {
+     "id": 88451,
+     "name": "Redbong - High Tone"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 313,
+   "explicit_lyrics": true,
+   "id": 310122,
+   "isrc": "FR6V80714774",
+   "link": "https://www.deezer.com/track/310122",
+   "title": "Le joueur de Flute",
+   "title_short": "Le joueur de Flute",
+   "title_version": "",
+   "track_position": 6
+  },
+  "310123": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 397,
+   "explicit_lyrics": true,
+   "id": 310123,
+   "isrc": "FR6V80714775",
+   "link": "https://www.deezer.com/track/310123",
+   "title": "Plaies Boyz",
+   "title_short": "Plaies Boyz",
+   "title_version": "",
+   "track_position": 7
+  },
+  "310124": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 265,
+   "explicit_lyrics": true,
+   "id": 310124,
+   "isrc": "FR6V80714776",
+   "link": "https://www.deezer.com/track/310124",
+   "title": "Part en spirale",
+   "title_short": "Part en spirale",
+   "title_version": "",
+   "track_position": 8
+  },
+  "310125": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 19,
+   "explicit_lyrics": true,
+   "id": 310125,
+   "isrc": "FR6V80714777",
+   "link": "https://www.deezer.com/track/310125",
+   "title": "15h25",
+   "title_short": "15h25",
+   "title_version": "",
+   "track_position": 9
+  },
+  "310126": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 342,
+   "explicit_lyrics": true,
+   "id": 310126,
+   "isrc": "FR6V80714778",
+   "link": "https://www.deezer.com/track/310126",
+   "title": "Intolerance zero",
+   "title_short": "Intolerance zero",
+   "title_version": "",
+   "track_position": 10
+  },
+  "310127": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 357,
+   "explicit_lyrics": true,
+   "id": 310127,
+   "isrc": "FR6V80714779",
+   "link": "https://www.deezer.com/track/310127",
+   "title": "Concessions intimes",
+   "title_short": "Concessions intimes",
+   "title_version": "",
+   "track_position": 11
+  },
+  "310128": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 24,
+   "explicit_lyrics": true,
+   "id": 310128,
+   "isrc": "FR6V80714780",
+   "link": "https://www.deezer.com/track/310128",
+   "title": "16h36",
+   "title_short": "16h36",
+   "title_version": "",
+   "track_position": 12
+  },
+  "310129": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 215,
+   "explicit_lyrics": true,
+   "id": 310129,
+   "isrc": "FR6V80714781",
+   "link": "https://www.deezer.com/track/310129",
+   "title": "K'd'la Gueule",
+   "title_short": "K'd'la Gueule",
+   "title_version": "",
+   "track_position": 13
+  },
+  "310130": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 454,
+   "explicit_lyrics": true,
+   "id": 310130,
+   "isrc": "FR6V80714782",
+   "link": "https://www.deezer.com/track/310130",
+   "title": "L'oeuf et la poule",
+   "title_short": "L'oeuf et la poule",
+   "title_version": "",
+   "track_position": 14
+  },
+  "4617104": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 50,
+   "explicit_lyrics": false,
+   "id": 4617104,
+   "isrc": "FR6V80999190",
+   "link": "https://www.deezer.com/track/4617104",
+   "title": "Divisés",
+   "title_short": "Divisés",
+   "track_position": 1
+  },
+  "4617105": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 227,
+   "explicit_lyrics": false,
+   "id": 4617105,
+   "isrc": "FR6V80999191",
+   "link": "https://www.deezer.com/track/4617105",
+   "title": "Hip-Hop Poulidor",
+   "title_short": "Hip-Hop Poulidor",
+   "track_position": 2
+  },
+  "4617106": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 217,
+   "explicit_lyrics": false,
+   "id": 4617106,
+   "isrc": "FR6V80999192",
+   "link": "https://www.deezer.com/track/4617106",
+   "title": "Comme un lundi (de merde)",
+   "title_short": "Comme un lundi (de merde)",
+   "track_position": 3
+  },
+  "4617107": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 95,
+   "explicit_lyrics": false,
+   "id": 4617107,
+   "isrc": "FR6V80999193",
+   "link": "https://www.deezer.com/track/4617107",
+   "title": "Comme un lundi (de biz)",
+   "title_short": "Comme un lundi (de biz)",
+   "track_position": 4
+  },
+  "4617108": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 283,
+   "explicit_lyrics": false,
+   "id": 4617108,
+   "isrc": "FR6V80999194",
+   "link": "https://www.deezer.com/track/4617108",
+   "title": "Comme un lundi (de garde-av') [feat. Warwick, Piloophaz]",
+   "title_short": "Comme un lundi (de garde-av') [feat. Warwick, Piloophaz]",
+   "track_position": 5
+  },
+  "4617109": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 333,
+   "explicit_lyrics": false,
+   "id": 4617109,
+   "isrc": "FR6V80999195",
+   "link": "https://www.deezer.com/track/4617109",
+   "title": "Contre",
+   "title_short": "Contre",
+   "track_position": 6
+  },
+  "4617110": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 259,
+   "explicit_lyrics": false,
+   "id": 4617110,
+   "isrc": "FR6V80999196",
+   "link": "https://www.deezer.com/track/4617110",
+   "title": "Road Trip",
+   "title_short": "Road Trip",
+   "track_position": 7
+  },
+  "4617111": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 18,
+   "explicit_lyrics": false,
+   "id": 4617111,
+   "isrc": "FR6V80999197",
+   "link": "https://www.deezer.com/track/4617111",
+   "title": "Pass All Access",
+   "title_short": "Pass All Access",
+   "track_position": 8
+  },
+  "4617112": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 283,
+   "explicit_lyrics": false,
+   "id": 4617112,
+   "isrc": "FR6V80999198",
+   "link": "https://www.deezer.com/track/4617112",
+   "title": "Rupture",
+   "title_short": "Rupture",
+   "track_position": 9
+  },
+  "4617113": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 269,
+   "explicit_lyrics": false,
+   "id": 4617113,
+   "isrc": "FR6V80999199",
+   "link": "https://www.deezer.com/track/4617113",
+   "title": "La teigne",
+   "title_short": "La teigne",
+   "track_position": 10
+  },
+  "4617114": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 267,
+   "explicit_lyrics": false,
+   "id": 4617114,
+   "isrc": "FR6V80999200",
+   "link": "https://www.deezer.com/track/4617114",
+   "title": "J'aime pas",
+   "title_short": "J'aime pas",
+   "track_position": 11
+  },
+  "4617115": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 130,
+   "explicit_lyrics": false,
+   "id": 4617115,
+   "isrc": "FR6V80999201",
+   "link": "https://www.deezer.com/track/4617115",
+   "title": "Le split",
+   "title_short": "Le split",
+   "track_position": 12
+  },
+  "4617116": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 115,
+   "explicit_lyrics": false,
+   "id": 4617116,
+   "isrc": "FR6V80999202",
+   "link": "https://www.deezer.com/track/4617116",
+   "title": "Paranoïa",
+   "title_short": "Paranoïa",
+   "track_position": 13
+  },
+  "4617117": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 366,
+   "explicit_lyrics": false,
+   "id": 4617117,
+   "isrc": "FR6V80999203",
+   "link": "https://www.deezer.com/track/4617117",
+   "title": "Madeleine White & machoire",
+   "title_short": "Madeleine White & machoire",
+   "track_position": 14
+  },
+  "4617118": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 111,
+   "explicit_lyrics": false,
+   "id": 4617118,
+   "isrc": "FR6V80999204",
+   "link": "https://www.deezer.com/track/4617118",
+   "title": "Flash infos",
+   "title_short": "Flash infos",
+   "track_position": 15
+  },
+  "4617120": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    {
+     "id": 6608146,
+     "name": "Souljah'zz"
+    },
+    {
+     "id": 4822,
+     "name": "Requiem"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 417,
+   "explicit_lyrics": false,
+   "id": 4617120,
+   "isrc": "FR6V80999205",
+   "link": "https://www.deezer.com/track/4617120",
+   "title": "Service contentieux",
+   "title_short": "Service contentieux",
+   "track_position": 16
+  },
+  "4617122": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 62,
+   "explicit_lyrics": false,
+   "id": 4617122,
+   "isrc": "FR6V80999206",
+   "link": "https://www.deezer.com/track/4617122",
+   "title": "Twist",
+   "title_short": "Twist",
+   "track_position": 17
+  },
+  "4617124": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 144,
+   "explicit_lyrics": false,
+   "id": 4617124,
+   "isrc": "FR6V80999207",
+   "link": "https://www.deezer.com/track/4617124",
+   "title": "...pour mieux régner",
+   "title_short": "...pour mieux régner",
+   "track_position": 18
+  },
+  "79370291": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 281,
+   "explicit_lyrics": false,
+   "id": 79370291,
+   "isrc": "FR9W11404725",
+   "link": "https://www.deezer.com/track/79370291",
+   "title": "Rapping Dead",
+   "title_short": "Rapping Dead",
+   "track_position": 1
+  },
+  "79370293": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 195,
+   "explicit_lyrics": false,
+   "id": 79370293,
+   "isrc": "FR9W11404726",
+   "link": "https://www.deezer.com/track/79370293",
+   "title": "Picsou",
+   "title_short": "Picsou",
+   "track_position": 2
+  },
+  "79370295": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    {
+     "id": 5189807,
+     "name": "DJ O'legg"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 223,
+   "explicit_lyrics": false,
+   "id": 79370295,
+   "isrc": "FR9W11404727",
+   "link": "https://www.deezer.com/track/79370295",
+   "title": "Gratos",
+   "title_short": "Gratos",
+   "track_position": 3
+  },
+  "79370297": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    {
+     "id": 5927503,
+     "name": "Thioum C"
+    },
+    {
+     "id": 5927505,
+     "name": "Tremolo Boy"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 224,
+   "explicit_lyrics": false,
+   "id": 79370297,
+   "isrc": "FR9W11404728",
+   "link": "https://www.deezer.com/track/79370297",
+   "title": "Fatcap",
+   "title_short": "Fatcap",
+   "track_position": 4
+  },
+  "79370299": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 228,
+   "explicit_lyrics": false,
+   "id": 79370299,
+   "isrc": "FR6V82526464",
+   "link": "https://www.deezer.com/track/79370299",
+   "title": "Nauséabondes",
+   "title_short": "Nauséabondes",
+   "track_position": 5
+  },
+  "79370301": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 191,
+   "explicit_lyrics": false,
+   "id": 79370301,
+   "isrc": "FR9W11404730",
+   "link": "https://www.deezer.com/track/79370301",
+   "title": "Pas de thême",
+   "title_short": "Pas de thême",
+   "track_position": 6
+  },
+  "79370303": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 239,
+   "explicit_lyrics": false,
+   "id": 79370303,
+   "isrc": "FR9W11404731",
+   "link": "https://www.deezer.com/track/79370303",
+   "title": "Flipper",
+   "title_short": "Flipper",
+   "track_position": 7
+  },
+  "79370305": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 238,
+   "explicit_lyrics": false,
+   "id": 79370305,
+   "isrc": "FR9W11404732",
+   "link": "https://www.deezer.com/track/79370305",
+   "title": "Sondages",
+   "title_short": "Sondages",
+   "track_position": 8
+  },
+  "79370307": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    {
+     "id": 5927511,
+     "name": "Romstic"
+    },
+    {
+     "id": 2220481,
+     "name": "Mans"
+    },
+    {
+     "id": 5927513,
+     "name": "Piloophaz"
+    },
+    {
+     "id": 5927515,
+     "name": "Skizominus Crew"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 281,
+   "explicit_lyrics": false,
+   "id": 79370307,
+   "isrc": "FR9W11404733",
+   "link": "https://www.deezer.com/track/79370307",
+   "title": "Rap Game of Thrones",
+   "title_short": "Rap Game of Thrones",
+   "track_position": 9
+  },
+  "79370309": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    {
+     "id": 4822,
+     "name": "Requiem"
+    },
+    {
+     "id": 5189807,
+     "name": "DJ O'legg"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 255,
+   "explicit_lyrics": false,
+   "id": 79370309,
+   "isrc": "FR9W11404734",
+   "link": "https://www.deezer.com/track/79370309",
+   "title": "Stylé",
+   "title_short": "Stylé",
+   "track_position": 10
+  },
+  "79370311": {
+   "artist": {
+    "id": 58651,
+    "name": "Redbong"
+   },
+   "contributors": [
+    {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    {
+     "id": 5927505,
+     "name": "Tremolo Boy"
+    }
+   ],
+   "disk_number": 1,
+   "duration": 215,
+   "explicit_lyrics": false,
+   "id": 79370311,
+   "isrc": "FR9W11404735",
+   "link": "https://www.deezer.com/track/79370311",
+   "title": "Le bucher des vanités",
+   "title_short": "Le bucher des vanités",
+   "track_position": 11
+  }
+ },
+ "pistes": {
+  "424745": [
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 50,
+    "explicit_lyrics": false,
+    "id": 4617104,
+    "isrc": "FR6V80999190",
+    "link": "https://www.deezer.com/track/4617104",
+    "title": "Divisés",
+    "title_short": "Divisés",
+    "track_position": 1
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 227,
+    "explicit_lyrics": false,
+    "id": 4617105,
+    "isrc": "FR6V80999191",
+    "link": "https://www.deezer.com/track/4617105",
+    "title": "Hip-Hop Poulidor",
+    "title_short": "Hip-Hop Poulidor",
+    "track_position": 2
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 217,
+    "explicit_lyrics": false,
+    "id": 4617106,
+    "isrc": "FR6V80999192",
+    "link": "https://www.deezer.com/track/4617106",
+    "title": "Comme un lundi (de merde)",
+    "title_short": "Comme un lundi (de merde)",
+    "track_position": 3
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 95,
+    "explicit_lyrics": false,
+    "id": 4617107,
+    "isrc": "FR6V80999193",
+    "link": "https://www.deezer.com/track/4617107",
+    "title": "Comme un lundi (de biz)",
+    "title_short": "Comme un lundi (de biz)",
+    "track_position": 4
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 283,
+    "explicit_lyrics": false,
+    "id": 4617108,
+    "isrc": "FR6V80999194",
+    "link": "https://www.deezer.com/track/4617108",
+    "title": "Comme un lundi (de garde-av') [feat. Warwick, Piloophaz]",
+    "title_short": "Comme un lundi (de garde-av') [feat. Warwick, Piloophaz]",
+    "track_position": 5
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 333,
+    "explicit_lyrics": false,
+    "id": 4617109,
+    "isrc": "FR6V80999195",
+    "link": "https://www.deezer.com/track/4617109",
+    "title": "Contre",
+    "title_short": "Contre",
+    "track_position": 6
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 259,
+    "explicit_lyrics": false,
+    "id": 4617110,
+    "isrc": "FR6V80999196",
+    "link": "https://www.deezer.com/track/4617110",
+    "title": "Road Trip",
+    "title_short": "Road Trip",
+    "track_position": 7
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 18,
+    "explicit_lyrics": false,
+    "id": 4617111,
+    "isrc": "FR6V80999197",
+    "link": "https://www.deezer.com/track/4617111",
+    "title": "Pass All Access",
+    "title_short": "Pass All Access",
+    "track_position": 8
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 283,
+    "explicit_lyrics": false,
+    "id": 4617112,
+    "isrc": "FR6V80999198",
+    "link": "https://www.deezer.com/track/4617112",
+    "title": "Rupture",
+    "title_short": "Rupture",
+    "track_position": 9
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 269,
+    "explicit_lyrics": false,
+    "id": 4617113,
+    "isrc": "FR6V80999199",
+    "link": "https://www.deezer.com/track/4617113",
+    "title": "La teigne",
+    "title_short": "La teigne",
+    "track_position": 10
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 267,
+    "explicit_lyrics": false,
+    "id": 4617114,
+    "isrc": "FR6V80999200",
+    "link": "https://www.deezer.com/track/4617114",
+    "title": "J'aime pas",
+    "title_short": "J'aime pas",
+    "track_position": 11
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 130,
+    "explicit_lyrics": false,
+    "id": 4617115,
+    "isrc": "FR6V80999201",
+    "link": "https://www.deezer.com/track/4617115",
+    "title": "Le split",
+    "title_short": "Le split",
+    "track_position": 12
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 115,
+    "explicit_lyrics": false,
+    "id": 4617116,
+    "isrc": "FR6V80999202",
+    "link": "https://www.deezer.com/track/4617116",
+    "title": "Paranoïa",
+    "title_short": "Paranoïa",
+    "track_position": 13
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 366,
+    "explicit_lyrics": false,
+    "id": 4617117,
+    "isrc": "FR6V80999203",
+    "link": "https://www.deezer.com/track/4617117",
+    "title": "Madeleine White & machoire",
+    "title_short": "Madeleine White & machoire",
+    "track_position": 14
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 111,
+    "explicit_lyrics": false,
+    "id": 4617118,
+    "isrc": "FR6V80999204",
+    "link": "https://www.deezer.com/track/4617118",
+    "title": "Flash infos",
+    "title_short": "Flash infos",
+    "track_position": 15
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 417,
+    "explicit_lyrics": false,
+    "id": 4617120,
+    "isrc": "FR6V80999205",
+    "link": "https://www.deezer.com/track/4617120",
+    "title": "Service contentieux",
+    "title_short": "Service contentieux",
+    "track_position": 16
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 62,
+    "explicit_lyrics": false,
+    "id": 4617122,
+    "isrc": "FR6V80999206",
+    "link": "https://www.deezer.com/track/4617122",
+    "title": "Twist",
+    "title_short": "Twist",
+    "track_position": 17
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 144,
+    "explicit_lyrics": false,
+    "id": 4617124,
+    "isrc": "FR6V80999207",
+    "link": "https://www.deezer.com/track/4617124",
+    "title": "...pour mieux régner",
+    "title_short": "...pour mieux régner",
+    "track_position": 18
+   }
+  ],
+  "48916": [
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 132,
+    "explicit_lyrics": true,
+    "id": 310117,
+    "isrc": "FR6V80714769",
+    "link": "https://www.deezer.com/track/310117",
+    "title": "9h30",
+    "title_short": "9h30",
+    "title_version": "",
+    "track_position": 1
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 222,
+    "explicit_lyrics": true,
+    "id": 310118,
+    "isrc": "FR6V80714770",
+    "link": "https://www.deezer.com/track/310118",
+    "title": "Bug",
+    "title_short": "Bug",
+    "title_version": "",
+    "track_position": 2
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 373,
+    "explicit_lyrics": true,
+    "id": 310119,
+    "isrc": "FR6V80714771",
+    "link": "https://www.deezer.com/track/310119",
+    "title": "Monde de merde",
+    "title_short": "Monde de merde",
+    "title_version": "",
+    "track_position": 3
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 366,
+    "explicit_lyrics": true,
+    "id": 310120,
+    "isrc": "FR6V80714772",
+    "link": "https://www.deezer.com/track/310120",
+    "title": "2sectivore",
+    "title_short": "2sectivore",
+    "title_version": "",
+    "track_position": 4
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 25,
+    "explicit_lyrics": true,
+    "id": 310121,
+    "isrc": "FR6V80714773",
+    "link": "https://www.deezer.com/track/310121",
+    "title": "13h04",
+    "title_short": "13h04",
+    "title_version": "",
+    "track_position": 5
+   },
+   {
+    "artist": {
+     "id": 88451,
+     "name": "Redbong - High Tone"
+    },
+    "disk_number": 1,
+    "duration": 313,
+    "explicit_lyrics": true,
+    "id": 310122,
+    "isrc": "FR6V80714774",
+    "link": "https://www.deezer.com/track/310122",
+    "title": "Le joueur de Flute",
+    "title_short": "Le joueur de Flute",
+    "title_version": "",
+    "track_position": 6
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 397,
+    "explicit_lyrics": true,
+    "id": 310123,
+    "isrc": "FR6V80714775",
+    "link": "https://www.deezer.com/track/310123",
+    "title": "Plaies Boyz",
+    "title_short": "Plaies Boyz",
+    "title_version": "",
+    "track_position": 7
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 265,
+    "explicit_lyrics": true,
+    "id": 310124,
+    "isrc": "FR6V80714776",
+    "link": "https://www.deezer.com/track/310124",
+    "title": "Part en spirale",
+    "title_short": "Part en spirale",
+    "title_version": "",
+    "track_position": 8
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 19,
+    "explicit_lyrics": true,
+    "id": 310125,
+    "isrc": "FR6V80714777",
+    "link": "https://www.deezer.com/track/310125",
+    "title": "15h25",
+    "title_short": "15h25",
+    "title_version": "",
+    "track_position": 9
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 342,
+    "explicit_lyrics": true,
+    "id": 310126,
+    "isrc": "FR6V80714778",
+    "link": "https://www.deezer.com/track/310126",
+    "title": "Intolerance zero",
+    "title_short": "Intolerance zero",
+    "title_version": "",
+    "track_position": 10
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 357,
+    "explicit_lyrics": true,
+    "id": 310127,
+    "isrc": "FR6V80714779",
+    "link": "https://www.deezer.com/track/310127",
+    "title": "Concessions intimes",
+    "title_short": "Concessions intimes",
+    "title_version": "",
+    "track_position": 11
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 24,
+    "explicit_lyrics": true,
+    "id": 310128,
+    "isrc": "FR6V80714780",
+    "link": "https://www.deezer.com/track/310128",
+    "title": "16h36",
+    "title_short": "16h36",
+    "title_version": "",
+    "track_position": 12
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 215,
+    "explicit_lyrics": true,
+    "id": 310129,
+    "isrc": "FR6V80714781",
+    "link": "https://www.deezer.com/track/310129",
+    "title": "K'd'la Gueule",
+    "title_short": "K'd'la Gueule",
+    "title_version": "",
+    "track_position": 13
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 454,
+    "explicit_lyrics": true,
+    "id": 310130,
+    "isrc": "FR6V80714782",
+    "link": "https://www.deezer.com/track/310130",
+    "title": "L'oeuf et la poule",
+    "title_short": "L'oeuf et la poule",
+    "title_version": "",
+    "track_position": 14
+   }
+  ],
+  "7899237": [
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 281,
+    "explicit_lyrics": false,
+    "id": 79370291,
+    "isrc": "FR9W11404725",
+    "link": "https://www.deezer.com/track/79370291",
+    "title": "Rapping Dead",
+    "title_short": "Rapping Dead",
+    "track_position": 1
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 195,
+    "explicit_lyrics": false,
+    "id": 79370293,
+    "isrc": "FR9W11404726",
+    "link": "https://www.deezer.com/track/79370293",
+    "title": "Picsou",
+    "title_short": "Picsou",
+    "track_position": 2
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 223,
+    "explicit_lyrics": false,
+    "id": 79370295,
+    "isrc": "FR9W11404727",
+    "link": "https://www.deezer.com/track/79370295",
+    "title": "Gratos",
+    "title_short": "Gratos",
+    "track_position": 3
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 224,
+    "explicit_lyrics": false,
+    "id": 79370297,
+    "isrc": "FR9W11404728",
+    "link": "https://www.deezer.com/track/79370297",
+    "title": "Fatcap",
+    "title_short": "Fatcap",
+    "track_position": 4
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 228,
+    "explicit_lyrics": false,
+    "id": 79370299,
+    "isrc": "FR6V82526464",
+    "link": "https://www.deezer.com/track/79370299",
+    "title": "Nauséabondes",
+    "title_short": "Nauséabondes",
+    "track_position": 5
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 191,
+    "explicit_lyrics": false,
+    "id": 79370301,
+    "isrc": "FR9W11404730",
+    "link": "https://www.deezer.com/track/79370301",
+    "title": "Pas de thême",
+    "title_short": "Pas de thême",
+    "track_position": 6
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 239,
+    "explicit_lyrics": false,
+    "id": 79370303,
+    "isrc": "FR9W11404731",
+    "link": "https://www.deezer.com/track/79370303",
+    "title": "Flipper",
+    "title_short": "Flipper",
+    "track_position": 7
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 238,
+    "explicit_lyrics": false,
+    "id": 79370305,
+    "isrc": "FR9W11404732",
+    "link": "https://www.deezer.com/track/79370305",
+    "title": "Sondages",
+    "title_short": "Sondages",
+    "track_position": 8
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 281,
+    "explicit_lyrics": false,
+    "id": 79370307,
+    "isrc": "FR9W11404733",
+    "link": "https://www.deezer.com/track/79370307",
+    "title": "Rap Game of Thrones",
+    "title_short": "Rap Game of Thrones",
+    "track_position": 9
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 255,
+    "explicit_lyrics": false,
+    "id": 79370309,
+    "isrc": "FR9W11404734",
+    "link": "https://www.deezer.com/track/79370309",
+    "title": "Stylé",
+    "title_short": "Stylé",
+    "track_position": 10
+   },
+   {
+    "artist": {
+     "id": 58651,
+     "name": "Redbong"
+    },
+    "disk_number": 1,
+    "duration": 215,
+    "explicit_lyrics": false,
+    "id": 79370311,
+    "isrc": "FR9W11404735",
+    "link": "https://www.deezer.com/track/79370311",
+    "title": "Le bucher des vanités",
+    "title_short": "Le bucher des vanités",
+    "track_position": 11
+   }
+  ]
+ }
+}

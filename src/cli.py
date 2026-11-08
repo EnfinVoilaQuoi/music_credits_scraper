@@ -303,7 +303,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     a = sub.add_parser("artiste", help="charger ou ajouter un artiste")
     a_sub = a.add_subparsers(dest="action", required=True)
-    _artiste_args(a_sub.add_parser("add", help="ajoute (ou charge) l'artiste"))
+    a_add = a_sub.add_parser("add", help="ajoute (ou charge) l'artiste")
+    _artiste_args(a_add)
+    a_add.add_argument(
+        "--sans-genius",
+        action="store_true",
+        help="artiste qu'aucune page Genius ne connaît : discographie par Deezer (--deezer-id)",
+    )
+    a_add.add_argument("--deezer-id", type=int, help="avec --sans-genius : ID Deezer de l'artiste")
+    a_add.add_argument(
+        "--spotify-artist-id", help="avec --sans-genius : ID Spotify de l'artiste (facultatif)"
+    )
 
     d = sub.add_parser("disco", help="discographie Genius (illimitée par défaut)")
     _artiste_args(d)
@@ -956,8 +966,25 @@ def _executer_commande(a: argparse.Namespace, runtime: Runtime) -> tuple[int, ob
         return _executer_veille(a, runtime, hooks), None
 
     if a.commande == "artiste":
-        art = _charger(runtime, a, creer=True)
-        print(f"✅ {art.name} — ID Genius {art.genius_id} — {len(art.tracks)} morceau(x) en base")
+        if a.sans_genius:
+            if not a.deezer_id or a.genius_id:
+                print("❌ --sans-genius exige --deezer-id, et exclut --genius-id")
+                return ERREUR, None
+            try:
+                art = artiste.ajouter_sans_genius(
+                    runtime, a.nom, deezer_id=a.deezer_id, spotify_id=a.spotify_artist_id
+                )
+            except artiste.AjoutRefuse as e:
+                print(f"❌ {e}")
+                return ERREUR, None
+        else:
+            art = _charger(runtime, a, creer=True)
+        identite_ = (
+            f"ID Genius {art.genius_id}"
+            if art.genius_id
+            else f"sans page Genius (Deezer {art.deezer_id})"
+        )
+        print(f"✅ {art.name} — {identite_} — {len(art.tracks)} morceau(x) en base")
         return COMPLET, None
 
     if a.commande == "certifs" and a.action == "update":
@@ -1278,7 +1305,10 @@ def main(argv: list[str] | None = None) -> int:
         for c in amb.candidats:
             print(f"   • {c.name}  (--genius-id {c.genius_id})")
         if not amb.candidats:
-            print("   (aucun) — vérifie l'orthographe ou donne --genius-id")
+            print(
+                "   (aucun) — vérifie l'orthographe ou donne --genius-id ; sans page Genius : "
+                f"artiste add {amb.nom!r} --sans-genius --deezer-id <ID>"
+            )
         return AMBIGU
     except SystemExit as e:
         if isinstance(e.code, str):

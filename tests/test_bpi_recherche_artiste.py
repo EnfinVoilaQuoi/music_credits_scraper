@@ -296,6 +296,25 @@ class TestRequete:
         assert len(requetes) == 1
         assert requetes[0]["artists"] == [1, 2]
 
+    def test_trop_d_entites_partent_par_lots(self, scraper, monkeypatch):
+        """Au-delà d'une cinquantaine de filtres, le site répond 400 (« Drake » :
+        96 entités, 2026-12-01) : les entités partent par lots, lignes réunies."""
+        monkeypatch.setattr("src.scrapers.bpi_scraper._ARTISTES_PAR_REQUETE", 2)
+        scraper.reponses["/artists"] = [
+            page_annuaire((1, "SIGALA"), (2, "SIGALA & X"), (3, "Y FT SIGALA")),
+            "",
+        ]
+        scraper.reponses["/"] = [
+            page_liste(ligne("SIGALA", "T1", tid=1)),
+            PAGE_VIDE,
+            page_liste(ligne("Y FT SIGALA", "T2", tid=2)),
+            PAGE_VIDE,
+        ]
+        lignes = run(scraper.scrape_by_artist("Sigala", get_details=False))
+        requetes = [p for c, p, _ in scraper.appels if c == "/"]
+        assert [r["artists"] for r in requetes if r.get("page", 1) == 1] == [[1, 2], [3]]
+        assert [x["title"] for x in lignes] == ["T1", "T2"]
+
     def test_le_balayage_complet_ne_trie_pas_par_date(self, scraper):
         """Une re-certification déplace une ligne vers la page 1 en cours de
         balayage : trier par date ferait manquer ce qu'elle a poussé."""

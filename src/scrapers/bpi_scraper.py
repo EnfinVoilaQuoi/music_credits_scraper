@@ -65,6 +65,11 @@ PAR_PAGE = 24
 #: quelques minutes de détails sur les quatre heures que dure la reprise.
 _LOT_DE_VIDAGE = 250
 
+#: Entités d'artiste par requête de résultats. Au-delà d'une cinquantaine de
+#: filtres `artists`, le site répond 400 (mesuré le 2026-12-01 : 50 passent,
+#: 60 non ; « Drake » résout 96 entités et la recherche échouait à chaque run).
+_ARTISTES_PAR_REQUETE = 25
+
 #: En-têtes du tableau `view=list`, dans l'ordre où le site les sert. Ils sont le
 #: garde-fou G1 : les colonnes sont lues PAR LEUR NOM et jamais par leur rang.
 ENTETES_ATTENDUES = (
@@ -668,7 +673,11 @@ class BpiScraper:
                 obs.absent(f"aucune entité BPI pour « {artist} »")
                 return []
 
-            lignes = await self._collecter(obs, artistes=tuple(i for i, _ in entites))
+            ids = tuple(i for i, _ in entites)
+            lignes = []
+            for debut in range(0, len(ids), _ARTISTES_PAR_REQUETE):
+                lot = ids[debut : debut + _ARTISTES_PAR_REQUETE]
+                lignes.extend(await self._collecter(obs, artistes=lot))
             if not lignes:
                 if self.lecture_echouee:
                     self.motif = "liste de certifications illisible (gabarit changé ?)"

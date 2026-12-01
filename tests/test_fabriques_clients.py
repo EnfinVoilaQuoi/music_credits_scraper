@@ -103,13 +103,21 @@ class TestDiscogsClient:
 
 
 class TestFabriquesDuServiceCredits:
-    def test_genius_scraper_headless(self, monkeypatch):
+    def test_genius_scraper_en_fenetre_par_defaut(self, monkeypatch):
+        """Sans fenêtre, le cookie Cloudflare ne tient pas (2026-11-30)."""
+        from src.config import Settings, settings
+
+        assert Settings.model_fields["genius_crawl_headless"].default is False
         vus = {}
         monkeypatch.setattr(
             "src.scrapers.genius_scraper_v3.GeniusScraperV3",
-            lambda headless=False: vus.update(headless=headless) or "scraper",
+            lambda headless=True: vus.update(headless=headless) or "scraper",
         )
-        assert credits._genius_scraper() == "scraper" and vus == {"headless": True}
+        monkeypatch.setattr(settings, "genius_crawl_headless", False)
+        assert credits._genius_scraper() == "scraper" and vus == {"headless": False}
+        monkeypatch.setattr(settings, "genius_crawl_headless", True)
+        credits._genius_scraper()
+        assert vus == {"headless": True}
 
     def test_discogs_client_avec_le_token(self, monkeypatch):
         vus = {}

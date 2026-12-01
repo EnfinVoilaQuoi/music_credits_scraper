@@ -64,7 +64,12 @@ _INTERVALLE_MIN_S = 1.1
 #: avec `Retry-After: 0` — le serveur est SATURÉ et demande de réessayer tout de
 #: suite. Sans réessai, un lookup sur deux échouait et `resoudre_artiste` rendait
 #: `None` : la GUI annonçait « ambiguïté » là où c'était un aléa de transport.
-_TENTATIVES = 4
+#: Attentes croissantes entre deux essais sur 503 (secondes). Quatre essais à la
+#: cadence (~5 s en tout) abandonnaient sur la moindre saturation passagère : le
+#: 2026-12-01, 3 identités sur 11 (Django, BEN plg, Sadek) incomplètes pour un
+#: 503 levé en 5 s, les 8 autres passées dans la même heure. ~2 min en tout.
+_ATTENTES_503 = (2.0, 5.0, 15.0, 30.0, 60.0)
+_TENTATIVES = len(_ATTENTES_503) + 1
 
 
 class MusicBrainzSature(SansReponse, RuntimeError):
@@ -376,13 +381,15 @@ def departager(
     return classes[0]
 
 
-def _retry_after(valeur: str | None) -> float:
-    """Délai avant réessai : `Retry-After` s'il est plus long que la cadence."""
+def _retry_after(valeur: str | None, essai: int) -> float:
+    """Délai avant l'essai suivant : `Retry-After` s'il est plus long que
+    l'attente croissante de cet essai (`_ATTENTES_503`), jamais sous la cadence."""
     try:
         demande = float(valeur) if valeur is not None else 0.0
     except ValueError:
         demande = 0.0
-    return max(demande, _INTERVALLE_MIN_S)
+    palier = _ATTENTES_503[min(essai, len(_ATTENTES_503)) - 1]
+    return max(demande, palier, _INTERVALLE_MIN_S)
 
 
 # ── Client ───────────────────────────────────────────────────────────────────
@@ -443,7 +450,7 @@ class MusicBrainzAPI:
             # demande de réessayer.
             logger.info(f"MusicBrainz : 503 sur {chemin} (essai {essai}/{_TENTATIVES})")
             if essai < _TENTATIVES:
-                time.sleep(_retry_after(reponse.headers.get("Retry-After")))
+                time.sleep(_retry_after(reponse.headers.get("Retry-After"), essai))
         raise MusicBrainzSature(
             f"503 persistant sur {chemin} après {_TENTATIVES} essais (serveur saturé)"
         )

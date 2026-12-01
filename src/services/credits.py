@@ -282,9 +282,12 @@ def sans_page_supprimee(runtime: Runtime, tracks, *, force: bool) -> list:
 
 
 def _genius_scraper():
+    from src.config import settings
     from src.scrapers.genius_scraper_v3 import GeniusScraperV3
 
-    return GeniusScraperV3(headless=True)
+    # Sans fenêtre, le cookie Cloudflare ne tient pas d'une page à l'autre
+    # (`settings.genius_crawl_headless`, mesuré le 2026-11-30).
+    return GeniusScraperV3(headless=settings.genius_crawl_headless)
 
 
 def _discogs_client():

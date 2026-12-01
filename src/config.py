@@ -105,6 +105,11 @@ class Settings(BaseSettings):
     # Attente d'un défi Cloudflare en fenêtre visible : 0 = sans limite (un humain le
     # résout). Un lot la borne (`scripts/lot_runs.py`) : personne n'est devant l'écran.
     fenetre_visible_max_s: int = 0
+    # Pages Genius de l'étape crédits : en fenêtre hors de l'écran (False) ou sans
+    # fenêtre (True). Mesuré le 2026-11-30 : sans fenêtre, le cookie Cloudflare ne
+    # tient pas (défi une page sur deux, ~170 s chacun) ; en fenêtre, un seul défi
+    # puis 5 pages sur 5 en 5 à 7 s.
+    genius_crawl_headless: bool = False
 
     # --- Genius API ---
     genius_timeout: int = 30

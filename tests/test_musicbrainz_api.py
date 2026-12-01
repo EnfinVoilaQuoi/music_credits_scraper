@@ -454,17 +454,31 @@ class TestVerdictDUsage:
 
 
 class TestRetryAfter:
-    def test_jamais_sous_la_cadence(self):
-        from src.api.musicbrainz_api import _INTERVALLE_MIN_S, _retry_after
+    def test_attentes_croissantes(self):
+        """2026-12-01 : 4 essais en ~5 s abandonnaient sur une saturation passagère."""
+        from src.api.musicbrainz_api import _ATTENTES_503, _INTERVALLE_MIN_S, _retry_after
 
-        assert _retry_after("0") == _INTERVALLE_MIN_S
-        assert _retry_after(None) == _INTERVALLE_MIN_S
-        assert _retry_after("n'importe quoi") == _INTERVALLE_MIN_S
+        assert _retry_after("0", 1) == max(_ATTENTES_503[0], _INTERVALLE_MIN_S)
+        assert _retry_after(None, 2) == _ATTENTES_503[1]
+        assert _retry_after("n'importe quoi", 3) == _ATTENTES_503[2]
+        attentes = [_retry_after("0", e) for e in range(1, len(_ATTENTES_503) + 1)]
+        assert attentes == sorted(attentes) and sum(attentes) >= 60
 
     def test_honore_un_delai_plus_long(self):
         from src.api.musicbrainz_api import _retry_after
 
-        assert _retry_after("5") == 5.0
+        assert _retry_after("500", 1) == 500.0
+
+    def test_les_essais_attendent_de_plus_en_plus(self, monkeypatch):
+        import src.api.musicbrainz_api as mb
+
+        attentes = []
+        api, _ = _client(monkeypatch, [_Reponse(503)] * mb._TENTATIVES)
+        monkeypatch.setattr(mb.time, "sleep", attentes.append)
+        with pytest.raises(mb.MusicBrainzSature):
+            api.details_artiste("mbid")
+        longues = [a for a in attentes if a >= 2]
+        assert longues == list(mb._ATTENTES_503)
 
 
 class TestAliasNomDArtiste:

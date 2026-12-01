@@ -2188,14 +2188,18 @@ def singles_fondus(c, pistes) -> list[Cas]:
     liens: dict[int, list] = {}
     for r in c.execute(
         "SELECT r.id, r.title, r.record_type, r.deezer_album_id, rt.track_id, "
-        "rt.position_source, rt.source FROM releases r "
-        "JOIN release_tracks rt ON rt.release_id = r.id "
+        "rt.position_source, rt.source, EXISTS (SELECT 1 FROM release_track_sources rts "
+        "WHERE rts.release_track_id = rt.id AND rts.source = 'deezer') AS listee_deezer "
+        "FROM releases r JOIN release_tracks rt ON rt.release_id = r.id "
         "WHERE r.record_type = 'single' ORDER BY r.id, rt.track_id"
     ):
         liens.setdefault(int(r["id"]), []).append(r)
     cas = []
     for release_id, lignes in liens.items():
-        par_deezer = sum(1 for x in lignes if x["source"] == "deezer")
+        # Une ligne que la liste Deezer du single donne, quelle que soit la source
+        # qui l'a créée (Gorillaz « Song Machine Episode 6 », 4 pistes posées par
+        # Genius puis placées par Deezer : faux fondu le 2026-11-30).
+        par_deezer = sum(1 for x in lignes if x["source"] == "deezer" or x["listee_deezer"])
         if not single_fondu(lignes[0]["record_type"], len(lignes), par_deezer):
             continue
         a_nous = [int(x["track_id"]) for x in lignes if int(x["track_id"]) in fiches]

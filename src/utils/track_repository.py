@@ -6244,7 +6244,9 @@ class TrackRepository:
                 text(
                     "SELECT r.*, (SELECT COUNT(*) FROM release_tracks rt WHERE rt.release_id = r.id) "
                     "AS n, (SELECT COUNT(*) FROM release_tracks rt WHERE rt.release_id = r.id "
-                    "AND rt.source = 'deezer') AS n_deezer "
+                    "AND (rt.source = 'deezer' OR EXISTS (SELECT 1 FROM release_track_sources "
+                    "rts WHERE rts.release_track_id = rt.id AND rts.source = 'deezer'))) "
+                    "AS n_deezer "
                     "FROM releases r WHERE r.record_type = 'single' ORDER BY r.id"
                 )
             )

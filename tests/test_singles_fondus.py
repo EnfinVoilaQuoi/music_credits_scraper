@@ -134,6 +134,37 @@ def test_un_maxi_que_deezer_liste_n_est_pas_fondu(data_manager):
     assert dm.singles_fondus() == []
 
 
+def test_un_single_place_par_deezer_sur_des_lignes_genius_n_est_pas_fondu(data_manager):
+    """Gorillaz « Song Machine Episode 6 » (2026-11-30) : 4 pistes créées par
+    la page Genius, puis placées par la liste Deezer du single (source par
+    ligne `deezer`) — le single Deezer de 4 pistes n'est pas fondu."""
+    dm = data_manager
+    artist = Artist(name="Gorillaz", deezer_id=3)
+    artist.id = dm.save_artist(artist)
+    for i, titre in enumerate(["Strange Timez", "Machine Bitez #13", "Remix", "Machine Bitez #12"]):
+        t = Track(title=titre, artist=artist, album="Song Machine Episode 6")
+        t.id = dm.save_track(t)
+        dm.record_release_observations(
+            t.id,
+            [
+                ReleaseObservation(
+                    title="Song Machine Episode 6",
+                    source="deezer",
+                    external_release_id=171783832,
+                    external_track_id=700 + i,
+                    record_type="single",
+                    nb_pistes=4,
+                    disc_number=1,
+                    track_number=i + 1,
+                )
+            ],
+        )
+    with dm.engine.begin() as conn:
+        conn.execute(text("UPDATE release_tracks SET source = 'genius'"))
+    assert _cas_d_audit(dm) == []
+    assert dm.singles_fondus() == []
+
+
 def test_a_blanc_rien_ne_change(fondue):
     dm, _fiches, genius, album = fondue
     (cas,) = dm.singles_fondus()

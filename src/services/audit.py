@@ -1507,14 +1507,22 @@ def credit_graphie(c, pistes) -> list[Cas]:
     hérité) ; le reste est à l'invariant `credit_doublon`. Pour INFORMATION :
     le studio en fond déjà les trois quarts par `identity_key` (2026-11-10 : 735 fiches, 10 exemples justes sur 10,
     « M.A.T (FRA) » / « M.A.T. (USA) » écartés)."""
-    from src.utils.credit_normalize import credits_sous_deux_graphies, graphies_a_fondre
+    from src.utils.credit_normalize import (
+        SOURCES_YOUTUBE,
+        credits_sous_deux_graphies,
+        graphies_a_fondre,
+    )
     from src.utils.credit_sources import lignes_de_credit
 
     ids = {t["id"]: t for t in pistes}
     cas = []
     for tid, credits in _credits_par_fiche(c, ids).items():
         lus = [x for _i, x in lignes_de_credit(credits)]
-        fondus = {id(g) for g, _p in graphies_a_fondre(lus)}
+        fondus = {
+            id(g)
+            for g, perdants in graphies_a_fondre(lus)
+            if any(p.source not in SOURCES_YOUTUBE for p in perdants)
+        }
         groupes = [
             g for g in credits_sous_deux_graphies(lus) if not any(id(x) in fondus for x in g)
         ]
@@ -2275,6 +2283,10 @@ def credits_en_double(c, pistes) -> list[Cas]:
                 )
             )
         for gagnant, perdants in graphies_a_fondre(credits):
+            # Les lignes YouTube en double sont déjà comptées ci-dessus.
+            perdants = [x for x in perdants if x.source not in SOURCES_YOUTUBE]
+            if not perdants:
+                continue
             autres = " / ".join(f"{x.name} ({x.source})" for x in perdants)
             cas.append(
                 Cas(

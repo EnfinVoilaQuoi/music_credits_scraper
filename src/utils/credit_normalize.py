@@ -145,7 +145,36 @@ def graphies_a_fondre(credits) -> list[tuple]:
         nom = next(iter(noms[tete]))
         gagnant = next((c for c in directs if c.name == nom), directs[0])
         rendus.append((gagnant, [c for c in groupe if c is not gagnant]))
-    return rendus
+    return rendus + _youtube_a_fondre(credits, {id(p) for _g, ps in rendus for p in ps})
+
+
+def _youtube_a_fondre(credits, partis: set[int]) -> list[tuple]:
+    """Les crédits YouTube qui redisent un crédit déjà porté
+    (`credits_youtube_en_double`), fondus dans ce crédit — d'une autre source
+    d'abord, sinon la ligne YouTube qui les précède. L'écrivain YouTube ne les
+    ajoute pas, mais une source arrivée APRÈS eux les laissait en double :
+    Genius bloqué par Cloudflare du 2026-11-29 au 2026-12-02, sa page relue
+    ensuite a posé « b4u » à côté du « B4U » d'une chaîne Topic (Drake « Q&A »,
+    DA Uzi « Demain »)."""
+    rendus: dict[int, tuple] = {}
+    place = {id(c): i for i, c in enumerate(credits)}
+    for p in credits_youtube_en_double(credits):
+        if id(p) in partis:
+            continue
+        cle = (cle_de_doublon(p.name), _role(p))
+        porteurs = [
+            c
+            for c in credits
+            if c is not p and id(c) not in partis and (cle_de_doublon(c.name), _role(c)) == cle
+        ]
+        cible = next((c for c in porteurs if c.source not in SOURCES_YOUTUBE), None) or next(
+            (c for c in porteurs if place[id(c)] < place[id(p)]), None
+        )
+        if cible is None:
+            continue
+        rendus.setdefault(id(cible), (cible, []))[1].append(p)
+        partis.add(id(p))
+    return list(rendus.values())
 
 
 def cles_fondues(tracks) -> dict[str, str]:

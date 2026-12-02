@@ -26,7 +26,7 @@ def _script():
     return module
 
 
-def _fiche(dm, nom="Josman", titre="Mort Ce soir", genius_id=4242) -> Track:
+def _fiche(dm, nom="Josman", titre="Mort Ce soir", genius_id=4242, doublon=True) -> Track:
     a = Artist(name=nom)
     a.id = dm.save_artist(a)
     t = Track(title=titre, artist=a)
@@ -34,10 +34,23 @@ def _fiche(dm, nom="Josman", titre="Mort Ce soir", genius_id=4242) -> Track:
     t.credits = [
         Credit(name="Lucci’ (FRA)", role=CreditRole.PRODUCER, source="genius"),
         Credit(name="Chilea's / Lucci", role=CreditRole.PRODUCER, source="youtube_clip"),
-        Credit(name="Lucci", role=CreditRole.PRODUCER, source="youtube_clip"),
     ]
     dm.save_track(t)
+    if doublon:
+        _poser_doublon(dm, t.id)
     return t
+
+
+def _poser_doublon(dm, tid) -> None:
+    """Le doublon d'avant la règle : l'écrivain le fond désormais (2026-12-02)."""
+    with dm.engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO credits (track_id, name, role, source) "
+                "VALUES (:t, 'Lucci', 'Producer', 'youtube_clip')"
+            ),
+            {"t": tid},
+        )
 
 
 def _credits(dm, tid) -> list[tuple[str, str]]:
@@ -64,8 +77,10 @@ def test_l_invariant_voit_le_doublon_et_le_nom_compose(data_manager):
 
 
 def test_la_reparation_decoupe_et_retire_chez_les_soeurs(data_manager):
-    t = _fiche(data_manager)
-    soeur = _fiche(data_manager, nom="Lucci’", genius_id=t.genius_id)
+    t = _fiche(data_manager, doublon=False)
+    soeur = _fiche(data_manager, nom="Lucci’", genius_id=t.genius_id, doublon=False)
+    for tid in (t.id, soeur.id):
+        _poser_doublon(data_manager, tid)
     script = _script()
 
     assert script.main([]) == 0  # à blanc : rien ne bouge

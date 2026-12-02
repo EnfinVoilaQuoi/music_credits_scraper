@@ -224,3 +224,46 @@ def test_migration_e71_aller_retour(tmp_path):
         colonnes = {r[1] for r in conn.execute("PRAGMA table_info(credits)")}
         assert "graphies" not in colonnes
         assert "ux_credits_cle" in {r[1] for r in conn.execute("PRAGMA index_list(credits)")}
+
+
+class TestYoutubeAvantGenius:
+    """Un crédit YouTube posé AVANT la page Genius (Genius bloqué par Cloudflare
+    du 2026-11-29 au 2026-12-02) restait en double quand la page arrivait :
+    « B4U » (Topic) à côté de « b4u » (Genius), Drake « Q&A »."""
+
+    def test_le_juge_fond_la_ligne_youtube_dans_la_page(self):
+        out = fondre_graphies([_c("B4U", "youtube_topic"), _c("b4u", "genius")])
+        assert [(c.name, c.source, c.sources, c.graphies) for c in out] == [
+            ("b4u", "genius", {"genius", "youtube_topic"}, {"youtube_topic": "B4U"})
+        ]
+
+    def test_la_page_relue_apres_youtube_fond(self, data_manager):
+        t = _fiche(data_manager, credits=[_c("B4U", "youtube_topic")])
+        relu = data_manager.get_artist_tracks(t.artist.id)[0]
+        relu.add_credit(_c("b4u", "genius"))
+        data_manager.save_track(relu)
+        assert _lignes(data_manager, t.id) == [
+            ("b4u", "genius", "youtube_topic", '{"youtube_topic": "B4U"}')
+        ]
+
+    def test_rattrapage_et_audit(self, data_manager):
+        t = _fiche(data_manager)
+        with data_manager.engine.begin() as conn:
+            for n, s in (("Sav", "youtube_topic"), ("SAV (Producer)", "genius")):
+                conn.execute(
+                    text(
+                        "INSERT INTO credits (track_id, name, role, source) "
+                        "VALUES (:t, :n, 'Producer', :s)"
+                    ),
+                    {"t": t.id, "n": n, "s": s},
+                )
+
+        def cas():
+            rapport = au.auditer(data_manager, revue=False)
+            return [c for c in rapport.cas if c.famille in ("credit_doublon", "credit_graphie")]
+
+        assert [c.famille for c in cas()] == ["credit_doublon"]
+        a_fondre = data_manager.fiches_a_graphies_a_fondre()
+        assert data_manager.fondre_graphies_credits(a_fondre) == 1
+        assert [n for n, *_ in _lignes(data_manager, t.id)] == ["SAV (Producer)"]
+        assert cas() == []

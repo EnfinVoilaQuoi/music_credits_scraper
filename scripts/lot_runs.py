@@ -68,6 +68,8 @@ from pathlib import Path
 
 import psutil
 
+from src.utils.versions_navigateur import avertissement_navigateur
+
 RACINE = Path(__file__).resolve().parent.parent
 
 #: Minutes par défaut (règle du 2026-10-21).
@@ -555,6 +557,9 @@ def main() -> int:
                 return 4
         sortie = args.sortie or RACINE / "data" / "logs" / "lots" / horodatage
         print(f"Code : {libelle}", flush=True)
+        navigateur = avertissement_navigateur()
+        if navigateur:
+            print(f"⚠ Navigateur : {navigateur}", flush=True)
         print(f"Pour arrêter ce lot : {sortie / FICHIER_ARRET}", flush=True)
         lot = executer_lot(
             runs,

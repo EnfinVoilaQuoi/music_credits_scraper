@@ -25,9 +25,11 @@ import unicodedata
 _INVISIBLE = "​‌‍⁠﻿"
 _INVISIBLE_TABLE = {ord(ch): None for ch in _INVISIBLE}
 
-# Suffixe ajouté par Genius sur les crédits producteur : « Kalim (Producer) ».
+# Suffixe ajouté par Genius sur les crédits producteur : « Kalim (Producer) »,
+# « Arty (Beatmaker) » (même rôle, décision utilisateur 2026-12-02 : YouTube
+# écrit « Arty », la page Genius « Arty (Beatmaker) »).
 # Ancré en fin de chaîne, insensible à la casse.
-_PRODUCER_SUFFIX_RE = re.compile(r"\s*\(\s*producer\s*\)\s*$", re.IGNORECASE)
+_PRODUCER_SUFFIX_RE = re.compile(r"\s*\(\s*(?:producer|beatmaker)\s*\)\s*$", re.IGNORECASE)
 
 # Suffixe de désambiguïsation régionale Genius : « Lucci' (FRA) », « X (UK) ».
 # 2-4 lettres MAJUSCULES uniquement (pas re.I : un vrai nom entre parenthèses
@@ -47,7 +49,7 @@ _APOSTROPHE_TABLE = {
 def display_name(name: str | None) -> str:
     """Nettoyage léger pour l'affichage (garde casse, accents, apostrophes).
 
-    Retire les caractères invisibles, les suffixes Genius ` (Producer)` et
+    Retire les caractères invisibles, les suffixes Genius ` (Producer)`, ` (Beatmaker)` et
     ` (FRA)`/` (UK)`… (désambiguïsation régionale), et normalise les espaces
     (y compris insécables) en une seule espace.
     """

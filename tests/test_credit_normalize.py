@@ -24,6 +24,8 @@ DISPLAY_CASES = [
     ("", ""),
     (None, ""),
     ("Kalim (Producer)", "Kalim"),  # suffixe Genius retiré
+    ("Arty (Beatmaker)", "Arty"),  # même suffixe de rôle (2026-12-02)
+    ("Yann (beatmaker)", "Yann"),
     ("Kalim (producer)", "Kalim"),  # insensible à la casse
     ("Gizmo  (Producer)", "Gizmo"),  # espaces multiples avant le suffixe
     ("​mammouth", "mammouth"),  # zero-width space en tête

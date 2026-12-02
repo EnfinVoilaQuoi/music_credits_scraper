@@ -232,6 +232,9 @@ class _DM:
     def get_artist_edition_genius_ids(self, artist_id):
         return set()
 
+    def get_artist_by_name(self, nom):
+        return None
+
     def deezer_ids_des_artistes(self):
         return {"Booba": 2}
 
@@ -309,8 +312,18 @@ class TestRun:
         dm = _DM([])
         dm.noms_des_formations = lambda aid: {"Casseurs Flowters", "Collectif X"}
         dm.get_artist_relations = lambda aid, status="confirmed": [
-            SimpleNamespace(kind="member_of", formation="groupe", related_name="Casseurs Flowters"),
-            SimpleNamespace(kind="member_of", formation="collectif", related_name="Collectif X"),
+            SimpleNamespace(
+                kind="member_of",
+                formation="groupe",
+                related_name="Casseurs Flowters",
+                related_artist_id=None,
+            ),
+            SimpleNamespace(
+                kind="member_of",
+                formation="collectif",
+                related_name="Collectif X",
+                related_artist_id=None,
+            ),
         ]
         disco.run(
             _runtime(dm, [_t("x", gid=1)]),

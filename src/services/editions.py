@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 
 from src.utils.corrections_fiches import designation_de, memoriser_fusion
+from src.utils.credit_normalize import identity_key
 from src.utils.logger import get_logger
 from src.utils.title_matching import normalize_title
 from src.utils.version_descriptors import (
@@ -38,10 +39,11 @@ logger = get_logger(__name__)
 CHAMPS_D_EDITION = ("duration", "isrc", "release_date", "lyrics_synced")
 
 
-def socle_de(titre: str | None, fiches) -> object | None:
+def socle_de(titre: str | None, fiches, *, principal: str | None = None) -> object | None:
     """PUR. La fiche UNIQUE, parmi `fiches`, dont `titre` est une édition de
     diffusion. None si `titre` n'est pas une édition, ou si l'original est
-    absent ou ambigu (homonymes : jamais de choix)."""
+    absent ou ambigu (homonymes : jamais de choix). `principal` : l'interprète
+    principal de l'édition, quand ce n'est pas l'artiste."""
     cible = titre_sans_edition(titre)
     if cible is None:
         return None
@@ -53,7 +55,14 @@ def socle_de(titre: str | None, fiches) -> object | None:
         # Homonymes séparés depuis e36 : « Runaway » de Kanye et trois covers.
         # L'édition appartient au morceau de l'artiste, pas à la version d'un
         # tiers (rôle secondaire Cover / Remix / Writer…).
-        candidats = [t for t in candidats if not t.secondary_role]
+        propres = [t for t in candidats if not t.secondary_role]
+        if len(propres) == 1 or not principal:
+            return propres[0] if len(propres) == 1 else None
+        # Chez le MEMBRE d'un groupe, l'original du groupe porte aussi un rôle
+        # (« Lead Vocals ») : son interprète principal, celui de l'édition, le
+        # désigne (André 3000 « Ms. Jackson (Radio Mix) », 2026-12-02).
+        cle_principal = identity_key(principal)
+        candidats = [t for t in candidats if identity_key(t.primary_artist_name) == cle_principal]
     return candidats[0] if len(candidats) == 1 else None
 
 
@@ -166,7 +175,7 @@ def absorber_les_editions(dm, fiches, *, appliquer: bool = True) -> tuple[list, 
     for fiche in fiches:
         if not edition_de_diffusion(fiche.title):
             continue
-        socle = socle_de(fiche.title, fiches)
+        socle = socle_de(fiche.title, fiches, principal=fiche.primary_artist_name)
         if socle is None:
             sans_original.append(fiche)
             continue

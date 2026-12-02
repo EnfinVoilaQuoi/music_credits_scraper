@@ -296,7 +296,11 @@ def _rattacher_editions(dm, nouveaux: list[Track], existants: list[Track]) -> tu
     gardes, rattachees = [], 0
     connus = {t.genius_id for t in existants if t.genius_id}
     for t in nouveaux:
-        socle = None if t.genius_id in connus else editions.socle_de(t.title, existants)
+        socle = (
+            None
+            if t.genius_id in connus
+            else editions.socle_de(t.title, existants, principal=t.primary_artist_name)
+        )
         if socle is None or not socle.id:
             gardes.append(t)
             continue
@@ -338,8 +342,27 @@ def genius_ids_ecartes(runtime: Runtime, artist: Artist) -> set[int]:
     return (
         runtime.deleted.load_deleted_ids(artist.name)
         | genius_ids_absorbes(artist.name)
-        | runtime.data_manager.get_artist_edition_genius_ids(artist.id)
+        | editions_absorbees(runtime.data_manager, artist)
     )
+
+
+def editions_absorbees(dm, artist: Artist) -> set[int]:
+    """Pages Genius notées en ÉDITION d'une fiche de l'artiste ou d'un de ses
+    GROUPES. Un groupe apporte tous ses morceaux au membre (sa discographie
+    réunie) : la page qu'il a absorbée ne fait pas une fiche à part chez le
+    membre — Big Boi « Sole Sunday (Dirty Mix) », édition de « Sole Sunday »
+    chez OutKast, recréée chez lui et dont l'ISRC était celui d'une autre fiche
+    (invariant `isrc_edition_autre_fiche`, 2026-12-02)."""
+    pages = dm.get_artist_edition_genius_ids(artist.id)
+    for rel in dm.get_artist_relations(artist.id):
+        if rel.kind != "member_of" or rel.formation != "groupe" or not rel.related_name:
+            continue
+        groupe_id = rel.related_artist_id
+        if groupe_id is None and (groupe := dm.get_artist_by_name(rel.related_name)) is not None:
+            groupe_id = groupe.id
+        if groupe_id:
+            pages |= dm.get_artist_edition_genius_ids(groupe_id)
+    return pages
 
 
 def _filtrer_non_musique(nouveaux: list[Track]) -> tuple[list[Track], list[str]]:
@@ -440,7 +463,7 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     # Pages Genius FUSIONNÉES à la main dans une autre fiche : ne pas les recréer.
     from src.utils.corrections_fiches import genius_ids_absorbes
 
-    absorbes = genius_ids_absorbes(artist.name) | dm.get_artist_edition_genius_ids(artist.id)
+    absorbes = genius_ids_absorbes(artist.name) | editions_absorbees(dm, artist)
     if absorbes:
         nouveaux = [t for t in nouveaux if t.genius_id not in absorbes]
     if options.tracklists and not hooks.should_stop():

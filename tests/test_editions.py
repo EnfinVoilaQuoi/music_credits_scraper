@@ -49,6 +49,20 @@ class TestSocle:
         homonyme.duration, homonyme.durees_editions = 211, ()
         assert editions.socle_au_sous_titre_pres(titre, 211, [fiche, homonyme]) is None
 
+    def test_chez_le_membre_l_original_du_groupe_a_un_role_secondaire(self):
+        """André 3000 (2026-12-02) : chez le membre, l'original d'OutKast porte
+        un rôle (« Lead Vocals »), comme les reprises de tiers (« Writer ») ;
+        sans autre départage, « Ms. Jackson (Radio Mix) » restait une fiche à
+        part. L'interprète principal de l'édition désigne son original."""
+        fiches = [_t("Ms. Jackson", 1, "Writer"), _t("Ms. Jackson", 2, "Writer")]
+        fiches.append(_t("Ms. Jackson", 3, "Lead Vocals"))
+        fiches[0].primary_artist_name = "Hell Or Highwater"
+        fiches[1].primary_artist_name = "The Vines"
+        fiches[2].primary_artist_name = "OutKast"
+        assert editions.socle_de("Ms. Jackson (Radio Mix)", fiches, principal="Outkast").id == 3
+        assert editions.socle_de("Ms. Jackson (Radio Mix)", fiches) is None
+        assert editions.socle_de("Ms. Jackson (Radio Mix)", fiches, principal="Hole") is None
+
     def test_deux_originaux_ne_tranche_pas(self):
         fiches = [_t("Intro", 1), _t("Intro", 2)]
         assert editions.socle_de("Intro (Clean)", fiches) is None
@@ -251,3 +265,41 @@ class TestGardeeParLeTitre:
     def test_deux_titres_sans_indice_a_l_humain(self):
         assert editions.gardee_par_le_titre("Promise Land", "Promised Land") is None
         assert editions.gardee_par_le_titre("Bonjour", "bonjour") is None
+
+
+class TestEditionsDuGroupe:
+    """Big Boi (2026-12-02) : « Sole Sunday (Dirty Mix) », édition de
+    « Sole Sunday » chez OutKast, était recréée en fiche chez le membre — dont
+    la discographie réunie lit déjà celle du groupe."""
+
+    def _dm(self, relations):
+        from types import SimpleNamespace
+
+        editions_par_artiste = {1: {11}, 131: {36307}, 7: {99}}
+        return SimpleNamespace(
+            get_artist_edition_genius_ids=lambda a: set(editions_par_artiste.get(a, set())),
+            get_artist_relations=lambda a: relations,
+            get_artist_by_name=lambda nom: SimpleNamespace(id=7) if nom == "Collectif" else None,
+        )
+
+    def _rel(self, nom, formation, related_artist_id=None):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            kind="member_of",
+            formation=formation,
+            related_name=nom,
+            related_artist_id=related_artist_id,
+        )
+
+    def test_les_editions_du_groupe_sont_absorbees_chez_le_membre(self):
+        from src.services.discographie import editions_absorbees
+
+        dm = self._dm([self._rel("OutKast", "groupe", 131)])
+        assert editions_absorbees(dm, Artist(name="Big Boi", id=1)) == {11, 36307}
+
+    def test_pas_celles_d_un_collectif(self):
+        from src.services.discographie import editions_absorbees
+
+        dm = self._dm([self._rel("Collectif", "collectif")])
+        assert editions_absorbees(dm, Artist(name="Big Boi", id=1)) == {11}

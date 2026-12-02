@@ -45,6 +45,7 @@ def _runtime(genius, tracks=(), supprimes=(), editions=()):
         data_manager=SimpleNamespace(
             discographie_reunie=lambda artist: list(tracks),
             get_artist_edition_genius_ids=lambda aid: set(editions),
+            get_artist_relations=lambda aid: [],
         ),
         deleted=SimpleNamespace(load_deleted_ids=lambda nom: set(supprimes)),
     )

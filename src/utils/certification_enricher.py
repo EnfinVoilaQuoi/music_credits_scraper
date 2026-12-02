@@ -374,7 +374,27 @@ def _exclusivite(tracks: list[Track], sans_certif: frozenset[int] = frozenset())
     rend None) ne prend rien en exclusivité : la reprise de Lissie « Pursuit of
     Happiness » ôtait aux fiches de Kid Cudi les certifs BPI et BRMA du titre,
     que personne ne recevait (2026-11-16, famille d'audit `certif_non_reliee`)."""
-    titres = {cle(t.title) for t in tracks if t.title and id(t) not in sans_certif}
+    # Le titre exact ne prend que ce que sa fiche PORTE (2026-12-02) : le
+    # « Elevators » de Chaos, produit par Outkast, ôtait au « Elevators (Me &
+    # You) » d'Outkast la certif qu'il ne recevait pas lui-même (elle crédite
+    # Outkast en tête) ; la reprise « Marvin's Room » de Gillio, de même. Une
+    # fiche non recalculée (`needs_write` faux) garde sa part : on ne sait pas
+    # ce qu'elle porterait.
+    portees: dict[str, set | None] = {}
+    for t in tracks:
+        if not t.title or id(t) in sans_certif:
+            continue
+        c = cle(t.title)
+        if not t.certs.needs_write:
+            portees[c] = None
+        elif (deja := portees.setdefault(c, set())) is not None:
+            deja.update(cle_certif(e) for e in t.certs.entries)
+
+    def prise(e) -> bool:
+        if (c := cle(e.get("title"))) not in portees:
+            return False
+        return portees[c] is None or cle_certif(e) in portees[c]
+
     perdues = 0
     for track in tracks:
         if not track.certs.needs_write or not track.certs.entries:
@@ -382,12 +402,48 @@ def _exclusivite(tracks: list[Track], sans_certif: frozenset[int] = frozenset())
         propre = cle(track.title)
         avant = bool(track.certs.reelles)
         track.certs.entries = [
-            e
-            for e in track.certs.entries
-            if (c := cle(e.get("title"))) == propre or c not in titres
+            e for e in track.certs.entries if cle(e.get("title")) == propre or not prise(e)
         ]
         _poser_plus_haute(track)
         if avant and not track.certs.reelles:
+            perdues += 1
+    return perdues + _au_titre_equivalent(tracks)
+
+
+def _au_titre_equivalent(tracks: list[Track]) -> int:
+    """Une MÊME certif sur plusieurs fiches de titres différents : celles dont
+    le titre est ÉQUIVALENT au sien (`titres_equivalents`, une autre graphie)
+    la gardent seules — « Marvins Room » garde le « MARVIN'S ROOM » de la BPI,
+    « Marvin's Room (Third-person narrative) » le perd (2026-12-02). Aucune
+    équivalente : toutes la gardent (rien ne départage). Rend le nombre de
+    fiches qui n'ont plus aucune certification réelle."""
+    porteurs: dict[tuple, list[Track]] = {}
+    titres: dict[tuple, str] = {}
+    for t in tracks:
+        if not t.certs.needs_write or not t.title:
+            continue
+        for e in t.certs.entries:
+            k = cle_certif(e)
+            porteurs.setdefault(k, []).append(t)
+            titres[k] = e.get("title") or ""
+    a_retirer: dict[int, set] = {}
+    for k, ps in porteurs.items():
+        if len({id(t) for t in ps}) < 2:
+            continue
+        equivalents = {id(t) for t in ps if titres_equivalents(t.title, titres[k])}
+        if equivalents and len(equivalents) < len({id(t) for t in ps}):
+            for t in ps:
+                if id(t) not in equivalents:
+                    a_retirer.setdefault(id(t), set()).add(k)
+    perdues = 0
+    for t in tracks:
+        retirees = a_retirer.get(id(t))
+        if not retirees:
+            continue
+        avant = bool(t.certs.reelles)
+        t.certs.entries = [e for e in t.certs.entries if cle_certif(e) not in retirees]
+        _poser_plus_haute(t)
+        if avant and not t.certs.reelles:
             perdues += 1
     return perdues
 

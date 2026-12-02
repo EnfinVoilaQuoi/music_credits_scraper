@@ -401,6 +401,46 @@ class TestPoseRattrapee:
         assert self._poser(a, [t], m) == {"Runaway (Film)": []}
         assert t.certs.album_entries == []
 
+    def test_le_titre_exact_d_un_autre_ne_prend_que_ce_qu_il_porte(self):
+        """Outkast « Elevators (Me & You) » (2026-12-02) : le « Elevators » de
+        Chaos, produit par Outkast, a le titre exact de la certif sans pouvoir
+        la recevoir (elle crédite Outkast en tête) ; l'exclusivité la lui
+        donnait quand même et personne ne la portait."""
+        a = Artist(name="Outkast")
+        autre = Track(title="Elevators", artist=a)
+        autre.primary_artist_name = "Chaos"
+        autre.secondary_role = "Producer"
+        original = Track(title="Elevators (Me & You)", artist=a)
+        m = _magasin(_certif("RIAA", "OUTKAST", "ELEVATORS"))
+        assert self._poser(a, [autre, original], m) == {
+            "Elevators": [],
+            "Elevators (Me & You)": ["ELEVATORS"],
+        }
+
+    def test_la_fiche_au_titre_equivalent_garde_seule_la_certif(self):
+        """Drake (2026-12-02) : la reprise de Gillio ne prenant plus « MARVIN'S
+        ROOM », la certif tombait aussi sur « (Third-person narrative) »."""
+        a = Artist(name="Drake")
+        fiches = [
+            Track(title="Marvins Room", artist=a),
+            Track(title="Marvin’s Room (Third-person narrative)", artist=a),
+        ]
+        m = _magasin(_certif("BPI", "DRAKE", "MARVIN'S ROOM"))
+        assert self._poser(a, fiches, m) == {
+            "Marvins Room": ["MARVIN'S ROOM"],
+            "Marvin’s Room (Third-person narrative)": [],
+        }
+
+    def test_le_titre_exact_qui_porte_la_certif_la_garde(self):
+        a = Artist(name="Kid Cudi")
+        exact = Track(title="Mr. Rager", artist=a)
+        version = Track(title="Mr. Rager (Prime Day Show x Kid Cudi)", artist=a)
+        m = _magasin(_certif("RIAA", "KID CUDI", "MR RAGER"))
+        assert self._poser(a, [exact, version], m) == {
+            "Mr. Rager": ["MR RAGER"],
+            "Mr. Rager (Prime Day Show x Kid Cudi)": [],
+        }
+
     def test_une_reprise_ne_prend_rien_en_exclusivite(self):
         """La reprise (« Cover ») au titre exact de la certif ne la reçoit pas :
         elle ne doit pas l'ôter à la fiche de l'artiste au sous-titre."""

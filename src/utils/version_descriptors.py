@@ -1026,6 +1026,34 @@ def _motif_censure(titre: str) -> re.Pattern | None:
     return re.compile(re.escape(norme).replace(_JOKER, r"\w+"))
 
 
+def _symboles_monetaires(texte: str) -> list[str]:
+    return [c for c in texte if unicodedata.category(c) == "Sc"]
+
+
+def symboles_en_toutes_lettres(titre: str) -> str:
+    """PUR. Un titre fait de symboles MONÉTAIRES seuls (« € », « $ », « ¥$ »)
+    que `normalize_title` réduirait à rien, écrit en toutes lettres comme Genius
+    l'écrit (« € (Euro Sign) ») : chaque symbole par son nom Unicode (« EURO
+    SIGN »). La glose finale qui ne fait que nommer ces symboles part d'abord,
+    sinon « € (Euro Sign) » vaudrait « euro sign euro sign ». Un symbole parmi
+    des lettres (« LM$ », « $tay », « 50k€ ») ne change rien. 404Billy, « € » /
+    « € (Euro Sign) », même enregistrement de *Supernova* (2026-12-02)."""
+    symboles = _symboles_monetaires(titre)
+    if not symboles:
+        return titre
+    m = _GROUPE_FINAL.match(titre)
+    if m and _symboles_monetaires(m["titre"]):
+        noms = [unicodedata.name(c, "") for c in _symboles_monetaires(m["titre"])]
+        glose = normalize_title(m["groupe"])
+        if glose and glose in {normalize_title(" ".join(noms)), normalize_title(noms[0])}:
+            titre = m["titre"]
+    if normalize_title(_sans_parentheses(titre)):
+        return titre
+    return "".join(
+        f" {unicodedata.name(c, c)} " if unicodedata.category(c) == "Sc" else c for c in titre
+    ).strip()
+
+
 @dataclass(frozen=True)
 class CleTitre:
     #: Le titre tel que reçu (vide si None).
@@ -1048,11 +1076,12 @@ class CleTitre:
 @lru_cache(maxsize=1 << 16)
 def cle_titre(titre: str | None) -> CleTitre:
     """PUR (et mis en cache). La clé de jugement d'un titre."""
-    t = titre or ""
+    recu = titre or ""
+    t = symboles_en_toutes_lettres(recu)
     v = parse_variant(t)
     norme = normalize_title(t)
     return CleTitre(
-        titre=t,
+        titre=recu,
         norme=norme,
         compact=norme.replace(" ", ""),
         variant=v,

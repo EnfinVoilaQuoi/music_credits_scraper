@@ -775,3 +775,32 @@ class TestChiffreRomainFinal:
         from src.utils.version_descriptors import parties_du_morceau
 
         assert parties_du_morceau(titre) == frozenset()
+
+
+class TestSymbolesMonetaires:
+    """Un titre fait d'un symbole monétaire seul (« € ») se normalisait en
+    chaîne vide et ne ressemblait à rien : 404Billy « € » et « € (Euro Sign) »,
+    même enregistrement de *Supernova*, faisaient un cas « paroles d'une autre
+    fiche » (2026-12-02)."""
+
+    @pytest.mark.parametrize(
+        "a, b",
+        [("€", "€ (Euro Sign)"), ("$", "$ (Dollar Sign)"), ("¥", "¥ (Yen Sign)"), ("¥$", "¥$")],
+    )
+    def test_le_symbole_et_sa_glose_sont_un_meme_titre(self, a, b):
+        assert titres_equivalents(a, b)
+        assert meme_socle(a, b)
+
+    @pytest.mark.parametrize(
+        "a, b", [("€", "$"), ("€", "Euro"), ("€ (Remix)", "€ (Euro Sign)"), ("LM$", "LMS")]
+    )
+    def test_ni_un_autre_symbole_ni_une_version(self, a, b):
+        assert not titres_equivalents(a, b)
+
+    @pytest.mark.parametrize(
+        "titre", ["LM$", "$tay", "50k€", "Cra$h", "A part les € (Instrumental)"]
+    )
+    def test_un_symbole_parmi_des_lettres_ne_change_rien(self, titre):
+        from src.utils.version_descriptors import symboles_en_toutes_lettres
+
+        assert symboles_en_toutes_lettres(titre) == titre

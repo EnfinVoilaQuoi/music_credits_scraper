@@ -594,3 +594,35 @@ class TestTropLongPourUneVersion:
                 text("SELECT lyrics_synced FROM tracks WHERE id = :t"), {"t": t.id}
             ).scalar()
         assert lrc is None
+
+
+class TestSegmentRemixeDeDjMix:
+    """Le segment REMIXÉ d'un DJ mix n'a pas de LRC publié : celui que LRCLIB ou
+    YouTube Music trouvent par le titre est celui de l'original (décision
+    utilisateur 2026-12-03 : « DNA. (Remix) [Mixed] », 252 s, portait le LRC de
+    « DNA. », 186 s ; 65 colonnes sur la base)."""
+
+    _LRC = "[00:00.22]I got, I got\n[03:03.00]fin"
+
+    def test_pur(self):
+        from src.utils.lrc_garde import segment_de_dj_mix_remixe as f
+
+        assert f("DNA. (Remix) [Mixed]")
+        assert f("Poetic Justice [Remix] [Mixed] [Ushuaïa Ibiza 2024]")
+        assert f("Know No Better [BROHUG Remix] [Mixed]")
+        # Le segment de l'ORIGINAL, un nom de DJ mix, un remix hors DJ mix : non.
+        assert not f("DNA. (Mixed)")
+        assert not f("The Heart Part 5 (Mixed) [Global Mix 1]")
+        assert not f("HUMBLE. (Mixed) [Life Of The Party Mix]")
+        assert not f("Poetic Justice [Tera Kora & Dave Nunes Remix]")
+        assert not f(None)
+
+    @pytest.mark.parametrize("source", ["ytmusic", "lrclib"])
+    def test_le_lrc_trouve_par_le_titre_n_est_pas_recevable(self, source):
+        from src.enrichment.reconcile import _reconcile_lyrics_synced
+
+        obs = [Observation("lyrics_synced", self._LRC, source)]
+        res = _reconcile_lyrics_synced(obs, 252, titre="DNA. (Remix) [Mixed]")
+        assert res is not None and res.value is None
+        res = _reconcile_lyrics_synced(obs, 185, titre="DNA. (Mixed)")
+        assert res is not None and res.value == self._LRC

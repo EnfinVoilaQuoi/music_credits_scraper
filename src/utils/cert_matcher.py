@@ -482,7 +482,34 @@ class CertMatcher:
             if i not in seen:
                 seen.add(i)
                 idx.append(i)
+        if not idx:
+            idx = self._indices_sans_sous_titre(candidates, title)
         return self._format(self.df.loc[idx]) if idx else []
+
+    def _indices_sans_sous_titre(self, artistes: list[str], titre: str) -> list:
+        """Dernier recours : le SIGLE que le sous-titre développe (RIAA « B.O.B. »
+        ← « B.O.B. (Bombs Over Baghdad) », décision utilisateur 2026-12-03). S4
+        ne le voit pas (titre certifié de moins de 8 caractères). Le seul titre
+        sans sous-titre, simulé sur toute la base, posait aussi des versions que
+        le juge ne nomme pas (« (Reprise) », « (Megamix) », « (SLEEZEMIX) ») :
+        5 fausses certifs pour 3 justes."""
+        from src.utils.version_descriptors import sigle_developpe, titre_sans_sous_titre
+
+        sans_texte = titre_sans_sous_titre(titre)
+        if not sigle_developpe(titre):
+            return []
+        sans = self._norm(sans_texte or "")
+        if not sans or sans == self._norm(titre):
+            return []
+        idx: list = []
+        for a in artistes:
+            df = self._sous_ensemble_artiste(a)
+            if df.empty:
+                continue
+            for i in df[(df["artist_clean"] == a) & (df["title_clean"] == sans)].index:
+                if i not in idx:
+                    idx.append(i)
+        return idx
 
     def _indices_par_le_juge(
         self, noms: Iterable[str], titre: str, juge, *, album: bool = False

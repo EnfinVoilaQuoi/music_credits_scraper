@@ -431,6 +431,21 @@ class TestPoseRattrapee:
             "Marvin’s Room (Third-person narrative)": [],
         }
 
+    def test_le_titre_sans_sous_titre_prend_la_certif_courte(self):
+        """Outkast (2026-12-03) : RIAA « B.O.B. » (3 caractères) n'était jamais
+        proposé à « B.O.B. (Bombs Over Baghdad) » — S4 exige 8 caractères."""
+        a = Artist(name="Outkast")
+        fiches = [Track(title="B.O.B. (Bombs Over Baghdad)", artist=a)]
+        m = _magasin(_certif("RIAA", "OUTKAST", "B.O.B."))
+        assert self._poser(a, fiches, m) == {"B.O.B. (Bombs Over Baghdad)": ["B.O.B."]}
+
+    def test_le_titre_exact_garde_la_certif_contre_le_sous_titre(self):
+        """« RUNAWAY » ne va pas sur « Runaway (Film) » quand « Runaway » existe."""
+        a = Artist(name="Kanye West")
+        fiches = [Track(title="Runaway", artist=a), Track(title="Runaway (Film)", artist=a)]
+        m = _magasin(_certif("RIAA", "KANYE WEST", "RUNAWAY"))
+        assert self._poser(a, fiches, m) == {"Runaway": ["RUNAWAY"], "Runaway (Film)": []}
+
     def test_le_titre_exact_qui_porte_la_certif_la_garde(self):
         a = Artist(name="Kid Cudi")
         exact = Track(title="Mr. Rager", artist=a)

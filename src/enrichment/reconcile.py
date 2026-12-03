@@ -687,12 +687,20 @@ def _reconcile_lyrics_synced(
         deborde_son_audio,
         depasse,
         limite_du_lrc,
+        segment_de_dj_mix_remixe,
     )
 
     limite = limite_du_lrc(titre, track_duration, duree_confirmee)
     audios = audios or {}
+    remix_de_dj_mix = segment_de_dj_mix_remixe(titre)
 
     def trop_long(o) -> bool:
+        if remix_de_dj_mix and o.source in SOURCES_LRC_AUDIO_JUGE:
+            # Le SEGMENT REMIXÉ d'un DJ mix n'a pas de LRC publié : celui que
+            # LRCLIB ou YouTube Music trouvent par le titre est celui de
+            # l'original (décision utilisateur 2026-12-03 : « DNA. (Remix)
+            # [Mixed] », 252 s, portait le LRC de « DNA. », 186 s).
+            return True
         if o.source in SOURCES_LRC_AUDIO_JUGE and audio_dementi_par_les_catalogues(
             audios.get(o.source), catalogues, o.source
         ):

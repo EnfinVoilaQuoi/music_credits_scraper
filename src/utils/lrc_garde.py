@@ -172,6 +172,16 @@ SOURCES_LRC_AUDIO_JUGE = ("lrclib", "ytmusic")
 _LIBELLES_SOURCE = {"lrclib": "LRCLIB", "ytmusic": "YouTube Music"}
 
 
+def segment_de_dj_mix_remixe(titre: str | None) -> bool:
+    """PUR. La fiche est le segment d'un DJ mix ET un remix (« DNA. (Remix)
+    [Mixed] ») : aucun LRC publié ne la suit, celui que trouve une recherche
+    par le titre est celui de l'original (2026-12-03)."""
+    from src.utils.duree_youtube import segment_de_dj_mix
+    from src.utils.version_descriptors import porte_un_remix
+
+    return segment_de_dj_mix(titre, None) and porte_un_remix(titre)
+
+
 def audio_dementi_par_les_catalogues(
     duree_audio: int | None, durees: dict, source: str = "lrclib"
 ) -> str | None:

@@ -1359,6 +1359,33 @@ def autre_partie(a: str | None, b: str | None) -> bool:
 # clé (`cle_titre`, en cache). Crible : `tests/test_juge_unique_des_titres.py`.
 
 
+def sigle_developpe(titre: str | None) -> bool:
+    """PUR. Le titre est un SIGLE que son unique sous-titre développe, lettre
+    pour lettre (« B.O.B. (Bombs Over Baghdad) », « U.O.E.N.O. » non : pas de
+    sous-titre ; « Runaway (Film) » non : pas un sigle)."""
+    groupes = sous_titres(titre)
+    sans = titre_sans_sous_titre(titre)
+    if len(groupes) != 1 or not sans:
+        return False
+    lettres = re.sub(r"[^a-z0-9]", "", normalize_title(sans))
+    initiales = "".join(m[0] for m in re.findall(r"[a-z0-9]+", normalize_title(groupes[0])))
+    return len(lettres) >= 2 and lettres == initiales
+
+
+def porte_un_remix(titre: str | None) -> bool:
+    """PUR. UN des groupes du titre, pas seulement le dernier, est un remix
+    (« Poetic Justice [Remix] [Mixed] [Ushuaïa Ibiza 2024] », « DNA. (Mr.
+    Carmack Remix) [Mixed] ») : la fiche est un autre enregistrement que son
+    original, quels que soient les groupes qui suivent. Le MOT « remix » est
+    exigé : « (Mixed) [Global Mix 1] » nomme le DJ mix, pas un remix."""
+    if not titre:
+        return False
+    return any(_MOT_REMIX.search(m[1]) for m in _GROUPE.finditer(strip_featuring(titre)))
+
+
+_MOT_REMIX = re.compile(r"\bremix(?:es)?\b", re.IGNORECASE)
+
+
 def est_remix_nu(titre: str | None) -> bool:
     """PUR. « X (Remix) » : un remix dont le titre ne nomme pas le remixeur."""
     return cle_titre(titre).variant.kind == Kind.REMIX_BARE

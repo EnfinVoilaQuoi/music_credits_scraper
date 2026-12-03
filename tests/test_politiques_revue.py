@@ -817,12 +817,19 @@ class TestRegleA1:
 
     @staticmethod
     def _prise_du_disque(
-        album, motif=True, disco=None, isrc="FR9W1", album_id=43852, genius=None, artiste=7
+        album,
+        motif=True,
+        disco=None,
+        isrc="FR9W1",
+        album_id=43852,
+        genius=None,
+        artiste=7,
+        titre="Come Again",
     ):
         socle = _t("Come Again", 1, isrc="FR0001", duration=240, album="Paris sous les bombes")
         socle.genius_id = 555
         ecart = {
-            "piste": {"id": 9, "title": "Come Again", "isrc": isrc, "duration": 300},
+            "piste": {"id": 9, "title": titre, "isrc": isrc, "duration": 300},
             "album": {"id": album_id, "title": album, "artist_id": artiste, "artist_name": "NTM"},
             "socle_id": 1,
             "genius": genius,
@@ -867,6 +874,21 @@ class TestRegleA1:
         disque de la fiche — souvent l'édition, pas une autre prise."""
         assert self._prise_du_disque("Come Again") is None
         assert self._prise_du_disque("Paris sous les bombes (Deluxe)") is None
+
+    def test_prise_d_un_disque_propre_deja_la_ou_censuree_a_l_humain(self):
+        """2026-12-03, deux créations fausses du premier passage : l'édition
+        censurée (« Just Don't Give a F** ») est l'édition du morceau ; une fiche
+        déjà sur le disque à ± 2 s y porte sans doute la prise sous un autre titre
+        (Swift Guad « Hip Hop Fat » = « Hip Hop Fat 2.0 » sur *Hécatombe 2.0*)."""
+        assert self._prise_du_disque("Flashback", titre="Come A***n") is None
+        for deja in ("Come Again 2.0", "Come Again (2024)", "Come Again (Interlude)"):
+            autre = _t(deja, 2, duration=299, album="Flashback")
+            assert self._prise_du_disque("Flashback", disco=[autre]) is None, deja
+        # Un autre disque, ou un autre morceau du disque à la même durée : rien.
+        for titre, disque in (("Come Again 2.0", "Autre disque"), ("Maux croisés", "Flashback")):
+            autre = _t(titre, 2, duration=299, album=disque)
+            arb = self._prise_du_disque("Flashback", disco=[autre])
+            assert arb.action == "deezer_appliquer", titre
 
     def test_prise_du_disque_l_humain(self):
         # Ni live ni acoustique, sur le disque d'un TIERS : l'humain.

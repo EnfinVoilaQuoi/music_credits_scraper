@@ -2372,6 +2372,8 @@ def _autre_enregistrement_d_un_disque_live(
         return None
     if any(titres_equivalents(t.title, complet) for t in ctx.disco):
         return None
+    if _deja_sur_le_disque(piste, album.get("title"), ctx.disco):
+        return None
     return Arbitrage(
         f"prise du disque « {album.get('title')} », autre enregistrement de "
         f"« {socle.title} » : créer « {complet} »",
@@ -2389,15 +2391,51 @@ def _prise_d_une_compilation(titre: str, disque: str | None, socle) -> bool:
     « Alright », Logic « Under Pressure ») et une autre édition du disque de la
     fiche (*Donda (Deluxe)*) en sont souvent l'édition ; un titre à groupe
     (« (feat. …) ») ou sans lettres (« .. ») reste douteux. Tous ceux-là :
-    l'humain."""
-    from src.utils.version_descriptors import meme_disque, titre_d_original
+    l'humain. Un titre aux lettres MASQUÉES (« Just Don't Give a F** » sur
+    l'édition censurée de *The Slim Shady LP*) est l'édition de support du
+    morceau, pas une autre prise (2026-12-03) : l'humain aussi."""
+    from src.utils.version_descriptors import graphie_censuree, meme_disque, titre_d_original
 
     return (
         titre_d_original(titre)
         and any(c.isalnum() for c in titre)
         and not titre_generique(titre)
+        and not graphie_censuree(titre, socle.title)
         and not meme_disque(disque, titre)
         and not meme_disque(disque, socle.album)
+    )
+
+
+def _deja_sur_le_disque(piste: dict, disque: str | None, disco) -> bool:
+    """PUR. Une fiche de l'artiste est déjà sur ce disque, à ± 2 s de la piste,
+    au même morceau sous une autre graphie : la prise y est déjà — rien ne se
+    crée, l'humain. Constaté le 2026-12-03 sur les créations du premier passage :
+    Swift Guad « Hip Hop Fat » = « Hip Hop Fat 2.0 » (*Hécatombe 2.0*), « Maman
+    pleure pas » = « … (Version 2011) », Kendrick « IAM » = « I Am (Interlude) »,
+    MC Solaar « Carpe Diem » = « Carpe Diem (2024) ». La durée seule ne suffit
+    pas : sur un disque de vingt pistes, d'autres morceaux tombent à ± 2 s."""
+    from src.utils.title_matching import normalize_title
+    from src.utils.version_descriptors import meme_disque, socle_normalise, titre_de_base
+
+    duree, titre = piste.get("duration"), piste.get("title")
+    if not duree or not disque or not titre:
+        return False
+    cle = re.sub(r"\W", "", normalize_title(titre))
+    if not cle:
+        return False
+    motif = re.compile(re.escape(cle) + r"\d*")
+
+    def meme_morceau(autre: str) -> bool:
+        formes = (normalize_title(titre_de_base(autre) or ""), socle_normalise(autre))
+        return any(f and motif.fullmatch(re.sub(r"\W", "", f)) for f in formes)
+
+    return any(
+        t.duration
+        and abs(int(t.duration) - int(duree)) <= 2
+        and t.album
+        and meme_disque(t.album, disque)
+        and meme_morceau(t.title)
+        for t in disco
     )
 
 

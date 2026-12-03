@@ -2435,28 +2435,32 @@ def _piste_d_un_autre_artiste(
     cas, ids_artiste: set, lire_deezer: Callable, nom_artiste: str = ""
 ) -> Arbitrage | None:
     """La piste « absente » que Deezer ne crédite pas à l'artiste — ni par
-    l'ID de l'artiste ou de ses formations, ni par son nom sous un autre profil :
-    la piste d'un autre sur une compilation, un EP partagé, une bande originale
-    (The Game, 2026-11-03 : *G-Code*, les quatre pistes de Garry ; « Shoot
-    First » de Big Kuza sur la BO de *Bosco*). Pas de fiche. Vaut aussi sur le
-    disque d'un TIERS où l'artiste n'a qu'une piste (R1, décision utilisateur
-    2026-11-13 : Kaaris sur *Classico* de Galactik beat, JID sur la BO de
-    *Madden NFL 22* — 27 pistes d'autres artistes). Les crédits se lisent à la
-    piste (`GET /track/{id}`, `contributors`) ; illisibles ou vides, rien n'est
-    prouvé : l'humain."""
+    l'ID de l'artiste ou de ses formations, ni par son nom sous un autre profil —
+    sur le disque d'un TIERS où l'artiste n'a qu'une piste (R1, décision
+    utilisateur 2026-11-13 : Kaaris sur *Classico* de Galactik beat, JID sur la
+    BO de *Madden NFL 22* — 27 pistes d'autres artistes). Pas de fiche.
+
+    JAMAIS sur un disque de l'artiste (`propre`) : son album récupère TOUTES ses
+    pistes, intro d'un autre, skit, artistes de son label compris, même non
+    créditées — c'est son choix (règle fondatrice des rattrapages Deezer,
+    2026-09-21 ; rappelée le 2026-12-03, Aketo « ARABE DÉPASSÉ » de
+    GrandBazaar sur *CHEVALIER BLESSÉ*). Le 2026-11-03, cette règle l'écartait
+    aussi sur un disque propre (*G-Code* de The Game, les pistes de Garry) : à
+    tort. Les crédits se lisent à la piste (`GET /track/{id}`,
+    `contributors`) ; illisibles ou vides, rien n'est prouvé : l'humain."""
     if cas.detecteur not in ("deezer_absent", "deezer_album_absent"):
         return None
     ecart = (cas.preuves or {}).get("ecart") or {}
     piste, album = ecart.get("piste") or {}, ecart.get("album") or {}
+    if album.get("artist_id") in ids_artiste:
+        return None  # son disque : toutes ses pistes sont les siennes
     credits = _credits_de_la_piste(cas, lire_deezer)
     if not credits:
         return None
-    propre = album.get("artist_id") in ids_artiste
     # Sur le disque d'un tiers, l'ID seul prouve l'artiste (homonymes).
-    nom = (album.get("artist_name") if propre else "") or ""
-    if _credite_l_artiste(credits, ids_artiste, nom):
+    if _credite_l_artiste(credits, ids_artiste, ""):
         return None
-    if not propre and _nomme_dans_un_credit(credits, nom_artiste):
+    if _nomme_dans_un_credit(credits, nom_artiste):
         # « Caballero & JeanJass » sur *Double Hélice 2* : sa formation, peut-être
         # pas encore liée — ni « pas de fiche » ni création : l'humain.
         return None

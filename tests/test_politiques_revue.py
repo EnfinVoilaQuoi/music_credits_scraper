@@ -366,10 +366,15 @@ class TestPisteDUnAutreArtiste:
     Brar — Deezer ne crédite pas The Game sur « Sahnewal », « Lost In You »… ;
     « Shoot First » est de Big Kuza (BO de *Bosco*). Aucune fiche à créer."""
 
-    def _cas(self, detecteur="deezer_album_absent", titre="Sahnewal (G-Code)"):
+    def _cas(self, detecteur="deezer_album_absent", titre="Classico", artiste=(77, "Galactik")):
         ecart = {
             "piste": {"id": 9, "title": titre, "duration": 151},
-            "album": {"id": 5, "title": "G-Code", "artist_id": 393, "artist_name": "The Game"},
+            "album": {
+                "id": 5,
+                "title": "Classico",
+                "artist_id": artiste[0],
+                "artist_name": artiste[1],
+            },
         }
         return revue.Cas(detecteur, None, titre, "", 0, {"ecart": ecart}, "k")
 
@@ -377,15 +382,20 @@ class TestPisteDUnAutreArtiste:
         piste = {"id": 9, "contributors": [{"id": i, "name": n} for i, n in contributeurs]}
         return pol._piste_d_un_autre_artiste(cas, {393}, lambda _id: piste)
 
-    def test_pas_creditee_pas_de_fiche(self):
+    def test_pas_creditee_sur_le_disque_d_un_tiers_pas_de_fiche(self):
         arb = self._juger(self._cas(), [(4680956, "Garry")])
         assert arb.action == "normal" and "Garry" in arb.raison
 
-    def test_creditee_par_l_id_ou_le_nom(self):
+    def test_son_disque_garde_toutes_ses_pistes(self):
+        """Règle fondatrice (rappel utilisateur 2026-12-03) : un album de
+        l'artiste récupère TOUTES ses pistes, même non créditées — *G-Code* de
+        The Game (pistes de Garry), Aketo « ARABE DÉPASSÉ » de GrandBazaar."""
+        cas = self._cas(titre="Sahnewal (G-Code)", artiste=(393, "The Game"))
+        assert self._juger(cas, [(4680956, "Garry")]) is None
+
+    def test_creditee_par_l_id(self):
         dope = [(393, "The Game"), (4680956, "Garry")]
-        assert self._juger(self._cas(titre="Dope Shit [G-Code]"), dope) is None
-        # Sous un autre profil Deezer, mais à son nom : crédité.
-        assert self._juger(self._cas(), [(1, "Garry"), (2, "The Game")]) is None
+        assert self._juger(self._cas(titre="Dope Shit"), dope) is None
 
     def test_sans_credits_lus_l_humain(self):
         assert self._juger(self._cas(), []) is None

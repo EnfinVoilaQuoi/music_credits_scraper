@@ -301,7 +301,12 @@ class Ecart:
         if self.nature != "version" or self.socle is None:
             return self.piste.title
         complete = titre_de_la_prise_du_disque(
-            self.piste.title, self.album.title, live=album_live({"album": {"id": self.album.id}})
+            self.piste.title,
+            self.album.title,
+            live=album_live({"album": {"id": self.album.id}}),
+            autre_enregistrement=any(
+                str(m).startswith("autre enregistrement") for m in self.motifs
+            ),
         )
         return complete or self.piste.title
 

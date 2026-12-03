@@ -1426,21 +1426,41 @@ def disque_live(titre: str | None, *, live: bool = False) -> bool:
 
 
 def titre_de_la_prise_du_disque(
-    titre: str | None, disque: str | None, *, live: bool = False
+    titre: str | None,
+    disque: str | None,
+    *,
+    live: bool = False,
+    autre_enregistrement: bool = False,
 ) -> str | None:
     """PUR. Le titre COMPLÉTÉ de la piste au titre nu d'un disque live (`live` :
     MusicBrainz le dit, e64 ; ou `prise_live` du titre du disque) ou
     acoustique (`prise_acoustique`) : « Come Again » de *Live à Paris* →
     « Come Again (Live) ». Deezer omet le descripteur ; la fiche créée sous le
-    titre nu aurait celui de l'original (décision utilisateur 2026-11-26). None
-    si le titre porte déjà une version ou si le disque n'est ni l'un ni l'autre."""
+    titre nu aurait celui de l'original (décision utilisateur 2026-11-26).
+    Sur un autre disque, la piste qu'on sait AUTRE ENREGISTREMENT du morceau
+    connu (`autre_enregistrement`) prend le nom du disque : « Cash-misère » de
+    *Flashback (mixtape retrospective 2006-2017)* → « Cash-misère (Version
+    Flashback) », une version (décision utilisateur 2026-12-03, prises de
+    mixtape reprises sur les compilations de Swift Guad). None si le titre
+    porte déjà une version ou si rien ne la nomme."""
     if not titre or porte_une_version(titre):
         return None
     if disque_live(disque, live=live):
         return f"{titre} (Live)"
     if prise_acoustique(disque):
         return f"{titre} (Acoustic)"
+    nom = _nom_court_du_disque(disque)
+    if autre_enregistrement and nom:
+        return f"{titre} (Version {nom})"
     return None
+
+
+def _nom_court_du_disque(disque: str | None) -> str:
+    """PUR. Le nom du disque sans ses groupes entre parenthèses ou crochets
+    (« Flashback (mixtape retrospective 2006-2017) » → « Flashback ») ; le nom
+    entier s'il n'en resterait rien."""
+    court = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", disque or "").strip(" -–")
+    return court or (disque or "").strip()
 
 
 def studio_sur_disque_live(

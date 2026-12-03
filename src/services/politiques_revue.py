@@ -2330,7 +2330,9 @@ def _piste_nue_d_un_disque_live(cas) -> bool:
     return not porte_une_version((ecart.get("piste") or {}).get("title") or cas.morceau)
 
 
-def _autre_enregistrement_d_un_disque_live(cas, ctx, isrcs_connus: dict) -> Arbitrage | None:
+def _autre_enregistrement_d_un_disque_live(
+    cas, ctx, isrcs_connus: dict, ids_artiste: set = frozenset()
+) -> Arbitrage | None:
     """La piste au titre NU d'un disque live (MusicBrainz, e64, ou le titre du
     disque) ou acoustique, que le classement dit AUTRE ENREGISTREMENT de la
     fiche au même titre (`ecarts_deezer.autre_enregistrement` : autre ISRC,
@@ -2338,6 +2340,10 @@ def _autre_enregistrement_d_un_disque_live(cas, ctx, isrcs_connus: dict) -> Arbi
     COMPLÉTÉ « X (Live) » / « X (Acoustic) » (`Ecart.titre_a_creer`), version
     de l'original (décision utilisateur 2026-11-26 : Everlast *Gampel 2004* et
     *The Life Acoustic*, Oxmo *Black Tour Desperado*, NTM « Come Again »).
+    Sur un disque de l'ARTISTE (`ids_artiste`) ni live ni acoustique, la
+    prise devient « X (Version <disque>) » (décision utilisateur 2026-12-03 :
+    25 prises de mixtape reprises sur les compilations de Swift Guad) ; sur
+    celui d'un tiers, l'humain.
     Une fiche qui porte déjà ce titre, ou l'ISRC connu de la base : l'humain."""
     from src.services.ecarts_deezer import page_propre_a_la_version
     from src.utils.deezer_identity import album_live
@@ -2355,7 +2361,11 @@ def _autre_enregistrement_d_un_disque_live(cas, ctx, isrcs_connus: dict) -> Arbi
         return None
     titre = piste.get("title") or cas.morceau
     complet = titre_de_la_prise_du_disque(
-        titre, album.get("title"), live=album_live({"album": album})
+        titre,
+        album.get("title"),
+        live=album_live({"album": album}),
+        autre_enregistrement=album.get("artist_id") in ids_artiste
+        and _prise_d_une_compilation(titre, album.get("title"), socle),
     )
     isrc = str(piste.get("isrc") or "").upper()
     if complet is None or not isrc or isrc in isrcs_connus:
@@ -2367,6 +2377,27 @@ def _autre_enregistrement_d_un_disque_live(cas, ctx, isrcs_connus: dict) -> Arbi
         f"« {socle.title} » : créer « {complet} »",
         "deezer_appliquer",
         f"« {titre} » {piste.get('duration')} s ({isrc}) ; #{socle.id} {socle.duration} s",
+    )
+
+
+def _prise_d_une_compilation(titre: str, disque: str | None, socle) -> bool:
+    """PUR. L'autre enregistrement d'un disque de l'artiste ni live ni
+    acoustique se nomme par son disque (« X (Version <disque>) ») seulement
+    s'il est sûr que c'est une AUTRE prise du morceau — simulé le 2026-12-03
+    sur les 131 cas `deezer_version` : un titre générique (« Intro », « Outro »)
+    n'est pas le morceau de la fiche ; le single au nom du morceau (Kendrick
+    « Alright », Logic « Under Pressure ») et une autre édition du disque de la
+    fiche (*Donda (Deluxe)*) en sont souvent l'édition ; un titre à groupe
+    (« (feat. …) ») ou sans lettres (« .. ») reste douteux. Tous ceux-là :
+    l'humain."""
+    from src.utils.version_descriptors import meme_disque, titre_d_original
+
+    return (
+        titre_d_original(titre)
+        and any(c.isalnum() for c in titre)
+        and not titre_generique(titre)
+        and not meme_disque(disque, titre)
+        and not meme_disque(disque, socle.album)
     )
 
 
@@ -2525,7 +2556,7 @@ def arbitrage_deezer(
     `lire_deezer` (`id -> GET /track`) : par défaut, Deezer."""
     if not any(cas.detecteur == d for d, _ in REGLES_DEEZER):
         return None
-    prise_du_disque = _autre_enregistrement_d_un_disque_live(cas, ctx, isrcs_connus)
+    prise_du_disque = _autre_enregistrement_d_un_disque_live(cas, ctx, isrcs_connus, ids_artiste)
     if prise_du_disque is not None:
         return prise_du_disque
     if _piste_nue_d_un_disque_live(cas):

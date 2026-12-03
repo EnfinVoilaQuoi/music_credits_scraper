@@ -816,12 +816,14 @@ class TestRegleA1:
         assert juger("Le tour de la question") is None
 
     @staticmethod
-    def _prise_du_disque(album, motif=True, disco=None, isrc="FR9W1", album_id=43852, genius=None):
+    def _prise_du_disque(
+        album, motif=True, disco=None, isrc="FR9W1", album_id=43852, genius=None, artiste=7
+    ):
         socle = _t("Come Again", 1, isrc="FR0001", duration=240, album="Paris sous les bombes")
         socle.genius_id = 555
         ecart = {
             "piste": {"id": 9, "title": "Come Again", "isrc": isrc, "duration": 300},
-            "album": {"id": album_id, "title": album, "artist_id": 7, "artist_name": "NTM"},
+            "album": {"id": album_id, "title": album, "artist_id": artiste, "artist_name": "NTM"},
             "socle_id": 1,
             "genius": genius,
             "motifs": ["version de « Come Again »"]
@@ -850,9 +852,25 @@ class TestRegleA1:
         monkeypatch.setattr(deezer_identity, "fournisseur_albums_live", lambda: {43852})
         assert self._prise_du_disque("Gampel 2004").action == "deezer_appliquer"
 
+    def test_prise_d_un_disque_propre_ni_live_ni_acoustique(self):
+        """Décision utilisateur 2026-12-03 : sur un disque de l'artiste, l'autre
+        enregistrement au titre nu devient « X (Version <disque>) » (Swift
+        Guad, prises de mixtape reprises sur *Flashback*, *Hérésie Tape*…)."""
+        arb = self._prise_du_disque("Flashback (mixtape retrospective 2006-2017)")
+        assert arb.action == "deezer_appliquer" and "Come Again (Version Flashback)" in arb.sens
+        # Déjà en base sous ce titre : l'humain.
+        deja = _t("Come Again (Version Flashback)", 2, duration=300)
+        assert self._prise_du_disque("Flashback", disco=[deja]) is None
+
+    def test_prise_d_un_disque_propre_douteuse_a_l_humain(self):
+        """Simulé le 2026-12-03 : single au nom du morceau, autre édition du
+        disque de la fiche — souvent l'édition, pas une autre prise."""
+        assert self._prise_du_disque("Come Again") is None
+        assert self._prise_du_disque("Paris sous les bombes (Deluxe)") is None
+
     def test_prise_du_disque_l_humain(self):
-        # Ni live ni acoustique : un réenregistrement (MC Solaar, Flynt).
-        assert self._prise_du_disque("Best Of") is None
+        # Ni live ni acoustique, sur le disque d'un TIERS : l'humain.
+        assert self._prise_du_disque("Best Of", artiste=99) is None
         # Pas un autre enregistrement : la règle ne s'en mêle pas.
         assert self._prise_du_disque("Live à Bercy (Live)", motif=False) is None
         # Une fiche porte déjà la prise, ou l'ISRC est connu de la base.

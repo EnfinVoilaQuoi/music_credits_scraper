@@ -647,6 +647,18 @@ class TestCreerLignes:
         live = _album(7, "Live (Live)", [piste])
         assert ed.Ecart("absent", live, piste).titre_a_creer == "Come Again"
 
+    def test_l_autre_enregistrement_d_un_disque_studio_porte_le_nom_du_disque(self):
+        """Décision utilisateur 2026-12-03 : la prise d'un autre disque, autre
+        enregistrement du morceau connu, est « X (Version <disque>) » ; sans le
+        motif, le titre de la piste."""
+        piste = _piste(70, "Cash-misère")
+        socle = _track("Cash-misère", isrc="FR0001")
+        album = _album(7, "Flashback (mixtape retrospective 2006-2017)", [piste])
+        motif = "autre enregistrement : ISRC FR9 ≠ FR0001, 221 s contre deezer 312 s"
+        e = ed.Ecart("version", album, piste, socle=socle, motifs=[motif])
+        assert e.titre_a_creer == "Cash-misère (Version Flashback)"
+        assert ed.Ecart("version", album, piste, socle=socle).titre_a_creer == "Cash-misère"
+
     def test_une_ligne_complete_depuis_deezer(self, data_manager):
         artist = self._artiste(data_manager)
         # Son profil Deezer : le disque est le SIEN (`own`), donc un de ses

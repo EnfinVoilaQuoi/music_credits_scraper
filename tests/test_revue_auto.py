@@ -459,14 +459,27 @@ def test_son_disque_cree_aussi_la_piste_d_un_autre(data_manager, artiste, monkey
     _ecarts_deezer(
         data_manager,
         artiste,
-        ed.PisteDeezer(id=9, title="Sahnewal", duration=151, isrc="ZA41"),
+        ed.PisteDeezer(
+            id=9,
+            title="Sahnewal",
+            duration=151,
+            isrc="ZA41",
+            artist_id=4680956,
+            artist_name="Garry",
+        ),
         ed.PisteDeezer(id=10, title="Dope Shit", duration=212, isrc="ZA42"),
     )
     _charger(data_manager, artiste)
 
     bilan = revue_auto.corriger(data_manager, artiste)
     assert len(bilan.appliquees) == 2 and not bilan.echecs, bilan
-    assert set(_charger(data_manager, artiste)) == {"Dope Shit", "Sahnewal"}
+    fiches = _charger(data_manager, artiste)
+    assert set(fiches) == {"Dope Shit", "Sahnewal"}
+    # Garry est le principal de SA piste (le gate Spotify l'attend), pas un invité.
+    sahnewal = fiches["Sahnewal"]
+    assert sahnewal.primary_artist_name == "Garry" and not sahnewal.is_featuring
+    assert "Garry" not in {c.name for c in sahnewal.credits if c.role.name == "FEATURED"}
+    assert fiches["Dope Shit"].primary_artist_name is None
 
 
 def test_deezer_isrc_connu_rattache_malgre_le_descripteur(data_manager, artiste, monkeypatch):

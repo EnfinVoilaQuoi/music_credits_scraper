@@ -1139,6 +1139,17 @@ def artiste_de_l_original(socle: Track, artist) -> str:
     return proprietaire or artist.name
 
 
+def _est_l_artiste(artist, deezer_id: int | None, nom: str) -> bool:
+    """L'interprète Deezer `(deezer_id, nom)` est-il l'artiste du run ? Par l'ID
+    ou par le nom en mots entiers (un second profil Deezer du même nom)."""
+    meme_id = (
+        artist.deezer_id is not None
+        and deezer_id is not None
+        and int(artist.deezer_id) == int(deezer_id)
+    )
+    return meme_id or names_match_as_words(nom, artist.name)
+
+
 def _ligne(artist, e: Ecart, contributeurs: list[tuple[int, str]]) -> Track:
     """La ligne de morceau d'un écart, renseignée par Deezer."""
     a, p = e.album, e.piste
@@ -1178,6 +1189,13 @@ def _ligne(artist, e: Ecart, contributeurs: list[tuple[int, str]]) -> Track:
     if est_apparition:
         track.is_featuring = True
         track.primary_artist_name = a.artist_name or None
+    elif p.artist_name and not _est_l_artiste(artist, p.artist_id, p.artist_name):
+        # La piste d'un AUTRE sur un disque de l'artiste (règle fondatrice : il
+        # garde toutes ses pistes) : cet autre en est le principal, comme une
+        # page Genius d'un autre (`spotify_identity.noms_attendus`). Sans lui,
+        # le gate Spotify n'attendait que l'artiste et refusait l'ID juste que
+        # l'ISRC désignait (17 / 17 pistes d'*Echelon* de Vald, 2026-12-03).
+        track.primary_artist_name = p.artist_name
     credits: list[Credit] = []
     vus: set[str] = set()
     # Les contributeurs de l'ALBUM ne disent rien d'une piste, sauf sur un single :
@@ -1194,6 +1212,8 @@ def _ligne(artist, e: Ecart, contributeurs: list[tuple[int, str]]) -> Track:
             continue
         if not names_match_as_words(nom, artist.name):
             if est_apparition and names_match_as_words(nom, a.artist_name):
+                continue
+            if track.primary_artist_name and names_match_as_words(nom, track.primary_artist_name):
                 continue
             credits.append(Credit(name=nom, role=CreditRole.FEATURED, source="deezer"))
     if a.label:

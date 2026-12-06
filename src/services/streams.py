@@ -132,11 +132,14 @@ def run(
                     if options.ytm_channel:
                         _epingler_canal_ytm(runtime, artist, options.ytm_channel)
                     ids = set(options.track_ids) if options.track_ids is not None else None
-                    results["ytm"] = provider.fetch_ytm(artist, dm, track_ids=ids)
-                    if ids is None and (results["ytm"].get("identity") or {}).get("status") not in (
-                        "aborted",
-                        None,
-                    ):
+                    results["ytm"] = provider.fetch_ytm(
+                        artist, dm, track_ids=ids, stop_requested=hooks.should_stop
+                    )
+                    if results["ytm"].get("interrompu"):
+                        bilan.interrompu("arrêt demandé pendant YouTube Music")
+                    elif ids is None and (results["ytm"].get("identity") or {}).get(
+                        "status"
+                    ) not in ("aborted", None):
                         # Tous les totaux de l'artiste viennent du verdict ACTUEL
                         # des vues comptées : un score changé ensuite les fera
                         # recalculer (`regles`, portier « recherche_youtube »).

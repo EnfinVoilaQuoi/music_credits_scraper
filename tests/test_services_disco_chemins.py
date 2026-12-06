@@ -41,7 +41,9 @@ def _artist():
 
 def _runtime(dm, nouveaux, deleted=frozenset(), journal=None):
     journal = journal if journal is not None else []
-    genius = SimpleNamespace(get_artist_songs=lambda *a, **k: list(nouveaux))
+    genius = SimpleNamespace(
+        get_artist_songs=lambda *a, **k: list(nouveaux), apply_song_metadata=lambda t: False
+    )
     deleted_mgr = SimpleNamespace(
         load_deleted_ids=lambda nom: set(deleted),
         remove_deleted=lambda nom, gid: journal.append(("remove_deleted", gid)),
@@ -102,12 +104,15 @@ class TestMaj:
 
 
 class TestArret:
-    def test_arret_juste_apres_la_fusion(self):
+    def test_un_lot_lu_est_ecrit_meme_si_l_arret_tombe_apres(self):
+        """Avant le 2026-12-06, un arrêt pendant la dédup rendait la main sans
+        rien écrire. La fusion est en mémoire et ne se coupe plus ; le lot lu
+        est écrit, le run est dit incomplet."""
         n = {"v": 0}
 
         def stop():
             n["v"] += 1
-            return n["v"] > 1  # la fusion passe son contrôle, le suivant coupe
+            return n["v"] > 1  # le détail de « x » est lu, tout le reste coupe
 
         dm = _DM([])
         bilan = disco.run(
@@ -116,7 +121,8 @@ class TestArret:
             disco.OptionsDisco(download_images=False),
             Hooks(should_stop=stop),
         )
-        assert dm.journal == [] and not bilan.complete and "dédup" in bilan.motif
+        assert ("save", "x") in [e[:2] for e in dm.journal]
+        assert not bilan.complete and "arrêt" in bilan.motif
 
 
 class TestErreursConsignees:

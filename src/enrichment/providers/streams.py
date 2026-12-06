@@ -85,7 +85,7 @@ class StreamsProvider:
             fiches=fiches,
         )
 
-    def fetch_ytm(self, artist, data_manager, track_ids=None) -> dict:
+    def fetch_ytm(self, artist, data_manager, track_ids=None, stop_requested=None) -> dict:
         """Streams YouTube Music (gate d'identité de canal E8 inclus).
 
         `track_ids` restreint les écritures et le quota YouTube aux morceaux
@@ -94,7 +94,11 @@ class StreamsProvider:
         from src.utils.update_ytmusic import update_ytmusic_streams
 
         return update_ytmusic_streams(
-            artist, data_manager, api=self._ytm_client(), track_ids=track_ids
+            artist,
+            data_manager,
+            api=self._ytm_client(),
+            track_ids=track_ids,
+            should_stop=stop_requested,
         )
 
     def fetch_video_views(self, artist, tracks, data_manager, track_ids=None) -> dict:

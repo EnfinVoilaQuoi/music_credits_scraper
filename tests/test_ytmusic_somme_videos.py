@@ -908,3 +908,52 @@ class TestTitreGenerique:
         )
         dm, _ = _lancer(api, [_track(1, "Magot", album="Autre disque")])
         assert dm.totaux() == {1: 500}
+
+
+class TestArretDemande:
+    """2026-12-06 : YouTube Music n'avait aucun point d'arrêt — un arrêt
+    attendait la fin du canal et de toutes les recherches."""
+
+    def test_arret_pendant_les_albums_n_ecrit_rien(self, sans_recherche):
+        api = FakeAPI(raw_tracks=[{"title": "Feat", "video_id": "audiovideo1"}], vues={})
+        dm = FakeDM([_track(1, "Feat")])
+        ecrites = []
+        dm.record_track_videos = lambda tid, v: ecrites.append(tid)
+        result = mod.update_ytmusic_streams(_ARTIST, dm, api=api, should_stop=lambda: True)
+        assert result["interrompu"] and api.batches == [] and ecrites == []
+
+    def test_arret_pendant_les_recherches_ecrit_le_trouve(self, sans_recherche, monkeypatch):
+        import src.youtube.youtube_searcher as ys
+
+        cherches = []
+
+        class _Chercheur:
+            def search_track(
+                self, artist, title, max_results=5, album=None, artistes_connus=(), garde=None
+            ):
+                cherches.append(title)
+                return [
+                    {
+                        "video_id": "trouveetrou",
+                        "title": title,
+                        "artists": ["Isha"],
+                        "album": "Alb",
+                        "relevance_score": 1.0,
+                    }
+                ]
+
+        monkeypatch.setattr(ys, "YouTubeSearcher", _Chercheur)
+        api = FakeAPI(raw_tracks=[], vues={"trouveetrou": 300})
+        dm = FakeDM(
+            [
+                _track(1, "Premier", spotify_streams=200_000),
+                _track(2, "Second", spotify_streams=200_000),
+            ]
+        )
+        ecrites = []
+        enregistrer = dm.record_track_videos
+        dm.record_track_videos = lambda tid, v: ecrites.append(tid) or enregistrer(tid, v)
+        result = mod.update_ytmusic_streams(
+            _ARTIST, dm, api=api, should_stop=lambda: bool(cherches)
+        )
+        assert result["interrompu"] and cherches == ["Premier"] and ecrites == [1]

@@ -30,7 +30,7 @@ def test_fetch_ytm_delegue_avec_le_client_ytm(monkeypatch):
     monkeypatch.setattr(
         ytm_mod,
         "update_ytmusic_streams",
-        lambda a, d, api=None, track_ids=None: seen.update(api=api, ids=track_ids)
+        lambda a, d, api=None, track_ids=None, should_stop=None: seen.update(api=api, ids=track_ids)
         or {"matched": 2},
     )
     ytm = object()
@@ -53,7 +53,7 @@ def test_client_ytm_cree_lazy_une_seule_fois_et_partage(monkeypatch):
     monkeypatch.setattr(
         ytm_mod,
         "update_ytmusic_streams",
-        lambda a, d, api=None, track_ids=None: captured.append(api) or {},
+        lambda a, d, api=None, track_ids=None, should_stop=None: captured.append(api) or {},
     )
     monkeypatch.setattr(
         vv_mod,

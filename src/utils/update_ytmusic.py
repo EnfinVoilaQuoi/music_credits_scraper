@@ -493,7 +493,9 @@ def _durees_video_declarees(fiche) -> set:
     return set(fiche.durations_observees or {}) & _SOURCES_DUREE_VIDEO
 
 
-def update_ytmusic_streams(artist, data_manager, api=None, track_ids=None) -> dict:
+def update_ytmusic_streams(
+    artist, data_manager, api=None, track_ids=None, should_stop=None
+) -> dict:
     """Met à jour les streams YouTube Music des morceaux et albums de l'artiste.
 
     Args:
@@ -502,6 +504,10 @@ def update_ytmusic_streams(artist, data_manager, api=None, track_ids=None) -> di
         api: YTMusicAPI injecté (StreamsProvider) ; créé en interne si None
         track_ids: restreint les ÉCRITURES et le batch YouTube à ces morceaux
             (case « limiter aux morceaux cochés ») ; None = toute la discographie.
+        should_stop: arrêt demandé (2026-12-06 ; avant, aucun point d'arrêt).
+            Pendant la lecture des albums, rien n'est écrit : le gate d'identité
+            a besoin du canal entier. Pendant les recherches audio, ce qui est
+            trouvé est écrit (`result["interrompu"]`).
 
     Le PARCOURS du canal reste entier même sous sélection : le gate d'identité
     confronte la discographie COMPLÈTE du canal à la base, et le restreindre lui
@@ -539,7 +545,10 @@ def update_ytmusic_streams(artist, data_manager, api=None, track_ids=None) -> di
         #: Vidéos trouvées par RECHERCHE retirées d'une fiche, le canal ou un lien
         #: manuel les rattachant à une autre (2026-09-24).
         "recherches_ecartees": 0,
+        #: Arrêt demandé en route : le run n'est pas complet.
+        "interrompu": False,
     }
+    should_stop = should_stop or (lambda: False)
 
     if api is None:
         api = YTMusicAPI()
@@ -648,6 +657,10 @@ def update_ytmusic_streams(artist, data_manager, api=None, track_ids=None) -> di
     all_video_ids: list[str] = []
 
     for album_info in albums if canal_ok else []:
+        if should_stop():
+            logger.info("⏹️ Arrêt demandé pendant la lecture des albums YTM — rien d'écrit")
+            result["interrompu"] = True
+            return result
         raw_tracks = api.get_album_tracks_raw(album_info["browseId"])
         if raw_tracks is None:
             # Bridé : l'album est sauté, pas vidé. Ses vidéos déjà connues en
@@ -899,6 +912,12 @@ def update_ytmusic_streams(artist, data_manager, api=None, track_ids=None) -> di
         for t in candidates:
             if not searcher:
                 continue
+            if should_stop():
+                # Les recherches faites restent au cache (`youtube_cache.db`) :
+                # le run suivant les relit sans réseau.
+                logger.info("⏹️ Arrêt demandé — recherches audio interrompues, le trouvé est écrit")
+                result["interrompu"] = True
+                break
             try:
                 # Pour un feat, chercher sous l'artiste PRINCIPAL (meilleur rappel).
                 # Règle PARTAGÉE (`youtube_utils`) : c'est elle qui détermine la

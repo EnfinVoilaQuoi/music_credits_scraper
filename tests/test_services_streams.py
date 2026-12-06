@@ -154,3 +154,28 @@ class TestCanalYtmIntrouvable:
             rt, a, streams.OptionsStreams(kworb=False, spotify_web=False), Hooks(), provider=p
         )
         assert bilan.erreurs == ["YouTube Music : aucun canal lisible"]
+
+
+class TestArretPendantYtm:
+    def test_l_arret_en_route_rend_le_bilan_incomplet(self):
+        """2026-12-06 : YouTube Music s'arrête en route ; le run ne se dit pas complet."""
+        vu = {}
+        p = _Provider({"matched": 0})
+
+        def fetch_ytm(*a, stop_requested=None, **k):
+            vu["stop"] = stop_requested
+            return {"interrompu": True}
+
+        p.fetch_ytm = fetch_ytm
+        dm = SimpleNamespace(get_artist_tracks=lambda aid: [])
+        rt = Runtime(
+            data_manager=dm, genius_api=None, data_enricher=None, deleted=None, disabled=None
+        )
+        a = _artist()
+        a.id = 1
+        hooks = Hooks()
+        bilan = streams.run(
+            rt, a, streams.OptionsStreams(kworb=False, spotify_web=False), hooks, provider=p
+        )
+        assert vu["stop"] == hooks.should_stop
+        assert not bilan.complete and "YouTube Music" in bilan.motif

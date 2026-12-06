@@ -579,6 +579,24 @@ def _record(
                 result["harvested_foreign"] += 1
 
 
+def _noter_compteurs_lus(
+    playcounts: dict | None, artist, data_manager, id_map: dict, ecrits: set, result: dict
+) -> None:
+    """Écrit sur les fiches les compteurs qu'une page de la passe des albums a
+    rendus, pour les seuls ID connus de la base et pas encore écrits ce run.
+
+    Avant le 2026-12-06, la passe ne s'en servait que pour le total de l'album :
+    lus (une requête d'album sert le compteur de chaque piste), puis jetés, et la
+    fiche attendait la passe titre d'un run suivant.
+    """
+    connus = {
+        sid: n for sid, n in (playcounts or {}).items() if sid in id_map and sid not in ecrits
+    }
+    if connus:
+        _record(connus, artist, data_manager, id_map, {}, result)
+        ecrits.update(connus)
+
+
 def resoudre_ids_par_album(album: dict, artiste_nom: str, fiches: list, deja_pris) -> list:
     """PUR. `[(fiche, spotify_id)]` : les fiches SANS ID d'un album de l'artiste
     retrouvées dans la tracklist de sa page album Spotify (étape 6B, 2026-09-24).
@@ -784,6 +802,9 @@ async def _totaliser_albums(
                 sans_id.setdefault(vers.get(cle_t, cle_t), []).append(t)
     resolus: list[str] = []
     refus_de_suite = 0
+    # Compteurs déjà écrits sur les fiches : ceux des passes A et B, puis ceux
+    # que cette passe écrit en route.
+    ecrits: set[str] = set(releves)
 
     for cle in albums_a_totaliser(groupes, totaux, datetime.now()):
         editions = groupes[cle]
@@ -838,6 +859,9 @@ async def _totaliser_albums(
                                 f"de l'album « {connus[cle]} »"
                             )
                     _declarer_durees(album.get("durations"), data_manager, id_map, result)
+                    _noter_compteurs_lus(
+                        album.get("playcounts"), artist, data_manager, id_map, ecrits, result
+                    )
                 # Tracklist VIRTUALISÉE : si la page annonce plus de pistes
                 # qu'elle n'en a rendues, on ne sait pas ce qui manque. Sommer
                 # ce qu'on voit donnerait un total plausible et FAUX — le pire
@@ -909,6 +933,9 @@ async def _totaliser_albums(
                 releves.update(data["playcounts"])
                 if id_map is not None:
                     _declarer_durees(data.get("durations"), data_manager, id_map, result)
+                    _noter_compteurs_lus(
+                        data["playcounts"], artist, data_manager, id_map, ecrits, result
+                    )
 
         if any(tid not in releves for tid in par_enregistrement.values()):
             logger.warning(f"Album '{connus[cle]}' : piste illisible — total NON écrit")
@@ -947,7 +974,7 @@ async def _totaliser_albums(
         )
     # Les streams des IDs résolus, quand la passe les a lus (pistes visitées
     # pour un total) ; sinon le prochain run les visite (file par péremption).
-    lus = {sid: releves[sid] for sid in resolus if sid in releves}
+    lus = {sid: releves[sid] for sid in resolus if sid in releves and sid not in ecrits}
     if lus and id_map is not None:
         _record(lus, artist, data_manager, id_map, {}, result)
     return budget

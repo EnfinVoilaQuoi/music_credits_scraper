@@ -158,6 +158,54 @@ def test_le_total_d_album_ne_rouvre_aucune_piste():
     assert result["albums_totalises"] == 1
 
 
+def test_les_compteurs_de_l_album_vont_aussi_aux_fiches():
+    """2026-12-06 : la passe des albums lisait le compteur de chaque piste et ne
+    s'en servait que pour le total. Une fiche connue reçoit désormais le sien ;
+    une piste hors base n'écrit rien, une fiche déjà lue ce run n'est pas réécrite."""
+    from src.utils.update_spotify_streams import _totaliser_albums
+
+    dm = _DataManager()
+    album = {
+        "title": None,
+        "tracks": [(_ID_A, "Un"), (_ID_B, "Deux"), ("zzzzzzzzzzzzzzzzzzzzzz", "Trois")],
+        "track_ids": [_ID_A, _ID_B, "zzzzzzzzzzzzzzzzzzzzzz"],
+        "announced": 3,
+        "indisponibles": 0,
+        "durations": {},
+        "playcounts": {_ID_A: 100, _ID_B: 200, "zzzzzzzzzzzzzzzzzzzzzz": 300},
+    }
+    scraper = _Scraper(_page_artiste(), album_pages={"album00000000000000000x": album})
+    result = {
+        k: 0
+        for k in (
+            "pages",
+            "albums_totalises",
+            "durees",
+            "ids_resolus",
+            "recorded",
+            "harvested_foreign",
+            "unknown_ids",
+        )
+    }
+    releves = {_ID_B: 200}  # lu par la passe titre, déjà écrit
+    asyncio.run(
+        _totaliser_albums(
+            scraper,
+            scraper,
+            _Artist(),
+            dm,
+            {"album00000000000000000x": "Mon Album"},
+            releves,
+            100,
+            None,
+            result,
+            id_map=dm.get_track_ids_by_spotify_id(),
+        )
+    )
+    assert [(c["track_id"], c["streams"]) for c in dm.streams_calls] == [(10, 100)]
+    assert dm.album_calls[0]["streams"] == 600 and result["recorded"] == 1
+
+
 # ── Le repli sur les pages ────────────────────────────────────────────────────
 class _Pages:
     """Faux `SpotifyWebScraper` : compte les sessions ouvertes et les lectures."""

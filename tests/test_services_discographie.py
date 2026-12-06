@@ -249,7 +249,9 @@ class _DM:
 
 
 def _runtime(dm, nouveaux, deleted=frozenset()):
-    genius = SimpleNamespace(get_artist_songs=lambda *a, **k: list(nouveaux))
+    genius = SimpleNamespace(
+        get_artist_songs=lambda *a, **k: list(nouveaux), apply_song_metadata=lambda t: False
+    )
     deleted_mgr = SimpleNamespace(
         load_deleted_ids=lambda nom: set(deleted), remove_deleted=lambda nom, gid: None
     )
@@ -340,8 +342,9 @@ class TestRun:
         bilan = disco.run(_runtime(_DM([]), []), artist, disco.OptionsDisco(), Hooks())
         assert not bilan.complete and "aucun" in bilan.motif
 
-    def test_arret_demande_pendant_la_sauvegarde_est_dit(self):
-        """Un run coupé a beaucoup écrit peut-être — il n'est PAS complet."""
+    def test_arret_pendant_les_details_ecrit_les_fiches_lues(self):
+        """Un run coupé a écrit ce qu'il a lu — il n'est PAS complet, et les
+        pages non lues attendent le run suivant (2026-12-06)."""
         artist = Artist(name="A")
         artist.id = 1
         artist.tracks = []
@@ -350,7 +353,7 @@ class TestRun:
 
         def stop():
             appels["n"] += 1
-            return appels["n"] > 3  # laisse passer la dédup (2) et le 1er save
+            return appels["n"] > 1  # le détail de « x » est lu, pas celui de « y »
 
         bilan = disco.run(
             _runtime(dm, [_t("x", gid=1), _t("y", gid=2)]),
@@ -359,7 +362,8 @@ class TestRun:
             Hooks(should_stop=stop),
         )
         assert not bilan.complete and "arrêt" in bilan.motif
-        assert bilan.sauves < 2
+        assert ("save", "x") in dm.journal and ("save", "y") not in dm.journal
+        assert bilan.sauves == 1
 
 
 class TestTracklists:
@@ -411,7 +415,7 @@ class TestTracklists:
         monkeypatch.setattr("src.config.DELAY_BETWEEN_REQUESTS", 0)
         bilan, dm, prefill = self._run(disco.OptionsDisco(download_images=False))
         assert ("save", "Intro") in dm.journal and bilan.titres_album == 1
-        assert prefill == ["Intro"]
+        assert prefill == ["Caroline", "Intro"]  # le détail de la liste, puis de la tracklist
         assert "1 titre(s) d'album" in disco.resume(bilan, Artist(name="MC Solaar"))
 
     def test_no_tracklists_n_appelle_rien(self):

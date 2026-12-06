@@ -316,7 +316,7 @@ class GeniusAPI:
             if prefill:
                 self._prefill_via_song_api(tracks, known_genius_ids=known_genius_ids)
             else:
-                logger.info("⏭️ Prefill API (album/media) désactivé pour cette récupération")
+                logger.info("⏭️ Détail des pages (album/media) non lu ici : laissé à l'appelant")
 
             logger.info(f"{len(tracks)} morceaux récupérés pour {artist.name}")
             return tracks

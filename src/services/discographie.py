@@ -9,7 +9,9 @@ et `run()` orchestre ; la GUI et la CLI l'appellent toutes deux.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 
 from src.models import Artist, Track
 from src.services.runtime import Bilan, Hooks, Runtime
@@ -90,6 +92,9 @@ class BilanDisco(Bilan):
     pages_recreees: list[str] = field(default_factory=list)
     #: Certifs/relations recalculées mais NON enregistrées (contrôle de fin de flux).
     oublies: list[str] = field(default_factory=list)
+    #: Lots écrits au fil de l'eau, et les fiches qu'ils ont traitées.
+    lots: int = 0
+    traitees: list = field(default_factory=list, repr=False)
 
 
 @dataclass
@@ -380,6 +385,209 @@ def _filtrer_non_musique(nouveaux: list[Track]) -> tuple[list[Track], list[str]]
     return gardes, ecartes
 
 
+#: Un lot de fiches est traité et écrit dès que dix minutes de lecture se sont
+#: écoulées ou qu'il compte autant de fiches (2026-12-06 : la discographie
+#: n'écrivait qu'à la fin, comme l'étape crédits qui a perdu 6 h de Future).
+INTERVALLE_LOT = timedelta(minutes=10)
+TAILLE_LOT_MAX = 200
+
+
+class LotsAuFil:
+    """Fiches prêtes, confiées à `traiter` par lots : toutes les
+    `INTERVALLE_LOT`, ou dès `TAILLE_LOT_MAX` fiches. `vider` passe le reste."""
+
+    def __init__(self, traiter, intervalle=None, taille_max=None, horloge=datetime.now):
+        self._traiter = traiter
+        self._intervalle = intervalle
+        self._taille_max = taille_max
+        self._horloge = horloge
+        self._lot: list[Track] = []
+        self._depuis = horloge()
+
+    def ajouter(self, track: Track) -> None:
+        self._lot.append(track)
+        intervalle = INTERVALLE_LOT if self._intervalle is None else self._intervalle
+        taille_max = TAILLE_LOT_MAX if self._taille_max is None else self._taille_max
+        if len(self._lot) >= taille_max or self._horloge() - self._depuis >= intervalle:
+            self.vider()
+
+    def vider(self) -> None:
+        lot, self._lot = self._lot, []
+        self._depuis = self._horloge()
+        if lot:
+            self._traiter(lot)
+
+
+def _lire_les_details(runtime: Runtime, a_lire: list[Track], au_fil: LotsAuFil, hooks) -> None:
+    """Le détail `GET /songs/{id}` de chaque page (album, Spotify, YouTube,
+    relations), chaque fiche lue confiée aux lots. Un arrêt laisse les pages non
+    lues au run suivant ; les lues sont écrites."""
+    import time
+
+    from src.config import DELAY_BETWEEN_REQUESTS
+
+    if not a_lire:
+        return
+    n_feats = sum(1 for t in a_lire if t.is_featuring)
+    logger.info(
+        f"🎫 Genius API (album/Spotify/YouTube/relations) : "
+        f"{len(a_lire)} morceau(x) dont {n_feats} feat(s)…"
+    )
+    n = 0
+    for i, t in enumerate(a_lire, 1):
+        if hooks.should_stop():
+            logger.info(
+                f"⏹️ Arrêt demandé — {len(a_lire) - i + 1} détail(s) non lu(s), "
+                "les fiches lues sont écrites"
+            )
+            break
+        if runtime.genius_api.apply_song_metadata(t):
+            n += 1
+        au_fil.ajouter(t)
+        hooks.progress(i, len(a_lire), t.title, "Détail Genius")
+        time.sleep(DELAY_BETWEEN_REQUESTS)
+    logger.info(f"🎫 Genius API : {n}/{len(a_lire)} morceau(x) enrichi(s)")
+
+
+def _traiter_lot(runtime: Runtime, artist: Artist, lot: list[Track], options, hooks, bilan) -> None:
+    """Un lot de fiches lues : filtres, éditions, fusion avec la base, certifs,
+    images, puis écriture. La base relue à chaque lot sert de référence : un lot
+    se fusionne aussi avec les fiches que les précédents viennent d'écrire."""
+    if not lot:
+        return
+    bilan.lots += 1
+    dm = runtime.data_manager
+    existants = dm.get_artist_tracks(artist.id) if bilan.traitees else list(artist.tracks or [])
+    lot, non_musique = _filtrer_non_musique(lot)
+    bilan.non_musique += non_musique
+    for titre in non_musique:
+        logger.info(f"⏭️ Page non musicale écartée (album) : {titre}")
+    lot, editions = _rattacher_editions(dm, lot, existants)
+    bilan.editions += editions
+    # Une page RECRÉÉE par Genius (nouvel ID, même morceau) reprend la fiche
+    # dont la page est supprimée, au lieu d'en créer une seconde
+    # (`pages_supprimees`) ; la fiche porte alors le nouvel ID.
+    from src.services.pages_supprimees import rattacher_pages_recreees
+
+    recreees = rattacher_pages_recreees(runtime, artist, lot, existants)
+    if recreees:
+        bilan.pages_recreees += recreees
+        existants = dm.get_artist_tracks(artist.id)
+    bilan.recuperes += len(lot)
+    # En mémoire et SANS arrêt : une fusion coupée laissait des fiches sans
+    # leur `id`, que l'écriture aurait créées en double.
+    fusion = fusionner(lot, existants)
+    bilan.nouveaux += fusion.nouveaux
+    bilan.mis_a_jour += fusion.mis_a_jour
+    bilan.doublons_evites += fusion.doublons_evites
+    _poser_les_certifs(runtime, artist, lot, bilan)
+    # Media 6 : images AVANT l'écriture (apply_images MUTE les tracks et
+    # l'artiste, que l'écriture persiste ensuite). Idempotent, should_stop respecté.
+    if options.download_images:
+        try:
+            from src.api.deezer_api import DeezerAPI
+            from src.utils.media_enricher import apply_images
+
+            rapport = apply_images(
+                artist,
+                lot,
+                deezer=DeezerAPI(),
+                genius=runtime.genius_api,
+                should_stop=hooks.should_stop,
+                deezer_ids_connus=dm.deezer_ids_des_artistes(),
+                # Une fiche refaite par Genius n'a pas d'ID Deezer : `fusionner`
+                # lui a repris son `id`, qui désigne sa piste en base.
+                pistes_des_fiches={t.id: t.deezer_id for t in existants if t.deezer_id},
+            )
+            if artist.image_path:
+                dm.set_artist_image_path(artist.id, artist.image_path)
+            bilan.images += rapport.total_downloaded()
+            logger.info(f"🖼️ Images: {rapport.total_downloaded()} téléchargée(s)")
+        except Exception:
+            logger.exception("Téléchargement des images échoué")
+            bilan.erreurs.append("images")
+    # Le lot entier, arrêt demandé ou non : ses fiches sont lues, les jeter
+    # perdrait le travail réseau (le lot est borné, l'arrêt attend peu).
+    ecrites = 0
+    for i, track in enumerate(lot, 1):
+        try:
+            dm.save_track(track)
+            # APRÈS le save : c'est lui qui attribue l'id d'un morceau neuf.
+            # Écrit les certifs/relations, que save_track ne touche plus.
+            dm.record_pending(track)
+            ecrites += 1
+        except Exception:
+            logger.exception(f"Erreur sauvegarde {track.title}")
+            bilan.erreurs.append(f"save {track.title}")
+        hooks.progress(i, len(lot), track.title, "Sauvegarde")
+    bilan.sauves += ecrites
+    bilan.traitees.extend(lot)
+    logger.info(f"💾 Discographie au fil de l'eau : {ecrites}/{len(lot)} fiche(s) écrite(s)")
+
+
+def _poser_les_certifs(runtime: Runtime, artist: Artist, tracks: list[Track], bilan) -> None:
+    """E7h : rematch des certifications depuis les CSV clean AVANT l'écriture.
+    Autorité = les CSV clean ; écrase la préservation de la fusion (certifs =
+    données dérivées, pas saisies). Défensif : n'interrompt pas la récupération."""
+    try:
+        from src.utils.cert_matcher import get_cert_matcher
+        from src.utils.certification_enricher import apply_certifications
+
+        dm = runtime.data_manager
+        alias = dm.noms_de_lartiste(artist.id, artist.name) - {artist.name}
+        formations = dm.noms_des_formations(artist.id)
+        # Les GROUPES aussi, comme l'étape certifs (`certifs._rematcher`) : sans
+        # eux, la discographie retirait les certifs d'album d'un groupe que
+        # l'étape certifs venait de poser (Casseurs Flowters chez OrelSan,
+        # 2026-11-22).
+        groupes = {
+            rel.related_name
+            for rel in dm.get_artist_relations(artist.id)
+            if rel.kind == "member_of" and rel.formation == "groupe" and rel.related_name
+        }
+        apply_certifications(
+            artist,
+            tracks,
+            get_cert_matcher(),
+            alias=tuple(sorted(alias)),
+            formations=tuple(sorted(formations)),
+            groupes=tuple(sorted(groupes & formations)),
+        )
+    except Exception:
+        logger.exception("Rematch certifications échoué")
+        bilan.erreurs.append("rematch certifications")
+
+
+def _reposer_les_certifs(runtime: Runtime, artist: Artist, bilan) -> None:
+    """La pose des certifs compare les fiches entre elles (exclusivité d'un
+    titre, homonymes) : chaque lot ne voyait que les siennes. Revue sur toutes
+    les fiches du run, comme avant les lots ; seules celles qui changent sont
+    réécrites. Inutile pour un run d'un seul lot."""
+    if bilan.lots <= 1:
+        return
+    tous = [t for t in bilan.traitees if t.id is not None]
+
+    def empreinte(t):
+        return json.dumps([t.certs.entries, t.certs.album_entries], sort_keys=True, default=str)
+
+    avant = {id(t): (empreinte(t), t.certs.needs_write) for t in tous}
+    _poser_les_certifs(runtime, artist, tous, bilan)
+    reecrites = 0
+    for t in tous:
+        valeur, a_ecrire = avant[id(t)]
+        if empreinte(t) != valeur or a_ecrire:
+            try:
+                runtime.data_manager.record_pending(t)
+                reecrites += 1
+            except Exception:
+                logger.exception(f"Erreur écriture des certifs {t.title}")
+                bilan.erreurs.append(f"certifs {t.title}")
+        else:
+            t.certs.needs_write = False  # déjà en base telles quelles
+    if reecrites:
+        logger.info(f"🏆 Certifs revues sur tout le run : {reecrites} fiche(s) réécrite(s)")
+
+
 @etape_de_flux("Discographie")
 def regrouper_projets(dm, artist: Artist) -> None:
     """Réunit les éditions de l'artiste en projets (e67) en fin d'étape. Un
@@ -406,7 +614,8 @@ def regrouper_projets(dm, artist: Artist) -> None:
 
 
 def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -> BilanDisco:
-    """Récupère, fusionne, rematch les certifs, télécharge les images, sauve.
+    """Récupère, fusionne, rematch les certifs, télécharge les images, sauve —
+    par lots écrits au fil de l'eau (`LotsAuFil`).
 
     À appeler sous `run_scope(Flow.DISCO, …)` et HORS de la boucle asyncio
     (`get_artist_songs` est sync, `apply_images` aussi). `artist.tracks` est
@@ -437,137 +646,78 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
             f"{n_retry} connus mais incomplets (album/Spotify/YouTube) à re-tenter"
         )
 
-    nouveaux = runtime.genius_api.get_artist_songs(
+    # La LISTE seule : le détail de chaque page (prefill) se lit ci-dessous, par
+    # lots écrits au fil de l'eau — sinon tout le travail réseau précédait la
+    # première écriture, et un run tué ne laissait rien (2026-12-06).
+    liste = runtime.genius_api.get_artist_songs(
         artist,
         max_songs=options.max_songs,
         include_features=options.include_features,
-        prefill=options.prefill,
+        prefill=False,
         known_genius_ids=known_genius_ids,
         include_secondary=options.include_secondary,
         roles_connus=roles_connus,
         include_prods=options.include_prods,
     )
-    if not nouveaux:
+    if not liste:
         bilan.interrompu("aucun morceau trouvé")
         logger.warning("Aucun morceau trouvé")
         return bilan
 
-    nouveaux, bilan.supprimes_ignores = _filtrer_supprimes(
-        runtime, artist, nouveaux, options.respect_deleted
+    liste, bilan.supprimes_ignores = _filtrer_supprimes(
+        runtime, artist, liste, options.respect_deleted
     )
     if bilan.supprimes_ignores:
         logger.info(f"🗂️ {bilan.supprimes_ignores} morceau(x) supprimé(s) ignoré(s) (historique)")
-    nouveaux, bilan.non_musique = _filtrer_non_musique(nouveaux)
-    for titre in bilan.non_musique:
-        logger.info(f"⏭️ Page non musicale écartée (album) : {titre}")
     # Pages Genius FUSIONNÉES à la main dans une autre fiche : ne pas les recréer.
     from src.utils.corrections_fiches import genius_ids_absorbes
 
     absorbes = genius_ids_absorbes(artist.name) | editions_absorbees(dm, artist)
     if absorbes:
-        nouveaux = [t for t in nouveaux if t.genius_id not in absorbes]
+        liste = [t for t in liste if t.genius_id not in absorbes]
+
+    au_fil = LotsAuFil(lambda lot: _traiter_lot(runtime, artist, lot, options, hooks, bilan))
+    connus = known_genius_ids or set()
+    a_lire = [
+        t
+        for t in liste
+        if options.prefill and t.detail_genius_a_lire() and t.genius_id not in connus
+    ]
+    if options.prefill and not a_lire and connus:
+        logger.info("🎫 Genius API : aucun nouveau morceau à enrichir (MàJ)")
+    # Les fiches sans détail à lire sont prêtes : écrites d'abord, par paquets.
+    lues = {id(t) for t in a_lire}
+    for t in liste:
+        if id(t) not in lues:
+            au_fil.ajouter(t)
+    au_fil.vider()
+    _lire_les_details(runtime, a_lire, au_fil, hooks)
+    au_fil.vider()
+
     if options.tracklists and not hooks.should_stop():
-        exclus = absorbes | (
-            runtime.deleted.load_deleted_ids(artist.name) if options.respect_deleted else set()
+        exclus = (
+            genius_ids_absorbes(artist.name)
+            | editions_absorbees(dm, artist)
+            | (runtime.deleted.load_deleted_ids(artist.name) if options.respect_deleted else set())
         )
-        nouveaux += _completer_par_tracklists(
-            runtime, artist, existants + nouveaux, exclus, options, hooks, bilan
-        )
-    nouveaux, bilan.editions = _rattacher_editions(dm, nouveaux, existants)
-    # Une page RECRÉÉE par Genius (nouvel ID, même morceau) reprend la fiche
-    # dont la page est supprimée, au lieu d'en créer une seconde
-    # (`pages_supprimees`) ; la fiche porte alors le nouvel ID.
-    from src.services.pages_supprimees import rattacher_pages_recreees
-
-    bilan.pages_recreees = rattacher_pages_recreees(runtime, artist, nouveaux, existants)
-    if bilan.pages_recreees:
-        existants = dm.get_artist_tracks(artist.id)
-    bilan.recuperes = len(nouveaux)
-
-    fusion = fusionner(nouveaux, existants, should_stop=hooks.should_stop)
-    bilan.nouveaux, bilan.mis_a_jour, bilan.doublons_evites = (
-        fusion.nouveaux,
-        fusion.mis_a_jour,
-        fusion.doublons_evites,
-    )
-    if hooks.should_stop():
-        bilan.interrompu("arrêt demandé pendant la dédup")
-        return bilan
-
-    # E7h : rematch des certifications depuis les CSV clean AVANT le save.
-    # Autorité = les CSV clean ; écrase la préservation ci-dessus (certifs =
-    # données dérivées, pas saisies). Défensif : n'interrompt pas la récup.
-    try:
-        from src.utils.cert_matcher import get_cert_matcher
-        from src.utils.certification_enricher import apply_certifications
-
-        alias = runtime.data_manager.noms_de_lartiste(artist.id, artist.name) - {artist.name}
-        formations = runtime.data_manager.noms_des_formations(artist.id)
-        # Les GROUPES aussi, comme l'étape certifs (`certifs._rematcher`) : sans
-        # eux, la discographie retirait les certifs d'album d'un groupe que
-        # l'étape certifs venait de poser (Casseurs Flowters chez OrelSan,
-        # 2026-11-22).
-        groupes = {
-            rel.related_name
-            for rel in runtime.data_manager.get_artist_relations(artist.id)
-            if rel.kind == "member_of" and rel.formation == "groupe" and rel.related_name
-        }
-        apply_certifications(
+        connues = list(artist.tracks or []) + bilan.traitees  # comme avant les lots
+        _traiter_lot(
+            runtime,
             artist,
-            nouveaux,
-            get_cert_matcher(),
-            alias=tuple(sorted(alias)),
-            formations=tuple(sorted(formations)),
-            groupes=tuple(sorted(groupes & formations)),
+            _completer_par_tracklists(runtime, artist, connues, exclus, options, hooks, bilan),
+            options,
+            hooks,
+            bilan,
         )
-    except Exception:
-        logger.exception("Rematch certifications échoué")
-        bilan.erreurs.append("rematch certifications")
+    if hooks.should_stop():
+        bilan.interrompu(f"arrêt demandé : {bilan.sauves} sauvé(s)")
 
-    # Media 6 : images AVANT la boucle save (apply_images MUTE les tracks et
-    # l'artiste, que le save persiste ensuite). Idempotent, should_stop respecté.
-    if options.download_images:
-        try:
-            from src.api.deezer_api import DeezerAPI
-            from src.utils.media_enricher import apply_images
+    # Les certifs se posent en comparant les fiches ENTRE ELLES (exclusivité d'un
+    # titre, homonymes) : chaque lot les a posées sur les siennes, la pose finale
+    # les revoit toutes, comme avant les lots, et n'écrit que ce qui change.
+    _reposer_les_certifs(runtime, artist, bilan)
 
-            rapport = apply_images(
-                artist,
-                nouveaux,
-                deezer=DeezerAPI(),
-                genius=runtime.genius_api,
-                should_stop=hooks.should_stop,
-                deezer_ids_connus=dm.deezer_ids_des_artistes(),
-                # Une fiche refaite par Genius n'a pas d'ID Deezer : `fusionner`
-                # lui a repris son `id`, qui désigne sa piste en base.
-                pistes_des_fiches={t.id: t.deezer_id for t in existants if t.deezer_id},
-            )
-            if artist.image_path:
-                dm.set_artist_image_path(artist.id, artist.image_path)
-            bilan.images = rapport.total_downloaded()
-            logger.info(f"🖼️ Images: {bilan.images} téléchargée(s)")
-        except Exception:
-            logger.exception("Téléchargement des images échoué")
-            bilan.erreurs.append("images")
-
-    total = len(nouveaux)
-    for i, track in enumerate(nouveaux, 1):
-        if hooks.should_stop():
-            logger.info("⏹️ Arrêt demandé — sauvegarde interrompue entre deux morceaux")
-            bilan.interrompu(f"arrêt demandé : {bilan.sauves}/{total} sauvés")
-            break
-        try:
-            dm.save_track(track)
-            # APRÈS le save : c'est lui qui attribue l'id d'un morceau neuf.
-            # Écrit les certifs/relations, que save_track ne touche plus.
-            dm.record_pending(track)
-            bilan.sauves += 1
-        except Exception:
-            logger.exception(f"Erreur sauvegarde {track.title}")
-            bilan.erreurs.append(f"save {track.title}")
-        hooks.progress(i, total, track.title, "Sauvegarde")
-
-    bilan.oublies = dm.certifications_non_enregistrees(nouveaux)
+    bilan.oublies = dm.certifications_non_enregistrees(bilan.traitees)
     if bilan.oublies:
         logger.error(
             f"Certifs/relations recalculées mais NON enregistrées "
@@ -633,8 +783,8 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     regrouper_projets(dm, artist)
     bilan.total_en_base = len(artist.tracks)
     bilan.featurings_total = sum(1 for t in artist.tracks if t.is_featuring)
-    bilan.albums_api = sum(1 for t in nouveaux if t.album)
-    bilan.dates_api = sum(1 for t in nouveaux if t.release_date)
+    bilan.albums_api = sum(1 for t in bilan.traitees if t.album)
+    bilan.dates_api = sum(1 for t in bilan.traitees if t.release_date)
     logger.info(
         f"✅ Merge terminé : {bilan.nouveaux} nouveaux, {bilan.mis_a_jour} mis à jour, "
         f"{bilan.sauves} sauvegardés, {bilan.doublons_evites} doublons évités"

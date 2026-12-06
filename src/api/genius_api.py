@@ -152,6 +152,46 @@ class GeniusAPI:
                 logger.warning(f"Recherche Genius échouée: {e}")
         return hits[:limit]
 
+    def artiste_par_adresse(self, url: str, requete: str) -> Artist | None:
+        """L'artiste dont la page Genius est EXACTEMENT `url`
+        (« https://genius.com/artists/Medine »), lu dans les artistes des morceaux
+        que `GET /search?q=requete` rend ; None s'il n'y figure pas.
+
+        Remplace la lecture de la page artiste (2026-12-05) : sans fenêtre, sa
+        page répond 403 (Cloudflare) quel que soit le navigateur, et l'API passe.
+        L'adresse égale désigne la même page que la page lue — on ne devine rien
+        par le nom (mesuré sur 60 artistes de la base : 50 rendus à leur ID,
+        9 absents des résultats, qui vont aux candidats, 1 slug qui est la page
+        d'un autre — comme la page l'aurait rendu)."""
+        cible = url.strip().rstrip("/")
+        with source_usage.observe(
+            _SOURCE, label=f"artiste {cible}", absent_statuses=_ABSENT, hors_morceau=True
+        ) as obs:
+            try:
+                resp = source_usage.requests_get(
+                    _SOURCE,
+                    "https://api.genius.com/search",
+                    params={"q": requete, "per_page": 20},
+                    headers={"Authorization": f"Bearer {GENIUS_API_KEY}"},
+                    timeout=10,
+                )
+                if resp.status_code == 429:
+                    raise QuotaGeniusAtteint(resp.text[:200])
+                resp.raise_for_status()
+                for hit in (resp.json().get("response") or {}).get("hits") or []:
+                    r = hit.get("result") or {}
+                    artistes = [r.get("primary_artist") or {}]
+                    artistes += (r.get("primary_artists") or []) + (r.get("featured_artists") or [])
+                    for a in artistes:
+                        if a.get("id") and (a.get("url") or "").strip().rstrip("/") == cible:
+                            return Artist(name=a.get("name") or requete, genius_id=a["id"])
+                obs.absent(f"{cible} absente des résultats de {requete!r}")
+            except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+                if not isinstance(e, requests.RequestException):
+                    obs.parse_error(f"réponse inexploitable : {e}")
+                logger.warning(f"Recherche Genius échouée: {e}")
+        return None
+
     def search_artist_candidates(self, artist_name: str, max_candidates: int = 6) -> list[Artist]:
         """
         Retourne les artistes candidats pour une recherche par nom.

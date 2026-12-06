@@ -73,7 +73,7 @@ class TestResoudre:
     def test_slug_trouve(self, monkeypatch):
         vus = {}
 
-        def fake_fetch(url, nom):
+        def fake_fetch(url, nom, *_):
             vus["url"] = url
             return Artist(name="Swing", genius_id=7)
 

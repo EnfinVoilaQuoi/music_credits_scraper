@@ -7,19 +7,15 @@ GUI ouvre son dialog, la CLI les liste et attend `--genius-id`.
 
 from __future__ import annotations
 
-from playwright.sync_api import Error as PlaywrightError
+import re
+import unicodedata
 
+from src.api.genius_api import QuotaGeniusAtteint
 from src.models import Artist
-from src.scrapers.playwright_manager import get_playwright, rendre_playwright
 from src.services.runtime import Runtime
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
-
-_USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-)
 
 
 class ArtisteAmbigu(Exception):
@@ -34,79 +30,50 @@ class ArtisteAmbigu(Exception):
 def build_genius_slug(name: str) -> str:
     """Construit le slug Genius depuis un nom d'artiste.
 
-    Règles :
-    - Tout en minuscules
+    Règles (celles de Genius) :
+    - Accents retirés, tout en minuscules, « & » → « and »
     - Supprime '.' et "'"
-    - Remplace les espaces par '-'
+    - Toute autre suite de caractères hors lettres et chiffres → '-'
     - Première lettre en majuscule
 
     Ex: 'Sofiane Pamart' → 'Sofiane-pamart'
         "L'Or du Commun" → 'Lor-du-commun'
         'NWA'            → 'Nwa'
+        'Ärsenik (FRA)'  → 'Arsenik-fra'
+
+    Mesuré le 2026-12-05 contre l'adresse que l'API donne aux 159 artistes de
+    la base : 156 justes (140 sans accents ni ponctuation retirés) ; les 3 autres
+    portent un suffixe d'homonyme (« Soleil-noir-fra ») qu'aucun nom ne donne.
     """
-    slug = name.lower()
+    slug = unicodedata.normalize("NFKD", name)
+    slug = "".join(c for c in slug if not unicodedata.combining(c)).lower()
+    slug = slug.replace("&", " and ")
     for ch in (".", "'", "’"):  # point, apostrophe droite, apostrophe typographique
         slug = slug.replace(ch, "")
-    slug = slug.replace(" ", "-")
-    if slug:
-        slug = slug[0].upper() + slug[1:]
-    return slug
+    slug = re.sub(r"[^a-z0-9]+", "-", slug).strip("-")
+    return slug[:1].upper() + slug[1:]
 
 
-def fetch_artist_from_genius_url(url: str, fallback_name: str) -> Artist | None:
-    """Charge la page Genius d'un artiste via Playwright et extrait l'ID depuis le meta tag.
+def fetch_artist_from_genius_url(url: str, fallback_name: str, genius_api=None) -> Artist | None:
+    """L'artiste de la page Genius `url` (« https://genius.com/artists/Medine »),
+    par l'API (`GeniusAPI.artiste_par_adresse`) ; None s'il n'est pas trouvé.
 
-    Utilise :
-        JSON.parse(document.querySelector('meta[itemprop="page_data"]').content).artist.id
-
-    Browser éphémère sur l'instance Playwright partagée (sync, thread-affine :
-    à appeler depuis le thread qui la possède), config furtive (user-agent +
-    masquage navigator.webdriver).
+    Lisait la PAGE avec Playwright sans fenêtre jusqu'au 2026-12-05 : Cloudflare
+    y répond 403 (ancien et nouveau navigateur, mesuré), et tout artiste neuf
+    finissait au dialogue des candidats. L'API passe, et l'adresse égale désigne
+    la même page.
     """
-    browser = None
-    pw = None
+    if genius_api is None:
+        from src.api.genius_api import GeniusAPI
+
+        genius_api = GeniusAPI()
+    slug = url.strip().rstrip("/").rsplit("/", 1)[-1]
+    requete = fallback_name or slug.replace("-", " ")
     try:
-        pw = get_playwright()
-        browser = pw.chromium.launch(
-            headless=True,
-            args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
-        )
-        context = browser.new_context(
-            viewport={"width": 1920, "height": 1080},
-            user_agent=_USER_AGENT,
-        )
-        page = context.new_page()
-        page.add_init_script(
-            "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
-        )
-        page.goto(url, wait_until="domcontentloaded", timeout=15_000)
-        result = page.evaluate("""() => {
-            const meta = document.querySelector('meta[itemprop="page_data"]');
-            if (!meta) return null;
-            try {
-                const data = JSON.parse(meta.content);
-                if (!data.artist || !data.artist.id) return null;
-                return {id: data.artist.id, name: data.artist.name};
-            } catch(e) {
-                return null;
-            }
-        }""")
-        if result and result.get("id"):
-            return Artist(name=result.get("name") or fallback_name, genius_id=result["id"])
-    except (PlaywrightError, AttributeError, KeyError, TypeError, ValueError) as e:
-        # `warning` : sans trace, un 403 Cloudflare et un meta absent se
-        # confondent avec « slug inconnu » et l'utilisateur ne voit que le
-        # dialog des candidats.
-        logger.warning(f"Fetch artiste depuis {url} échoué: {e}")
-    finally:
-        if browser:
-            try:
-                browser.close()
-            except PlaywrightError:
-                pass
-        if pw is not None:
-            rendre_playwright()
-    return None
+        return genius_api.artiste_par_adresse(url, requete)
+    except QuotaGeniusAtteint as e:
+        logger.warning(f"Artiste depuis {url} : quota Genius atteint ({e})")
+        return None
 
 
 def charger(runtime: Runtime, nom: str) -> Artist | None:
@@ -136,7 +103,7 @@ def resoudre(runtime: Runtime, nom: str, *, genius_id: int | None = None) -> Art
     slug = build_genius_slug(nom)
     url = f"https://genius.com/artists/{slug}"
     logger.info(f"🌐 Artiste non trouvé en base, tentative : {url}")
-    artist = fetch_artist_from_genius_url(url, nom)
+    artist = fetch_artist_from_genius_url(url, nom, runtime.genius_api)
     if artist and artist.genius_id:
         return artist
     try:

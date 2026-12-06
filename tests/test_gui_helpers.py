@@ -26,6 +26,11 @@ class TestSlugGenius:
             ("NWA", "Nwa"),
             ("Dr. Dre", "Dr-dre"),
             ("", ""),
+            # 2026-12-05 : les règles de Genius (accents, ponctuation, « & »).
+            ("Médine", "Medine"),
+            ("Ärsenik (FRA)", "Arsenik-fra"),
+            ("T-Kaï Cee", "T-kai-cee"),
+            ("Kaaris & Kalash Criminel", "Kaaris-and-kalash-criminel"),
         ],
     )
     def test_slug(self, nom, attendu):

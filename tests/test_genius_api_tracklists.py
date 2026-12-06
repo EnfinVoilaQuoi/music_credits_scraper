@@ -34,6 +34,49 @@ def _genius(monkeypatch, repondre):
     return GeniusAPI.__new__(GeniusAPI), appels
 
 
+class TestArtisteParAdresse:
+    """La page artiste répond 403 sans fenêtre (Cloudflare) : l'artiste d'une
+    adresse se lit dans les résultats de `/search` (2026-12-05)."""
+
+    _HITS = {
+        "response": {
+            "hits": [
+                {"result": {"primary_artist": {"id": 6503, "name": "Halfbreed",
+                            "url": "https://genius.com/artists/Halfbreed"}}},
+                {"result": {"primary_artist": {"id": 1, "name": "Booba",
+                            "url": "https://genius.com/artists/Booba"},
+                            "featured_artists": [{"id": 1129, "name": "Médine",
+                            "url": "https://genius.com/artists/Medine"}]}},
+            ]
+        }
+    }  # fmt: skip
+
+    def test_l_adresse_exacte_designe_l_artiste_meme_en_invite(self, monkeypatch):
+        g, appels = _genius(monkeypatch, lambda u, p: _Reponse(self._HITS))
+        a = g.artiste_par_adresse("https://genius.com/artists/Medine/", "Médine")
+        assert (a.name, a.genius_id) == ("Médine", 1129)
+        assert appels == [("/search", {"q": "Médine", "per_page": 20})]
+
+    def test_une_adresse_qui_ne_differe_que_par_la_casse_n_est_pas_la_page(self, monkeypatch):
+        g, _ = _genius(monkeypatch, lambda u, p: _Reponse(self._HITS))
+        assert g.artiste_par_adresse("https://genius.com/artists/HalfBREED", "halfBREED") is None
+
+    def test_absente_des_resultats(self, monkeypatch):
+        g, _ = _genius(monkeypatch, lambda u, p: _Reponse(self._HITS))
+        assert g.artiste_par_adresse("https://genius.com/artists/Nepal", "Népal") is None
+
+    def test_quota(self, monkeypatch):
+        g, _ = _genius(monkeypatch, lambda u, p: _Reponse({}, status=429))
+        with pytest.raises(QuotaGeniusAtteint):
+            g.artiste_par_adresse("https://genius.com/artists/Medine", "Médine")
+
+    def test_le_service_rend_none_au_quota(self, monkeypatch):
+        from src.services import artiste
+
+        g, _ = _genius(monkeypatch, lambda u, p: _Reponse({}, status=429))
+        assert artiste.fetch_artist_from_genius_url("https://genius.com/artists/X", "X", g) is None
+
+
 class TestAlbumDuMorceau:
     def test_album_et_ses_artistes(self, monkeypatch):
         song = {

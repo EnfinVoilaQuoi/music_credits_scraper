@@ -98,7 +98,7 @@ def show_artist_selection_dialog(app, candidates, artist_name: str, result_queue
 
 
 def resolve_genius_slug(app, slug: str, artist_name: str, result_queue, parent_dialog):
-    """Charge genius.com/artists/{slug} via Playwright et extrait l'ID artiste."""
+    """L'ID de l'artiste de genius.com/artists/{slug}, par l'API Genius."""
 
     def fetch():
         url = f"https://genius.com/artists/{slug}"

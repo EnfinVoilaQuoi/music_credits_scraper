@@ -29,13 +29,11 @@ if "pytest" not in sys.modules:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from src.config import DELAY_BETWEEN_REQUESTS
+from src.scrapers.empreinte_navigateur import options_de_lancement, ua_pour_requetes
 
 FIXTURES_DIR = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
 
-_UA = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-)
+_UA = ua_pour_requetes()
 
 # ── Sentinelles : pages stables, artistes du corpus quand c'est possible ───────
 _KWORB_ARTIST_ID = "6dbdXbyAWk2qx8Qttw0knR"  # Josman
@@ -357,9 +355,10 @@ def _fetch_playwright(url: str) -> str | None:
     from src.scrapers.playwright_manager import get_playwright
 
     pw = get_playwright()
-    browser = pw.chromium.launch(headless=True)
+    empreinte = options_de_lancement(True, bibliotheque="playwright")
+    browser = pw.chromium.launch(headless=True, channel=empreinte.get("channel"))
     try:
-        page = browser.new_page(user_agent=_UA)
+        page = browser.new_page(user_agent=empreinte.get("user_agent"))
         page.goto(url, wait_until="domcontentloaded", timeout=45_000)
         page.wait_for_timeout(2_000)
         return page.content()

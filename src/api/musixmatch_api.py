@@ -130,6 +130,7 @@ from src.api._text_match import (  # noqa: F401 — ré-export
 )
 from src.observability import source_usage
 from src.observability.issues import IssueKind
+from src.scrapers.empreinte_navigateur import ua_pour_requetes
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -140,10 +141,7 @@ _SOURCE = "musixmatch"
 # ── Constantes du client ────────────────────────────────────────────────────────
 _API_BASE = MUSIXMATCH_API_BASE
 _APP_ID = MUSIXMATCH_APP_ID
-_USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-)
+_USER_AGENT = ua_pour_requetes()
 # En-têtes par requête pour la voie async : l'AsyncHttpSession est PARTAGÉE (UA
 # httpx par défaut) → on repasse par requête les en-têtes de la session sync
 # (UA navigateur + Accept + Cookie AWSELB, indispensables pour ne pas être flaggé).

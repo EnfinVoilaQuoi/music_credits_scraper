@@ -33,16 +33,14 @@ import requests
 from src.config import DATA_DIR, DELAY_BETWEEN_REQUESTS, GENIUS_API_KEY, GETSONGBPM_API_KEY
 from src.observability.issues import DEFAULT_ABSENT_STATUSES
 from src.observability.registry import Family
+from src.scrapers.empreinte_navigateur import ua_pour_requetes
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
 HEALTH_FILE = DATA_DIR / "sources_health.json"
 
-_UA = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-)
+_UA = ua_pour_requetes()
 _FAST_TIMEOUT = 12
 
 # ── Sentinelles (mêmes que scripts/capture_fixtures.py) ────────────────────────

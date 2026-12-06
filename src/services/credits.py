@@ -286,8 +286,16 @@ def _genius_scraper():
     from src.scrapers.genius_scraper_v3 import GeniusScraperV3
 
     # Sans fenêtre, le cookie Cloudflare ne tient pas d'une page à l'autre
-    # (`settings.genius_crawl_headless`, mesuré le 2026-11-30).
-    return GeniusScraperV3(headless=settings.genius_crawl_headless)
+    # (`settings.genius_crawl_headless`, mesuré le 2026-11-30) ; le vrai Chrome de
+    # debug le renouvelle seul (`settings.genius_crawl_cdp`, mesuré le 2026-12-05).
+    cdp_url = None
+    if settings.genius_crawl_cdp:
+        from src.scrapers.cdp_chrome import ensure_cdp_chrome
+
+        cdp_url = ensure_cdp_chrome()
+        if cdp_url is None:
+            logger.warning("Genius : Chrome de debug introuvable, pages par la fenêtre patchright")
+    return GeniusScraperV3(headless=settings.genius_crawl_headless, cdp_url=cdp_url)
 
 
 def _discogs_client():

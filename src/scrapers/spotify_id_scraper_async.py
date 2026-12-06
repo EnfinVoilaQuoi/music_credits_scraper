@@ -18,6 +18,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from src.observability import source_usage
 from src.observability.issues import IssueKind
+from src.scrapers.empreinte_navigateur import options_de_lancement
 from src.scrapers.playwright_manager import get_playwright_async
 from src.scrapers.spotify_id_scraper_v2 import SpotifyIDScraper, url_de_recherche
 from src.utils.logger import get_logger
@@ -56,13 +57,15 @@ class SpotifyIDScraperAsync(SpotifyIDScraper):
                 f"🌐 Initialisation Playwright async SpotifyID (headless={self.headless})..."
             )
             self._playwright = await get_playwright_async()
+            empreinte = options_de_lancement(self.headless, bibliotheque="playwright")
             self.browser = await self._playwright.chromium.launch(
                 headless=self.headless,
+                channel=empreinte.get("channel"),
                 args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
             )
             self.context = await self.browser.new_context(
                 viewport={"width": 1920, "height": 1080},
-                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                user_agent=empreinte.get("user_agent"),
             )
             await self.context.route(
                 "**/*.{png,jpg,jpeg,gif,webp,svg,ico}", lambda route: route.abort()

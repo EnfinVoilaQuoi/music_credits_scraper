@@ -20,7 +20,7 @@ import os
 import sys
 
 # Rendre `src` importable quand on lance le script directement
-from src.scrapers.crawl4ai_scraper_base import _PROFILE_DIR, _USER_AGENT  # noqa: E402
+from src.scrapers.crawl4ai_scraper_base import _PROFILE_DIR  # noqa: E402
 
 DEFAULT_URL = "https://genius.com/Medine-thalys-lyrics"
 
@@ -35,8 +35,7 @@ async def main(url: str):
     async with async_playwright() as pw:
         ctx = await pw.chromium.launch_persistent_context(
             _PROFILE_DIR,
-            headless=False,
-            user_agent=_USER_AGENT,
+            headless=False,  # en fenêtre : le navigateur annonce son propre UA
             viewport={"width": 1280, "height": 900},
             # Pour charger une extension décompressée :
             # args=["--disable-extensions-except=C:\\chemin\\ext", "--load-extension=C:\\chemin\\ext"],

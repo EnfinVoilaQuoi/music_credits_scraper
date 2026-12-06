@@ -20,6 +20,7 @@ import schedule
 from src.config import DATA_PATH
 from src.observability import source_usage
 from src.observability.issues import IssueKind
+from src.scrapers.empreinte_navigateur import ua_pour_requetes
 from src.scrapers.ultratop_fetch import preparer_route_cdp
 from src.utils import cert_clean_report, cert_store
 from src.utils.cert_normalize import reparer_encodage, reperer_fantomes
@@ -216,7 +217,7 @@ class UltratopUpdater:
 
         # Headers pour simuler un navigateur
         self.headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "User-Agent": ua_pour_requetes(),
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
             "Accept-Language": "fr-FR,fr;q=0.9,en;q=0.8",
             "Accept-Encoding": "gzip, deflate, br",

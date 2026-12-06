@@ -20,6 +20,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from src.observability import source_usage
+from src.scrapers.empreinte_navigateur import ua_pour_requetes
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -27,13 +28,7 @@ logger = get_logger(__name__)
 #: Clé de `source_health.SOURCES` sous laquelle cet usage est compté.
 _SOURCE = "kworb"
 
-_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/124.0.0.0 Safari/537.36"
-    )
-}
+_HEADERS = {"User-Agent": ua_pour_requetes()}
 _TIMEOUT = 20  # secondes
 
 _SPOTIFY_URL_RE = re.compile(r"open\.spotify\.com/(track|album)/([A-Za-z0-9]+)")

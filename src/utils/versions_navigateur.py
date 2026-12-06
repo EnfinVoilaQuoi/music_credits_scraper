@@ -41,8 +41,16 @@ class ChromiumDuCrawl:
 def chromium_de_patchright(paquet: Path | None = None, navigateurs: Path | None = None):
     """Version et révision du Chromium attendu par patchright (son `browsers.json`),
     et s'il est installé ; None si patchright est absent ou illisible."""
+    return chromium_de("patchright", paquet, navigateurs)
+
+
+def chromium_de(
+    bibliotheque: str, paquet: Path | None = None, navigateurs: Path | None = None
+) -> ChromiumDuCrawl | None:
+    """Le Chromium que lance `bibliotheque` (« patchright » ou « playwright » : chacune
+    télécharge le sien, à sa version), lu dans son `browsers.json`."""
     if paquet is None:
-        spec = importlib_util.find_spec("patchright")
+        spec = importlib_util.find_spec(bibliotheque)
         if spec is None or not spec.submodule_search_locations:
             return None
         paquet = Path(next(iter(spec.submodule_search_locations)))

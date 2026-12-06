@@ -9,7 +9,6 @@ boucle applicative ; `_crawl_page` n'est plus qu'un pont bloquant
 (`async_loop.run_sync`) pour les workers sync, qui await-eront directement en F5.
 """
 
-import inspect
 import os
 import re
 import time
@@ -18,12 +17,11 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from crawl4ai import BrowserConfig
-
 from src.concurrency import async_loop
 from src.config import DATA_PATH, settings
 from src.observability import source_usage
 from src.observability.issues import IssueKind, classify, erreur_reseau_navigateur
+from src.scrapers.empreinte_navigateur import options_de_lancement
 from src.utils.logger import get_logger
 
 # patchright (undetected Chromium) est importé en lazy dans _patchright_fetch : on
@@ -64,21 +62,8 @@ class _Passes:
         self.relevees.clear()
 
 
-def _supported_kwargs(cls, **kwargs) -> dict:
-    """Ne garde que les kwargs réellement acceptés par cls.__init__
-    (compatibilité entre versions de crawl4ai : stealth/magic varient)."""
-    try:
-        params = inspect.signature(cls.__init__).parameters
-        return {k: v for k, v in kwargs.items() if k in params}
-    except (ValueError, TypeError):
-        return {}
-
-
-_USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/120.0.0.0 Safari/537.36"
-)
+# Ce que le navigateur annonce (UA, canal) : `empreinte_navigateur.options_de_lancement`,
+# à la version réelle du Chromium lancé ; rien d'imposé en fenêtre (2026-12-05).
 
 # Profil navigateur PERSISTANT : conserve le cookie cf_clearance entre les
 # morceaux ET entre les lancements → le challenge Cloudflare n'est résolu
@@ -176,8 +161,14 @@ class CrawlAIScraperBase:
         health_key: str | None = None,
         profile_dir: str | None = None,
         locale: str | None = None,
+        cdp_url: str | None = None,
     ):
         self.headless = headless
+        # Route CDP PROPRE à ce scraper (Genius : `credits._genius_scraper`), avec
+        # REPLI sur l'échelle headless → fenêtre si le Chrome de debug ne répond pas
+        # ou ne lève pas le défi. La route de l'environnement (`GENIUS_CDP_URL`,
+        # Ultratop) reste sans repli : l'échelle y boucle.
+        self.cdp_url = cdp_url
         self.health_key = health_key or self.HEALTH_KEY
         # Profil PROPRE à ce scraper. Par défaut, le profil anti-Cloudflare partagé
         # (Genius/RIAA) — mais une source SANS Cloudflare n'a rien à y faire : y
@@ -188,25 +179,6 @@ class CrawlAIScraperBase:
         # sur lequel s'accrochent les parseurs change avec la machine.
         self.locale = locale
         self.chrono = ChronoPages()
-        self._browser_config = self._make_browser_config(headless)
-
-    @staticmethod
-    def _make_browser_config(headless: bool) -> BrowserConfig:
-        """Config navigateur + stealth + profil PERSISTANT (cookie CF réutilisé)."""
-        os.makedirs(_PROFILE_DIR, exist_ok=True)
-        extras = _supported_kwargs(
-            BrowserConfig,
-            enable_stealth=True,
-            use_persistent_context=True,
-            user_data_dir=_PROFILE_DIR,
-        )
-        return BrowserConfig(
-            headless=headless,
-            browser_type="chromium",
-            user_agent=_USER_AGENT,
-            verbose=False,
-            **extras,
-        )
 
     def __enter__(self):
         return self
@@ -359,8 +331,9 @@ class CrawlAIScraperBase:
         TENTATIVE relevée dans `passes` — rejouée par l'appelant dans SON
         observation —, l'appel reste unique : bloqué en headless puis servi en
         fenêtre visible vaut UN succès, pas deux échecs."""
-        # 0) Mode CDP : on lit via un navigateur déjà ouvert (Brave, IP résidentielle)
-        if _cdp_url():
+        # 0) Mode CDP : on lit via un Chrome déjà ouvert, démarré normalement.
+        if self._route_cdp():
+            repli = bool(self.cdp_url)
             try:
                 _, html, blocked = await self._patchright_fetch(
                     url,
@@ -372,16 +345,19 @@ class CrawlAIScraperBase:
                     headless=True,
                 )
                 self._note_passe(passes, blocked, html, "CDP")
-                if blocked:
-                    logger.warning(
-                        f"{self.__class__.__name__}: via CDP, page bloquée — ouvre d'abord "
-                        f"genius.com dans ton Brave (résidentiel) pour lever le challenge."
-                    )
-                return html
+                if not blocked:
+                    return html
+                logger.warning(
+                    f"{self.__class__.__name__}: via CDP, page bloquée : {url}"
+                    + (" — repli sur l'échelle headless → fenêtre" if repli else "")
+                )
+                if not repli:
+                    return html
             except PatchrightError as e:
                 passes.note(classify(exc=e), f"CDP : {e}")
                 logger.error(f"{self.__class__.__name__}: CDP {url}: {e}")
-                return None
+                if not repli:
+                    return None
 
         # 1) Essai HEADLESS rapide (patchright + profil persistant) : passe seul
         #    dès que le cookie cf_clearance est dans le profil.
@@ -395,6 +371,7 @@ class CrawlAIScraperBase:
                     page_timeout,
                     delay_before_return,
                     headless=True,
+                    sans_cdp=True,
                 )
                 self._note_passe(passes, blocked, html, "headless")
             except PatchrightError as e:
@@ -424,6 +401,7 @@ class CrawlAIScraperBase:
                 max(page_timeout, 120_000),
                 max(delay_before_return, 2.0),
                 headless=False,
+                sans_cdp=True,
             )
             self._note_passe(passes, blocked, html, "fenêtre visible")
             if blocked:
@@ -435,6 +413,10 @@ class CrawlAIScraperBase:
             passes.note(classify(exc=e), f"fenêtre visible : {e}")
             logger.error(f"{self.__class__.__name__}: patchright visible {url}: {e}")
             return None
+
+    def _route_cdp(self) -> str | None:
+        """La route CDP de ce scraper, sinon celle de l'environnement."""
+        return self.cdp_url or _cdp_url()
 
     @staticmethod
     def _note_passe(passes: "_Passes", blocked: bool, html: str | None, passe: str) -> None:
@@ -458,18 +440,16 @@ class CrawlAIScraperBase:
         fenêtre visible d'un défi, qui ne vient devant que s'il faut un humain."""
         kwargs = dict(
             headless=headless,
-            user_agent=_USER_AGENT,
             viewport={"width": 1280, "height": 900},
+            # Canal et UA à la version réelle du moteur ; channel="chrome" (réglage)
+            # → le vrai Chrome installé, qui passe mieux certains Cloudflare.
+            **options_de_lancement(headless, bibliotheque="patchright", canal=_BROWSER_CHANNEL),
         )
-        # channel="chrome" → utilise le vrai Chrome installé (passe mieux certains
-        # Cloudflare que le Chromium bundlé)
         if hors_ecran and not headless:
             # Ouverte HORS de l'écran : un défi se lève seul en quelques secondes
             # (197 / 197 en ≤ 5 s dans les journaux du 2026-11), la fenêtre ne vient
             # devant que s'il faut un humain (`_au_premier_plan`). Rendue même cachée.
             kwargs["args"] = [_POSITION_HORS_ECRAN, "--disable-backgrounding-occluded-windows"]
-        if _BROWSER_CHANNEL:
-            kwargs["channel"] = _BROWSER_CHANNEL
         if self.locale:
             kwargs["locale"] = self.locale
         return kwargs
@@ -520,9 +500,12 @@ class CrawlAIScraperBase:
         page_timeout: int,
         delay_before_return: float,
         headless: bool,
+        *,
+        sans_cdp: bool = False,
     ) -> tuple[str | None, str | None, bool]:
         """
-        Fetch via patchright (Chromium undetected) en CONTEXTE PERSISTANT.
+        Fetch via patchright (Chromium undetected) en CONTEXTE PERSISTANT, ou par
+        la route CDP du scraper quand elle existe (`sans_cdp` : les passes de repli).
         On contrôle nous-mêmes l'attente : la fenêtre reste ouverte jusqu'à ce que
         la vraie page apparaisse (conteneur paroles) → laisse le temps de résoudre
         Cloudflare, puis capture le HTML. Le cookie cf_clearance persiste dans le profil.
@@ -546,7 +529,7 @@ class CrawlAIScraperBase:
 
         try:
             async with async_playwright() as pw:
-                cdp_url = _cdp_url()
+                cdp_url = None if sans_cdp else self._route_cdp()
                 cdp_mode = bool(cdp_url)
                 if cdp_mode:
                     # Attache à un Chromium déjà ouvert (Brave, IP résidentielle, vraie session)

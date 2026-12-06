@@ -499,3 +499,77 @@ class TestDefiGarde:
         monkeypatch.setattr(base, "_dossier_des_defis", lambda: tmp_path / "fichier" / "defis")
         html, verdicts = _jouer(_scraper([(None, True), (DEFI, True)]), url=self.URL)
         assert html is None and verdicts[0].issue == IssueKind.UNREACHABLE
+
+
+def test_lancement_a_l_empreinte_du_moteur():
+    """En fenêtre, rien d'imposé ; sans fenêtre, le Chromium complet et l'UA à sa
+    version (`empreinte_navigateur`, 2026-12-05)."""
+    from src.scrapers import empreinte_navigateur
+
+    scraper = CrawlAIScraperBase.__new__(CrawlAIScraperBase)
+    scraper.locale = None
+    for hors_ecran in (False, True):
+        kwargs = scraper._launch_kwargs(False, hors_ecran=hors_ecran)
+        assert "user_agent" not in kwargs and "channel" not in kwargs
+    attendu = empreinte_navigateur.options_de_lancement(True, bibliotheque="patchright")
+    kwargs = scraper._launch_kwargs(True)
+    assert kwargs["channel"] == "chromium"
+    assert kwargs.get("user_agent") == attendu.get("user_agent")
+
+
+# --- Route CDP propre au scraper, avec repli (Genius, 2026-12-06) ----------------
+
+
+def _scraper_cdp(passes, *, cdp_url="http://127.0.0.1:9222", headless=False):
+    """Comme `_scraper`, mais garde le `sans_cdp` de chaque passe."""
+    scraper = CrawlAIScraperBase(headless=headless, cdp_url=cdp_url)
+    restantes = list(passes)
+    scraper.vues = []
+
+    async def faux_fetch(*args, sans_cdp=False, **kwargs):
+        scraper.vues.append("cdp" if not sans_cdp and scraper._route_cdp() else "patchright")
+        html, blocked = restantes.pop(0)
+        if isinstance(html, Exception):
+            raise html
+        return None, html, blocked
+
+    scraper._patchright_fetch = faux_fetch
+    return scraper
+
+
+class TestRouteCdpDuScraper:
+    def test_servie_par_le_chrome_de_debug(self):
+        scraper = _scraper_cdp([("<html>paroles</html>", False)])
+        html, verdicts = _jouer(scraper)
+        assert html == "<html>paroles</html>" and scraper.vues == ["cdp"]
+        assert verdicts[0].issue == IssueKind.OK
+
+    def test_bloquee_par_cdp_repli_sur_la_fenetre(self):
+        """Le Chrome de debug ne lève pas le défi : la fenêtre patchright, SANS CDP."""
+        scraper = _scraper_cdp([(None, True), ("<html>paroles</html>", False)])
+        html, verdicts = _jouer(scraper)
+        assert html == "<html>paroles</html>"
+        assert scraper.vues == ["cdp", "patchright"]
+        assert verdicts[0].issue == IssueKind.OK and verdicts[0].attempts == 2
+
+    def test_chrome_de_debug_ferme_repli(self):
+        """Chrome fermé en plein run : erreur de connexion, la page vient quand même."""
+        boum = base.PatchrightError("connect ECONNREFUSED 127.0.0.1:9222")
+        scraper = _scraper_cdp([(boum, True), ("<html>paroles</html>", False)])
+        html, _ = _jouer(scraper)
+        assert html == "<html>paroles</html>" and scraper.vues == ["cdp", "patchright"]
+
+    def test_repli_headless_puis_fenetre(self):
+        scraper = _scraper_cdp(
+            [(None, True), (None, True), ("<html>ok</html>", False)], headless=True
+        )
+        html, _ = _jouer(scraper)
+        assert html == "<html>ok</html>"
+        assert scraper.vues == ["cdp", "patchright", "patchright"]
+
+    def test_la_route_de_l_environnement_reste_sans_repli(self, monkeypatch):
+        """Ultratop : l'échelle y boucle sur le défi, la route CDP est obligatoire."""
+        monkeypatch.setenv("GENIUS_CDP_URL", "http://127.0.0.1:9222")
+        scraper = _scraper_cdp([(None, True)], cdp_url=None)
+        html, _ = _jouer(scraper)
+        assert html is None and scraper.vues == ["cdp"]

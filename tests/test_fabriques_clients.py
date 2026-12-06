@@ -111,13 +111,48 @@ class TestFabriquesDuServiceCredits:
         vus = {}
         monkeypatch.setattr(
             "src.scrapers.genius_scraper_v3.GeniusScraperV3",
-            lambda headless=True: vus.update(headless=headless) or "scraper",
+            lambda headless=True, cdp_url=None: vus.update(headless=headless) or "scraper",
         )
         monkeypatch.setattr(settings, "genius_crawl_headless", False)
         assert credits._genius_scraper() == "scraper" and vus == {"headless": False}
         monkeypatch.setattr(settings, "genius_crawl_headless", True)
         credits._genius_scraper()
         assert vus == {"headless": True}
+
+    def test_genius_scraper_par_le_chrome_de_debug_par_defaut(self, monkeypatch):
+        """Le vrai Chrome renouvelle seul le cookie Cloudflare (2026-12-05 : 24 / 24
+        pages en 2 h 46) ; introuvable, la fenêtre patchright prend le relais."""
+        from src.config import Settings, settings
+
+        assert Settings.model_fields["genius_crawl_cdp"].default is True
+        vus = {}
+        monkeypatch.setattr(
+            "src.scrapers.genius_scraper_v3.GeniusScraperV3",
+            lambda headless=True, cdp_url=None: vus.update(cdp=cdp_url) or "scraper",
+        )
+        monkeypatch.setattr(
+            "src.scrapers.cdp_chrome.ensure_cdp_chrome", lambda *a, **k: "http://127.0.0.1:9222"
+        )
+        monkeypatch.setattr(settings, "genius_crawl_cdp", True)
+        credits._genius_scraper()
+        assert vus == {"cdp": "http://127.0.0.1:9222"}
+        monkeypatch.setattr("src.scrapers.cdp_chrome.ensure_cdp_chrome", lambda *a, **k: None)
+        credits._genius_scraper()
+        assert vus == {"cdp": None}
+
+    def test_genius_scraper_sans_cdp_ne_lance_pas_chrome(self, monkeypatch):
+        from src.config import settings
+
+        def jamais(*a, **k):
+            raise AssertionError("Chrome de debug lancé malgré le réglage")
+
+        monkeypatch.setattr("src.scrapers.cdp_chrome.ensure_cdp_chrome", jamais)
+        monkeypatch.setattr(
+            "src.scrapers.genius_scraper_v3.GeniusScraperV3",
+            lambda headless=True, cdp_url=None: cdp_url,
+        )
+        monkeypatch.setattr(settings, "genius_crawl_cdp", False)
+        assert credits._genius_scraper() is None
 
     def test_discogs_client_avec_le_token(self, monkeypatch):
         vus = {}

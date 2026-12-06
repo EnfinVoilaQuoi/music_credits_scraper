@@ -110,6 +110,11 @@ class Settings(BaseSettings):
     # tient pas (défi une page sur deux, ~170 s chacun) ; en fenêtre, un seul défi
     # puis 5 pages sur 5 en 5 à 7 s.
     genius_crawl_headless: bool = False
+    # Pages Genius par le VRAI Chrome de debug (route CDP, `cdp_chrome`, comme
+    # Ultratop), lancé s'il ne tourne pas ; repli sur la fenêtre patchright s'il ne
+    # répond pas. Mesuré le 2026-12-05 : 24 pages sur 24 en 2 h 46, 1 à 8 s, aucun
+    # défi à lever, le cookie Cloudflare renouvelé seul à chaque passage.
+    genius_crawl_cdp: bool = True
 
     # --- Genius API ---
     genius_timeout: int = 30

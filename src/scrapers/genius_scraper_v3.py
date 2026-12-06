@@ -138,8 +138,8 @@ class GeniusScraperV3(CrawlAIScraperBase):
     #: (`page_introuvable`) ; posé par chaque lecture.
     derniere_page_introuvable: bool = False
 
-    def __init__(self, headless: bool = True):
-        super().__init__(headless)
+    def __init__(self, headless: bool = True, cdp_url: str | None = None):
+        super().__init__(headless, cdp_url=cdp_url)
         #: Écarts API/page du dernier morceau scrapé (None : rien à comparer).
         self.derniers_ecarts_api = None
         logger.info("GeniusScraperV3 initialisé (Crawl4AI)")

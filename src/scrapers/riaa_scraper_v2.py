@@ -61,6 +61,7 @@ from bs4 import BeautifulSoup
 from src.concurrency import async_loop
 from src.observability import source_usage
 from src.observability.issues import IssueKind, classify
+from src.scrapers.empreinte_navigateur import options_de_lancement
 from src.utils.cert_normalize import (
     FAMILLE_LATINE,
     PROGRAMME_LATIN,
@@ -137,10 +138,6 @@ def _ms(debut: float) -> int:
 
 
 _BASE = "https://www.riaa.com/gold-platinum/"
-_USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-)
 
 # Infra anti-Cloudflare partagée avec le reste du projet
 _CDP_URL = os.getenv("GENIUS_CDP_URL")
@@ -529,11 +526,11 @@ class RIAAScraperV2:
             os.makedirs(_profile_dir(), exist_ok=True)
             launch = dict(
                 headless=self.headless,
-                user_agent=_USER_AGENT,
                 viewport={"width": 1366, "height": 900},
+                **options_de_lancement(
+                    self.headless, bibliotheque="patchright", canal=_BROWSER_CHANNEL
+                ),
             )
-            if _BROWSER_CHANNEL:
-                launch["channel"] = _BROWSER_CHANNEL
             ctx = await pw.chromium.launch_persistent_context(_profile_dir(), **launch)
             page = ctx.pages[0] if ctx.pages else await ctx.new_page()
             try:

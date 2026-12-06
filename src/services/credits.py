@@ -9,6 +9,7 @@ Les fabriques de clients sont injectables (`Clients`) pour tester sans réseau.
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -64,6 +65,11 @@ class OptionsCredits:
     #: ne fait plus taire la donnée (option de run « ignorer les délais »,
     #: `--sans-delais`, 2026-11-22) ; ce qui est là n'est pas relu.
     sans_delais: bool = False
+    #: Rejeu HORS LIGNE des pages Genius : seules les pages gardées dans le brut
+    #: depuis cette date (hors page de défi) sont relues, sans navigateur ; les
+    #: autres attendent le prochain passage (`--rejeu-genius`, 2026-12-06 : 6 h
+    #: de lectures de Future perdues par un délai, les pages restées au brut).
+    rejeu_genius_depuis: datetime | None = None
 
     @property
     def paroles(self) -> bool:
@@ -283,13 +289,15 @@ def sans_page_supprimee(runtime: Runtime, tracks, *, force: bool) -> list:
 
 def _genius_scraper():
     from src.config import settings
+    from src.persistence import brut
     from src.scrapers.genius_scraper_v3 import GeniusScraperV3
 
     # Sans fenêtre, le cookie Cloudflare ne tient pas d'une page à l'autre
     # (`settings.genius_crawl_headless`, mesuré le 2026-11-30) ; le vrai Chrome de
     # debug le renouvelle seul (`settings.genius_crawl_cdp`, mesuré le 2026-12-05).
     cdp_url = None
-    if settings.genius_crawl_cdp:
+    # En rejeu, les pages viennent du brut : aucun Chrome à lancer.
+    if settings.genius_crawl_cdp and not brut.rejeu_actif():
         from src.scrapers.cdp_chrome import ensure_cdp_chrome
 
         cdp_url = ensure_cdp_chrome()
@@ -662,12 +670,14 @@ def run(
         return bilan
     scraper = None
     n = len(tracks)
+    au_fil = SauvegardeAuFil(runtime, artist)
     try:
         logger.info(f"Début du scraping combiné de {n} morceaux")
 
         # 1) Crédits Genius
         if options.genius:
-            scraper = clients.genius()
+            with _rejeu_si(options.rejeu_genius_depuis):
+                scraper = clients.genius()
             # Pas de purge anticipée en mode forcé (2026-09-27) : le scraper
             # remplace les crédits `genius` d'un morceau quand SA page est lue,
             # et seulement alors — un échec de page n'efface rien.
@@ -689,9 +699,19 @@ def run(
                     f"{RELECTURE_GENIUS.days} j, non relue(s) (forcer pour tout relire)"
                 )
             debut_lecture = datetime.now()
-            bilan.genius = scraper.scrape_multiple_tracks(
-                a_lire, progress_callback=lambda c, tot, nom: hooks.progress(c, tot, nom, "Genius")
-            )
+            if options.rejeu_genius_depuis:
+                gardees = pages_du_brut(a_lire, options.rejeu_genius_depuis, scraper.health_key)
+                logger.info(
+                    f"Genius en rejeu hors ligne : {len(gardees)} page(s) gardée(s) au brut "
+                    f"depuis le {options.rejeu_genius_depuis:%d/%m %H:%M}, "
+                    f"{len(a_lire) - len(gardees)} laissée(s) au prochain passage"
+                )
+                a_lire = gardees
+            with _rejeu_si(options.rejeu_genius_depuis):
+                bilan.genius = scraper.scrape_multiple_tracks(
+                    a_lire, progress_callback=au_fil.rappel(a_lire, hooks, "Genius")
+                )
+            au_fil.sauver()
             # « Page not found » : une RÉPONSE, constat daté ; une page LUE lève
             # le constat d'une page revenue (`pages_supprimees`).
             introuvables = set(bilan.genius.get("introuvables") or ())
@@ -710,6 +730,11 @@ def run(
             # crédit : une RÉPONSE de Genius, datée — sans ce constat, la
             # sélection les comptait « manquantes » pour toujours (2026-10-29).
             bilan.genius_sans_credit = constater_pages_sans_credits(runtime, avec_page)
+            if options.rejeu_genius_depuis:
+                # Le scraper du rejeu n'a pas de route vers Chrome : les paroles,
+                # s'il en reste à lire, en prendront un neuf.
+                scraper.close()
+                scraper = None
             _phase_albums(runtime, artist, options, hooks, bilan, clients)
         if hooks.should_stop():
             bilan.interrompu("arrêt demandé après les crédits Genius")
@@ -765,6 +790,9 @@ def run(
                 except Exception:
                     logger.exception(f"Erreur Discogs pour {t.title}")
                     ko += 1
+                au_fil.fiche_finie(t)
+            if bilan.complete:  # sinon `_sauver` suit, qui écrit tout
+                au_fil.sauver()
             bilan.discogs = {"success": ok, "failed": ko}
             if not bilan.complete:
                 return _sauver(runtime, artist, tracks, bilan)
@@ -870,6 +898,11 @@ def run(
                         if outcome.text is not None:
                             cpt["text"] += 1
                         hooks.progress(i, n, t.title, "Timestamps")
+                        if not avant:
+                            # Rien de vidé par un forçage : la fiche est sûre à
+                            # écrire. Sinon `_retablir_sans_reponse` doit passer
+                            # avant (il rend ce qu'une source muette a vidé).
+                            au_fil.fiche_finie(t)
                     logger.info(
                         f"⏱ Synchro : {cpt['lrclib']} LRCLIB, {cpt['ytm']} YTM, "
                         f"{cpt['musixmatch']} Musixmatch ; {cpt['cross']} croisé(s), "
@@ -974,18 +1007,116 @@ def _sauver(
     d'IAM recopiées chez Akhenaton, 9 de 113 chez Rim’K ; les données lues ne
     rejoignaient que la copie)."""
     for t in tracks:
-        if not (t.artist and t.artist.id and artist.id and t.artist.id != artist.id):
-            t.artist = artist
-        try:
-            runtime.data_manager.save_track(t)
-            # Les relations Genius ne passent plus par save_track (écrivain
-            # dédié) : `record_pending` les enregistre, no-op sinon.
-            runtime.data_manager.record_pending(t)
+        if _enregistrer(runtime, artist, t):
             bilan.sauves += 1
-        except Exception:
-            logger.exception(f"Erreur sauvegarde {t.title}")
+        else:
             bilan.erreurs.append(f"save {t.title}")
     return bilan
+
+
+def _enregistrer(runtime: Runtime, artist: Artist, t: Track) -> bool:
+    """Une fiche en base (voir `_sauver`) ; False si l'écriture a levé."""
+    if not (t.artist and t.artist.id and artist.id and t.artist.id != artist.id):
+        t.artist = artist
+    try:
+        runtime.data_manager.save_track(t)
+        # Les relations Genius ne passent plus par save_track (écrivain
+        # dédié) : `record_pending` les enregistre, no-op sinon.
+        runtime.data_manager.record_pending(t)
+        return True
+    except Exception:
+        logger.exception(f"Erreur sauvegarde {t.title}")
+        return False
+
+
+#: Pendant une phase longue, une sauvegarde au plus toutes les 10 minutes.
+INTERVALLE_SAUVEGARDE = timedelta(minutes=10)
+
+
+class SauvegardeAuFil:
+    """Sauve, pendant une phase longue, les fiches que la phase a FINIES : un run
+    tué (délai du lot, panne, fenêtre fermée) ne perd plus que les dernières
+    minutes. Avant, l'étape n'écrivait qu'à la fin (2026-12-06 : Future, 2 112
+    pages Genius lues en 4 h 40 puis Discogs à 71 %, coupé par le délai de
+    6 h du lot — rien en base). La sauvegarde de fin d'étape repasse sur tout :
+    celle-ci ne fait qu'avancer l'écriture."""
+
+    def __init__(
+        self,
+        runtime: Runtime,
+        artist: Artist,
+        intervalle: timedelta | None = None,
+        horloge: Callable[[], datetime] = datetime.now,
+    ):
+        self._runtime = runtime
+        self._artist = artist
+        self._intervalle = INTERVALLE_SAUVEGARDE if intervalle is None else intervalle
+        self._horloge = horloge
+        self._derniere = horloge()
+        self._en_attente: dict[int, Track] = {}
+        self.sauvees = 0
+
+    def fiche_finie(self, t: Track) -> None:
+        self._en_attente[id(t)] = t
+        if self._horloge() - self._derniere >= self._intervalle:
+            self.sauver()
+
+    def rappel(
+        self, fiches: list[Track], hooks: Hooks, phase: str
+    ) -> Callable[[int, int, str], None]:
+        """Le rappel de progression d'un lot qui traite `fiches` dans l'ordre et
+        ne l'appelle qu'une fois la c-ième FINIE (`scrape_multiple_tracks`)."""
+
+        def _rappel(c: int, tot: int, nom: str) -> None:
+            hooks.progress(c, tot, nom, phase)
+            if 0 < c <= len(fiches):
+                self.fiche_finie(fiches[c - 1])
+
+        return _rappel
+
+    def sauver(self) -> None:
+        fiches = list(self._en_attente.values())
+        self._en_attente.clear()
+        self._derniere = self._horloge()
+        if not fiches:
+            return
+        ok = sum(_enregistrer(self._runtime, self._artist, t) for t in fiches)
+        self.sauvees += ok
+        logger.info(f"Sauvegarde au fil de l'eau : {ok} fiche(s) en base")
+
+
+def _rejeu_si(depuis: datetime | None):
+    """Le rejeu hors ligne du brut si `depuis` est donné, sinon rien."""
+    if depuis is None:
+        return nullcontext()
+    from src.persistence import brut
+
+    return brut.rejeu()
+
+
+def pages_du_brut(tracks: list[Track], depuis: datetime, source: str) -> list[Track]:
+    """Les fiches dont la page Genius est gardée dans le brut depuis `depuis`, et
+    n'est pas une page de défi Cloudflare : le rejeu hors ligne ne relit qu'elles
+    (une lecture plus ancienne serait datée d'aujourd'hui sans l'être)."""
+    from src.persistence import brut
+    from src.scrapers.crawl4ai_scraper_base import _marqueur_de_defi
+
+    seuil = depuis.isoformat(timespec="seconds")
+    gardees = []
+    for t in tracks:
+        if not t.genius_url:
+            continue
+        lus = brut.lectures(source, t.genius_url)
+        lu = next((x for x in lus if not brut.bridee(x["statut"], x["corps"])), None)
+        if not lu or str(lu["derniere_lecture"]) < seuil:
+            continue
+        html = lu["corps"].decode("utf-8", "replace")
+        # Même juge que le crawl : un défi n'a pas le contenu attendu (« just a
+        # moment » peut être dans des paroles).
+        if "data-lyrics-container" not in html and _marqueur_de_defi(html):
+            continue
+        gardees.append(t)
+    return gardees
 
 
 def resume(bilan: BilanCredits, options: OptionsCredits, desactives: int = 0) -> str:

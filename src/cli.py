@@ -18,6 +18,7 @@ import argparse
 import signal
 import sqlite3
 import sys
+from datetime import datetime
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -219,6 +220,23 @@ def _credits_args(p: argparse.ArgumentParser) -> None:
         help="seulement les crédits d'ALBUM Genius (une requête par album jamais lu ou en "
         "échec), aucune fiche relue",
     )
+    p.add_argument(
+        "--rejeu-genius",
+        metavar="DEPUIS",
+        type=_date_de_rejeu,
+        help="pages Genius HORS LIGNE : relit les seules pages gardées au brut depuis cette "
+        "date (AAAA-MM-JJ ou AAAA-MM-JJTHH:MM), sans navigateur ; les autres attendent le "
+        "prochain passage. Les autres phases tournent normalement (couper par --no-…)",
+    )
+
+
+def _date_de_rejeu(v: str) -> datetime:
+    try:
+        return datetime.fromisoformat(v)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"date attendue (AAAA-MM-JJ ou AAAA-MM-JJTHH:MM) : {v!r}"
+        ) from None
 
 
 def _fiches_arg(p: argparse.ArgumentParser) -> None:
@@ -441,6 +459,7 @@ def options_credits(a: argparse.Namespace) -> credits.OptionsCredits:
         lrc_sans_duree_audio=getattr(a, "lrc_sans_duree_audio", False),
         albums_seuls=getattr(a, "albums_seuls", False),
         track_ids=_ids_de_fiches(getattr(a, "fiches", None)),
+        rejeu_genius_depuis=getattr(a, "rejeu_genius", None),
     )
 
 

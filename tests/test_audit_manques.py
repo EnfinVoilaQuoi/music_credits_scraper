@@ -284,6 +284,7 @@ class TestDisqueDeSessions:
             "album": album,
             "genius_id": None,
             "spotify_id": None,
+            "primary_artist_name": None,
         }
 
     def test_une_exclusivite_d_une_plateforme_n_est_pas_un_homonyme(self):

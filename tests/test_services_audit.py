@@ -1367,6 +1367,33 @@ class TestFamillesNues:
         audit = au.auditer(data_manager, ["Isha"], revue=False, persistance=False)
         assert [c.pistes for c in audit.cas if c.famille == "duree_paroles"] == [[t.id]]
 
+    def test_un_cas_d_audit_tranche_indecidable_sort_du_critere(self, data_manager, isha):
+        """Future « Like I Never Left » (2026-12-07) : 1 549 s sur Spotify seul,
+        jugé indécidable à la main. Le cas reste compté, hors critère ; ses
+        preuves changent, il revient."""
+        from src.enrichment.observation import Observation
+        from src.utils import corrections_fiches as cf
+
+        a, t = isha
+        _sql(data_manager, "UPDATE tracks SET duration = 1549 WHERE id = :t", t=t.id)
+        data_manager.record_discography_observations(
+            t.id, [Observation("duration", 1549, "spotify_web")]
+        )
+
+        def cas():
+            audit = au.auditer(data_manager, ["Isha"], revue=False, persistance=False)
+            return [c for c in audit.cas if c.famille == "duree_aberrante"]
+
+        (avant,) = cas()
+        assert avant.nature == au.ERREUR
+        assert cf.memoriser_cas_d_audit_indecidable(t, avant.famille, avant.libelle)
+        assert [c.nature for c in cas()] == [au.INDECIDABLE]
+        _sql(data_manager, "UPDATE tracks SET duration = 1600 WHERE id = :t", t=t.id)
+        assert [c.nature for c in cas()] == [au.ERREUR]
+        _sql(data_manager, "UPDATE tracks SET duration = 1549 WHERE id = :t", t=t.id)
+        assert cf.oublier_cas_d_audit_indecidable(t, avant.famille, avant.libelle)
+        assert [c.nature for c in cas()] == [au.ERREUR]
+
     def test_streams_double(self, data_manager, isha):
         """Le même compteur Spotify sur deux pages aux titres sans parenté."""
         a, t = isha
@@ -1636,6 +1663,7 @@ class TestDisqueHomonymeParLeProfil:
             "album": "Flute and Piano",
             "genius_id": None,
             "spotify_id": spotify,
+            "primary_artist_name": None,
         }
 
     @pytest.mark.parametrize("prouve, cas", [(True, 0), (False, 1)])
@@ -1674,10 +1702,11 @@ class TestDisqueHomonymeParLeProfil:
             )
         brut.fermer()
         with closing(au._connexion(data_manager.db_path)) as c:
-            juge = au.juge_des_ids_spotify(c)
+            juge, embed_lu = au.juge_des_ids_spotify(c)
             assert juge(a.id, "BON") is True
             assert juge(a.id, "AUTRE") is False
             assert juge(a.id, "JAMAIS_LU") is False
+            assert embed_lu("BON") and not embed_lu("JAMAIS_LU")
             # Un artiste sans profil connu ne se juge pas à l'URI.
             assert juge(a.id + 999, "AUTRE") is True
 
@@ -2098,6 +2127,39 @@ class TestHorsDuDisque:
             assert not conn.exec_driver_sql(
                 "SELECT 1 FROM release_tracks WHERE track_id = ? AND release_id = 1", (t.id,)
             ).fetchall()
+
+    def test_la_ligne_soeur_nee_apres_le_refus_ne_revient_pas_sur_le_disque(
+        self, data_manager, isha
+    ):
+        """Future « SOUTH OF FRANCE (REMIX) » (2026-12-06) : sortie de *MIXTAPE
+        PLUTO* chez Travis Scott le 26/11, la ligne de Future, née le 4/12 de la
+        même page Genius, y était remise par la page — le refus n'était relu
+        que sur la ligne de l'artiste qui l'avait posé (`refus_vivant`)."""
+        from src.models import ReleaseObservation
+        from src.utils.corrections_fiches import memoriser_parution_refusee
+
+        a, t = isha
+        self._disque(data_manager, t)
+        _sql(data_manager, "DELETE FROM release_tracks WHERE track_id = :t", t=t.id)
+        a.tracks = data_manager.discographie_reunie(a)
+        memoriser_parution_refusee(next(x for x in a.tracks if x.id == t.id), "M.A.N")
+        b = Artist(name="Sheldon")
+        b.id = data_manager.save_artist(b)
+        s = Track(title="Durag", artist=b)
+        s.genius_id = 4242
+        data_manager.save_track(s)
+        data_manager.record_release_observations(
+            s.id, [ReleaseObservation(title="M.A.N", source="genius", scope="own")]
+        )
+        with data_manager.engine.connect() as conn:
+            assert not conn.exec_driver_sql(
+                "SELECT 1 FROM release_tracks rt JOIN releases r ON r.id = rt.release_id "
+                "WHERE rt.track_id = ? AND r.title = 'M.A.N'",
+                (s.id,),
+            ).fetchall()
+        assert not [
+            c for c in au.auditer(data_manager, revue=False).cas if c.famille == "refus_vivant"
+        ]
 
     def test_un_disque_refuse_encore_lie_est_un_refus_vivant(self, data_manager, isha):
         from src.utils.corrections_fiches import memoriser_parution_refusee

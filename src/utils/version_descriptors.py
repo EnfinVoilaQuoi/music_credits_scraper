@@ -376,6 +376,16 @@ def _groupe_final_imbrique(titre: str) -> tuple[int, str, list[str]] | None:
     return None
 
 
+def _sans_fermantes_en_trop(titre: str) -> str:
+    """Les « ) » FINALES sans ouvrante, saisies en trop par Genius : « H.O.O.D
+    (Sam Interface Remix Instrumental)) » (KNEECAP, 2026-12-06) ne se lisait
+    plus comme une version — tout le titre devenait le socle. Seule la queue
+    est touchée ; 3 titres sur la base entière."""
+    while titre.endswith(")") and titre.count(")") > titre.count("("):
+        titre = titre[:-1].rstrip()
+    return titre
+
+
 def _detacher_descripteur(titre: str) -> tuple[str, list[str]]:
     """Sépare le titre de ses descripteurs candidats, dans l'ordre d'apparition.
 
@@ -485,7 +495,7 @@ def parse_variant(title: str | None) -> Variant:
     """Lit le descripteur de version d'un titre — cf. le module."""
     if not title or not title.strip():
         return Variant("", None, Kind.NONE)
-    brut = strip_featuring(title).strip()
+    brut = _sans_fermantes_en_trop(strip_featuring(title).strip())
     socle, groupes = _detacher_descripteur(brut)
     if not groupes:
         return Variant(brut, None, Kind.NONE)

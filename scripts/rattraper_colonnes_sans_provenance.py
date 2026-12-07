@@ -56,11 +56,16 @@ class Piste:
     interpretes: list[str] = field(default_factory=list)
 
 
-def juger_isrc(fiche: dict, piste: Piste | None, durees: dict) -> tuple[str, str]:
+def juger_isrc(
+    fiche: dict, piste: Piste | None, durees: dict, deezer_refuses=frozenset()
+) -> tuple[str, str]:
     """PUR. `(verdict, motif)` d'un ISRC sans provenance. `durees` : `{source:
     secondes}` observées de la fiche. On ne retire que ce qu'on peut montrer : un
     titre générique ne se rapproche jamais sans le même disque (règle de tous les
-    gates) ; tout autre écart reste à l'humain."""
+    gates) ; la piste que Deezer sert pour l'ISRC est un ID Deezer que la fiche
+    REFUSE (`deezer_refuses`) — l'ISRC dérive de lui (`identite_derivee` ; Future
+    « Famous » et « U.O.E.N.O. », 2026-12-06) ; tout autre écart reste à
+    l'humain."""
     from src.utils.title_matching import (
         contains_as_words,
         names_match_as_words,
@@ -73,6 +78,8 @@ def juger_isrc(fiche: dict, piste: Piste | None, durees: dict) -> tuple[str, str
     lue = (
         f"« {piste.title} » de {', '.join(piste.interpretes)}, *{piste.album}*, {piste.duration} s"
     )
+    if int(piste.id) in {int(i) for i in deezer_refuses}:
+        return FAUX, f"la piste Deezer {piste.id}, que la fiche refuse : {lue}"
     if fiche["deezer_id"] and str(fiche["deezer_id"]) == str(piste.id):
         return SOUTENU, f"la piste Deezer de la fiche ({lue})"
     if titre_generique(fiche["title"]) and not meme_disque(fiche["album"], piste.album):
@@ -171,7 +178,11 @@ def main(argv=None, lire=lire_piste_deezer) -> int:
 
     import src.utils.data_manager as module_dm
     from src.enrichment.observation import Observation
-    from src.utils.corrections_fiches import fiches_par_id, memoriser_isrc_refuse
+    from src.utils.corrections_fiches import (
+        deezer_refuses,
+        fiches_par_id,
+        memoriser_isrc_refuse,
+    )
     from src.utils.database_backup import DatabaseBackupManager, get_backup_manager
     from src.utils.logger import configurer_journaux
 
@@ -190,7 +201,13 @@ def main(argv=None, lire=lire_piste_deezer) -> int:
             if e["isrc"] not in lectures:
                 lectures[e["isrc"]] = lire(e["isrc"])
                 time.sleep(PAUSE_DEEZER_S if lire is lire_piste_deezer else 0)
-            verdict, motif = juger_isrc(e, lectures[e["isrc"]], durees_observees(dm, e["id"]))
+            fiche = fiches_par_id([e["id"]]).get(e["id"])
+            verdict, motif = juger_isrc(
+                e,
+                lectures[e["isrc"]],
+                durees_observees(dm, e["id"]),
+                deezer_refuses=deezer_refuses(fiche) if fiche is not None else frozenset(),
+            )
             if verdict == FAUX:
                 a_retirer.append((e, f"{lib} {e['isrc']} — {motif}"))
             elif verdict == SOUTENU:

@@ -267,6 +267,7 @@ class TestAuditDisqueHomonyme:
             "album": album,
             "genius_id": genius,
             "spotify_id": spotify,
+            "primary_artist_name": None,
         }
 
     def test_disque_sans_aucun_lien(self):
@@ -295,6 +296,36 @@ class TestAuditDisqueHomonyme:
         pistes = [self._p(i, "Flute and Piano") for i in range(3)]
         parutions = {i: [("Anton Serra", 6294406)] for i in range(3)}
         (cas,) = au.disques_homonymes(pistes, parutions=parutions)
+        assert cas.nature == au.ERREUR
+
+    def test_la_compilation_de_l_artiste_n_est_pas_montree(self):
+        # Vald *Echelon, Vol. 1* (2026-12-07) : toutes les pistes sont d'autres
+        # artistes nommés — un homonyme se confond par le nom, pas par elles.
+        pistes = [
+            {**self._p(i, "Echelon, Vol. 1"), "primary_artist_name": n}
+            for i, n in enumerate(("Sirius", "Gold Gee", "Seezy"))
+        ]
+        assert au.disques_homonymes(pistes) == []
+
+    def test_une_seule_piste_a_son_nom_garde_le_cas(self):
+        pistes = [
+            {**self._p(i, "Flute and Piano"), "primary_artist_name": n}
+            for i, n in enumerate(("Sirius", "Anton Serra", None))
+        ]
+        (cas,) = au.disques_homonymes(pistes)
+        assert cas.nature == au.ERREUR
+
+    def test_des_embeds_jamais_lus_sont_a_faire_par_un_run(self):
+        # Nessbeal *RSC Sessions Perdues* (2026-12-07) : des ID Spotify dont
+        # aucun embed n'est lu ne prouvent rien, ni pour ni contre.
+        pistes = [self._p(i, "RSC", spotify=f"S{i}") for i in range(3)]
+        (cas,) = au.disques_homonymes(
+            pistes, credite_un_profil_connu=lambda a, s: False, embed_lu=lambda s: False
+        )
+        assert cas.nature == au.RUN and "jamais lus" in cas.libelle
+        (cas,) = au.disques_homonymes(
+            pistes, credite_un_profil_connu=lambda a, s: False, embed_lu=lambda s: s == "S1"
+        )
         assert cas.nature == au.ERREUR
 
     def test_un_disque_accepte_n_est_plus_montre(self):

@@ -29,6 +29,7 @@ et c'est dit une fois au log.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from src.config import DATA_DIR
@@ -139,9 +140,13 @@ NATURES = {
 #: La page SongBPM (nature `page_songbpm`) en est aussi : ses mesures sont des
 #: observations que les sœurs partagent, et c'est le même enregistrement. De
 #: même la mesure SongBPM refusée champ par champ (`mesure_songbpm`).
+#: Le disque dont la fiche est SORTIE à la main (`parution`) aussi : le geste
+#: délie les sœurs (2026-11-26), et une ligne sœur née APRÈS le refus y était
+#: remise par la page Genius (Future « SOUTH OF FRANCE (REMIX) », 2026-12-06).
 PAR_ENREGISTREMENT = frozenset(
     set(NATURES.values()) - {"certif"}
     | {
+        "parution",
         "compteur_spotify",
         "page_songbpm",
         "mesure_songbpm",
@@ -151,6 +156,7 @@ PAR_ENREGISTREMENT = frozenset(
         "isrc",
         "constat_instrumental",
         "segment_mixtape",
+        "cas_audit_indecidable",
         "date",
         "piste_ytm",
     }
@@ -488,6 +494,37 @@ def memoriser_segment_de_mixtape(track) -> bool:
 
 def oublier_segment_de_mixtape(track) -> bool:
     return _oublier(track, "segment_mixtape", SEGMENT, table="acceptations")
+
+
+def empreinte_cas_d_audit(famille: str, libelle: str) -> str:
+    """PUR. La valeur d'un cas d'audit tranché à la main : sa famille et son
+    libellé, sans le « #<fiche> » de tête (une ligne sœur a un autre numéro).
+    Les preuves changent, le libellé aussi : le cas revient."""
+    return f"{famille}|{re.sub(r'^#[0-9]+ ', '', libelle)}"
+
+
+def memoriser_cas_d_audit_indecidable(track, famille: str, libelle: str) -> bool:
+    """Un cas d'une famille d'AUDIT (hors panneau : `duree_aberrante`,
+    `lrc_trop_long`…) qu'aucune donnée ne tranche, jugé tel par l'humain :
+    compté parmi les indécidables, hors critère, comme le verdict
+    `indecidable` d'un cas du panneau (décision utilisateur 2026-12-07 : Future
+    « Like I Never Left », 1 549 s sur Spotify seul ; « 85 » des Youngbloodz,
+    LRC de l'album avec son interlude, aucun LRC du morceau seul)."""
+    return _memoriser(
+        track,
+        "cas_audit_indecidable",
+        empreinte_cas_d_audit(famille, libelle),
+        table="acceptations",
+    )
+
+
+def oublier_cas_d_audit_indecidable(track, famille: str, libelle: str) -> bool:
+    return _oublier(
+        track,
+        "cas_audit_indecidable",
+        empreinte_cas_d_audit(famille, libelle),
+        table="acceptations",
+    )
 
 
 def ids_acceptes(track) -> set[str]:
@@ -1131,8 +1168,8 @@ def cle_parution(titre: str | None) -> str:
 def parutions_refusees_de(artiste: str | None, genius_id, titre, album) -> set[str]:
     """Les disques (`cle_parution`) dont la fiche a été SORTIE à la main : aucun
     producteur de parutions ne l'y remet (`_persist_release_observations`).
-    Par LIGNE : une parution appartient à un artiste, la ligne sœur d'un autre
-    artiste se décide dans son propre panneau."""
+    Par ENREGISTREMENT (`PAR_ENREGISTREMENT`, 2026-12-06) : le refus posé sur
+    une ligne vaut chez ses sœurs, comme le geste qui les délie."""
     from types import SimpleNamespace
 
     fiche = SimpleNamespace(

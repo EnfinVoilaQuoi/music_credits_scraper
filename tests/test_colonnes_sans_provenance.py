@@ -33,6 +33,17 @@ class TestJuge:
         piste = Piste(1, "Outro", "Reste Calme", 331, ["Di-Meh"])
         assert juger_isrc(_fiche(), piste, {"youtube_video": 331})[0] == SOUTENU
 
+    def test_la_piste_d_un_id_deezer_refuse_est_fausse(self):
+        # Future « Famous » (2026-12-06) : l'ISRC mène à « Famous » de *TLOP*,
+        # dont la fiche refuse l'ID Deezer — même titre, crédité, à la durée :
+        # sans le refus, le juge l'aurait soutenu.
+        piste = Piste(126772735, "Famous", "The Life Of Pablo", 192, ["Kanye West"])
+        fiche = _fiche(title="Famous", album=None, artiste="Kanye West", primary_artist_name=None)
+        durees = {"apple_music": 192}
+        assert juger_isrc(fiche, piste, durees)[0] == SOUTENU
+        verdict, motif = juger_isrc(fiche, piste, durees, deezer_refuses={126772735})
+        assert verdict == FAUX and "refuse" in motif
+
     def test_la_piste_deezer_de_la_fiche(self):
         piste = Piste(7, "RAINBOW (COLORS)", "NEW BLUES", 238, ["B.B. Jacques"])
         fiche = _fiche(title="RAINBOW", album="NEW BLUES", artiste="B.B. Jacques", deezer_id=7)

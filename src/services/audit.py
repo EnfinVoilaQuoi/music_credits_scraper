@@ -1997,7 +1997,8 @@ def uris_de_l_embed(spotify_id: str, chemin: Path | None = None) -> set[str]:
 
 
 def juge_des_ids_spotify(c, chemin: Path | None = None):
-    """`(artiste, ID Spotify) → bool` : l'embed de l'ID crédite-t-il un profil
+    """`((artiste, ID Spotify) → bool, ID Spotify → bool)` : l'embed de l'ID
+    crédite-t-il un profil
     CONNU de l'artiste ? Un artiste sans profil connu ne se juge pas à l'URI
     (comme le gate, `ids_artiste_attendus` vide) : l'ID suffit. Un embed jamais
     lu ne prouve rien."""
@@ -2012,7 +2013,13 @@ def juge_des_ids_spotify(c, chemin: Path | None = None):
             cache[spotify_id] = uris_de_l_embed(spotify_id, chemin)
         return bool(cache[spotify_id] & profils)
 
-    return credite_un_profil_connu
+    def embed_lu(spotify_id: str) -> bool:
+        """L'embed de l'ID a-t-il été lu (un crédit, quel qu'il soit) ?"""
+        if spotify_id not in cache:
+            cache[spotify_id] = uris_de_l_embed(spotify_id, chemin)
+        return bool(cache[spotify_id])
+
+    return credite_un_profil_connu, embed_lu
 
 
 def parutions_deezer_des_fiches(c) -> dict[int, list[tuple[str | None, int]]]:
@@ -2049,6 +2056,46 @@ def est_un_segment(t, segments) -> bool:
     return (t["artiste"], t["title"], t["album"] or "") in sans_page
 
 
+def cas_indecidables_de(c) -> set[tuple]:
+    """Les cas d'audit tranchés « indécidable » à la main
+    (`memoriser_cas_d_audit_indecidable`) : `{(désignation, empreinte)}`, la
+    désignation étant `("g", page)` ou `("t", artiste, titre, album)`."""
+    return {
+        (
+            ("g", int(gid)) if gid is not None else ("t", artiste, titre, album or ""),
+            valeur,
+        )
+        for gid, artiste, titre, album, valeur in c.execute(
+            "SELECT genius_id, artiste, titre, album, valeur FROM acceptations "
+            "WHERE nature = 'cas_audit_indecidable'"
+        )
+    }
+
+
+def tranches_indecidables(cas: list[Cas], pistes, decides: set[tuple]) -> list[Cas]:
+    """PUR. Un cas d'une seule fiche, du critère, que l'humain a tranché
+    « indécidable » sur les mêmes preuves (même libellé) passe parmi les
+    indécidables : hors critère, mais compté (décision utilisateur 2026-12-07)."""
+    from src.utils.corrections_fiches import empreinte_cas_d_audit
+
+    if not decides:
+        return cas
+    par_id = {t["id"]: t for t in pistes}
+    sortie = []
+    for k in cas:
+        t = par_id.get(k.pistes[0]) if len(k.pistes) == 1 else None
+        if t is not None and k.nature in NATURES_DU_CRITERE:
+            designation = (
+                ("g", int(t["genius_id"]))
+                if t["genius_id"] is not None
+                else ("t", t["artiste"], t["title"], t["album"] or "")
+            )
+            if (designation, empreinte_cas_d_audit(k.famille, k.libelle)) in decides:
+                k = Cas(k.famille, k.artiste, k.pistes, k.libelle, INDECIDABLE)
+        sortie.append(k)
+    return sortie
+
+
 def disques_acceptes_de(c) -> set[tuple[str, int]]:
     """`{(artiste, album Deezer)}` acceptés à la main (`memoriser_disque_accepte`)."""
     return {
@@ -2076,7 +2123,7 @@ def _disque_de_versions(fiches, titres_des_pages) -> bool:
 
 
 def disques_homonymes(
-    pistes, credite_un_profil_connu=None, parutions=None, acceptes=frozenset()
+    pistes, credite_un_profil_connu=None, parutions=None, acceptes=frozenset(), embed_lu=None
 ) -> list[Cas]:
     """Un disque dont aucune fiche n'a de page Genius ni d'ID Spotify qui prouve
     l'artiste : posé par le seul Deezer, dont un profil peut mêler deux
@@ -2096,8 +2143,17 @@ def disques_homonymes(
     il n'est pas montré, même pour information (décision utilisateur
     2026-11-14 : pas de fourre-tout de cas justes). `acceptes` : les disques
     reconnus à la main (`memoriser_disque_accepte`, Médine *Enfants du Destin
-    (Acoustic)*) ne sont plus montrés."""
-    from src.utils.title_matching import contains_as_words
+    (Acoustic)*) ne sont plus montrés.
+
+    Règles du 2026-12-07 (simulées sur les 11 cas de l'audit du 2026-12-06) :
+    un disque dont TOUTES les fiches ont pour principal un AUTRE artiste nommé
+    est une compilation de l'artiste (*Echelon* de Vald, *Got Purp? Vol. 2* de
+    Big Boi, BO d'Akhenaton : 5 cas) — un homonyme se confond par le NOM, il ne
+    signe pas les pistes d'autres artistes ; il n'est pas montré. Un disque dont
+    les ID Spotify n'ont aucun embed lu (`embed_lu`, `juge_des_ids_spotify`) n'est
+    pas jugé : la lecture des embeds le dira, cas « à faire par un run »
+    (Nessbeal, La Smala, Senamo : 3 cas)."""
+    from src.utils.title_matching import contains_as_words, names_match_as_words
 
     parutions = parutions or {}
     disques = collections.defaultdict(list)
@@ -2122,11 +2178,21 @@ def disques_homonymes(
             for f in fiches
         ):
             continue
+        artiste = fiches[0]["artiste"]
+        if all(
+            f["primary_artist_name"] and not names_match_as_words(artiste, f["primary_artist_name"])
+            for f in fiches
+        ):
+            continue  # compilation de l'artiste : les pistes d'autres artistes
+        sans_embed = (
+            embed_lu is not None
+            and any(f["spotify_id"] for f in fiches)
+            and not any(embed_lu(f["spotify_id"]) for f in fiches if f["spotify_id"])
+        )
         if _disque_de_sessions(album, fiches):
             continue
         if _disque_de_versions(fiches, pages_par_artiste.get(fiches[0]["artist_id"], ())):
             continue
-        artiste = fiches[0]["artiste"]
         lues = [p for f in fiches for p in parutions.get(f["id"], ())]
         if lues and all((artiste, did) in acceptes for _, did in lues):
             continue
@@ -2139,7 +2205,17 @@ def disques_homonymes(
         }
         if lues and len(autres) == len({c for c, _ in lues}):
             continue  # le disque d'un autre : une participation, rien à montrer
-        cas.append(Cas("disque_homonyme", artiste, [f["id"] for f in fiches], libelle))
+        if sans_embed:
+            libelle += " — embeds Spotify jamais lus"
+        cas.append(
+            Cas(
+                "disque_homonyme",
+                artiste,
+                [f["id"] for f in fiches],
+                libelle,
+                RUN if sans_embed else ERREUR,
+            )
+        )
     return cas
 
 
@@ -2987,8 +3063,13 @@ def auditer(
         audit.cas += credit_graphie(c, pistes)
         audit.cas += studio_sur_live(c, pistes)
         audit.cas += singles_fondus(c, pistes)
+        credite_un_profil_connu, embed_lu = juge_des_ids_spotify(c)
         audit.cas += disques_homonymes(
-            pistes, juge_des_ids_spotify(c), parutions_deezer_des_fiches(c), disques_acceptes_de(c)
+            pistes,
+            credite_un_profil_connu,
+            parutions_deezer_des_fiches(c),
+            disques_acceptes_de(c),
+            embed_lu,
         )
         audit.cas += colonnes_sans_provenance(c, pistes)
         audit.cas += ids_spotify_sans_compteur(c, pistes)
@@ -3014,6 +3095,7 @@ def auditer(
             if not noms:
                 audit.cas += orphelins(c)
         audit.cas = un_cas_par_enregistrement(audit.cas, pistes)
+        audit.cas = tranches_indecidables(audit.cas, pistes, cas_indecidables_de(c))
     if persistance:
         audit.cas += colonnes_verdict(dm, pistes)
         if not noms:

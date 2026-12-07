@@ -164,6 +164,14 @@ def test_un_titre_fait_du_seul_groupe_ne_boucle_pas():
     ) in (True, False)
 
 
+def test_une_fermante_en_trop_ne_cache_pas_la_version():
+    # KNEECAP (2026-12-06) : la page Genius saisit « )) » ; le titre entier
+    # devenait le socle, le juge n'y voyait aucune version.
+    v = parse_variant("H.O.O.D (Sam Interface Remix Instrumental))")
+    assert (v.socle, v.kind, v.remixer) == ("H.O.O.D", Kind.REMIX_NAMED, "Sam Interface")
+    assert parse_variant("Durag (Live)").socle == "Durag"
+
+
 def test_socle_normalise_rapproche_les_formes():
     assert (
         socle_normalise("Heartless (Remix)") == socle_normalise("Heartless - Remix") == "heartless"

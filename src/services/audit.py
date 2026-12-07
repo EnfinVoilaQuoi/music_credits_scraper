@@ -1074,6 +1074,13 @@ def certifs_non_reliees(c, pistes, magasin) -> list[Cas]:
                 if normalize_text(artiste) in cles_noms or (page and page in pages)
             )
         )
+        # Un même ÉVÉNEMENT que le corpus donne sous deux titres (SNEP « MON
+        # POTO (EXTRAIT DE LA BO…) » et « MON POTO », même Diamant) : porté
+        # sous l'un, il l'est sous l'autre — la pose ne le pose qu'une fois
+        # (`certification_enricher._evenement`, 2026-12-07).
+        evenements_ici: dict[tuple, set[str]] = collections.defaultdict(set)
+        for k in ici:
+            evenements_ici[k[:2] + k[3:]].add(k[2])
         # Par nom crédité en tête : ses certifs, et combien sont portées.
         oeuvres: dict[tuple, list[dict]] = {}
         portees_par_nom: collections.Counter = collections.Counter()
@@ -1086,7 +1093,10 @@ def certifs_non_reliees(c, pistes, magasin) -> list[Cas]:
                 if not nommes or k in vues:
                     continue
                 vues.add(k)
-                if k in ici:
+                if k in ici or any(
+                    certif_du_morceau(titre_porte, k[2])
+                    for titre_porte in evenements_ici.get(k[:2] + k[3:], ())
+                ):
                     portees_par_nom.update(nommes)
                     continue
                 if _est_une_video(e["category"]) or tuple(cle_certif(e)) in refusees:

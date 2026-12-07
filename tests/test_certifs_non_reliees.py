@@ -148,6 +148,25 @@ class TestPortee:
         data_manager.record_certifications(t.id, [_entree(cert)], [])
         assert _cas(data_manager, _magasin(cert)) == []
 
+    def test_le_meme_evenement_sous_un_titre_court_est_porte(self, data_manager):
+        """Le SNEP donne le même Diamant de « Mon poto » sous deux titres ; la
+        pose n'en garde qu'un (2026-12-07). Un autre palier n'est pas porté."""
+        ninho = Artist(name="Ninho")
+        ninho.id = data_manager.save_artist(ninho)
+        t = _fiche(data_manager, ninho, 'Mon poto (Extrait de la BO de "En Passant Pécho")')
+        long_ = _certif(
+            "SNEP",
+            "KORE & NINHO",
+            "MON POTO (EXTRAIT DE LA BO DE « EN PASSANT PÉCHO »)",
+            palier="Diamant",
+            date="2021-12-09",
+        )
+        court = _certif("SNEP", "KORE & NINHO", "MON POTO", palier="Diamant", date="2021-12-09")
+        data_manager.record_certifications(t.id, [_entree(long_)], [])
+        assert _cas(data_manager, _magasin(long_, court)) == []
+        autre = _certif("SNEP", "KORE & NINHO", "MON POTO", palier="Or", date="2021-06-01")
+        assert len(_cas(data_manager, _magasin(long_, court, autre))) == 1
+
     def test_portee_par_une_ligne_soeur(self, data_manager, travis):
         autre = Artist(name="Playboi Carti")
         autre.id = data_manager.save_artist(autre)

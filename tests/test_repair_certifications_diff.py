@@ -31,3 +31,12 @@ def test_une_vraie_certif_et_son_echo_sont_distinctes(rc):
 
 def test_rien_a_redire_quand_c_est_identique(rc):
     assert rc._diff([_e()], [_e()]) == ([], [])
+
+
+def test_le_script_pose_avec_les_options_de_l_etape_certifs(rc):
+    """Sans les GROUPES, le script aurait retiré 2 512 certifs d'album (Outkast
+    chez André 3000, IAM chez Akhenaton ; 2026-12-07) : il lit les mêmes noms
+    que l'étape certifs et la discographie."""
+    from src.services import certifs
+
+    assert rc.options_de_pose is certifs.options_de_pose

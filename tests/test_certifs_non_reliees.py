@@ -458,6 +458,21 @@ class TestPoseRattrapee:
         m = _magasin(_certif("RIAA", "OUTKAST", "B.O.B."))
         assert self._poser(a, fiches, m) == {"B.O.B. (Bombs Over Baghdad)": ["B.O.B."]}
 
+    def test_le_sous_titre_descriptif_prend_la_certif_courte(self):
+        """J. Cole (2026-12-07) : RIAA « 1985 » n'était jamais proposé à « 1985
+        (Intro to "The Fall Off") » ; un sous-titre libre reste sans (« Solo
+        (Reprise) »)."""
+        a = Artist(name="J. Cole")
+        fiches = [
+            Track(title="1985 (Intro to ”The Fall Off”)", artist=a),
+            Track(title="Solo (Reprise)", artist=a),
+        ]
+        m = _magasin(_certif("RIAA", "J. COLE", "1985"), _certif("RIAA", "J. COLE", "SOLO"))
+        assert self._poser(a, fiches, m) == {
+            "1985 (Intro to ”The Fall Off”)": ["1985"],
+            "Solo (Reprise)": [],
+        }
+
     def test_le_titre_exact_garde_la_certif_contre_le_sous_titre(self):
         """« RUNAWAY » ne va pas sur « Runaway (Film) » quand « Runaway » existe."""
         a = Artist(name="Kanye West")

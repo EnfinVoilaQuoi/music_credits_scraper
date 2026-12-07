@@ -492,11 +492,17 @@ class CertMatcher:
         ne le voit pas (titre certifié de moins de 8 caractères). Le seul titre
         sans sous-titre, simulé sur toute la base, posait aussi des versions que
         le juge ne nomme pas (« (Reprise) », « (Megamix) », « (SLEEZEMIX) ») :
-        5 fausses certifs pour 3 justes."""
-        from src.utils.version_descriptors import sigle_developpe, titre_sans_sous_titre
+        5 fausses certifs pour 3 justes. Aussi le sous-titre qui DÉCRIT la place
+        du morceau (`sous_titre_descriptif` : RIAA « 1985 » ← « 1985 (Intro to
+        "The Fall Off") », décision utilisateur 2026-12-07)."""
+        from src.utils.version_descriptors import (
+            sigle_developpe,
+            sous_titre_descriptif,
+            titre_sans_sous_titre,
+        )
 
         sans_texte = titre_sans_sous_titre(titre)
-        if not sigle_developpe(titre):
+        if not (sigle_developpe(titre) or sous_titre_descriptif(titre)):
             return []
         sans = self._norm(sans_texte or "")
         if not sans or sans == self._norm(titre):

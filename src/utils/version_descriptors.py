@@ -1369,6 +1369,39 @@ def autre_partie(a: str | None, b: str | None) -> bool:
 # clé (`cle_titre`, en cache). Crible : `tests/test_juge_unique_des_titres.py`.
 
 
+#: Débuts d'un sous-titre qui DÉCRIT la place du morceau sans en faire une
+#: autre version : l'introduction d'un projet, l'extrait d'une bande originale.
+_DEBUTS_DESCRIPTIFS = (
+    ("intro", "to"),
+    ("intro", "de"),
+    ("intro", "du"),
+    ("outro", "to"),
+    ("extrait", "de"),
+    ("extrait", "du"),
+    ("extrait", "des"),
+    ("tire", "de"),
+    ("tire", "du"),
+    ("from",),
+    ("theme", "from"),
+)
+
+
+def sous_titre_descriptif(titre: str | None) -> bool:
+    """PUR. L'unique sous-titre du titre DÉCRIT sa place (« 1985 (Intro to "The
+    Fall Off") », « Mon poto (Extrait de la BO de "En Passant Pécho") », « Last
+    One Standing (From Venom) ») : les organismes certifient le titre seul.
+    Jamais un sous-titre libre (« Runaway (Film) », « Solo (Reprise) ») —
+    décision utilisateur 2026-12-07, J. Cole « 1985 »."""
+    groupes = sous_titres(titre)
+    if len(groupes) != 1 or not titre_sans_sous_titre(titre):
+        return False
+    mots = _tokens(groupes[0])
+    return any(
+        len(mots) > len(debut) and tuple(mots[: len(debut)]) == debut
+        for debut in _DEBUTS_DESCRIPTIFS
+    )
+
+
 def sigle_developpe(titre: str | None) -> bool:
     """PUR. Le titre est un SIGLE que son unique sous-titre développe, lettre
     pour lettre (« B.O.B. (Bombs Over Baghdad) », « U.O.E.N.O. » non : pas de

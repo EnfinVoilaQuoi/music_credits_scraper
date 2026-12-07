@@ -34,6 +34,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from src.models import Artist
+from src.services.certifs import options_de_pose
 from src.utils.cert_matcher import get_cert_matcher
 from src.utils.certification_enricher import apply_certifications
 from src.utils.data_manager import DataManager
@@ -97,13 +98,11 @@ def analyser(dm: DataManager, filtre_artiste: str | None):
             t.id: (list(t.certs.entries or []), list(t.certs.album_entries or [])) for t in morceaux
         }
 
-        alias = dm.noms_de_lartiste(artiste_id, nom) - {nom}
         apply_certifications(
             Artist(name=nom, id=artiste_id),
             morceaux,
             matcher,
-            alias=tuple(sorted(alias)),
-            formations=tuple(sorted(dm.noms_des_formations(artiste_id))),
+            **options_de_pose(dm, artiste_id, nom),
         )
 
         for t in morceaux:

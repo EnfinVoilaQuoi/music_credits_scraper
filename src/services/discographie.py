@@ -534,24 +534,13 @@ def _poser_les_certifs(runtime: Runtime, artist: Artist, tracks: list[Track], bi
         from src.utils.certification_enricher import apply_certifications
 
         dm = runtime.data_manager
-        alias = dm.noms_de_lartiste(artist.id, artist.name) - {artist.name}
-        formations = dm.noms_des_formations(artist.id)
-        # Les GROUPES aussi, comme l'étape certifs (`certifs._rematcher`) : sans
-        # eux, la discographie retirait les certifs d'album d'un groupe que
-        # l'étape certifs venait de poser (Casseurs Flowters chez OrelSan,
-        # 2026-11-22).
-        groupes = {
-            rel.related_name
-            for rel in dm.get_artist_relations(artist.id)
-            if rel.kind == "member_of" and rel.formation == "groupe" and rel.related_name
-        }
+        # Les GROUPES aussi, comme l'étape certifs : sans eux, la discographie
+        # retirait les certifs d'album d'un groupe que l'étape certifs venait de
+        # poser (Casseurs Flowters chez OrelSan, 2026-11-22).
+        from src.services.certifs import options_de_pose
+
         apply_certifications(
-            artist,
-            tracks,
-            get_cert_matcher(),
-            alias=tuple(sorted(alias)),
-            formations=tuple(sorted(formations)),
-            groupes=tuple(sorted(groupes & formations)),
+            artist, tracks, get_cert_matcher(), **options_de_pose(dm, artist.id, artist.name)
         )
     except Exception:
         logger.exception("Rematch certifications échoué")

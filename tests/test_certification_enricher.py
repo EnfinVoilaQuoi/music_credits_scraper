@@ -615,6 +615,51 @@ class TestCertifsNonReliees20261124:
         apply_certifications(cudi, [t], _MatcherAuJuge([("Kid Cudi", bpi)]))
         assert t.certs.entries == []
 
+    def test_le_principal_prouve_quand_l_artiste_n_est_qu_invite(self):
+        """Ninho, invité de Kore sur « Mon poto (Extrait de la BO…) » : la BRMA
+        « Mon poto » (Kore & Ninho) se pose, la SNEP l'ayant au titre complet ;
+        le même Diamant SNEP sous le titre court ne se pose pas deux fois
+        (2026-12-07)."""
+        ninho = Artist(name="Ninho")
+        t = Track(
+            title='Mon poto (Extrait de la BO de "En Passant Pécho")',
+            artist=ninho,
+            is_featuring=True,
+        )
+        t.primary_artist_name = "Kore"
+        snep = _match(
+            title="MON POTO (EXTRAIT DE LA BO DE « EN PASSANT PÉCHO »)",
+            artist_name="KORE & NINHO",
+            body="SNEP",
+            certification="Diamant",
+            certification_date="2021-12-09",
+        )
+        snep_court = {**snep, "title": "MON POTO"}
+        brma = _match(
+            title="Mon poto",
+            artist_name="Kore & Ninho",
+            body="BRMA",
+            certification="Or",
+            certification_date="2022-02-13",
+        )
+        m = _MatcherAuJuge([("Ninho", snep), ("Ninho", snep_court), ("Ninho", brma)])
+        apply_certifications(ninho, [t], m)
+        assert sorted(e["body"] for e in t.certs.entries) == ["BRMA", "SNEP"]
+
+    def test_le_principal_seul_dans_le_credit_ne_prouve_rien(self):
+        """« Champions » (Kanye West, Travis Scott en invité) ne prend pas la
+        certif de « CHAMPION » créditée à Kanye seul (simulé le 2026-12-07)."""
+        travis = Artist(name="Travis Scott")
+        t = Track(title="Champions", artist=travis, is_featuring=True)
+        t.primary_artist_name = "Kanye West"
+        exact = _match(title="CHAMPIONS", artist_name="KANYE WEST & TRAVIS SCOTT", body="RIAA")
+        autre = _match(
+            title="CHAMPION", artist_name="KANYE WEST", body="BPI", certification_date="2023-12-01"
+        )
+        m = _MatcherAuJuge([("Travis Scott", exact), ("Travis Scott", autre)])
+        apply_certifications(travis, [t], m)
+        assert [e["title"] for e in t.certs.entries] == ["CHAMPIONS"]
+
     def test_la_formation_du_credit_de_la_fiche_est_cherchee(self):
         kanye = Artist(name="Kanye West")
         t = Track(title="CARNIVAL", artist=kanye)

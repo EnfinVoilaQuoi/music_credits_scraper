@@ -203,14 +203,54 @@ def _certifs_au_sous_titre(matcher, cherche, extra, track: Track, invites, deja)
     if not any(titres_equivalents(track.title, m.get("title")) for m in deja):
         return []
     vus = {_cle_de_match(m) for m in deja}
+    # Un même ÉVÉNEMENT que le corpus donne sous deux titres (SNEP « MON POTO
+    # (EXTRAIT DE LA BO…) » et « MON POTO », même Diamant du 2021-12-09) ne se
+    # pose qu'une fois.
+    evenements = {_evenement(m) for m in deja}
     return [
         m
         for m in matcher.get_track_certifications(
             cherche, _normalize_title(track.title), extra_artists=extra, juge=certif_du_morceau
         )
         if _cle_de_match(m) not in vus
+        and _evenement(m) not in evenements
         and any(names_match_as_words(i, m.get("artist_name") or "") for i in invites)
     ]
+
+
+def _evenement(m: dict) -> tuple:
+    return tuple(m.get(k) for k in ("body", "certification", "certification_date"))
+
+
+def _preuves_du_credit(track: Track, artist_name: str, alias=()) -> list[str]:
+    """Les noms dont la présence dans le crédit d'une certif prouve la fiche,
+    pour `_certifs_au_sous_titre` : ses invités ; et, quand notre artiste n'est
+    qu'INVITÉ, l'interprète principal — Ninho sur « Mon poto (Extrait de la BO
+    de "En Passant Pécho") » de Kore, BRMA « Mon poto » (Kore & Ninho),
+    2026-12-07. Le principal ne prouve que si le crédit nomme AUSSI notre
+    artiste (filtre `_nomme_l_artiste`) : sinon la certif de « CHAMPION » de
+    Kanye seul allait sur « Champions » de Travis Scott (simulé sur toute la
+    base : 1 juste, 1 faux)."""
+    invites = _invites_de_la_fiche(track, artist_name, alias)
+    noms = (artist_name, *alias)
+    if track.is_featuring and track.primary_artist_name:
+        invites += [
+            n
+            for n in _noms_du_credit(track.primary_artist_name)
+            if n not in invites and not any(names_match_as_words(a, n) for a in noms if a)
+        ]
+    return invites
+
+
+def _nomme_l_artiste(m: dict, track: Track, artist_name: str, alias=()) -> bool:
+    """Le crédit de la certif nomme notre artiste — exigé quand la seule preuve
+    est le principal de la fiche (`_preuves_du_credit`)."""
+    credit = m.get("artist_name") or ""
+    if any(
+        names_match_as_words(i, credit) for i in _invites_de_la_fiche(track, artist_name, alias)
+    ):
+        return True
+    return any(names_match_as_words(a, credit) for a in (artist_name, *alias) if a)
 
 
 #: Écart admis entre la sortie que déclare l'organisme et celle de la fiche.
@@ -539,8 +579,14 @@ def apply_certifications(
                 if cherche
                 else []
             )
-            if cherche and (invites := _invites_de_la_fiche(track, artist.name, alias)):
-                matches += _certifs_au_sous_titre(matcher, cherche, extra, track, invites, matches)
+            if cherche and (invites := _preuves_du_credit(track, artist.name, alias)):
+                matches += [
+                    m
+                    for m in _certifs_au_sous_titre(
+                        matcher, cherche, extra, track, invites, matches
+                    )
+                    if _nomme_l_artiste(m, track, artist.name, alias)
+                ]
             matches = [
                 m
                 for m in matches

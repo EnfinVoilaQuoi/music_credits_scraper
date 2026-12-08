@@ -598,6 +598,7 @@ def _executer_audit(a: argparse.Namespace, runtime: Runtime) -> int:
     from pathlib import Path
 
     from src.services import audit
+    from src.services.audit_au_fil import chemin_partiel
 
     try:
         resultat = audit.auditer(
@@ -605,6 +606,7 @@ def _executer_audit(a: argparse.Namespace, runtime: Runtime) -> int:
             a.noms or None,
             persistance=not a.sans_persistance,
             revue=not a.sans_revue,
+            partiel=chemin_partiel(Path(a.json)) if a.json else None,
         )
     except ValueError as e:
         print(f"❌ {e}")

@@ -574,6 +574,16 @@ Index(
     sqlite_where=tracks.c.genius_id.is_(None),
 )
 
+# Index de lien (e73, 2026-12-08). Les deux index partiels ci-dessus ne servent
+# pas une recherche par le seul `artist_id` : « les fiches de l'artiste X »
+# parcourait les 50 820 fiches (lignes lourdes : paroles, LRC), et une jointure
+# `tracks JOIN artists` les relisait pour CHAQUE artiste (82 s contre 0,5 s
+# mesurées sur la base ; l'audit de Kanye West seul : 621 s → 345 s).
+Index("ix_tracks_artist_id", tracks.c.artist_id)
+Index("ix_release_tracks_track_id", release_tracks.c.track_id)
+Index("ix_releases_projet_id", releases.c.projet_id)
+Index("ix_projets_artist_id", projets.c.artist_id)
+
 
 # Vidéos YouTube d'un morceau (e20). Un morceau en a souvent DEUX — le clip
 # officiel et la version « audio » servie par YouTube Music (chaîne « - Topic »)

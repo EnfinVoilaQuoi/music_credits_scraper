@@ -2967,7 +2967,9 @@ def toutes_les_familles() -> dict[str, str]:
     return {**FAMILLES, **familles_revue()}
 
 
-def a_trancher(dm, noms: list[str], lues: dict[str, set[int]] | None = None) -> list[Cas]:
+def a_trancher(
+    dm, noms: list[str], lues: dict[str, set[int]] | None = None, *, fil=None
+) -> list[Cas]:
     """Les cas ACTIFS du panneau pour chaque artiste — sa discographie RÉUNIE
     (la sienne + groupes + part dans ses collectifs), exactement ce que la
     fenêtre ouvre. Zéro réseau, zéro écriture (`revue.analyser`). Un cas tranché
@@ -3008,13 +3010,9 @@ def a_trancher(dm, noms: list[str], lues: dict[str, set[int]] | None = None) -> 
         vus.add((c.detecteur, c.cle))
         return False
 
-    for nom in noms:
-        artiste = dm.get_artist_by_name(nom)
-        if artiste is None:
-            continue
+    def _panneau(artiste) -> list[Cas]:
+        """Les cas du panneau d'UN artiste (ceux qu'un autre a déjà comptés exclus)."""
         artiste.tracks = dm.discographie_reunie(artiste)
-        if lues is not None:  # ce que cette fenêtre lit (`ids_partages_entre_artistes`)
-            lues[nom] = {t.id for t in artiste.tracks}
         ctx = revue.charger_contexte(dm, artiste)
         analyse = revue.analyser(dm, artiste, ctx)
         with brut.rejeu():
@@ -3024,8 +3022,7 @@ def a_trancher(dm, noms: list[str], lues: dict[str, set[int]] | None = None) -> 
                     dm, artiste, analyse, ctx, {t.id: t for t in artiste.tracks}
                 )
             }
-
-        cas += [
+        sortie = [
             _cas(
                 artiste,
                 c,
@@ -3039,12 +3036,47 @@ def a_trancher(dm, noms: list[str], lues: dict[str, set[int]] | None = None) -> 
             if not _deja_compte(c)
         ]
         verdicts = dm.verdicts_revue(artiste.id)
-        cas += [
+        sortie += [
             _cas(artiste, c, INDECIDABLE)
             for c in analyse.masques
             if verdicts.get((c.detecteur, c.cle), {}).get("verdict") == VERDICT_INDECIDABLE
             and not _deja_compte(c)
         ]
+        return sortie
+
+    def _etape(nom) -> dict:
+        """Une étape de `fil` : les cas de l'artiste, les fiches que sa fenêtre
+        lit, et les cas de fiche qu'il a comptés le premier (`vus`)."""
+        artiste = dm.get_artist_by_name(nom)
+        if artiste is None:
+            return {"cas": [], "lues": None, "vus": []}
+        avant = set(vus)
+        sortie = _panneau(artiste)
+        return {
+            "cas": [asdict(c) for c in sortie],
+            "lues": sorted(t.id for t in artiste.tracks),
+            "vus": sorted(vus - avant),
+        }
+
+    def _depuis(donnees) -> dict:
+        vus.update(tuple(v) for v in donnees["vus"])
+        return donnees
+
+    for i, nom in enumerate(noms, 1):
+        if fil is None:
+            donnees = _etape(nom)
+        else:
+            donnees = fil.etape(
+                f"panneau {i}/{len(noms)} : {nom}",
+                lambda nom=nom: _etape(nom),
+                vers=lambda d: d,
+                depuis=_depuis,
+            )
+        if donnees["lues"] is None:
+            continue
+        if lues is not None:  # ce que cette fenêtre lit (`ids_partages_entre_artistes`)
+            lues[nom] = set(donnees["lues"])
+        cas += [Cas(**d) for d in donnees["cas"]]
     return cas
 
 
@@ -3156,98 +3188,155 @@ def auditer(
     persistance: bool = True,
     revue: bool = True,
     masquer_justes: bool = True,
+    partiel: Path | None = None,
 ) -> Audit:
     """L'audit de `noms` (toute la base si None). `persistance` ajoute les
     invariants (le passage à blanc de `rematerialiser` coûte ~36 s sur toute
     la base, une fraction de seconde par artiste) ; `revue`, les cas du panneau
     « À trancher ». Orphelins et schéma ne portent sur aucun artiste :
-    seulement sur un audit de toute la base."""
-    with closing(_connexion(dm.db_path)) as c:
-        artistes = None
-        if noms:
-            lignes = c.execute(
-                f"SELECT id, name FROM artists WHERE name IN ({','.join('?' * len(noms))})", noms
-            ).fetchall()
-            inconnus = set(noms) - {r["name"] for r in lignes}
-            if inconnus:
-                raise ValueError(f"Artiste(s) absent(s) de la base : {', '.join(sorted(inconnus))}")
-            artistes = [r["id"] for r in lignes]
-        pistes = _pistes(c, artistes)
-        par = _par_artiste(pistes)
-        audit = Audit(
-            date=datetime.now().isoformat(timespec="seconds"),
-            perimetre=", ".join(noms) if noms else "base entière",
-        )
-        durees_id = durees_par_identifiant(c, {t["id"] for t in pistes} if artistes else None)
-        audit.cas += doublons_equivalents(par)
-        audit.cas += ids_partages(par, durees_id)
-        audit.cas += lrc(par)
-        audit.cas += paroles_identiques(par, durees_id)
-        audit.cas += meme_enregistrement(c, pistes, durees_id, audit.cas, pages_desactivees(pistes))
-        audit.cas += instrumentaux(pistes)
-        audit.cas += durees(c, pistes)
-        audit.cas += certifs(pistes)
-        audit.cas += certifs_non_reliees(c, pistes, magasin_des_certifs())
-        audit.cas += streams(c, par)
-        audit.cas += echecs(c, pistes, pages_desactivees(pistes))
-        audit.cas += heritage_sans_source(c, pistes)
-        audit.cas += credit_graphie(c, pistes)
-        audit.cas += studio_sur_live(c, pistes)
-        audit.cas += singles_fondus(c, pistes)
-        credite_un_profil_connu, embed_lu = juge_des_ids_spotify(c)
-        audit.cas += disques_homonymes(
-            pistes,
-            credite_un_profil_connu,
-            parutions_deezer_des_fiches(c),
-            disques_acceptes_de(c),
-            embed_lu,
-        )
-        audit.cas += colonnes_sans_provenance(c, pistes)
-        audit.cas += ids_spotify_sans_compteur(c, pistes)
-        audit.cas += fiches_sans_participation(c, pistes)
-        audit.cas += liens_jamais_mesures(c, pistes)
-        audit.cas += dates_anciennes(c, pistes)
-        audit.cas += editions_separees(c, pistes)
-        if not noms:
-            # Tout le brut Genius (~6 s) : base entière seulement.
-            audit.cas += pochettes_photo(c, pistes)
-        # Le brut Deezer et iTunes (~2 s) : ~10 s sur la base, ~2,5 s par artiste.
-        audit.cas += hors_du_disque(c, pistes, pages_desactivees(pistes))
-        audit.couverture_durees = couverture_des_durees(c, pistes)
-        if persistance:
-            audit.cas += soeurs_divergentes(c, pistes)
-            audit.cas += refus_vivants(c, pistes)
-            audit.cas += isrc_d_une_autre_fiche(c, pistes)
-            audit.cas += ids_spotify_principaux_desalignes(c, pistes)
-            audit.cas += credits_en_double(c, pistes)
-            audit.cas += credits_sans_personne(c, pistes)
-            audit.cas += tetes_fabriquees(c, pistes)
-            # Le dossier des photos de personnes (~1 min) : base entière seule.
-            audit.cas += photos_par_defaut(c, artistes, dossier_entier=not noms)
+    seulement sur un audit de toute la base.
+
+    Chaque étape dit sa durée ; avec `partiel` (un fichier), elle y garde son
+    résultat, et une relance au même périmètre reprend où l'audit s'était
+    arrêté (`audit_au_fil`, 2026-12-08)."""
+    from src.services.audit_au_fil import FilDAudit
+
+    fil = FilDAudit(
+        partiel,
+        dm.db_path,
+        {
+            "noms": sorted(noms) if noms else None,
+            "persistance": persistance,
+            "revue": revue,
+            "masquer_justes": masquer_justes,
+        },
+    )
+    etape = fil.etape
+    try:
+        with closing(_connexion(dm.db_path)) as c:
+            artistes = None
+            if noms:
+                lignes = c.execute(
+                    f"SELECT id, name FROM artists WHERE name IN ({','.join('?' * len(noms))})",
+                    noms,
+                ).fetchall()
+                inconnus = set(noms) - {r["name"] for r in lignes}
+                if inconnus:
+                    raise ValueError(
+                        f"Artiste(s) absent(s) de la base : {', '.join(sorted(inconnus))}"
+                    )
+                artistes = [r["id"] for r in lignes]
+            pistes = _pistes(c, artistes)
+            par = _par_artiste(pistes)
+            audit = Audit(
+                date=datetime.now().isoformat(timespec="seconds"),
+                perimetre=", ".join(noms) if noms else "base entière",
+            )
+            durees_id = durees_par_identifiant(c, {t["id"] for t in pistes} if artistes else None)
+            audit.cas += etape("doublon_equivalent", lambda: doublons_equivalents(par))
+            audit.cas += etape("id_partage", lambda: ids_partages(par, durees_id))
+            audit.cas += etape("lrc", lambda: lrc(par))
+            audit.cas += etape("paroles_identiques", lambda: paroles_identiques(par, durees_id))
+            audit.cas += etape(
+                "meme_enregistrement",
+                lambda: meme_enregistrement(
+                    c, pistes, durees_id, audit.cas, pages_desactivees(pistes)
+                ),
+            )
+            audit.cas += etape("instrumentaux", lambda: instrumentaux(pistes))
+            audit.cas += etape("durees", lambda: durees(c, pistes))
+            audit.cas += etape("certifs", lambda: certifs(pistes))
+            audit.cas += etape(
+                "certif_non_reliee",
+                lambda: certifs_non_reliees(c, pistes, magasin_des_certifs()),
+            )
+            audit.cas += etape("streams", lambda: streams(c, par))
+            audit.cas += etape("echecs", lambda: echecs(c, pistes, pages_desactivees(pistes)))
+            audit.cas += etape("heritage_sans_source", lambda: heritage_sans_source(c, pistes))
+            audit.cas += etape("credit_graphie", lambda: credit_graphie(c, pistes))
+            audit.cas += etape("studio_sur_live", lambda: studio_sur_live(c, pistes))
+            audit.cas += etape("singles_fondus", lambda: singles_fondus(c, pistes))
+
+            def _disques_homonymes():
+                credite_un_profil_connu, embed_lu = juge_des_ids_spotify(c)
+                return disques_homonymes(
+                    pistes,
+                    credite_un_profil_connu,
+                    parutions_deezer_des_fiches(c),
+                    disques_acceptes_de(c),
+                    embed_lu,
+                )
+
+            audit.cas += etape("disque_homonyme", _disques_homonymes)
+            audit.cas += etape(
+                "colonne_sans_provenance", lambda: colonnes_sans_provenance(c, pistes)
+            )
+            audit.cas += etape(
+                "id_spotify_sans_compteur", lambda: ids_spotify_sans_compteur(c, pistes)
+            )
+            audit.cas += etape(
+                "fiche_sans_participation", lambda: fiches_sans_participation(c, pistes)
+            )
+            audit.cas += etape("lien_jamais_mesure", lambda: liens_jamais_mesures(c, pistes))
+            audit.cas += etape("date_ancienne", lambda: dates_anciennes(c, pistes))
+            audit.cas += etape("editions_separees", lambda: editions_separees(c, pistes))
             if not noms:
-                audit.cas += orphelins(c)
-        audit.cas = un_cas_par_enregistrement(audit.cas, pistes)
-        audit.cas = tranches_indecidables(audit.cas, pistes, cas_indecidables_de(c))
-    if persistance:
-        audit.cas += colonnes_verdict(dm, pistes)
+                # Tout le brut Genius (~6 s) : base entière seulement.
+                audit.cas += etape("pochette_photo", lambda: pochettes_photo(c, pistes))
+            # Le brut Deezer et iTunes (~2 s) : ~10 s sur la base, ~2,5 s par artiste.
+            audit.cas += etape(
+                "hors_du_disque", lambda: hors_du_disque(c, pistes, pages_desactivees(pistes))
+            )
+            audit.couverture_durees = etape(
+                "couverture_des_durees",
+                lambda: couverture_des_durees(c, pistes),
+                vers=dict,
+                depuis=dict,
+            )
+            if persistance:
+                audit.cas += etape("soeurs_divergentes", lambda: soeurs_divergentes(c, pistes))
+                audit.cas += etape("refus_vivant", lambda: refus_vivants(c, pistes))
+                audit.cas += etape(
+                    "isrc_d_une_autre_fiche", lambda: isrc_d_une_autre_fiche(c, pistes)
+                )
+                audit.cas += etape(
+                    "spotify_principal", lambda: ids_spotify_principaux_desalignes(c, pistes)
+                )
+                audit.cas += etape("credit_doublon", lambda: credits_en_double(c, pistes))
+                audit.cas += etape("credit_sans_personne", lambda: credits_sans_personne(c, pistes))
+                audit.cas += etape("tete_fabriquee", lambda: tetes_fabriquees(c, pistes))
+                # Le dossier des photos de personnes (~1 min) : base entière seule.
+                audit.cas += etape(
+                    "photo_par_defaut",
+                    lambda: photos_par_defaut(c, artistes, dossier_entier=not noms),
+                )
+                if not noms:
+                    audit.cas += etape("orphelin", lambda: orphelins(c))
+            audit.cas = un_cas_par_enregistrement(audit.cas, pistes)
+            audit.cas = tranches_indecidables(audit.cas, pistes, cas_indecidables_de(c))
+        if persistance:
+            audit.cas += etape("colonne_verdict", lambda: colonnes_verdict(dm, pistes))
+            if not noms:
+                audit.cas += etape("schema", lambda: ecarts_de_schema(dm.db_path))
+        # Entre artistes : seulement sur la base entière (un audit par artiste ne
+        # lit pas les fiches des autres). Les paires qu'une même fenêtre du panneau
+        # lit sont les siennes : `a_trancher` note ce que chaque fenêtre lit.
+        lues: dict[str, set[int]] | None = None if noms else {}
+        if revue:
+            audit.cas += a_trancher(dm, noms or dm.get_artist_names(), lues, fil=fil)
         if not noms:
-            audit.cas += ecarts_de_schema(dm.db_path)
-    # Entre artistes : seulement sur la base entière (un audit par artiste ne
-    # lit pas les fiches des autres). Les paires qu'une même fenêtre du panneau
-    # lit sont les siennes : `a_trancher` note ce que chaque fenêtre lit.
-    lues: dict[str, set[int]] | None = None if noms else {}
-    if revue:
-        audit.cas += a_trancher(dm, noms or dm.get_artist_names(), lues)
-    if not noms:
-        if not revue:
-            lues = fiches_lues_par_le_panneau(dm, dm.get_artist_names())
-        audit.cas += un_cas_par_enregistrement(
-            ids_partages_entre_artistes(pistes, list(lues.values())), pistes
-        )
-    if revue:
-        audit.cas = montres_par_le_panneau(audit.cas)
-    if masquer_justes:
-        audit.cas = sans_informations_justes(audit.cas)
+            if not revue:
+                lues = fiches_lues_par_le_panneau(dm, dm.get_artist_names())
+            audit.cas += un_cas_par_enregistrement(
+                ids_partages_entre_artistes(pistes, list(lues.values())), pistes
+            )
+        if revue:
+            audit.cas = montres_par_le_panneau(audit.cas)
+        if masquer_justes:
+            audit.cas = sans_informations_justes(audit.cas)
+    finally:
+        fil.fermer()
+    fil.terminer()
     return audit
 
 

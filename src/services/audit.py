@@ -1084,6 +1084,11 @@ def certifs_non_reliees(c, pistes, magasin) -> list[Cas]:
         evenements_ici: dict[tuple, set[str]] = collections.defaultdict(set)
         for k in ici:
             evenements_ici[k[:2] + k[3:]].add(k[2])
+        # De même sous deux CRÉDITS : la RIAA donne « What a Time to Be Alive »
+        # (Gold 2016-01-25, Platinum 2016-03-15) à « DRAKE & FUTURE » et à
+        # « DRAKE » ; le projet n'en garde qu'une ligne, son unicité ignore le
+        # crédit (`projet_certifications`, 2026-12-08).
+        sous_un_autre_credit = {k[:1] + k[2:] for k in ici}
         # Par nom crédité en tête : ses certifs, et combien sont portées.
         oeuvres: dict[tuple, list[dict]] = {}
         portees_par_nom: collections.Counter = collections.Counter()
@@ -1096,9 +1101,13 @@ def certifs_non_reliees(c, pistes, magasin) -> list[Cas]:
                 if not nommes or k in vues:
                     continue
                 vues.add(k)
-                if k in ici or any(
-                    certif_du_morceau(titre_porte, k[2])
-                    for titre_porte in evenements_ici.get(k[:2] + k[3:], ())
+                if (
+                    k in ici
+                    or k[:1] + k[2:] in sous_un_autre_credit
+                    or any(
+                        certif_du_morceau(titre_porte, k[2])
+                        for titre_porte in evenements_ici.get(k[:2] + k[3:], ())
+                    )
                 ):
                     portees_par_nom.update(nommes)
                     continue

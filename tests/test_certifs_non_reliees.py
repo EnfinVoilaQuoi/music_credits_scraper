@@ -167,6 +167,24 @@ class TestPortee:
         autre = _certif("SNEP", "KORE & NINHO", "MON POTO", palier="Or", date="2021-06-01")
         assert len(_cas(data_manager, _magasin(long_, court, autre))) == 1
 
+    def test_le_meme_evenement_sous_un_autre_credit_est_porte(self, data_manager):
+        """La RIAA donne le même Gold de « What a Time to Be Alive » à « DRAKE &
+        FUTURE » et à « DRAKE » ; le projet n'en garde qu'une ligne (2026-12-08).
+        Un autre palier sous l'autre crédit n'est pas porté."""
+        drake = Artist(name="Drake")
+        drake.id = data_manager.save_artist(drake)
+        t = _fiche(data_manager, drake, "Jersey", album="What a Time To Be Alive")
+        duo = _certif(
+            "RIAA", "DRAKE & FUTURE", "WHAT A TIME TO BE ALIVE", "album", "Gold", "2016-01-25"
+        )
+        seul = _certif("RIAA", "DRAKE", "WHAT A TIME TO BE ALIVE", "album", "Gold", "2016-01-25")
+        data_manager.record_certifications(t.id, [], [_entree(duo)])
+        assert _cas(data_manager, _magasin(duo, seul)) == []
+        autre = _certif(
+            "RIAA", "DRAKE", "WHAT A TIME TO BE ALIVE", "album", "Platinum", "2016-03-15"
+        )
+        assert len(_cas(data_manager, _magasin(duo, seul, autre))) == 1
+
     def test_portee_par_une_ligne_soeur(self, data_manager, travis):
         autre = Artist(name="Playboi Carti")
         autre.id = data_manager.save_artist(autre)

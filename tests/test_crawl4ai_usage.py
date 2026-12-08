@@ -501,20 +501,33 @@ class TestDefiGarde:
         assert html is None and verdicts[0].issue == IssueKind.UNREACHABLE
 
 
-def test_lancement_a_l_empreinte_du_moteur():
+def test_lancement_a_l_empreinte_du_moteur(monkeypatch):
     """En fenêtre, rien d'imposé ; sans fenêtre, le Chromium complet et l'UA à sa
-    version (`empreinte_navigateur`, 2026-12-05)."""
+    version (`empreinte_navigateur`, 2026-12-05). La version est FIXÉE : la CI n'a
+    pas le Chromium complet de patchright (2026-12-08, rouge depuis le 06/12)."""
     from src.scrapers import empreinte_navigateur
 
+    monkeypatch.setattr(empreinte_navigateur, "majeure_du_navigateur", lambda *a, **k: 143)
     scraper = CrawlAIScraperBase.__new__(CrawlAIScraperBase)
     scraper.locale = None
     for hors_ecran in (False, True):
         kwargs = scraper._launch_kwargs(False, hors_ecran=hors_ecran)
         assert "user_agent" not in kwargs and "channel" not in kwargs
-    attendu = empreinte_navigateur.options_de_lancement(True, bibliotheque="patchright")
     kwargs = scraper._launch_kwargs(True)
     assert kwargs["channel"] == "chromium"
-    assert kwargs.get("user_agent") == attendu.get("user_agent")
+    assert kwargs["user_agent"] == empreinte_navigateur.ua_de_chrome(143)
+
+
+def test_sans_version_lisible_le_lancement_d_avant(monkeypatch):
+    """Chromium complet absent (`install --only-shell`, la CI) : ni `channel` qui
+    échouerait, ni UA inventé."""
+    from src.scrapers import empreinte_navigateur
+
+    monkeypatch.setattr(empreinte_navigateur, "majeure_du_navigateur", lambda *a, **k: None)
+    scraper = CrawlAIScraperBase.__new__(CrawlAIScraperBase)
+    scraper.locale = None
+    kwargs = scraper._launch_kwargs(True)
+    assert "user_agent" not in kwargs and "channel" not in kwargs
 
 
 # --- Route CDP propre au scraper, avec repli (Genius, 2026-12-06) ----------------

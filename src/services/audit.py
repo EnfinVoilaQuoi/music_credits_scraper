@@ -205,6 +205,8 @@ FAMILLES = {
     "fiche_sans_participation": "morceau d'un autre sur le disque de l'artiste, hors de ses totaux",
     "lien_jamais_mesure": "lien YouTube sans ligne `track_videos` : vues jamais relevées",
     "date_ancienne": "date de sortie avant 1950 (juste pour une œuvre ancienne, sinon douteuse)",
+    "editions_separees": "deux éditions d'apparition au même nom de disque restées en deux "
+    "projets (aucun morceau commun, et l'hôte absent ou qui les sépare aussi)",
     "pochette_photo": "pochette d'un morceau isolé qui serait la photo d'un artiste crédité (Genius)",
     "credit_graphie": "même crédit sous deux graphies sur une fiche (Discogs / Genius…)",
     "heritage_sans_original": "crédits hérités d'une version dont l'original n'est plus unique "
@@ -247,6 +249,7 @@ FAMILLES_HORS_CRITERE = (
     "fiche_sans_participation",
     "lien_jamais_mesure",
     "date_ancienne",
+    "editions_separees",
     "pochette_photo",
     "credit_graphie",
     "heritage_sans_original",
@@ -2824,6 +2827,87 @@ def dates_anciennes(c, pistes) -> list[Cas]:
     ]
 
 
+def editions_separees(c, pistes) -> list[Cas]:
+    """Deux éditions d'APPARITION d'un artiste au même nom de disque
+    (`meme_disque_edition`), restées en deux projets (décision utilisateur
+    2026-12-08). La page d'un membre ne voit que ses fiches de chaque édition :
+    sans morceau commun, rien ne prouve le même disque, et quand le groupe est en
+    base son regroupement fait foi (`projets_en_base.reunies_par_l_hote`). Restent
+    ici les disques dont l'hôte manque, ou les sépare lui aussi : chacun compte pour deux (certif d'album,
+    Timeline). Ni single (titre « - Single », « (feat. »), ni paire que le
+    regroupement interdit. Pour information : la réunion est au panneau
+    « même projet ? »."""
+    import re
+
+    from src.utils.projets_disques import Edition, _jamais_ensemble, _titre_nu
+    from src.utils.version_descriptors import meme_disque_edition
+
+    artistes = {t["artist_id"]: t["artiste"] for t in pistes}
+    if not artistes:
+        return []
+    single = re.compile(r"(- Single\s*$|\(feat\.|\[feat\.)", re.IGNORECASE)
+    editions: dict[int, dict] = {}
+    for r in c.execute(
+        "SELECT r.id, r.artist_id, r.title, r.record_type, r.mb_live, r.projet_id, "
+        "r.credited_artist_name, rt.track_id FROM releases r "
+        "JOIN release_tracks rt ON rt.release_id = r.id "
+        "WHERE r.scope = 'appearance' AND r.status = 'confirmed' AND r.projet_id IS NOT NULL"
+    ):
+        if r["artist_id"] not in artistes or single.search(r["title"] or ""):
+            continue
+        e = editions.setdefault(
+            r["id"],
+            {
+                "aid": r["artist_id"],
+                "titre": r["title"] or "",
+                "rt": r["record_type"],
+                "live": None if r["mb_live"] is None else bool(r["mb_live"]),
+                "projet": r["projet_id"],
+                "credit": r["credited_artist_name"],
+                "pistes": set(),
+            },
+        )
+        e["pistes"].add(r["track_id"])
+    # Par artiste et par premier mot du nom sans parenthèse (« Stankonia (25th
+    # Anniversary) » se normalise en « stankonia25th … ») : on ne compare que des voisins.
+    paquets: dict[tuple, list[int]] = collections.defaultdict(list)
+    for rid, e in editions.items():
+        mots = _titre_nu(e["titre"]).split()
+        if mots:
+            paquets[(e["aid"], mots[0])].append(rid)
+
+    def edition(rid):
+        e = editions[rid]
+        return Edition(rid, e["titre"], e["rt"], None, e["live"], None, frozenset(e["pistes"]))
+
+    cas = []
+    for (aid, _), rids in sorted(paquets.items()):
+        vus = set()
+        for i, a in enumerate(sorted(rids)):
+            for b in sorted(rids)[i + 1 :]:
+                ea, eb = editions[a], editions[b]
+                cle = frozenset((ea["projet"], eb["projet"]))
+                if ea["projet"] == eb["projet"] or cle in vus:
+                    continue
+                if not meme_disque_edition(ea["titre"], eb["titre"]):
+                    continue
+                if _jamais_ensemble(edition(a), edition(b)):
+                    continue
+                vus.add(cle)
+                credit = ea["credit"] or eb["credit"] or "crédit inconnu"
+                cas.append(
+                    Cas(
+                        "editions_separees",
+                        artistes[aid],
+                        sorted(ea["pistes"] | eb["pistes"])[:10],
+                        f"« {ea['titre']} » (#{a}) et « {eb['titre']} » (#{b}), disque de "
+                        f"{credit} : deux projets",
+                        INFORMATION,
+                    )
+                )
+    return cas
+
+
 def ecarts_de_schema(db_path) -> list[Cas]:
     from src.persistence.bootstrap import ecarts_au_schema
 
@@ -3086,6 +3170,7 @@ def auditer(
         audit.cas += fiches_sans_participation(c, pistes)
         audit.cas += liens_jamais_mesures(c, pistes)
         audit.cas += dates_anciennes(c, pistes)
+        audit.cas += editions_separees(c, pistes)
         if not noms:
             # Tout le brut Genius (~6 s) : base entière seulement.
             audit.cas += pochettes_photo(c, pistes)

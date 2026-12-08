@@ -351,6 +351,59 @@ class TestRegroupementDeLHote:
         self._base(data_manager, hote_en_base=False)
         assert self._projets_du_membre(data_manager) == 2
 
+    def test_l_audit_montre_le_disque_reste_coupe(self, data_manager):
+        from contextlib import closing
+
+        from src.services import audit as au
+
+        self._base(data_manager, hote_en_base=False)
+        with closing(au._connexion(data_manager.db_path)) as c:
+            cas = au.editions_separees(c, au._pistes(c, None))
+        assert [x.famille for x in cas] == ["editions_separees"]
+        assert cas[0].nature == au.INFORMATION
+
+    def test_l_audit_se_tait_quand_l_hote_les_reunit(self, data_manager):
+        from contextlib import closing
+
+        from src.services import audit as au
+
+        self._base(data_manager)
+        with closing(au._connexion(data_manager.db_path)) as c:
+            assert au.editions_separees(c, au._pistes(c, None)) == []
+
     def test_un_titre_de_single_reste_a_part(self, data_manager):
         self._base(data_manager, titre_b="Stankonia (feat. Big Boi) - Single")
         assert self._projets_du_membre(data_manager) == 2
+
+    def test_le_groupe_regroupe_ses_membres_dans_la_foulee(self, data_manager, monkeypatch):
+        """Le membre regroupé AVANT son groupe suit dès que le groupe l'est."""
+        from src.models import Artist
+        from src.services import discographie, regles
+
+        dm = data_manager
+        self._base(dm, hote_en_base=False)  # le membre seul : deux projets
+        assert self._projets_du_membre(dm) == 2
+        _sql(dm, "INSERT INTO artists (id, name) VALUES (2, 'Outkast')")
+        for rid, titre in ((20, "Stankonia"), (21, "Stankonia (25th Anniversary)")):
+            _sql(
+                dm,
+                "INSERT INTO releases (id, artist_id, title, identity_key, scope, record_type, "
+                "credited_artist_name) VALUES (:r, 2, :t, :k, 'own', 'album', 'Outkast')",
+                r=rid,
+                t=titre,
+                k=f"deezer:{rid}",
+            )
+        for i in range(1, 22):
+            _sql(dm, "INSERT INTO release_tracks (release_id, track_id) VALUES (21, :i)", i=i)
+        for i in range(1, 20):
+            _sql(dm, "INSERT INTO release_tracks (release_id, track_id) VALUES (20, :i)", i=i)
+        monkeypatch.setattr(
+            "src.utils.certifs_projets.reposer_les_fiches", lambda *a, **k: 0, raising=True
+        )
+        groupe = Artist(name="Outkast")
+        groupe.id = 2
+        groupe.tracks = []
+        discographie.regrouper_projets(dm, groupe)
+        assert self._projets_du_membre(dm) == 1
+        assert dm.artistes_qui_apparaissent_chez(2) == [(1, "André 3000")]
+        assert regles.empreinte_appliquee(dm, "André 3000", "certifs") == regles.A_REJOUER

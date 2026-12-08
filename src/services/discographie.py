@@ -621,6 +621,24 @@ def regrouper_projets(dm, artist: Artist) -> None:
             logger.info(f"💿 Certifs d'album reprises des projets : {reecrites} fiche(s)")
     except Exception:
         logger.exception(f"Certifs des projets de {artist.name} échouées")
+    from src.services import regles
+
+    regles.marquer(dm, artist.name, "projets")
+    # Les MEMBRES reprennent le regroupement de l'artiste (`reunies_par_l_hote`) :
+    # refaits tout de suite, hors ligne, sans attendre leur prochain run ; leurs
+    # certifs d'album suivront en fin de leur prochain run (règle périmée).
+    try:
+        for membre_id, membre in dm.artistes_qui_apparaissent_chez(artist.id):
+            b = dm.regrouper_projets(membre_id)
+            if b.deplacees or b.retires or b.crees:
+                logger.info(
+                    f"💿 {membre} reprend le regroupement de {artist.name} : "
+                    f"{b.deplacees} édition(s) déplacée(s)"
+                )
+                with dm.engine.begin() as conn:
+                    regles.marquer_a_rejouer(conn, membre, "certifs")
+    except Exception:
+        logger.exception(f"Regroupement des membres de {artist.name} échoué")
 
 
 def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -> BilanDisco:

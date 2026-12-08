@@ -34,8 +34,16 @@ PORTIERS: dict[str, tuple[str, ...]] = {
         "src.utils.cert_matcher",
         "src.utils.cert_normalize",
         "src.utils.certification_enricher",
+        # (e72) Les certifs d'album portées par le projet.
+        "src.utils.certifs_projets",
         "src.utils.version_descriptors",
         "src.utils.title_matching",
+    ),
+    # Le regroupement des éditions en projets (e67) : une règle changée refait
+    # les projets de l'artiste, puis ses certifs d'album (2026-12-08).
+    "projets": (
+        "src.utils.projets_disques",
+        "src.utils.projets_en_base",
     ),
     # Les vidéos posées par la recherche ne comptent leurs vues que si ce que
     # la recherche a vu passe le score COURANT (`vues_comptees`, 2026-10-20) :
@@ -167,9 +175,24 @@ def rejouer_recherche_youtube(dm, artiste) -> str:
     return f"{len(fiches)} total(aux) YouTube Music recalculé(s)"
 
 
+def rejouer_projets(dm, artiste) -> str:
+    """Le REJEU du portier « projets » : les éditions de l'artiste se regroupent
+    à la règle courante, puis ses certifs d'album (portées par les projets) se
+    recalculent. Hors ligne ; marque les deux règles."""
+    from src.services import certifs
+
+    bilan = dm.regrouper_projets(artiste.id)
+    marquer(dm, artiste.name, "projets")
+    return (
+        f"{bilan.projets} projet(s), {bilan.deplacees} édition(s) déplacée(s) ; "
+        + certifs.recalculer(dm, artiste)
+    )
+
+
 #: Comment REJOUER chaque portier, hors ligne, sur un artiste chargé.
 REJOUEURS: dict[str, Callable] = {
     "certifs": _rejouer_certifs,
+    "projets": rejouer_projets,
     "recherche_youtube": rejouer_recherche_youtube,
 }
 

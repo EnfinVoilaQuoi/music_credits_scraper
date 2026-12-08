@@ -6188,6 +6188,34 @@ class TrackRepository:
             )
         ]
 
+    def artistes_qui_apparaissent_chez(self, artist_id: int) -> list[tuple[int, str]]:
+        """Les AUTRES artistes de la base dont une édition d'apparition est créditée
+        à cet artiste (les membres d'un groupe, `projets_en_base.reunies_par_l_hote`)."""
+        from src.utils.cert_normalize import normalize_text
+
+        with self.engine.connect() as conn:
+            nom = conn.execute(
+                text("SELECT name FROM artists WHERE id = :a"), {"a": artist_id}
+            ).scalar()
+            if not nom:
+                return []
+            cle = normalize_text(nom)
+            return sorted(
+                {
+                    (aid, membre)
+                    for aid, membre, credit in conn.execute(
+                        text(
+                            "SELECT DISTINCT r.artist_id, a.name, r.credited_artist_name "
+                            "FROM releases r JOIN artists a ON a.id = r.artist_id "
+                            "WHERE r.scope = 'appearance' AND r.artist_id != :a "
+                            "AND r.credited_artist_name IS NOT NULL"
+                        ),
+                        {"a": artist_id},
+                    )
+                    if credit and normalize_text(credit) == cle
+                }
+            )
+
     def regrouper_projets(self, artist_id: int) -> BilanProjets:
         """Réunit les éditions de l'artiste en projets (e67, `utils/projets_disques`).
         Idempotent ; appelé en fin des étapes qui écrivent des parutions

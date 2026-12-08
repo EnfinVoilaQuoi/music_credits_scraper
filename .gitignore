@@ -142,6 +142,7 @@ scripts/*
 !scripts/discogs_genius_oracle.py
 # Certifications : réécriture des rattachements par sous-chaîne (2026-09-06)
 !scripts/repair_certifications.py
+!scripts/poser_certifs_projets.py
 !scripts/repair_lrc_garde.py
 !scripts/retablir_credits_perdus.py
 !scripts/repair_durees_video.py

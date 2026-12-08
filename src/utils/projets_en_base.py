@@ -79,6 +79,15 @@ def _editions(conn, artist_id: int) -> list[Edition]:
     ]
 
 
+def _table_existe(conn, nom: str) -> bool:
+    """La table existe-t-elle ? (les migrations e67/e68 regroupent avant e72)"""
+    return bool(
+        conn.execute(
+            text("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = :n"), {"n": nom}
+        ).first()
+    )
+
+
 def regrouper_en_base(
     conn, artist_id: int, *, maintenant: datetime | None = None, donnees: bool = True
 ) -> BilanProjets:
@@ -159,6 +168,7 @@ def regrouper_en_base(
             text("SELECT projet_id FROM releases WHERE id = :r"), {"r": ids[0]}
         ).scalar()
         nouveau.update(dict.fromkeys(ids, pid))
+    certifs_en_base = None
     for pid in sorted(existants - pris):
         if donnees:
             heritiers = [nouveau[i] for i, p in actuel.items() if p == pid and i in nouveau]
@@ -168,6 +178,12 @@ def regrouper_en_base(
                 # Une édition dont le total n'était que sur son projet ne compte
                 # pas dans la somme : jamais moins que ce qui a été légué.
                 _sommer_ytm(conn, heritier, au_moins=True)
+        if certifs_en_base is None:
+            certifs_en_base = _table_existe(conn, "projet_certifications")
+        if certifs_en_base:
+            # (e72) Ses certifs d'album partent avec lui : l'étape certifs les
+            # reposera sur le projet qui reprend ses éditions.
+            conn.execute(text("DELETE FROM projet_certifications WHERE projet_id = :p"), {"p": pid})
         conn.execute(text("DELETE FROM projets WHERE id = :p"), {"p": pid})
         bilan.retires += 1
     if donnees:

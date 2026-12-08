@@ -538,10 +538,12 @@ def _poser_les_certifs(runtime: Runtime, artist: Artist, tracks: list[Track], bi
         # retirait les certifs d'album d'un groupe que l'étape certifs venait de
         # poser (Casseurs Flowters chez OrelSan, 2026-11-22).
         from src.services.certifs import options_de_pose
+        from src.utils import certifs_projets
 
-        apply_certifications(
-            artist, tracks, get_cert_matcher(), **options_de_pose(dm, artist.id, artist.name)
-        )
+        options = options_de_pose(dm, artist.id, artist.name)
+        apply_certifications(artist, tracks, get_cert_matcher(), **options)
+        # Les certifs d'ALBUM viennent des projets (e72) : la fiche hérite.
+        certifs_projets.poser(dm, artist, tracks, get_cert_matcher(), **options)
     except Exception:
         logger.exception("Rematch certifications échoué")
         bilan.erreurs.append("rematch certifications")
@@ -600,6 +602,25 @@ def regrouper_projets(dm, artist: Artist) -> None:
         )
     except Exception:
         logger.exception(f"Regroupement des projets de {artist.name} échoué")
+        return
+    # Les certifs d'album vivent sur les projets (e72) : refaits, ils se
+    # recertifient, et les fiches dont l'héritage change sont réécrites.
+    try:
+        from src.services.certifs import options_de_pose
+        from src.utils import certifs_projets
+        from src.utils.cert_matcher import get_cert_matcher
+
+        reecrites = certifs_projets.reposer_les_fiches(
+            dm,
+            artist,
+            artist.tracks,
+            get_cert_matcher(),
+            **options_de_pose(dm, artist.id, artist.name),
+        )
+        if reecrites:
+            logger.info(f"💿 Certifs d'album reprises des projets : {reecrites} fiche(s)")
+    except Exception:
+        logger.exception(f"Certifs des projets de {artist.name} échouées")
 
 
 def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -> BilanDisco:

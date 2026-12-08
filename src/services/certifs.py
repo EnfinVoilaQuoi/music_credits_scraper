@@ -494,13 +494,15 @@ def _rematcher(dm, artist: Artist, bilan: BilanCertifs) -> None:
     note l'EMPREINTE de la règle (`regles`) : un changement de portier se
     rejouera seul au run suivant."""
     from src.services import regles
+    from src.utils import certifs_projets
     from src.utils.cert_matcher import get_cert_matcher, reset_cert_matcher
     from src.utils.certification_enricher import apply_certifications
 
     reset_cert_matcher()
-    bilan.certifies = apply_certifications(
-        artist, artist.tracks, get_cert_matcher(), **options_de_pose(dm, artist.id, artist.name)
-    )
+    options = options_de_pose(dm, artist.id, artist.name)
+    bilan.certifies = apply_certifications(artist, artist.tracks, get_cert_matcher(), **options)
+    # Les certifs d'ALBUM viennent des projets (e72) : la fiche hérite.
+    certifs_projets.poser(dm, artist, artist.tracks, get_cert_matcher(), **options)
     for track in artist.tracks:
         dm.record_pending(track)
     oublies = dm.certifications_non_enregistrees(artist.tracks)

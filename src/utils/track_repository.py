@@ -7193,7 +7193,8 @@ class TrackRepository:
         `[{projet_id, titre, scope, nature, nature_source, spotify_streams,
         spotify_streams_source, ytm_streams, edition_reference_id,
         track_ids: [...], editions: [{release_id, titre, date, type,
-        track_ids}]}]`, éditions de la plus ancienne à la plus récente, `type` =
+        track_ids}], certifications: [...]}]` (`certifications` : e72, les
+        certifs d'album du disque au format `album_certifications`), éditions de la plus ancienne à la plus récente, `type` =
         « base » (l'édition de référence), « second_disque » (décidé à la main)
         ou « bonus » ; seuls les projets qui ont au moins une fiche."""
         try:
@@ -7253,6 +7254,12 @@ class TrackRepository:
                     ed["track_ids"].append(r["track_id"])
                     if r["track_id"] not in projet["track_ids"]:
                         projet["track_ids"].append(r["track_id"])
+                # (e72) Les certifs d'album du disque, au format colonne.
+                from src.utils.certifs_projets import certifs_du_projet
+
+                certifs = certifs_du_projet(conn, projets)
+                for pid, projet in projets.items():
+                    projet["certifications"] = certifs.get(pid, [])
             return [p for p in projets.values() if p["track_ids"]]
         except SQLAlchemyError as e:
             logger.error(f"Erreur get_projets_for_artist({artist_id}): {e}")

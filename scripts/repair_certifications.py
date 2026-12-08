@@ -79,8 +79,12 @@ def _charge_json(valeur) -> list[dict]:
     return charge if isinstance(charge, list) else []
 
 
-def analyser(dm: DataManager, filtre_artiste: str | None):
-    """Recalcule tout et rend la liste des morceaux à réécrire."""
+def analyser(dm: DataManager, filtre_artiste: str | None, persister: bool = False):
+    """Recalcule tout et rend la liste des morceaux à réécrire. Les certifs
+    d'ALBUM viennent des projets (e72) ; `persister` écrit celles des projets
+    (avec `--apply`, après le backup), à blanc sinon."""
+    from src.utils import certifs_projets
+
     matcher = get_cert_matcher()
     changements = []
     with closing(sqlite3.connect(DB_PATH)) as conn, conn:
@@ -98,12 +102,10 @@ def analyser(dm: DataManager, filtre_artiste: str | None):
             t.id: (list(t.certs.entries or []), list(t.certs.album_entries or [])) for t in morceaux
         }
 
-        apply_certifications(
-            Artist(name=nom, id=artiste_id),
-            morceaux,
-            matcher,
-            **options_de_pose(dm, artiste_id, nom),
-        )
+        artiste = Artist(name=nom, id=artiste_id)
+        options = options_de_pose(dm, artiste_id, nom)
+        apply_certifications(artiste, morceaux, matcher, **options)
+        certifs_projets.poser(dm, artiste, morceaux, matcher, persister=persister, **options)
 
         for t in morceaux:
             ancien_m, ancien_a = avant[t.id]

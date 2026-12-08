@@ -1,0 +1,290 @@
+"""Certifs d'ALBUM portées par le PROJET (e72, décisions utilisateur 2026-12-07/08).
+
+Cas de contrôle de l'étude sur copie : la fiche hérite du projet qui la contient,
+une démo hors du disque ne prend rien, un single-titre ou une édition contenue
+laisse la certif au vrai disque (G1, G3), le disque d'un autre ne certifie que la
+fiche PROD (hôte), la certif signée prouve le disque au crédit vide."""
+
+import json
+
+import pandas as pd
+import pytest
+from sqlalchemy import text
+
+from src.models import Artist, Track
+from src.utils import certifs_projets as cp
+from src.utils.cert_matcher import CertMatcher
+from src.utils.cert_normalize import normalize_text
+
+
+def _matcher(lignes):
+    """Un vrai `CertMatcher` sur un magasin fabriqué (aucun CSV lu)."""
+    m = CertMatcher.__new__(CertMatcher)
+    m._norm = normalize_text
+    m._cache_artiste = {}
+    rows = []
+    for artiste, titre, cat, niveau, date, corps in lignes:
+        rows.append(
+            {
+                "artist_clean": normalize_text(artiste),
+                "title_clean": normalize_text(titre),
+                "cat": cat,
+                "level": niveau,
+                "date": date,
+                "country": "FR" if corps == "SNEP" else "US",
+                "body": corps,
+                "flag": "",
+                "artist_name": artiste,
+                "title": titre,
+                "release_date": "",
+                "publisher": "",
+                "detail_url": "",
+            }
+        )
+    m.df = pd.DataFrame(rows)
+    return m
+
+
+def _ed(rid, pid, titre, credit=None, scope="own", hote=None):
+    return cp.EditionDuProjet(rid, pid, titre, credit, scope, hote)
+
+
+def _donnees(nom, editions, pistes, natures=None, **k):
+    titres = {}
+    for e in editions:
+        titres.setdefault(e.projet_id, e.titre)
+    return cp.DonneesArtiste(
+        nom=nom,
+        editions=editions,
+        titres=titres,
+        natures=natures or {},
+        pistes={p: set(f) for p, f in pistes.items()},
+        **k,
+    )
+
+
+def _titres(out, pid, hote=False):
+    return sorted(k[1] for k in (out.hote if hote else out.propres).get(pid, {}))
+
+
+class TestTitre:
+    @pytest.mark.parametrize(
+        ("certif", "attendu"),
+        [
+            ("JERMAINE DUPRI PRESENTS - LIFE IN 1472", "LIFE IN 1472"),
+            ("MUSIC FROM AND INSPIRED BY THE MOTION PICTURE 8 MILE", "8 MILE"),
+            ("BLACK PANTHER THE ALBUM MUSIC FROM AND INSPIRED BY", "BLACK PANTHER THE ALBUM"),
+        ],
+    )
+    def test_lectures_sans_prefixe_ni_formule(self, certif, attendu):
+        assert attendu in cp.titres_de_la_certif(certif)
+
+    def test_le_titre_brut_reste_la_premiere_lecture(self):
+        assert cp.titres_de_la_certif("NI") == ["NI"]
+
+    def test_contenir_le_nom_ne_suffit_pas(self):
+        # « Song Machine » prenait *Season One – Strange Timez* (repli « contient »).
+        assert not cp.meme_titre(
+            normalize_text, "Song Machine Episode 3", "SONG MACHINE SEASON ONE STRANGE TIMEZ"
+        )
+
+    def test_marqueur_d_edition(self):
+        assert cp.meme_titre(normalize_text, "Stankonia (25th Anniversary)", "STANKONIA")
+
+
+class TestRapprocher:
+    def test_le_projet_de_l_artiste_porte_la_certif(self):
+        m = _matcher([("ORELSAN", "PERDU D'AVANCE", "album", "Platine", "2015-01-01", "SNEP")])
+        d = _donnees("OrelSan", [_ed(1, 10, "Perdu d’avance")], {10: [1, 2]})
+        out = cp.rapprocher(m, d)
+        assert _titres(out, 10) == ["PERDU D'AVANCE"]
+        assert out.preuves[10][next(iter(out.propres[10]))] == "edition"
+
+    def test_le_disque_d_un_autre_porte_la_certif_de_l_hote(self):
+        m = _matcher([("RIHANNA", "ANTI", "album", "Platinum", "2016-01-01", "RIAA")])
+        d = _donnees(
+            "Travis Scott", [_ed(1, 10, "ANTI", credit="Rihanna", scope="appearance")], {10: [5]}
+        )
+        out = cp.rapprocher(m, d)
+        assert _titres(out, 10) == [] and _titres(out, 10, hote=True) == ["ANTI"]
+
+    def test_l_hote_presente_par_un_autre(self):
+        # *Diplomatic Immunity* : « CAM'RON PRESENTS THE DIPLOMATS », hôte The Diplomats.
+        m = _matcher(
+            [
+                (
+                    "CAM'RON PRESENTS THE DIPLOMATS",
+                    "DIPLOMATIC IMMUNITY",
+                    "album",
+                    "Gold",
+                    "2003",
+                    "RIAA",
+                )
+            ]
+        )
+        d = _donnees(
+            "Kanye West",
+            [_ed(1, 10, "Diplomatic Immunity", scope="appearance", hote="The Diplomats")],
+            {10: [7]},
+        )
+        assert _titres(cp.rapprocher(m, d), 10, hote=True) == ["DIPLOMATIC IMMUNITY"]
+
+    def test_la_certif_signee_prouve_le_disque_au_credit_vide(self):
+        m = _matcher([("LUNATIC", "MAUVAIS OEIL", "album", "Or", "2000-01-01", "SNEP")])
+        d = _donnees(
+            "Booba",
+            [_ed(1, 10, "Mauvais œil", scope="appearance")],
+            {10: [1]},
+            groupes=("Lunatic",),
+        )
+        out = cp.rapprocher(m, d)
+        assert _titres(out, 10) == ["MAUVAIS OEIL"]
+        assert set(out.preuves[10].values()) == {"certif"}
+
+    def test_g1_le_single_titre_laisse_la_certif_a_l_album(self):
+        m = _matcher([("SCH", "A7", "album", "Platine", "2016-01-01", "SNEP")])
+        d = _donnees(
+            "SCH",
+            [_ed(1, 10, "A7"), _ed(2, 20, "A7")],
+            {10: range(1, 16), 20: [99]},
+            natures={10: "album", 20: "single"},
+        )
+        out = cp.rapprocher(m, d)
+        assert _titres(out, 10) == ["A7"] and _titres(out, 20) == []
+        assert [g for _, _, g in out.retirees] == ["G1"]
+
+    def test_g1_garde_l_ep_quand_aucun_album_ne_porte_la_certif(self):
+        m = _matcher([("LAYLOW", ".RAW-Z", "album", "Or", "2020-01-01", "SNEP")])
+        d = _donnees("Laylow", [_ed(1, 10, ".RAW-Z")], {10: range(1, 11)}, natures={10: "ep"})
+        assert _titres(cp.rapprocher(m, d), 10) == [".RAW-Z"]
+
+    def test_g3_l_edition_contenue_laisse_la_certif_au_disque(self):
+        m = _matcher([("LOGIC", "EVERYBODY", "album", "Gold", "2017-01-01", "RIAA")])
+        d = _donnees(
+            "Logic",
+            [_ed(1, 10, "Everybody"), _ed(2, 20, "Everybody (Deluxe Edition)")],
+            {10: range(1, 14), 20: [3]},
+        )
+        out = cp.rapprocher(m, d)
+        assert _titres(out, 10) == ["EVERYBODY"] and _titres(out, 20) == []
+        assert [g for _, _, g in out.retirees] == ["G3"]
+
+    def test_g3_garde_l_edition_qui_a_sa_propre_fiche(self):
+        # *So Far Gone (EP)* : une fiche hors du disque, la certif reste.
+        m = _matcher([("DRAKE", "SO FAR GONE", "album", "Platinum", "2009-01-01", "RIAA")])
+        d = _donnees(
+            "Drake",
+            [_ed(1, 10, "So Far Gone"), _ed(2, 20, "So Far Gone (EP)")],
+            {10: range(1, 19), 20: [1, 2, 50]},
+        )
+        out = cp.rapprocher(m, d)
+        assert _titres(out, 20) == ["SO FAR GONE"]
+
+
+class TestFiches:
+    def test_heritage_union_des_projets_et_hote_pour_la_prod(self):
+        out = cp.CertifsDesProjets(
+            propres={10: {("SNEP", "A", "Or", "2020"): _entree("A")}, 20: {}},
+            hote={20: {("RIAA", "B", "Gold", "2020"): _entree("B", corps="RIAA")}},
+        )
+        pistes = {10: {1, 2}, 20: {2, 3, 4}}
+        rendu = cp.entrees_des_fiches(out, pistes, prod={4})
+        assert [e["title"] for e in rendu[1]] == ["A"]
+        assert [e["title"] for e in rendu[2]] == ["A"]
+        assert rendu[3] == []
+        assert [e["title"] for e in rendu[4]] == ["B"]
+        assert 5 not in rendu  # hors de tout projet : aucune certif d'album
+
+
+def _entree(titre, corps="SNEP"):
+    return {
+        "certification": "Or",
+        "title": titre,
+        "artist_name": "X",
+        "category": "album",
+        "certification_date": "2020-01-01",
+        "release_date": "",
+        "publisher": "",
+        "detail_url": "",
+        "country": "FR",
+        "body": corps,
+        "flag": "",
+    }
+
+
+def _sql(dm, sql, **p):
+    with dm.engine.begin() as conn:
+        conn.execute(text(sql), p)
+
+
+def _val(dm, sql):
+    with dm.engine.connect() as conn:
+        return conn.execute(text(sql)).scalar()
+
+
+class TestEnBase:
+    def _base(self, dm):
+        _sql(dm, "INSERT INTO artists (id, name) VALUES (1, 'SCH')")
+        for i in (1, 2, 3):
+            _sql(dm, "INSERT INTO tracks (id, title, artist_id) VALUES (:i, :t, 1)", i=i, t=f"T{i}")
+        _sql(
+            dm,
+            "INSERT INTO releases (id, artist_id, title, identity_key, scope, record_type) "
+            "VALUES (10, 1, 'A7', 'deezer:1', 'own', 'album')",
+        )
+        for i in (1, 2):
+            _sql(dm, "INSERT INTO release_tracks (release_id, track_id) VALUES (10, :i)", i=i)
+        dm.regrouper_projets(1)
+
+    def test_pose_ecrit_le_projet_et_la_fiche_herite(self, data_manager):
+        dm = data_manager
+        self._base(dm)
+        m = _matcher([("SCH", "A7", "album", "Platine", "2016-01-01", "SNEP")])
+        artiste = Artist(name="SCH")
+        artiste.id = 1
+        fiches = dm.get_artist_tracks(1)
+        for t in fiches:
+            t.certs.needs_write = True
+        assert cp.poser(dm, artiste, fiches, m) == 1
+        par_id = {t.id: t for t in fiches}
+        assert [e["title"] for e in par_id[1].certs.album_entries] == ["A7"]
+        assert par_id[3].certs.album_entries == []
+        (projet,) = dm.get_projets_for_artist(1)
+        assert [e["title"] for e in projet["certifications"]] == ["A7"]
+        # Autoritatif : reposer ne double rien.
+        cp.poser(dm, artiste, fiches, m)
+        assert _val(dm, "SELECT COUNT(*) FROM projet_certifications") == 1
+
+    def test_a_blanc_rien_n_est_ecrit(self, data_manager):
+        dm = data_manager
+        self._base(dm)
+        m = _matcher([("SCH", "A7", "album", "Platine", "2016-01-01", "SNEP")])
+        artiste = Artist(name="SCH")
+        artiste.id = 1
+        fiches = dm.get_artist_tracks(1)
+        for t in fiches:
+            t.certs.needs_write = True
+        cp.poser(dm, artiste, fiches, m, persister=False)
+        assert _val(dm, "SELECT COUNT(*) FROM projet_certifications") == 0
+        assert [e["title"] for e in fiches[0].certs.album_entries] == ["A7"]
+
+    def test_le_projet_retire_au_regroupement_emporte_ses_certifs(self, data_manager):
+        dm = data_manager
+        self._base(dm)
+        m = _matcher([("SCH", "A7", "album", "Platine", "2016-01-01", "SNEP")])
+        artiste = Artist(name="SCH")
+        artiste.id = 1
+        cp.poser(dm, artiste, [], m)
+        _sql(dm, "UPDATE releases SET status = 'refused' WHERE id = 10")
+        dm.regrouper_projets(1)
+        assert _val(dm, "SELECT COUNT(*) FROM projet_certifications") == 0
+
+    def test_l_entree_est_au_format_colonne(self, data_manager):
+        dm = data_manager
+        self._base(dm)
+        m = _matcher([("SCH", "A7", "album", "Platine", "2016-01-01", "SNEP")])
+        artiste = Artist(name="SCH")
+        artiste.id = 1
+        cp.poser(dm, artiste, [Track(title="x")], m)
+        entree = _val(dm, "SELECT entree FROM projet_certifications")
+        assert json.loads(entree)["title"] == "A7"

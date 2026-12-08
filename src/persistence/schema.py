@@ -319,6 +319,32 @@ projets = Table(
 )
 
 
+# (e72) Les certifs d'ALBUM portées par le PROJET, et non plus recopiées fiche par
+# fiche (décisions utilisateur 2026-12-07/08, `utils/certifs_projets`). `hote` = 1 :
+# certif du disque d'un AUTRE (projet d'apparition), que seule une fiche PROD lit.
+# `preuve` : `edition` (une édition signée par l'artiste) ou `certif` (la certif
+# signée par l'artiste prouve le disque). Écrivain unique, autoritatif par artiste.
+projet_certifications = Table(
+    "projet_certifications",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("projet_id", Integer, ForeignKey("projets.id"), nullable=False),
+    Column("artist_id", Integer, ForeignKey("artists.id"), nullable=False),
+    Column("body", Text, nullable=False),
+    Column("title", Text, nullable=False),
+    Column("artist_name", Text),
+    Column("certification", Text, nullable=False),
+    Column("certification_date", Text, nullable=False),
+    Column("country", Text),
+    Column("hote", Integer, nullable=False, server_default="0"),
+    Column("preuve", Text),
+    Column("entree", Text, nullable=False),
+    Column("created_at", TIMESTAMP),
+    UniqueConstraint("projet_id", "body", "title", "certification", "certification_date", "hote"),
+)
+Index("ix_projet_certifications_artist", projet_certifications.c.artist_id)
+
+
 # Apparition d'UN enregistrement sur UNE parution. L'unicité protège contre
 # les réimports : le même morceau peut avoir N parutions, pas N fois la même.
 release_tracks = Table(

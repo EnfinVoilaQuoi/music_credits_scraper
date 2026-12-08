@@ -293,9 +293,11 @@ class TestEnBase:
 class TestRegroupementDeLHote:
     """La page d'un membre reprend le regroupement du groupe (décision 2026-12-08)."""
 
-    def _base(self, dm, *, hote_en_base=True, titre_b="Stankonia (25th Anniversary)"):
+    def _base(
+        self, dm, *, hote_en_base=True, titre_b="Stankonia (25th Anniversary)", hote_deja_cree=False
+    ):
         _sql(dm, "INSERT INTO artists (id, name) VALUES (1, 'André 3000')")
-        if hote_en_base:
+        if hote_en_base and not hote_deja_cree:
             _sql(dm, "INSERT INTO artists (id, name) VALUES (2, 'Outkast')")
         for i in range(1, 30):
             _sql(dm, "INSERT INTO tracks (id, title, artist_id) VALUES (:i, :t, 1)", i=i, t=f"T{i}")
@@ -370,6 +372,18 @@ class TestRegroupementDeLHote:
         self._base(data_manager)
         with closing(au._connexion(data_manager.db_path)) as c:
             assert au.editions_separees(c, au._pistes(c, None)) == []
+
+    def test_le_single_de_l_hote_au_nom_de_l_album_ne_rend_pas_ambigu(self, data_manager):
+        dm = data_manager
+        _sql(
+            dm,
+            "INSERT INTO releases (id, artist_id, title, identity_key, scope, record_type, "
+            "credited_artist_name) VALUES (22, 2, 'Stankonia', 'deezer:22', 'own', 'single', "
+            "'Outkast')",
+        )
+        _sql(dm, "INSERT INTO artists (id, name) VALUES (2, 'Outkast')")
+        self._base(dm, hote_deja_cree=True)
+        assert self._projets_du_membre(dm) == 1
 
     def test_un_titre_de_single_reste_a_part(self, data_manager):
         self._base(data_manager, titre_b="Stankonia (feat. Big Boi) - Single")

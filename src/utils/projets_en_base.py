@@ -145,13 +145,16 @@ def reunies_par_l_hote(conn, artist_id: int, editions: list[Edition]) -> frozens
     for h in {h for h in hotes.values() if h}:
         projets_des_hotes[h] = [
             (titre or "", pid)
-            for titre, pid in conn.execute(
+            for titre, pid, rtype in conn.execute(
                 text(
-                    "SELECT title, projet_id FROM releases WHERE artist_id = :h "
+                    "SELECT title, projet_id, record_type FROM releases WHERE artist_id = :h "
                     "AND scope = 'own' AND status = 'confirmed' AND projet_id IS NOT NULL"
                 ),
                 {"h": h},
             )
+            # Le single de l'hôte au nom de l'album n'est pas une cible : il rendait
+            # ambigu *L'École du micro d'argent* d'IAM chez Shurik'n (2026-12-08).
+            if rtype != "single" and not single.search(titre or "")
         ]
     groupes: dict[tuple[int, int], list[int]] = defaultdict(list)
     for rid, e in apparitions.items():

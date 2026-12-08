@@ -471,6 +471,16 @@ _CREDITS_ANONYMES = frozenset(
 )
 
 
+#: Les marqueurs d'édition du verdict des apparitions : ceux d'une édition
+#: augmentée, plus « Extended » et « Bonus » (décision utilisateur 2026-12-08).
+#: À part de `_EDITION_AUGMENTEE`, qui sert aussi à la référence et aux coffrets.
+_EDITION_D_APPARITION = re.compile(r"\b(extended|bonus)\b", re.IGNORECASE)
+
+
+def _marquee(titre: str) -> bool:
+    return bool(_EDITION_AUGMENTEE.search(titre) or _EDITION_D_APPARITION.search(titre))
+
+
 def _signataires(credit: str | None) -> frozenset[str]:
     from src.utils.cert_normalize import normalize_text
     from src.utils.participation import _SEPARATEURS_DU_CREDIT
@@ -508,7 +518,7 @@ def verdict_d_apparitions(
       (`projets_en_base.reunies_par_l_hote`), la règle n'a rien à dire ;
     - crédits incompatibles (`credits_compatibles`) → deux disques ;
     - années différentes : le marqueur d'édition (« Deluxe », « 25th
-      Anniversary ») sur la plus RÉCENTE seule → même disque (une réédition,
+      Anniversary », « Extended », « Bonus ») sur la plus RÉCENTE seule → même disque (une réédition,
       ce que le juge de l'hôte réunirait sur les titres) ; marqueur sur la plus
       ancienne, ou des deux côtés → indécidable ; sans marqueur → deux disques ;
     - une année inconnue : le nom nu d'un côté, un marqueur de l'autre → même
@@ -527,7 +537,7 @@ def verdict_d_apparitions(
     def _sans_groupe(t: str) -> str:
         return t.split("(")[0].split("[")[0]
 
-    ma, mb = bool(_EDITION_AUGMENTEE.search(a.titre)), bool(_EDITION_AUGMENTEE.search(b.titre))
+    ma, mb = _marquee(a.titre), _marquee(b.titre)
     # Une réédition : les nombres comptent hors parenthèses (« (20th Anniversary) »).
     reedition = ma != mb and nombres(_sans_groupe(a.titre)) == nombres(_sans_groupe(b.titre))
     da, db = (a.date or "")[:10], (b.date or "")[:10]

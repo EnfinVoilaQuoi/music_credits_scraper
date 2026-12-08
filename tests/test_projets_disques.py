@@ -458,6 +458,14 @@ class TestVerdictDApparitions:
         b = _app(2, "Soul Food", "1995-11-07")
         assert verdict_d_apparitions(a, b, None, "Goodie Mob", hote_en_base=False) is True
 
+    def test_extended_et_bonus_sont_des_marqueurs_d_edition(self):
+        # Décision utilisateur 2026-12-08.
+        a, b = _app(1, "WHAM", "2025-01-03"), _app(2, "WHAM (Extended Version)")
+        assert verdict_d_apparitions(a, b, "Lil Baby", None, hote_en_base=False) is True
+        a = _app(1, "Emergency Tsunami", "2020-11-06")
+        b = _app(2, "Emergency Tsunami (Bonus Version)", "2021-02-19")
+        assert verdict_d_apparitions(a, b, "NAV", None, hote_en_base=False) is True
+
     def test_marqueur_sur_l_ancienne_ou_des_deux_cotes_indecidable(self):
         a = _app(1, "Suffering From Success (Deluxe Version)", "2013-09-17")
         b = _app(2, "suffering from Success", "2021-01-01")

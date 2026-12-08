@@ -126,6 +126,18 @@ def texte_utile(texte: str | None) -> str:
     ).strip()
 
 
+def _au_plus_un_signe(texte: str) -> bool:
+    """PUR. Au plus une lettre ou un chiffre — s'arrête au deuxième : compter
+    tous ceux des paroles coûtait ~9 % du recalcul des colonnes (2026-12-08)."""
+    vus = 0
+    for ch in texte:
+        if ch.isalnum():
+            vus += 1
+            if vus > 1:
+                return False
+    return True
+
+
 def paroles_factices(texte: str | None, titre: str | None = None) -> str | None:
     """PUR. Ce « texte » n'est pas des paroles : `INSTRUMENTAL` s'il annonce un
     morceau sans voix, `NON_TRANSCRITES` s'il n'en tient que la place (rien
@@ -144,7 +156,7 @@ def paroles_factices(texte: str | None, titre: str | None = None) -> str | None:
     ):
         return None
     utile = texte_utile(texte)
-    if sum(ch.isalnum() for ch in utile) <= 1 or _norme(utile) in _PLACEHOLDERS:
+    if _au_plus_un_signe(utile) or _norme(utile) in _PLACEHOLDERS:
         return NON_TRANSCRITES
     # Au moins une lettre latine : un titre cyrillique se normalise en vide, et
     # « Ярик и Лёня » valait n'importe quel texte cyrillique.

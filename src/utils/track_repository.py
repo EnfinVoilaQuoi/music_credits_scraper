@@ -4404,6 +4404,13 @@ class TrackRepository:
                             "editions",
                             "videos",
                             "principal_spotify",
+                            # Comblements : colonnes d'identité (ID Spotify,
+                            # Deezer...), ID et crédits d'une sœur. Non comptés,
+                            # le passage à blanc annonçait 0 famille à tort
+                            # (2026-12-08).
+                            "colonnes",
+                            "spotify_ids",
+                            "credits",
                         )
                     )
                     if reecrites:
@@ -5634,6 +5641,12 @@ class TrackRepository:
             self.record_track_spotify_ids(
                 track_id, [TrackSpotifyId(spotify_id=spotify_id, source=source)]
             )
+            # L'ID vaut pour l'ENREGISTREMENT : les lignes sœurs vides le
+            # reçoivent, comme par `save_track` (2026-12-08 : 9 familles avec
+            # l'ID d'un côté seulement, Senamo / La Smala, Exodarap / JeanJass).
+            with self._ecrire() as conn:
+                rapport = synchroniser_soeurs(conn, track_id)
+                self._toucher(conn, track_id, *rapport["jumelles"])
             return True
         except SQLAlchemyError as e:
             logger.error(f"Erreur update_track_spotify_id (track_id={track_id}): {e}")

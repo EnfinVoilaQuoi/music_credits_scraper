@@ -295,6 +295,29 @@ class TestBackfillDeLaColonne:
         assert set(data_manager.get_track_ids_by_spotify_id()) >= {_ID_ALBUM, _ID_SINGLE}
 
 
+def test_l_id_pose_par_kworb_vaut_chez_la_soeur_vide(data_manager):
+    """L'ID vaut pour l'ENREGISTREMENT : posé sur une ligne, la sœur vide le
+    reçoit, colonne et table (2026-12-08 : Senamo sans l'ID de La Smala)."""
+    groupe = _morceau(data_manager, _artiste(data_manager, "La Smala"), titre="Bête de foire")
+    membre = _morceau(data_manager, _artiste(data_manager, "Senamo"), titre="Bête de foire")
+    from sqlalchemy import text
+
+    with data_manager.engine.begin() as conn:
+        conn.execute(
+            text("UPDATE tracks SET genius_id = 175338 WHERE id IN (:a, :b)"),
+            {"a": groupe.id, "b": membre.id},
+        )
+
+    data_manager.update_track_spotify_id(groupe.id, _ID_SINGLE)
+
+    with data_manager.engine.connect() as conn:
+        colonne = conn.execute(
+            text("SELECT spotify_id FROM tracks WHERE id = :t"), {"t": membre.id}
+        ).scalar()
+    assert colonne == _ID_SINGLE
+    assert [e.spotify_id for e in data_manager.get_track_spotify_ids(membre.id)] == [_ID_SINGLE]
+
+
 class TestPageTitleSurvitAuSave:
     def test_le_titre_de_page_survit_a_un_save_sur_ligne_existante(self, data_manager):
         """`spotify_page_title` était dans l'INSERT et ABSENTE de l'UPDATE — or à

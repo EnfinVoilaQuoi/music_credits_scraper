@@ -1605,6 +1605,10 @@ VERDICTS_D_ENREGISTREMENT = ("duration", "release_date", "isrc", "spotify_stream
 #: seulement (« G.O.O.D. Friday » : 296 s chez Kid Cudi, rien chez Kanye,
 #: 2026-11-06). Les autres colonnes partagées se comblent à la synchronisation.
 VERDICTS_PLEIN_CONTRE_VIDE = (*VERDICTS_D_ENREGISTREMENT, "lyrics_synced")
+#: Les identifiants de catalogue se COMBLENT entre sœurs : une sœur vide à côté
+#: d'une sœur renseignée est une synchronisation manquée (2026-12-08 : 9 familles
+#: sans ID Spotify d'un côté, invisibles à l'invariant).
+IDENTITES_PLEIN_CONTRE_VIDE = ("spotify_id", "deezer_id", "discogs_id", "apple_music_id")
 
 
 def soeurs_divergentes(c, pistes) -> list[Cas]:
@@ -1636,7 +1640,9 @@ def soeurs_divergentes(c, pistes) -> list[Cas]:
     for lignes in familles.values():
         for col in colonnes:
             valeurs = {str(r[col]) for r in lignes if r[col] not in (None, "")}
-            if col in VERDICTS_PLEIN_CONTRE_VIDE and any(r[col] in (None, "") for r in lignes):
+            if col in (*VERDICTS_PLEIN_CONTRE_VIDE, *IDENTITES_PLEIN_CONTRE_VIDE) and any(
+                r[col] in (None, "") for r in lignes
+            ):
                 valeurs.add("vide")
             if len(valeurs) > 1:
                 t = lignes[0]

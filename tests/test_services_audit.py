@@ -67,6 +67,27 @@ class TestInvariants:
         cas = [c for c in audit.cas if c.famille == "soeurs_divergentes"]
         assert len(cas) == 1 and "lyrics_synced : 2 valeurs sur 2 lignes" in cas[0].libelle
 
+    def test_soeur_sans_l_id_de_l_autre(self, data_manager, isha):
+        """Une sœur vide à côté d'une sœur qui a l'ID Spotify : synchronisation
+        manquée, que l'invariant ne voyait pas (2026-12-08, 9 familles)."""
+        _, t = isha
+        swing = Artist(name="Swing")
+        swing.id = data_manager.save_artist(swing)
+        soeur = Track(title="Durag", artist=swing)
+        soeur.genius_id = 4242
+        data_manager.save_track(soeur)
+        # En contournant l'écrivain (qui comble les sœurs).
+        _sql(
+            data_manager,
+            "UPDATE tracks SET spotify_id = '3VXzVGAWFSrH47dBtTOPws' WHERE id = :t",
+            t=soeur.id,
+        )
+        _sql(data_manager, "UPDATE tracks SET spotify_id = NULL WHERE id = :t", t=t.id)
+
+        audit = au.auditer(data_manager, ["Isha"])
+        cas = [c for c in audit.cas if c.famille == "soeurs_divergentes"]
+        assert any("spotify_id : 2 valeurs sur 2 lignes" in c.libelle for c in cas)
+
     def test_soeurs_aux_editions_divergentes(self, data_manager, isha):
         """« Make Her Say » notée en édition chez Kid Cudi, pas chez Kanye
         (2026-10-29) : l'édition décrit l'enregistrement, l'invariant la voit."""

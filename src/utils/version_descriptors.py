@@ -1793,6 +1793,15 @@ _NOMBRE_DU_NOM = re.compile(
 )
 
 
+#: « 1st », « 2nd », « 3rd », « 4th » ; « CD1 », « CD 2 », « Disc 2 » (un numéro
+#: de disque nu, jamais « Disc 39 » isolé d'un nom : il faut un mot avant),
+#: en FIN de nom : « Stankonia (25th Anniversary) » reste une mention d'édition.
+_ORDINAL_DE_PARTIE = re.compile(
+    r"(?:\b(\d+)(?:st|nd|rd|th)|(?<=\w )(?:cd|disc|disque)\s*(\d+))(?=\s*(?:$|[-–:(\[]))",
+    re.IGNORECASE,
+)
+
+
 def memes_parties_de_disque(a: str | None, b: str | None) -> bool:
     """PUR. Deux titres de DISQUE désignent-ils la même partie (ou aucune) ?
     `memes_parties` lu sur des noms d'album, où un nombre détaché peut
@@ -1801,6 +1810,12 @@ def memes_parties_de_disque(a: str | None, b: str | None) -> bool:
     une SUITE qui reprend les précédentes (« Chambre 140 (Part. 3) »,
     « HHHH² ») d'une réédition (décision utilisateur 2026-11-20)."""
     a, b = a or "", b or ""
+    # Un ordinal anglais ou un numéro de disque est un numéro de PARTIE
+    # (« Loopin the 1st » ≠ « Loopin the 3rd », « … CD1 » ≠ « … CD2 »,
+    # décision utilisateur 2026-12-08).
+    a, b = (
+        _ORDINAL_DE_PARTIE.sub(lambda m: f" part {m.group(1) or m.group(2)} ", x) for x in (a, b)
+    )
     # Deux lectures d'un nombre détaché, la même pour les deux titres :
     # (1) il fait partie du NOM (« LP 2 » = « LP2 »), un « Vol. N » reste un
     #     tome ; (2) c'est le numéro du TOME que Deezer écrit sans « Vol. »

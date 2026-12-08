@@ -4,9 +4,11 @@ la simulation du 2026-11-20 (plan `projets_albums_2026-11-20.md`)."""
 from src.utils.projets_disques import (
     Edition,
     cas_a_trancher,
+    credits_compatibles,
     edition_de_reference,
     meme_projet,
     regrouper,
+    verdict_d_apparitions,
 )
 from src.utils.version_descriptors import memes_parties_de_disque
 
@@ -98,6 +100,17 @@ class TestSuites:
         part2 = _ed(2, "Or Noir Part 2", [0] + list(range(100, 109)), record_type="album")
         deluxe = _ed(3, "Or Noir Part 2 (Deluxe)", list(range(18)) + list(range(100, 109)))
         assert _projets(part1, part2, deluxe) == [[1], [2, 3]]
+
+    def test_un_ordinal_ou_un_numero_de_disque_en_fin_de_nom_est_une_partie(self):
+        # Décision utilisateur 2026-12-08.
+        assert not memes_parties_de_disque("Loopin the 1st", "Loopin the 3rd")
+        assert not memes_parties_de_disque("Loopin the 1st (Deluxe)", "Loopin the 3rd")
+        assert not memes_parties_de_disque("Inglourious Bastardz CD1", "Inglourious Bastardz CD2")
+        assert memes_parties_de_disque("Loopin the 1st", "Loopin the 1st")
+        # Un anniversaire n'est pas une partie, ni un « Disc 39 » sans nom.
+        assert memes_parties_de_disque("Stankonia", "Stankonia (25th Anniversary)")
+        assert memes_parties_de_disque("ATLiens (25th Anniversary Deluxe Edition)", "ATLiens")
+        assert memes_parties_de_disque("The Fall-Off", "Disc 39")
 
     def test_un_nombre_du_nom_n_est_pas_une_partie(self):
         assert memes_parties_de_disque("The Marshall Mathers LP 2", "The Marshall Mathers LP2")
@@ -387,3 +400,59 @@ class TestEditionAugmentee:
             date="2020-01-17",
         )
         assert _projets(base, face_b, deluxe) == [[1, 2, 3]]
+
+
+def _app(i, titre, date=None, **kw):
+    return Edition(
+        id=i, titre=titre, pistes=frozenset({i * 100}), date=date, scope="appearance", **kw
+    )
+
+
+class TestVerdictDApparitions:
+    """Deux éditions d'apparition au même nom, sans morceau commun : la règle
+    tranche autant en acceptation qu'en refus (décision utilisateur 2026-12-08)."""
+
+    def test_meme_annee_hote_absent_meme_disque(self):
+        a, b = _app(1, "Take Care", "2011-11-15"), _app(2, "Take Care (Deluxe)", "2011-11-15")
+        assert verdict_d_apparitions(a, b, "Drake", None, hote_en_base=False) is True
+        c = _app(3, "Les galeries - EP", "2023-03-03")
+        assert verdict_d_apparitions(
+            _app(4, "Les galeries", "2023-03-03"), c, None, None, hote_en_base=False
+        )
+
+    def test_l_hote_en_base_fait_foi(self):
+        a, b = _app(1, "Stankonia", "2000-10-31"), _app(
+            2, "Stankonia (Deluxe Version)", "2000-10-31"
+        )
+        assert verdict_d_apparitions(a, b, "Outkast", "Outkast", hote_en_base=True) is False
+
+    def test_credits_incompatibles_deux_disques(self):
+        a, b = _app(1, "Swim Good Radio", "2021-01-01"), _app(2, "Swim Good Radio", "2021-01-01")
+        assert verdict_d_apparitions(a, b, "Gina Jeanz", "Cho Room", hote_en_base=False) is False
+
+    def test_credits_par_inclusion_ou_anonymes(self):
+        assert credits_compatibles("Boîte noire & Ninho", "Boîte noire")
+        assert credits_compatibles("Dreamville & J. Cole", "Dreamville")
+        assert credits_compatibles("Multi-interprètes", "Eminem")
+        assert credits_compatibles(None, "Eminem")
+        assert not credits_compatibles("Gina Jeanz", "Cho Room")
+
+    def test_annee_inconnue_indecidable(self):
+        a, b = _app(1, "Kamikaze"), _app(2, "Kamikaze", "2004-01-27")
+        assert verdict_d_apparitions(a, b, "Twista", "Twista", hote_en_base=False) is None
+
+    def test_annees_differentes(self):
+        # Sans marqueur d'édition : deux disques ; avec : peut-être une réédition.
+        a, b = _app(1, "Blue Collar", "2006-07-11"), _app(2, "Blue Collar", "2013-02-01")
+        assert verdict_d_apparitions(a, b, None, None, hote_en_base=False) is False
+        a, b = _app(1, "Be", "2005-05-24"), _app(2, "Be (20th Anniversary)", "2025-05-23")
+        assert verdict_d_apparitions(a, b, "Common", "Common", hote_en_base=False) is None
+
+    def test_autres_nombres_deux_disques(self):
+        a, b = _app(1, "Spilled Milk 1", "2016-01-01"), _app(2, "Spilled Milk 2", "2016-01-01")
+        assert verdict_d_apparitions(a, b, None, None, hote_en_base=False) is False
+
+    def test_un_single_n_est_jamais_reuni(self):
+        a = _app(1, "PLS", "2020-01-01", record_type="single")
+        b = _app(2, "PLS - EP", "2020-01-01")
+        assert verdict_d_apparitions(a, b, None, None, hote_en_base=False) is False

@@ -459,3 +459,71 @@ def edition_de_reference(editions: list[Edition]) -> int:
             e.id,
         ),
     ).id
+
+
+#: Les nombres d'un nom de disque (« Vol. 2 », « 3 », « 1st », « CD 2 ») : deux
+#: éditions d'apparition aux nombres différents sont deux disques.
+_NOMBRES_DU_NOM = re.compile(r"\b(\d+|1st|2nd|3rd|\d+th|cd\s*\d)\b", re.IGNORECASE)
+
+#: Crédits qui ne nomment personne : compatibles avec tout crédit.
+_CREDITS_ANONYMES = frozenset(
+    {"", "various artists", "multi interpretes", "multi-interpretes", "artistes divers"}
+)
+
+
+def _signataires(credit: str | None) -> frozenset[str]:
+    from src.utils.cert_normalize import normalize_text
+    from src.utils.participation import _SEPARATEURS_DU_CREDIT
+
+    return frozenset(
+        n for n in (normalize_text(x) for x in _SEPARATEURS_DU_CREDIT.split(credit or "")) if n
+    )
+
+
+def credits_compatibles(a: str | None, b: str | None) -> bool:
+    """PUR. Deux crédits d'édition peuvent-ils signer le même disque ? Oui s'ils
+    sont égaux, si l'un est vide ou anonyme (« Various Artists »), ou si les
+    signataires de l'un sont parmi ceux de l'autre (« Boîte noire & Ninho » /
+    « Boîte noire »)."""
+    from src.utils.cert_normalize import normalize_text
+
+    if {normalize_text(a or "").lower(), normalize_text(b or "").lower()} & _CREDITS_ANONYMES:
+        return True
+    sa, sb = _signataires(a), _signataires(b)
+    return not sa or not sb or sa <= sb or sb <= sa
+
+
+def verdict_d_apparitions(
+    a: Edition, b: Edition, credit_a: str | None, credit_b: str | None, *, hote_en_base: bool
+) -> bool | None:
+    """PUR. Deux éditions d'APPARITION au même nom de disque, sans morceau commun
+    (la page d'un membre ne voit que ses fiches) : même disque (True), deux
+    disques (False) ou indécidable (None, au panneau « même projet ? »).
+    Décidable par règle autant en acceptation qu'en refus (décision utilisateur
+    2026-12-08) :
+
+    - pas le même nom (`meme_disque_edition`), ou paire interdite
+      (`_jamais_ensemble`) → deux disques ;
+    - l'hôte est en base → c'est son regroupement qui fait foi
+      (`projets_en_base.reunies_par_l_hote`), la règle n'a rien à dire ;
+    - crédits incompatibles (`credits_compatibles`) → deux disques ;
+    - année inconnue → indécidable ;
+    - années différentes → deux disques, sauf marqueur d'édition (« Deluxe »,
+      « 25th Anniversary ») qui peut dire une réédition → indécidable ;
+    - même année, autres nombres au nom → deux disques ; sinon le même."""
+    if not meme_disque_edition(a.titre, b.titre) or _jamais_ensemble(a, b):
+        return False
+    if hote_en_base or not credits_compatibles(credit_a, credit_b):
+        return False
+    ya, yb = (a.date or "")[:4], (b.date or "")[:4]
+    if not ya or not yb:
+        return None
+    if ya != yb:
+        if _EDITION_AUGMENTEE.search(a.titre) or _EDITION_AUGMENTEE.search(b.titre):
+            return None
+        return False
+
+    def nombres(t: str) -> set[str]:
+        return {re.sub(r"\s+", "", m.lower()) for m in _NOMBRES_DU_NOM.findall(t)}
+
+    return nombres(a.titre) == nombres(b.titre)

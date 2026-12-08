@@ -448,3 +448,43 @@ def test_une_edition_second_disque_est_typee_et_s_oublie(data_manager):
     assert types()[11] == "second_disque"
     assert data_manager.poser_second_disque(1, 11, oui=False)
     assert types()[11] == "bonus"
+
+
+def test_la_regle_reunit_ou_separe_les_apparitions_sans_l_hote(data_manager):
+    """Big Boi figure sur deux éditions de *Soul Food* (Goodie Mob, absent de la
+    base), même année, sans morceau commun : un projet. Deux *Blue Collar* à six
+    ans d'écart : deux (décision utilisateur 2026-12-08)."""
+    _sql(data_manager, "INSERT INTO artists (id, name) VALUES (2, 'Big Boi')")
+    parutions = [
+        (20, "Soul Food", "1995-11-07", "Goodie Mob"),
+        (21, "Soul Food (Expanded Edition)", "1995-11-07", None),
+        (22, "Blue Collar", "2006-07-11", "Rhymefest"),
+        (23, "Blue Collar", "2012-01-01", "Rhymefest"),
+    ]
+    for rid, titre, date, credit in parutions:
+        _sql(
+            data_manager,
+            "INSERT INTO tracks (id, title, artist_id) VALUES (?, ?, 2)",
+            rid,
+            f"Titre {rid}",
+        )
+        _sql(
+            data_manager,
+            "INSERT INTO releases (id, artist_id, title, identity_key, scope, record_type, "
+            "release_date, credited_artist_name) VALUES (?, 2, ?, ?, 'appearance', 'album', ?, ?)",
+            rid,
+            titre,
+            f"deezer:{rid}",
+            date,
+            credit,
+        )
+        _sql(
+            data_manager,
+            "INSERT INTO release_tracks (release_id, track_id) VALUES (?, ?)",
+            rid,
+            rid,
+        )
+    data_manager.regrouper_projets(2)
+    p = _projets(data_manager)
+    assert p[20] == p[21] is not None
+    assert p[22] != p[23]

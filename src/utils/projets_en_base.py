@@ -10,6 +10,7 @@ il ne change rien ; un projet garde son ID tant qu'il garde une de ses
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import lru_cache
@@ -79,34 +80,28 @@ def _editions(conn, artist_id: int) -> list[Edition]:
     ]
 
 
-def reunies_par_l_hote(conn, artist_id: int, editions: list[Edition]) -> frozenset:
-    """Les éditions d'APPARITION que le regroupement de l'HÔTE réunit (décision
-    utilisateur 2026-12-08).
+#: Un titre de single (« - Single », « (feat. … ») n'est jamais l'édition du disque.
+_TITRE_DE_SINGLE = re.compile(r"(- Single\s*$|\(feat\.|\[feat\.)", re.IGNORECASE)
 
-    La page d'un membre ne voit que SES fiches de chaque édition du disque du
-    groupe : André 3000 a 23 fiches sur *Stankonia*, 2 sur la *25th Anniversary*,
-    7 sur la *Deluxe Version*, sans morceau commun. Faute de preuve, les règles
-    les laissaient en trois projets, alors qu'Outkast les a dans UN seul. Quand
-    l'hôte est en base, ses projets font foi : deux éditions d'apparition qui
-    portent le nom (`meme_disque_edition`) d'éditions d'un même projet de l'hôte,
-    et d'aucun autre, sont réunies. Les interdits restent (`_jamais_ensemble` :
-    single, live contre studio, compilation). L'hôte : le crédit de l'édition,
-    à défaut l'artiste de l'album Genius de ses fiches. Sans hôte en base, rien
-    ne change."""
-    import re
+
+def _apparitions(editions: list[Edition]) -> dict[int, Edition]:
+    return {
+        e.id: e
+        for e in editions
+        if e.scope == "appearance" and not _TITRE_DE_SINGLE.search(e.titre)
+    }
+
+
+def _hotes_des_apparitions(
+    conn, artist_id: int, apparitions: dict[int, Edition]
+) -> tuple[dict[int, int | None], dict[int, str | None]]:
+    """L'hôte EN BASE de chaque édition d'apparition (ou None) et son crédit.
+    L'hôte : le crédit de l'édition, à défaut l'artiste de l'album Genius de ses
+    fiches (le plus fréquent)."""
     from collections import Counter, defaultdict
 
     from src.utils.cert_normalize import normalize_text
-    from src.utils.projets_disques import _jamais_ensemble
-    from src.utils.version_descriptors import meme_disque_edition
 
-    # Un titre de single (« - Single », « (feat. … ») n'est jamais l'édition du disque.
-    single = re.compile(r"(- Single\s*$|\(feat\.|\[feat\.)", re.IGNORECASE)
-    apparitions = {
-        e.id: e for e in editions if e.scope == "appearance" and not single.search(e.titre)
-    }
-    if len(apparitions) < 2:
-        return frozenset()
     artistes = {
         normalize_text(nom): aid
         for aid, nom in conn.execute(text("SELECT id, name FROM artists"))
@@ -140,7 +135,75 @@ def reunies_par_l_hote(conn, artist_id: int, editions: list[Edition]) -> frozens
                 return h
         return None
 
-    hotes = {rid: hote(rid) for rid in apparitions}
+    return {rid: hote(rid) for rid in apparitions}, {rid: credits.get(rid) for rid in apparitions}
+
+
+def reunies_par_regle(conn, artist_id: int, editions: list[Edition]) -> frozenset:
+    """Les éditions d'APPARITION au même nom que la règle réunit sans l'hôte
+    (`projets_disques.verdict_d_apparitions`, décision utilisateur 2026-12-08) :
+    hôte absent de la base, crédits compatibles, même année, mêmes nombres au
+    nom. Les refus de la règle n'ont rien à écrire (les éditions restent
+    séparées) ; seuls les indécidables restent à l'audit."""
+    from src.utils.projets_disques import _titre_nu, verdict_d_apparitions
+
+    apparitions = _apparitions(editions)
+    if len(apparitions) < 2:
+        return frozenset()
+    paquets: dict[str, list[int]] = {}
+    for rid, e in apparitions.items():
+        mots = _titre_nu(e.titre).split()
+        if mots:
+            paquets.setdefault(mots[0], []).append(rid)
+    if all(len(r) < 2 for r in paquets.values()):
+        return frozenset()
+    hotes, credits = _hotes_des_apparitions(conn, artist_id, apparitions)
+    paires = set()
+    for rids in paquets.values():
+        rids = sorted(rids)
+        for i, a in enumerate(rids):
+            for b in rids[i + 1 :]:
+                if verdict_d_apparitions(
+                    apparitions[a],
+                    apparitions[b],
+                    credits[a],
+                    credits[b],
+                    hote_en_base=bool(hotes[a] or hotes[b]),
+                ):
+                    paires.add(frozenset((a, b)))
+    return frozenset(paires)
+
+
+def reunies_des_apparitions(conn, artist_id: int, editions: list[Edition]) -> frozenset:
+    """Les paires forcées des éditions d'apparition : par l'hôte, puis par la règle."""
+    return reunies_par_l_hote(conn, artist_id, editions) | reunies_par_regle(
+        conn, artist_id, editions
+    )
+
+
+def reunies_par_l_hote(conn, artist_id: int, editions: list[Edition]) -> frozenset:
+    """Les éditions d'APPARITION que le regroupement de l'HÔTE réunit (décision
+    utilisateur 2026-12-08).
+
+    La page d'un membre ne voit que SES fiches de chaque édition du disque du
+    groupe : André 3000 a 23 fiches sur *Stankonia*, 2 sur la *25th Anniversary*,
+    7 sur la *Deluxe Version*, sans morceau commun. Faute de preuve, les règles
+    les laissaient en trois projets, alors qu'Outkast les a dans UN seul. Quand
+    l'hôte est en base, ses projets font foi : deux éditions d'apparition qui
+    portent le nom (`meme_disque_edition`) d'éditions d'un même projet de l'hôte,
+    et d'aucun autre, sont réunies. Les interdits restent (`_jamais_ensemble` :
+    single, live contre studio, compilation). L'hôte : le crédit de l'édition,
+    à défaut l'artiste de l'album Genius de ses fiches. Sans hôte en base, rien
+    ne change."""
+    from collections import defaultdict
+
+    from src.utils.projets_disques import _jamais_ensemble
+    from src.utils.version_descriptors import meme_disque_edition
+
+    apparitions = _apparitions(editions)
+    if len(apparitions) < 2:
+        return frozenset()
+    hotes, _ = _hotes_des_apparitions(conn, artist_id, apparitions)
+    single = _TITRE_DE_SINGLE
     projets_des_hotes: dict[int, list[tuple[str, int]]] = {}
     for h in {h for h in hotes.values() if h}:
         projets_des_hotes[h] = [
@@ -196,7 +259,8 @@ def regrouper_en_base(
     editions = _editions(conn, artist_id)
     par_id = {e.id: e for e in editions}
     regroupement = regrouper(
-        editions, reunies_a_la_main(conn, artist_id) | reunies_par_l_hote(conn, artist_id, editions)
+        editions,
+        reunies_a_la_main(conn, artist_id) | reunies_des_apparitions(conn, artist_id, editions),
     )
     seconds = seconds_disques(conn, artist_id) if donnees else set()
     actuel = dict(
@@ -803,7 +867,8 @@ def cas_de_projets(conn, artist_id: int) -> list[dict]:
     `[{editions: [{release_id, titre, cle, fiches, date}], motif}]`."""
     editions = _editions(conn, artist_id)
     regroupement = regrouper(
-        editions, reunies_a_la_main(conn, artist_id) | reunies_par_l_hote(conn, artist_id, editions)
+        editions,
+        reunies_a_la_main(conn, artist_id) | reunies_des_apparitions(conn, artist_id, editions),
     )
     infos = {
         rid: (titre, cle, str(date)[:10] if date else None)

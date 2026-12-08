@@ -2832,15 +2832,17 @@ def editions_separees(c, pistes) -> list[Cas]:
     (`meme_disque_edition`), restées en deux projets (décision utilisateur
     2026-12-08). La page d'un membre ne voit que ses fiches de chaque édition :
     sans morceau commun, rien ne prouve le même disque, et quand le groupe est en
-    base son regroupement fait foi (`projets_en_base.reunies_par_l_hote`). Restent
-    ici les disques dont l'hôte manque, ou les sépare lui aussi : chacun compte pour deux (certif d'album,
-    Timeline). Ni single (titre « - Single », « (feat. »), ni paire que le
-    regroupement interdit. Pour information : la réunion est au panneau
-    « même projet ? »."""
+    base son regroupement fait foi (`projets_en_base.reunies_par_l_hote`). Sans
+    hôte, la règle tranche autant en acceptation qu'en refus
+    (`projets_disques.verdict_d_apparitions`, décision utilisateur 2026-12-08) :
+    ne restent ici que les INDÉCIDABLES (année inconnue, ou années différentes
+    avec un marqueur d'édition), chacun compté pour deux (certif d'album,
+    Timeline). Ni single (titre « - Single », « (feat. »). Pour information :
+    la réunion est au panneau « même projet ? »."""
     import re
 
-    from src.utils.projets_disques import Edition, _jamais_ensemble, _titre_nu
-    from src.utils.version_descriptors import meme_disque_edition
+    from src.utils.cert_normalize import normalize_text
+    from src.utils.projets_disques import Edition, _titre_nu, verdict_d_apparitions
 
     artistes = {t["artist_id"]: t["artiste"] for t in pistes}
     if not artistes:
@@ -2849,7 +2851,7 @@ def editions_separees(c, pistes) -> list[Cas]:
     editions: dict[int, dict] = {}
     for r in c.execute(
         "SELECT r.id, r.artist_id, r.title, r.record_type, r.mb_live, r.projet_id, "
-        "r.credited_artist_name, rt.track_id FROM releases r "
+        "r.credited_artist_name, r.release_date, rt.track_id FROM releases r "
         "JOIN release_tracks rt ON rt.release_id = r.id "
         "WHERE r.scope = 'appearance' AND r.status = 'confirmed' AND r.projet_id IS NOT NULL"
     ):
@@ -2864,6 +2866,7 @@ def editions_separees(c, pistes) -> list[Cas]:
                 "live": None if r["mb_live"] is None else bool(r["mb_live"]),
                 "projet": r["projet_id"],
                 "credit": r["credited_artist_name"],
+                "date": str(r["release_date"])[:10] if r["release_date"] else None,
                 "pistes": set(),
             },
         )
@@ -2878,7 +2881,27 @@ def editions_separees(c, pistes) -> list[Cas]:
 
     def edition(rid):
         e = editions[rid]
-        return Edition(rid, e["titre"], e["rt"], None, e["live"], None, frozenset(e["pistes"]))
+        return Edition(rid, e["titre"], e["rt"], None, e["live"], e["date"], frozenset(e["pistes"]))
+
+    # L'hôte en base : le crédit de l'édition, à défaut l'artiste de l'album
+    # Genius le plus fréquent de ses fiches (`projets_en_base._hotes_des_apparitions`).
+    noms = {normalize_text(n): aid for aid, n in c.execute("SELECT id, name FROM artists") if n}
+    album_artist: dict[int, collections.Counter] = collections.defaultdict(collections.Counter)
+    for r in c.execute(
+        "SELECT rt.release_id, o.value FROM release_tracks rt "
+        "JOIN releases r ON r.id = rt.release_id "
+        "JOIN observations o ON o.track_id = rt.track_id AND o.field = 'album_artist' "
+        "WHERE r.scope = 'appearance' AND r.projet_id IS NOT NULL"
+    ):
+        if r[0] in editions and r[1]:
+            album_artist[r[0]][r[1]] += 1
+
+    def hote_en_base(rid) -> bool:
+        e = editions[rid]
+        for nom in (e["credit"], *(n for n, _ in album_artist[rid].most_common(1))):
+            if nom and noms.get(normalize_text(nom)) not in (None, e["aid"]):
+                return True
+        return False
 
     cas = []
     for (aid, _), rids in sorted(paquets.items()):
@@ -2889,9 +2912,14 @@ def editions_separees(c, pistes) -> list[Cas]:
                 cle = frozenset((ea["projet"], eb["projet"]))
                 if ea["projet"] == eb["projet"] or cle in vus:
                     continue
-                if not meme_disque_edition(ea["titre"], eb["titre"]):
-                    continue
-                if _jamais_ensemble(edition(a), edition(b)):
+                verdict = verdict_d_apparitions(
+                    edition(a),
+                    edition(b),
+                    ea["credit"],
+                    eb["credit"],
+                    hote_en_base=hote_en_base(a) or hote_en_base(b),
+                )
+                if verdict is not None:
                     continue
                 vus.add(cle)
                 credit = ea["credit"] or eb["credit"] or "crédit inconnu"

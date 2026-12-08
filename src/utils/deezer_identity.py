@@ -243,23 +243,48 @@ def choisir_hit(hits, **criteres) -> dict | None:
     return None
 
 
-def lire_piste_http(deezer_id: int) -> dict | None:
-    """Oracle par DÉFAUT de l'audit : `GET /track/{id}` en `requests` nu (la
-    fiche porte `contributors`, `title_short`, `title_version`, `duration`,
-    `isrc`). Neutralisé en test (conftest) : aucun test ne parle à Deezer."""
+def _lire_json(url: str, params=None, *, quoi: str):
+    """Le JSON d'une lecture de l'API Deezer, None si illisible.
+
+    Pendant un REJEU (`brut.rejeu`, l'audit et le correcteur rejoué) : la
+    dernière lecture gardée au brut, jamais le réseau (2026-12-08 : l'audit de
+    la base appelait l'API pour de bon, ~5 s par appel — 75 s du panneau de
+    20Syl sur 90). Hors rejeu : `requests` nu."""
+    import json
+
+    from src.persistence import brut
+
+    if brut.rejeu_actif():
+        lu = brut.servir("deezer", url, params)
+        if lu is None or lu[0] >= 400:
+            return None
+        try:
+            return json.loads(lu[1])
+        except ValueError:
+            return None
     import requests
 
     try:
-        resp = requests.get(f"https://api.deezer.com/track/{int(deezer_id)}", timeout=15)
+        resp = requests.get(url, params=params, timeout=15)
     except requests.RequestException as e:
-        logger.debug(f"Fiche Deezer illisible ({deezer_id}) : {e}")
+        logger.debug(f"{quoi} illisible : {e}")
         return None
     if not resp.ok:
         return None
     try:
-        data = resp.json()
+        return resp.json()
     except ValueError:
         return None
+
+
+def lire_piste_http(deezer_id: int) -> dict | None:
+    """Oracle par DÉFAUT de l'audit : `GET /track/{id}` (la fiche porte
+    `contributors`, `title_short`, `title_version`, `duration`, `isrc`), le
+    brut en rejeu (`_lire_json`). Neutralisé en test (conftest) : aucun test ne
+    parle à Deezer."""
+    data = _lire_json(
+        f"https://api.deezer.com/track/{int(deezer_id)}", quoi=f"Fiche Deezer ({deezer_id})"
+    )
     if not isinstance(data, dict) or data.get("error") or not data.get("id"):
         return None
     return data
@@ -267,47 +292,38 @@ def lire_piste_http(deezer_id: int) -> dict | None:
 
 def lire_pistes_album_http(album_id: int) -> list[dict] | None:
     """Les pistes d'un disque Deezer (`GET /album/{id}/tracks`, 300 au plus),
-    en `requests` nu comme `lire_piste_http` (règle R2 des écarts Deezer,
-    2026-11-13). Neutralisé en test (conftest). None : illisible."""
-    import requests
+    comme `lire_piste_http` (règle R2 des écarts Deezer, 2026-11-13). En rejeu,
+    le brut les garde par pages de 100 (client Deezer) : elles se suivent par
+    `next`. Neutralisé en test (conftest). None : illisible."""
+    from src.persistence import brut
 
-    try:
-        resp = requests.get(
-            f"https://api.deezer.com/album/{int(album_id)}/tracks",
-            params={"limit": 300},
-            timeout=15,
-        )
-    except requests.RequestException as e:
-        logger.debug(f"Pistes du disque Deezer illisibles ({album_id}) : {e}")
-        return None
-    if not resp.ok:
-        return None
-    try:
-        data = resp.json()
-    except ValueError:
-        return None
-    if not isinstance(data, dict) or data.get("error"):
-        return None
-    return [p for p in data.get("data") or [] if isinstance(p, dict)]
+    url = f"https://api.deezer.com/album/{int(album_id)}/tracks"
+    quoi = f"Pistes du disque Deezer ({album_id})"
+    if not brut.rejeu_actif():
+        data = _lire_json(url, {"limit": 300}, quoi=quoi)
+        if not isinstance(data, dict) or data.get("error"):
+            return None
+        return [p for p in data.get("data") or [] if isinstance(p, dict)]
+    pistes: list[dict] = []
+    page, params = url, {"limit": 100}
+    for _ in range(10):  # 1 000 pistes au plus : jamais une boucle sans fin
+        data = _lire_json(page, params, quoi=quoi)
+        if not isinstance(data, dict) or data.get("error"):
+            return pistes or None
+        pistes += [p for p in data.get("data") or [] if isinstance(p, dict)]
+        page, params = data.get("next"), None
+        if not page:
+            break
+    return pistes
 
 
 def lire_piste_isrc_http(isrc: str) -> dict | None:
     """Pendant de `lire_piste_http` pour l'audit des ISRC hérités (lot 2,
-    2026-09-23) : `GET /track/isrc:{isrc}`. Même forme (`requests` nu, verdict
+    2026-09-23) : `GET /track/isrc:{isrc}`. Même forme (brut en rejeu, verdict
     par le même `hit_concorde`), neutralisé en test."""
-    import requests
-
-    try:
-        resp = requests.get(f"https://api.deezer.com/track/isrc:{isrc}", timeout=15)
-    except requests.RequestException as e:
-        logger.debug(f"Fiche Deezer illisible (ISRC {isrc}) : {e}")
-        return None
-    if not resp.ok:
-        return None
-    try:
-        data = resp.json()
-    except ValueError:
-        return None
+    data = _lire_json(
+        f"https://api.deezer.com/track/isrc:{isrc}", quoi=f"Fiche Deezer (ISRC {isrc})"
+    )
     if not isinstance(data, dict) or data.get("error") or not data.get("id"):
         return None
     return data

@@ -280,3 +280,4 @@ data/kworb_links.avant_base_*/
 # Depot prive (ne pas inclure par accident)
 therapie_studio/
 !scripts/verifier_empreinte_navigateur.py
+!scripts/ponctuels/nessbeal_20261208.py

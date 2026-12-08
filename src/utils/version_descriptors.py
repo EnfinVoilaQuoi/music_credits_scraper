@@ -1974,8 +1974,8 @@ _LETTRES_MASQUEES = re.compile(r"[*#]+")
 _LETTRE_MASQUEE = "\x00"
 
 
-def _cle_graphique(titre: str) -> str:
-    """Le cœur d'un nom de disque à la GRAPHIE près : apostrophes et élisions
+def _mots_graphiques_du_nom(titre: str) -> list[str]:
+    """Les mots du cœur d'un nom de disque à la GRAPHIE près : apostrophes et élisions
     détachées (« l'début » = « le début »), chiffres romains d'un numéro en
     chiffres, annonce du numéro retirée (« Part 3 » = « 3 »), lettre triplée
     réduite à deux (« Niuuum » = « Niuum »), une lettre masquée gardée comme
@@ -2002,10 +2002,9 @@ def _cle_graphique(titre: str) -> str:
     fin = len(out)
     while fin > 0 and _mot_d_edition(out[fin - 1]) and not out[fin - 1].isdigit():
         fin -= 1
-    cle = "".join(out[:fin])
     # Trois lettres ou plus réduites à deux : « Niuuum » = « Niuum », mais
     # « Too Good » ≠ « To God ».
-    return re.sub(r"([a-z])\1{2,}", r"\1\1", cle)
+    return [re.sub(r"([a-z])\1{2,}", r"\1\1", m) for m in out[:fin]]
 
 
 def _accord_graphique(a: str, b: str) -> bool:
@@ -2031,10 +2030,19 @@ def meme_disque_a_la_graphie_pres(a: str | None, b: str | None) -> bool:
     (« Hôtel sans ***** » / « Hôtel sans étoile ») ne vaut rien."""
     if not a or not b or not memes_parties_de_disque(a, b):
         return False
-    ca, cb = _cle_graphique(a), _cle_graphique(b)
+    ma, mb = _mots_graphiques_du_nom(a), _mots_graphiques_du_nom(b)
+    ca, cb = "".join(ma), "".join(mb)
     if len(ca.replace(_LETTRE_MASQUEE, "")) < 3 or len(cb.replace(_LETTRE_MASQUEE, "")) < 3:
         return False
-    return _accord_graphique(ca, cb)
+    if _accord_graphique(ca, cb):
+        return True
+    # Accords de nombre, mot à mot (« Des lendemains sans nuage » / « … sans
+    # nuages », Senamo ; décision utilisateur 2026-12-08), comme les titres.
+    return (
+        _LETTRE_MASQUEE not in ca + cb
+        and len(ma) == len(mb)
+        and all(x == y or _accord_de_nombre(x, y) for x, y in zip(ma, mb, strict=True))
+    )
 
 
 #: Mots qu'une graphie ajoute ou retire sans changer le titre (« Rue des

@@ -265,6 +265,7 @@ class TestGraphieDuNom:
             ("Johnny Niuuum ne meurt jamais", "Johnny Niuum ne meurt jamais"),
             ("Ballon d’or", "Ballon d'##"),
             ("Immortel 2", "Immortel II (Édition collector)"),
+            ("Des lendemains sans nuage", "Des lendemains sans nuages"),  # Senamo
         ]:
             assert meme_disque_a_la_graphie_pres(a, b), (a, b)
 
@@ -278,6 +279,7 @@ class TestGraphieDuNom:
             ("Or Noir Part 2", "Or Noir Part 3"),
             ("Official Mixtape", "IAM Official Mixtape"),
             ("Capitale du crime Vol. 4", "CDC4"),
+            ("Des lendemains sans nuage", "Des lendemains sans nuages 2"),
         ]:
             assert not meme_disque_a_la_graphie_pres(a, b), (a, b)
 

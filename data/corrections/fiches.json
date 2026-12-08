@@ -1,1 +1,60 @@
-{}
+{
+  "Senamo": [
+    {
+      "fiche": {
+        "titre": "Les MC's émmechés (feat. Thibaut)",
+        "album": "Des lendemains sans nuages"
+      },
+      "fusionner_dans": {
+        "genius_id": 247940
+      }
+    }
+  ],
+  "La Smala": [
+    {
+      "fiche": {
+        "titre": "J'dirais pas non",
+        "album": "On est la la, vol. 3"
+      },
+      "fusionner_dans": {
+        "genius_id": 123120
+      }
+    },
+    {
+      "fiche": {
+        "titre": "Bêtes de foire",
+        "album": "On est la la, vol. 3"
+      },
+      "fusionner_dans": {
+        "genius_id": 175338
+      }
+    },
+    {
+      "fiche": {
+        "titre": "Début de la fin",
+        "album": "On est la la, vol. 2"
+      },
+      "fusionner_dans": {
+        "genius_id": 697747
+      }
+    },
+    {
+      "fiche": {
+        "titre": "Lune noire",
+        "album": "On est la la, vol. 2"
+      },
+      "fusionner_dans": {
+        "genius_id": 704809
+      }
+    },
+    {
+      "fiche": {
+        "titre": "Du mal à rester à vif",
+        "album": "On est la la, vol. 1"
+      },
+      "fusionner_dans": {
+        "genius_id": 665275
+      }
+    }
+  ]
+}

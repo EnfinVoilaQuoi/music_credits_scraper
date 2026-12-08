@@ -1,8 +1,8 @@
 """Enrichissement des données avec les certifications.
 
 Cœur : `apply_certifications(artist, tracks, matcher)` (E7g) — rematche chaque
-morceau/album contre les CSV clean (matcher en mémoire, offline, rapide) et pose
-`track.certs.entries`/`album_certifications`. La MATÉRIALISATION passe par des
+morceau contre les CSV clean (matcher en mémoire, offline, rapide) et pose
+`track.certs.entries` (les certifs d'album : `certifs_projets`, par projet). La MATÉRIALISATION passe par des
 objets typés `Certification` (`from_match`) puis se re-sérialise au format
 colonne (`to_column_dict`), byte-compatible avec `cert_matcher._format` (contrat
 mapper/GUI inchangé). Ne PERSISTE pas : l'appelant (worker retrieval, E7h) save.
@@ -545,17 +545,17 @@ def _homonymes(tracks: list[Track]) -> int:
 def apply_certifications(
     artist: Artist, tracks: list[Track], matcher, *, alias=(), formations=(), groupes=()
 ) -> int:
-    """Pose `track.certs.entries`/`album_certifications` depuis le matcher unifié.
+    """Pose `track.certs.entries` depuis le matcher unifié. Les certifs d'ALBUM
+    ne se posent plus ici : elles sont portées par le PROJET
+    (`certifs_projets.poser`, e72), que l'appelant lance ensuite.
 
     Matérialise chaque correspondance en `Certification` (frontière typée) puis la
     re-sérialise au format colonne. Renvoie le nombre de morceaux portant au moins
     une certification. Offline (matcher en mémoire), NE PERSISTE PAS.
 
-    `groupes` : les formations de nature GROUPE (pas les collectifs). Un groupe
-    apporte tous ses morceaux au membre, ses certifs d'album se cherchent donc
-    aussi sous son nom — comme celles de ses morceaux (`en_tete`) et comme le
-    juge de l'audit (`noms_d_audit_de`). Sans lui, les albums de House of Pain
-    restaient sans certif chez Everlast (2026-11-18, `certif_non_reliee`).
+    `groupes` : accepté pour garder une seule signature d'options avec
+    `certifs_projets.poser` (`certifs.options_de_pose`) ; les certifs d'album
+    des groupes se cherchent là.
     """
     if not tracks or not artist:
         return 0
@@ -563,7 +563,6 @@ def apply_certifications(
     enriched = 0
     echecs = 0
     sans_certif: set[int] = set()  # fiches qui ne cherchent rien (`_exclusivite`)
-    album_cache: dict[tuple, list[dict]] = {}  # évite de re-chercher le même album
 
     for track in tracks:
         try:
@@ -629,28 +628,6 @@ def apply_certifications(
             _poser_plus_haute(track)
             if track.certs.reelles:
                 enriched += 1
-
-            if track.album and cherche:
-                cle_cache = (cherche, track.album)
-                if cle_cache not in album_cache:
-                    # Sous les alias aussi (« GAME » pour The Game : la pose des
-                    # morceaux les passait, celle des albums non) et par le juge
-                    # (album coupé par la source) — 2026-11-16.
-                    album_cache[cle_cache] = matcher.get_album_certifications(
-                        cherche,
-                        track.album,
-                        juge=titres_equivalents,
-                        autres_noms=(
-                            (*alias, *(g for g in groupes if g not in alias))
-                            if cherche == artist.name
-                            else ()
-                        ),
-                    )
-                track.certs.album_entries = [
-                    Certification.from_match(m).to_column_dict() for m in album_cache[cle_cache]
-                ]
-            else:
-                track.certs.album_entries = []
         # Les objets de match viennent du matcher : une forme inattendue ne doit
         # pas faire perdre le reste de la discographie.
         except (AttributeError, KeyError, TypeError, ValueError) as e:
@@ -673,9 +650,6 @@ def apply_certifications(
     enriched -= _homonymes(tracks)
     if enriched:
         logger.info(f"🏆 {enriched}/{len(tracks)} morceaux enrichis avec certifications")
-    albums_with_certs = sum(1 for t in tracks if t.certs.album_entries)
-    if albums_with_certs:
-        logger.info(f"💿 {albums_with_certs}/{len(tracks)} morceaux ont des certifs d'album")
     if echecs:
         # En ERROR, et en fin de flux : le compte doit être visible même quand
         # le run par ailleurs réussit. Ces morceaux gardent ce qu'ils avaient en

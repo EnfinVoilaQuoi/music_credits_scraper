@@ -88,9 +88,6 @@ def test_appliquer_les_certifs_note_la_regle(data_manager, monkeypatch):
         def get_track_certifications(self, *a, **k):
             return []
 
-        def get_album_certifications(self, *a, **k):
-            return []
-
     monkeypatch.setattr("src.utils.cert_matcher.get_cert_matcher", lambda: _Matcher())
     monkeypatch.setattr("src.utils.cert_matcher.reset_cert_matcher", lambda: None)
     artiste = _artiste(data_manager)

@@ -361,52 +361,6 @@ class TestPoseRattrapee:
         )
         assert self._poser(e, eminem, m) == {"Bitch Please 2": ["BITCH PLEASE II"]}
 
-    def test_certif_d_album_sous_un_alias(self):
-        """« GAME » (alias confirmé de The Game) : les morceaux passaient
-        l'alias au matcher, les albums non."""
-        a = Artist(name="The Game")
-        t = Track(title="Dreams", artist=a, album="The Documentary")
-        m = _magasin(_certif("BPI", "GAME", "THE DOCUMENTARY", cat="album", palier="Gold"))
-        self._poser(a, [t], m, alias=("Game",))
-        assert [e["title"] for e in t.certs.album_entries] == ["THE DOCUMENTARY"]
-
-    def test_certif_d_album_d_un_groupe_chez_le_membre(self):
-        """Un GROUPE apporte tous ses morceaux : ses certifs d'album se posent
-        chez le membre, comme celles de ses morceaux (House of Pain chez
-        Everlast, 2026-11-18)."""
-        a = Artist(name="Everlast")
-        t = Track(title="Jump Around", artist=a, album="House of Pain")
-        t.primary_artist_name = "House of Pain"
-        m = _magasin(_certif("RIAA", "HOUSE OF PAIN", "HOUSE OF PAIN", cat="album"))
-        self._poser(a, [t], m, formations=("House of Pain",), groupes=("House of Pain",))
-        assert [e["title"] for e in t.certs.album_entries] == ["HOUSE OF PAIN"]
-
-    def test_pas_la_certif_d_album_d_un_collectif(self):
-        """Un COLLECTIF n'apporte que les morceaux où le membre est présent :
-        son album n'est pas le sien (même juge que l'audit)."""
-        a = Artist(name="PLK")
-        t = Track(title="X", artist=a, album="Disque du collectif")
-        t.primary_artist_name = "La Confrérie"
-        m = _magasin(_certif("SNEP", "LA CONFRERIE", "DISQUE DU COLLECTIF", cat="album"))
-        self._poser(a, [t], m, formations=("La Confrérie",))
-        assert t.certs.album_entries == []
-
-    def test_sous_un_alias_pas_de_repli_par_mots_contenus(self):
-        """« G.A.M.E » se normalise en « GAME » : sous l'alias « Game », le
-        repli d'album prenait « GAME OVER » de l'artiste Game Over."""
-        a = Artist(name="The Game")
-        t = Track(title="Ali Bomaye", artist=a, album="G.A.M.E")
-        m = _magasin(_certif("SNEP", "GAME OVER", "GAME OVER", cat="album"))
-        self._poser(a, [t], m, alias=("Game",))
-        assert t.certs.album_entries == []
-
-    def test_album_coupe_par_la_source(self):
-        a = Artist(name="Hugo TSR")
-        t = Track(title="Rei", artist=a, album="Tant qu'on est là")
-        m = _magasin(_certif("SNEP", "HUGO TSR", "TANT QUON EST LA", cat="album"))
-        self._poser(a, [t], m)
-        assert [e["title"] for e in t.certs.album_entries] == ["TANT QUON EST LA"]
-
     def test_ni_sous_titre_ni_titre_coupe_par_le_juge(self):
         """Simulé sur toute la base : `certif_du_morceau` comme porte posait
         « ASTROWORLD » sur l'album « Astroworld Festival 2021 » et « RUNAWAY »

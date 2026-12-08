@@ -752,9 +752,6 @@ class TestCertificationsPersistence:
             def get_track_certifications(self, a, t, extra_artists=None, **_):
                 return [cert] if t == "Hit" else []
 
-            def get_album_certifications(self, a, alb, **_):
-                return []
-
         n = apply_certifications(artist, [track], _Matcher())
         assert n == 1
         data_manager.save_track(track)

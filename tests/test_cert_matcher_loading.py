@@ -277,22 +277,6 @@ class TestMatchingArtisteEtAlbum:
     def test_artiste_vide(self, matcher):
         assert matcher.get_artist_certifications("") == []
 
-    def test_album_exact(self, matcher):
-        res = matcher.get_album_certifications("Jul", "My World")
-        assert [c["certification"] for c in res] == ["Diamant"]
-
-    def test_album_ignore_les_singles(self, matcher):
-        """« Bande organisée » est certifié en single : pas une certif d'album."""
-        assert matcher.get_album_certifications("Jul", "Bande organisée") == []
-
-    def test_album_repli_substring(self, matcher):
-        res = matcher.get_album_certifications("Drake", "Views")
-        assert {c["body"] for c in res} == {"SNEP", "BRMA", "RIAA"}
-
-    def test_album_champs_manquants(self, matcher):
-        assert matcher.get_album_certifications("Jul", "") == []
-        assert matcher.get_album_certifications("", "My World") == []
-
 
 class TestFormatDeSortie:
     def test_cles_exposees(self, matcher):
@@ -391,12 +375,6 @@ class TestAncrageParMot:
         """« RAC » ⊂ « CRACK » : même artiste, autre morceau."""
         titres = {r["title"] for r in matcher_mots.get_track_certifications("SCH", "R.A.C.")}
         assert titres == {"R.A.C."}
-
-    def test_album_dune_lettre_ne_rafle_pas_la_discographie(self, matcher_mots):
-        """L'album « V » héritait du Diamant de « JVLIVS II » — dix entrées en
-        base, dont le niveau le plus haut, donc celui AFFICHÉ."""
-        titres = {r["title"] for r in matcher_mots.get_album_certifications("SCH", "V")}
-        assert titres == {"V"}
 
     def test_titre_dune_lettre_cote_morceau(self, matcher_mots):
         """« N » ⊂ « S'EN ALLER »."""

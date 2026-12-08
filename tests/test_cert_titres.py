@@ -63,9 +63,6 @@ class _Matcher:
     def get_track_certifications(self, artist, title, extra_artists=None, **_):
         return list(self.certifs)
 
-    def get_album_certifications(self, artist, album, **_):
-        return []
-
 
 def _certif(titre, categorie="single", artiste="BOOBA"):
     return {

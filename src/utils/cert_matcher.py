@@ -517,18 +517,16 @@ class CertMatcher:
                     idx.append(i)
         return idx
 
-    def _indices_par_le_juge(
-        self, noms: Iterable[str], titre: str, juge, *, album: bool = False
-    ) -> list:
+    def _indices_par_le_juge(self, noms: Iterable[str], titre: str, juge) -> list:
         """Les lignes des certifs de ces artistes (mot entier) dont `juge(titre,
-        titre de la certif)` admet le titre — de catégorie album si `album`,
-        sinon toute autre catégorie. Sans `juge`, aucune.
+        titre de la certif)` admet le titre, hors certifs d'ALBUM (portées par
+        le projet, `certifs_projets`). Sans `juge`, aucune.
 
         Le complément du pré-filtre (2026-11-16) : les stratégies S1-S4
         comparent des titres NORMALISÉS, et ratent le même titre sous une
         autre graphie — « NI**AS IN PARIS » (lettres masquées), « FEIN » /
         « FE!N », « INCH' ALLAH » / « Inch’Allah », « SCELLÉ PART.2 » /
-        « Scellé Part. 2 », l'album « TANT QUON EST LA ». Le juge de la pose
+        « Scellé Part. 2 ». Le juge de la pose
         (`cert_titres.certif_du_morceau`) ne voyait jamais ces certifs. Le juge
         passé ici est l'ÉQUIVALENCE (`titres_equivalents`), pas
         `certif_du_morceau` : simulé sur toute la base, celui-ci ajoutait des
@@ -555,7 +553,7 @@ class CertMatcher:
             if not a:
                 continue
             df = self._sous_ensemble_artiste(a)
-            df = df[((df["cat"] == "album") == album) & df["title_clean"].str[:1].isin(initiales)]
+            df = df[(df["cat"] != "album") & df["title_clean"].str[:1].isin(initiales)]
             for i, titre_certif in zip(df.index, df["title"], strict=True):
                 if i in vus:
                     continue
@@ -577,46 +575,6 @@ class CertMatcher:
         if self.df.empty or not a:
             return []
         return self._format(self._sous_ensemble_artiste(a))
-
-    def get_album_certifications(
-        self, artist: str, album: str, juge=None, autres_noms: Iterable[str] = ()
-    ) -> list[dict[str, Any]]:
-        """Certifs d'ALBUM (catégorie album) raccordées à cet album, tous pays.
-
-        `autres_noms` : les alias sous lesquels chercher aussi (« GAME » pour
-        The Game, « NTM » pour Suprême NTM) ; `juge` : ajoute ce qu'il dit
-        équivalent sous une autre graphie (« TANT QUON EST LA »,
-        « CURTAIN CALL - THE HITS »). 2026-11-16, famille `certif_non_reliee`."""
-        idx: list = []
-        for nom in [artist, *autres_noms]:
-            for i in self._indices_album(nom, album, repli=nom == artist):
-                if i not in idx:
-                    idx.append(i)
-        for i in self._indices_par_le_juge([artist, *autres_noms], album, juge, album=True):
-            if i not in idx:
-                idx.append(i)
-        return self._format(self.df.loc[idx]) if idx else []
-
-    def _indices_album(self, artist: str, album: str, repli: bool = True) -> list:
-        """Les lignes de la stratégie d'album d'origine : exact, sinon (`repli`)
-        titre de la certif qui CONTIENT l'album en mots entiers.
-
-        Sous un alias, pas de repli (simulé le 2026-11-16) : l'album « G.A.M.E »
-        de The Game se normalise en « GAME », et sous l'alias « Game » le repli
-        lui donnait « GAME OVER » de l'artiste Game Over."""
-        a = self._norm(artist)
-        t = self._norm(album)
-        if self.df.empty or not a or not t:
-            return []
-        # Sous-ensemble artiste d'abord ; le filtre `== a` de la branche EXACTE
-        # est conservé tel quel — il est plus strict que l'ancrage par mot, et
-        # le relâcher changerait quelles lignes sortent (pas seulement leur coût).
-        df = self._sous_ensemble_artiste(a)
-        alb = df[df["cat"] == "album"]
-        exact = alb[(alb["artist_clean"] == a) & (alb["title_clean"] == t)]
-        if exact.empty and repli:
-            exact = alb[_contient_en_mots(alb["title_clean"], t)]
-        return list(exact.index)
 
     def audit_artist_certifications(
         self,

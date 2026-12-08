@@ -129,6 +129,45 @@ class TestRapprocher:
         )
         assert _titres(cp.rapprocher(m, d), 10, hote=True) == ["DIPLOMATIC IMMUNITY"]
 
+    # Repris de l'ancienne pose par fiche (`TestPoseRattrapee`, 2026-11-16/18),
+    # retirée le 2026-12-08 : la pose par projet garde ces trois rattrapages.
+    def test_certif_d_album_sous_un_alias(self):
+        """« GAME » (alias confirmé de The Game)."""
+        m = _matcher([("GAME", "THE DOCUMENTARY", "album", "Gold", "2005-01-01", "BPI")])
+        d = _donnees("The Game", [_ed(1, 10, "The Documentary")], {10: [1]}, alias=("Game",))
+        assert _titres(cp.rapprocher(m, d), 10) == ["THE DOCUMENTARY"]
+
+    def test_certif_d_album_d_un_groupe_chez_le_membre(self):
+        """Un GROUPE apporte tous ses morceaux : House of Pain chez Everlast."""
+        m = _matcher([("HOUSE OF PAIN", "HOUSE OF PAIN", "album", "Platinum", "1992", "RIAA")])
+        d = _donnees(
+            "Everlast",
+            [_ed(1, 10, "House of Pain", credit="House of Pain", scope="appearance")],
+            {10: [1]},
+            groupes=("House of Pain",),
+            formations=("House of Pain",),
+        )
+        assert _titres(cp.rapprocher(m, d), 10) == ["HOUSE OF PAIN"]
+
+    def test_pas_la_certif_d_album_d_un_collectif(self):
+        """Un COLLECTIF n'apporte que les morceaux où le membre est présent :
+        son album n'est pas celui du membre (seulement celui de l'hôte)."""
+        m = _matcher([("LA CONFRERIE", "DISQUE DU COLLECTIF", "album", "Or", "2020", "SNEP")])
+        d = _donnees(
+            "PLK",
+            [_ed(1, 10, "Disque du collectif", credit="La Confrérie", scope="appearance")],
+            {10: [1]},
+            formations=("La Confrérie",),
+        )
+        out = cp.rapprocher(m, d)
+        assert _titres(out, 10) == [] and _titres(out, 10, hote=True) == ["DISQUE DU COLLECTIF"]
+
+    def test_album_coupe_par_la_source(self):
+        """« TANT QUON EST LA » : l'apostrophe coupée par la source."""
+        m = _matcher([("HUGO TSR", "TANT QUON EST LA", "album", "Or", "2020-01-01", "SNEP")])
+        d = _donnees("Hugo TSR", [_ed(1, 10, "Tant qu'on est là")], {10: [1]})
+        assert _titres(cp.rapprocher(m, d), 10) == ["TANT QUON EST LA"]
+
     def test_la_certif_signee_prouve_le_disque_au_credit_vide(self):
         m = _matcher([("LUNATIC", "MAUVAIS OEIL", "album", "Or", "2000-01-01", "SNEP")])
         d = _donnees(

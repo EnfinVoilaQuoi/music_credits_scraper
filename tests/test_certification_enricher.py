@@ -57,15 +57,11 @@ class TestGoldenRoundTrip:
 class _FakeMatcher:
     """Matcher déterministe : renvoie les certifs préparées par (artiste, titre)."""
 
-    def __init__(self, tracks=None, albums=None):
+    def __init__(self, tracks=None):
         self._tracks = tracks or {}
-        self._albums = albums or {}
 
     def get_track_certifications(self, artist, title, extra_artists=None, **_):
         return self._tracks.get(title, [])
-
-    def get_album_certifications(self, artist, album, **_):
-        return self._albums.get(album, [])
 
 
 class TestApplyCertifications:
@@ -75,10 +71,7 @@ class TestApplyCertifications:
     def test_pose_les_certifs_et_backcompat(self):
         artist = self._artist()
         track = Track(title="Mon Titre", artist=artist, album="Mon Album")
-        matcher = _FakeMatcher(
-            tracks={"Mon Titre": [_match()]},
-            albums={"Mon Album": [_match(category="album", title="Mon Album")]},
-        )
+        matcher = _FakeMatcher(tracks={"Mon Titre": [_match()]})
 
         n = apply_certifications(artist, [track], matcher)
 
@@ -87,7 +80,6 @@ class TestApplyCertifications:
         assert track.certs.has is True
         assert track.certs.level == "Double Platine"
         assert track.certs.date == "2021-05-01"
-        assert track.certs.album_entries == [_match(category="album", title="Mon Album")]
 
     def test_sans_certif_reset_backcompat(self):
         artist = self._artist()
@@ -110,22 +102,6 @@ class TestApplyCertifications:
         n = apply_certifications(artist, [track], matcher)
         assert n == 1
         assert track.certs.entries[0]["title"] == "L'Odyssée"
-
-    def test_cache_album_une_seule_recherche(self):
-        artist = self._artist()
-        calls = {"n": 0}
-
-        class _CountingMatcher(_FakeMatcher):
-            def get_album_certifications(self, a, alb, **_):
-                calls["n"] += 1
-                return []
-
-        tracks = [
-            Track(title="A", artist=artist, album="Album X"),
-            Track(title="B", artist=artist, album="Album X"),
-        ]
-        apply_certifications(artist, tracks, _CountingMatcher())
-        assert calls["n"] == 1  # album mutualisé par le cache
 
     def test_liste_vide_renvoie_zero(self):
         assert apply_certifications(self._artist(), [], _FakeMatcher()) == 0
@@ -366,9 +342,6 @@ class _MatcherParArtiste:
             out += self.par_artiste.get(a, [])
         return out
 
-    def get_album_certifications(self, artist, album, **_):
-        return []
-
 
 class TestHomonymesDepuisE36:
     """Les fiches homonymes d'un artiste ne reçoivent plus les certifs de
@@ -573,9 +546,6 @@ class _MatcherAuJuge:
         return [
             m for a, m in self.certifs if a in noms and juge is not None and juge(title, m["title"])
         ]
-
-    def get_album_certifications(self, artist, album, **_):
-        return []
 
 
 class TestCertifsNonReliees20261124:

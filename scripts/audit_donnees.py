@@ -29,6 +29,7 @@ import sys
 from pathlib import Path
 
 from src.services import audit as audit_mod
+from src.services.audit_au_fil import chemin_partiel
 from src.utils.data_manager import DataManager
 
 DOSSIERS_LUS = ("disabled_tracks", "brut", "images")
@@ -98,6 +99,7 @@ def main(argv=None) -> int:
             a.artiste,
             persistance=not a.sans_persistance,
             revue=not a.sans_revue,
+            partiel=chemin_partiel(a.json) if a.json else None,
         )
     except ValueError as e:
         raise SystemExit(str(e)) from e

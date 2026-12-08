@@ -79,6 +79,98 @@ def _editions(conn, artist_id: int) -> list[Edition]:
     ]
 
 
+def reunies_par_l_hote(conn, artist_id: int, editions: list[Edition]) -> frozenset:
+    """Les éditions d'APPARITION que le regroupement de l'HÔTE réunit (décision
+    utilisateur 2026-12-08).
+
+    La page d'un membre ne voit que SES fiches de chaque édition du disque du
+    groupe : André 3000 a 23 fiches sur *Stankonia*, 2 sur la *25th Anniversary*,
+    7 sur la *Deluxe Version*, sans morceau commun. Faute de preuve, les règles
+    les laissaient en trois projets, alors qu'Outkast les a dans UN seul. Quand
+    l'hôte est en base, ses projets font foi : deux éditions d'apparition qui
+    portent le nom (`meme_disque_edition`) d'éditions d'un même projet de l'hôte,
+    et d'aucun autre, sont réunies. Les interdits restent (`_jamais_ensemble` :
+    single, live contre studio, compilation). L'hôte : le crédit de l'édition,
+    à défaut l'artiste de l'album Genius de ses fiches. Sans hôte en base, rien
+    ne change."""
+    import re
+    from collections import Counter, defaultdict
+
+    from src.utils.cert_normalize import normalize_text
+    from src.utils.projets_disques import _jamais_ensemble
+    from src.utils.version_descriptors import meme_disque_edition
+
+    # Un titre de single (« - Single », « (feat. … ») n'est jamais l'édition du disque.
+    single = re.compile(r"(- Single\s*$|\(feat\.|\[feat\.)", re.IGNORECASE)
+    apparitions = {
+        e.id: e for e in editions if e.scope == "appearance" and not single.search(e.titre)
+    }
+    if len(apparitions) < 2:
+        return frozenset()
+    artistes = {
+        normalize_text(nom): aid
+        for aid, nom in conn.execute(text("SELECT id, name FROM artists"))
+        if nom and aid != artist_id
+    }
+    credits = dict(
+        conn.execute(
+            text(
+                "SELECT id, credited_artist_name FROM releases "
+                "WHERE artist_id = :a AND scope = 'appearance'"
+            ),
+            {"a": artist_id},
+        ).all()
+    )
+    album_artist: dict[int, Counter] = defaultdict(Counter)
+    for rid, valeur in conn.execute(
+        text(
+            "SELECT rt.release_id, o.value FROM release_tracks rt "
+            "JOIN releases r ON r.id = rt.release_id "
+            "JOIN observations o ON o.track_id = rt.track_id AND o.field = 'album_artist' "
+            "WHERE r.artist_id = :a AND r.scope = 'appearance'"
+        ),
+        {"a": artist_id},
+    ):
+        if valeur:
+            album_artist[rid][valeur] += 1
+
+    def hote(rid: int) -> int | None:
+        for nom in (credits.get(rid), *(n for n, _ in album_artist[rid].most_common(1))):
+            if nom and (h := artistes.get(normalize_text(nom))):
+                return h
+        return None
+
+    hotes = {rid: hote(rid) for rid in apparitions}
+    projets_des_hotes: dict[int, list[tuple[str, int]]] = {}
+    for h in {h for h in hotes.values() if h}:
+        projets_des_hotes[h] = [
+            (titre or "", pid)
+            for titre, pid in conn.execute(
+                text(
+                    "SELECT title, projet_id FROM releases WHERE artist_id = :h "
+                    "AND scope = 'own' AND status = 'confirmed' AND projet_id IS NOT NULL"
+                ),
+                {"h": h},
+            )
+        ]
+    groupes: dict[tuple[int, int], list[int]] = defaultdict(list)
+    for rid, e in apparitions.items():
+        h = hotes[rid]
+        if not h:
+            continue
+        pids = {pid for titre, pid in projets_des_hotes[h] if meme_disque_edition(e.titre, titre)}
+        if len(pids) == 1:
+            groupes[(h, pids.pop())].append(rid)
+    paires = set()
+    for rids in groupes.values():
+        rids = sorted(rids)
+        for a in rids:
+            for b in rids:
+                if a < b and not _jamais_ensemble(apparitions[a], apparitions[b]):
+                    paires.add(frozenset((a, b)))
+    return frozenset(paires)
+
+
 def _table_existe(conn, nom: str) -> bool:
     """La table existe-t-elle ? (les migrations e67/e68 regroupent avant e72)"""
     return bool(
@@ -100,7 +192,9 @@ def regrouper_en_base(
     maintenant = maintenant or datetime.now()
     editions = _editions(conn, artist_id)
     par_id = {e.id: e for e in editions}
-    regroupement = regrouper(editions, reunies_a_la_main(conn, artist_id))
+    regroupement = regrouper(
+        editions, reunies_a_la_main(conn, artist_id) | reunies_par_l_hote(conn, artist_id, editions)
+    )
     seconds = seconds_disques(conn, artist_id) if donnees else set()
     actuel = dict(
         conn.execute(
@@ -705,7 +799,9 @@ def cas_de_projets(conn, artist_id: int) -> list[dict]:
     """Les cas « même projet ? » de l'artiste, lisibles par le panneau :
     `[{editions: [{release_id, titre, cle, fiches, date}], motif}]`."""
     editions = _editions(conn, artist_id)
-    regroupement = regrouper(editions, reunies_a_la_main(conn, artist_id))
+    regroupement = regrouper(
+        editions, reunies_a_la_main(conn, artist_id) | reunies_par_l_hote(conn, artist_id, editions)
+    )
     infos = {
         rid: (titre, cle, str(date)[:10] if date else None)
         for rid, titre, cle, date in conn.execute(

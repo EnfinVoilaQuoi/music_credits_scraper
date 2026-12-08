@@ -288,3 +288,69 @@ class TestEnBase:
         cp.poser(dm, artiste, [Track(title="x")], m)
         entree = _val(dm, "SELECT entree FROM projet_certifications")
         assert json.loads(entree)["title"] == "A7"
+
+
+class TestRegroupementDeLHote:
+    """La page d'un membre reprend le regroupement du groupe (décision 2026-12-08)."""
+
+    def _base(self, dm, *, hote_en_base=True, titre_b="Stankonia (25th Anniversary)"):
+        _sql(dm, "INSERT INTO artists (id, name) VALUES (1, 'André 3000')")
+        if hote_en_base:
+            _sql(dm, "INSERT INTO artists (id, name) VALUES (2, 'Outkast')")
+        for i in range(1, 30):
+            _sql(dm, "INSERT INTO tracks (id, title, artist_id) VALUES (:i, :t, 1)", i=i, t=f"T{i}")
+        parutions = [
+            (10, 1, "Stankonia", "deezer:1", "appearance", "Outkast"),
+            (11, 1, titre_b, "deezer:2", "appearance", "Outkast"),
+        ]
+        if hote_en_base:
+            parutions += [
+                (20, 2, "Stankonia", "deezer:3", "own", "Outkast"),
+                (21, 2, "Stankonia (25th Anniversary)", "deezer:4", "own", "Outkast"),
+            ]
+        for rid, aid, titre, cle, scope, credit in parutions:
+            _sql(
+                dm,
+                "INSERT INTO releases (id, artist_id, title, identity_key, scope, record_type, "
+                "credited_artist_name) VALUES (:r, :a, :t, :k, :s, 'album', :c)",
+                r=rid,
+                a=aid,
+                t=titre,
+                k=cle,
+                s=scope,
+                c=credit,
+            )
+        # Le membre : des fiches DISJOINTES sur les deux éditions (aucune preuve).
+        for i in range(1, 20):
+            _sql(dm, "INSERT INTO release_tracks (release_id, track_id) VALUES (10, :i)", i=i)
+        for i in (20, 21):
+            _sql(dm, "INSERT INTO release_tracks (release_id, track_id) VALUES (11, :i)", i=i)
+        if hote_en_base:
+            # L'hôte : la réédition contient le disque, un seul projet.
+            for i in range(1, 22):
+                _sql(dm, "INSERT INTO release_tracks (release_id, track_id) VALUES (21, :i)", i=i)
+            for i in range(1, 20):
+                _sql(dm, "INSERT INTO release_tracks (release_id, track_id) VALUES (20, :i)", i=i)
+            dm.regrouper_projets(2)
+        dm.regrouper_projets(1)
+
+    def _projets_du_membre(self, dm):
+        with dm.engine.connect() as conn:
+            return conn.execute(
+                text(
+                    "SELECT COUNT(DISTINCT projet_id) FROM releases "
+                    "WHERE artist_id = 1 AND projet_id IS NOT NULL"
+                )
+            ).scalar()
+
+    def test_les_editions_rejoignent_le_projet_de_l_hote(self, data_manager):
+        self._base(data_manager)
+        assert self._projets_du_membre(data_manager) == 1
+
+    def test_sans_hote_en_base_rien_ne_change(self, data_manager):
+        self._base(data_manager, hote_en_base=False)
+        assert self._projets_du_membre(data_manager) == 2
+
+    def test_un_titre_de_single_reste_a_part(self, data_manager):
+        self._base(data_manager, titre_b="Stankonia (feat. Big Boi) - Single")
+        assert self._projets_du_membre(data_manager) == 2

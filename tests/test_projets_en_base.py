@@ -4,6 +4,8 @@ lien orphelin."""
 
 from contextlib import closing
 
+from sqlalchemy import text
+
 from src.services import audit as au
 
 
@@ -295,6 +297,42 @@ def test_un_projet_qui_disparait_legue_ses_streams(data_manager):
                 "WHERE r.id = 10"
             ).scalar()
             == 7
+        )
+
+
+def test_un_projet_qui_disparait_legue_ses_certifs(data_manager):
+    """(e72) Une fusion de fiches réunit deux projets : les certifs d'album du
+    projet disparu passent à l'héritier, sans doublon, et l'étape certifs de
+    l'artiste est marquée à rejouer (2026-12-08)."""
+    _deux_editions(data_manager, [1, 4], [1, 5, 6])
+    inserer = (
+        "INSERT INTO projet_certifications (projet_id, artist_id, body, title, certification, "
+        "certification_date, entree) SELECT projet_id, 1, 'SNEP', :t, 'Or', '2020-01-01', '{}' "
+        "FROM releases WHERE id = :r"
+    )
+    with data_manager.engine.begin() as conn:
+        for rid, titre in ((10, "La vie augmente Vol.3"), (11, "La vie augmente Vol.3"), (11, "B")):
+            conn.execute(text(inserer), {"t": titre, "r": rid})
+    assert data_manager.merge_tracks(5, 4)
+    with data_manager.engine.connect() as conn:
+        titres = sorted(
+            t
+            for (t,) in conn.execute(
+                text(
+                    "SELECT c.title FROM projet_certifications c JOIN releases r "
+                    "ON r.projet_id = c.projet_id WHERE r.id = 10"
+                )
+            )
+        )
+        assert titres == ["B", "La vie augmente Vol.3"]
+        assert conn.execute(text("SELECT COUNT(*) FROM projet_certifications")).scalar() == 2
+        assert (
+            conn.execute(
+                text(
+                    "SELECT empreinte FROM regles_appliquees WHERE artiste = 'Isha' AND portier = 'certifs'"
+                )
+            ).scalar()
+            == "decision"
         )
 
 

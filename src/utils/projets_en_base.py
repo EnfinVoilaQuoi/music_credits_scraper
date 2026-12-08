@@ -329,8 +329,9 @@ def regrouper_en_base(
             text("SELECT projet_id FROM releases WHERE id = :r"), {"r": ids[0]}
         ).scalar()
         nouveau.update(dict.fromkeys(ids, pid))
-    certifs_en_base = None
+    certifs_en_base = _table_existe(conn, "projet_certifications")
     for pid in sorted(existants - pris):
+        heritier = None
         if donnees:
             heritiers = [nouveau[i] for i, p in actuel.items() if p == pid and i in nouveau]
             if heritiers:
@@ -339,18 +340,53 @@ def regrouper_en_base(
                 # Une édition dont le total n'était que sur son projet ne compte
                 # pas dans la somme : jamais moins que ce qui a été légué.
                 _sommer_ytm(conn, heritier, au_moins=True)
-        if certifs_en_base is None:
-            certifs_en_base = _table_existe(conn, "projet_certifications")
         if certifs_en_base:
-            # (e72) Ses certifs d'album partent avec lui : l'étape certifs les
-            # reposera sur le projet qui reprend ses éditions.
+            # (e72) Ses certifs d'album passent au projet qui reprend ses
+            # éditions, comme ses streams : sans ce legs, une fusion ou une
+            # suppression de fiche les faisait disparaître du disque (Timeline
+            # du studio) jusqu'à la prochaine étape certifs (2026-12-08).
+            if heritier is not None:
+                _leguer_certifs(conn, pid, heritier)
             conn.execute(text("DELETE FROM projet_certifications WHERE projet_id = :p"), {"p": pid})
         conn.execute(text("DELETE FROM projets WHERE id = :p"), {"p": pid})
         bilan.retires += 1
     if donnees:
         for pid in sorted(pris):
             recalculer_nature(conn, pid, maintenant=maintenant)
+    if certifs_en_base and (bilan.deplacees or bilan.retires or bilan.crees):
+        # Le legs garde les certifs ; leur juste répartition (G1, G3, projet
+        # scindé) se refait à l'étape certifs : la règle est marquée à rejouer.
+        _certifs_a_rejouer(conn, artist_id)
     return bilan
+
+
+def _leguer_certifs(conn, de: int, a: int) -> None:
+    """Les certifs d'album d'un projet disparu passent à son héritier (doublons
+    écartés par l'unicité de la table)."""
+    conn.execute(
+        text(
+            "INSERT OR IGNORE INTO projet_certifications (projet_id, artist_id, body, title, "
+            "artist_name, certification, certification_date, country, hote, preuve, entree, "
+            "created_at) SELECT :a, artist_id, body, title, artist_name, certification, "
+            "certification_date, country, hote, preuve, entree, created_at "
+            "FROM projet_certifications WHERE projet_id = :de"
+        ),
+        {"a": a, "de": de},
+    )
+
+
+def _certifs_a_rejouer(conn, artist_id: int) -> None:
+    """L'étape certifs de l'artiste est à refaire, s'il a des certifs de projet."""
+    if not conn.execute(
+        text("SELECT 1 FROM projet_certifications WHERE artist_id = :a LIMIT 1"),
+        {"a": artist_id},
+    ).first():
+        return
+    nom = conn.execute(text("SELECT name FROM artists WHERE id = :a"), {"a": artist_id}).scalar()
+    if nom:
+        from src.services import regles
+
+        regles.marquer_a_rejouer(conn, nom, "certifs")
 
 
 def artistes_a_parutions(conn) -> list[int]:

@@ -441,12 +441,30 @@ class TestVerdictDApparitions:
         a, b = _app(1, "Kamikaze"), _app(2, "Kamikaze", "2004-01-27")
         assert verdict_d_apparitions(a, b, "Twista", "Twista", hote_en_base=False) is None
 
-    def test_annees_differentes(self):
-        # Sans marqueur d'édition : deux disques ; avec : peut-être une réédition.
+    def test_annee_inconnue_nom_nu_et_reedition_meme_disque(self):
+        # Règle B (décision utilisateur 2026-12-08).
+        a, b = _app(1, "Purpose", "2015-11-13"), _app(2, "Purpose (Deluxe)")
+        assert verdict_d_apparitions(a, b, None, None, hote_en_base=False) is True
+
+    def test_annees_differentes_sans_marqueur_deux_disques(self):
         a, b = _app(1, "Blue Collar", "2006-07-11"), _app(2, "Blue Collar", "2013-02-01")
         assert verdict_d_apparitions(a, b, None, None, hote_en_base=False) is False
+
+    def test_reedition_plus_recente_meme_disque(self):
+        # Règle A (décision utilisateur 2026-12-08).
         a, b = _app(1, "Be", "2005-05-24"), _app(2, "Be (20th Anniversary)", "2025-05-23")
-        assert verdict_d_apparitions(a, b, "Common", "Common", hote_en_base=False) is None
+        assert verdict_d_apparitions(a, b, "Common", "Common", hote_en_base=False) is True
+        a = _app(1, "Soul Food (25th Anniversary Expanded Edition)", "2020-11-20")
+        b = _app(2, "Soul Food", "1995-11-07")
+        assert verdict_d_apparitions(a, b, None, "Goodie Mob", hote_en_base=False) is True
+
+    def test_marqueur_sur_l_ancienne_ou_des_deux_cotes_indecidable(self):
+        a = _app(1, "Suffering From Success (Deluxe Version)", "2013-09-17")
+        b = _app(2, "suffering from Success", "2021-01-01")
+        assert verdict_d_apparitions(a, b, None, None, hote_en_base=False) is None
+        a = _app(1, "Ceremonials (Deluxe Reissue)", "2012-01-01")
+        b = _app(2, "Ceremonials (Deluxe Edition)", "2011-10-28")
+        assert verdict_d_apparitions(a, b, None, None, hote_en_base=False) is None
 
     def test_autres_nombres_deux_disques(self):
         a, b = _app(1, "Spilled Milk 1", "2016-01-01"), _app(2, "Spilled Milk 2", "2016-01-01")

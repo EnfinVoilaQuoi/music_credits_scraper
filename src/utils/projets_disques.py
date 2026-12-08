@@ -507,23 +507,34 @@ def verdict_d_apparitions(
     - l'hôte est en base → c'est son regroupement qui fait foi
       (`projets_en_base.reunies_par_l_hote`), la règle n'a rien à dire ;
     - crédits incompatibles (`credits_compatibles`) → deux disques ;
-    - année inconnue → indécidable ;
-    - années différentes → deux disques, sauf marqueur d'édition (« Deluxe »,
-      « 25th Anniversary ») qui peut dire une réédition → indécidable ;
-    - même année, autres nombres au nom → deux disques ; sinon le même."""
+    - années différentes : le marqueur d'édition (« Deluxe », « 25th
+      Anniversary ») sur la plus RÉCENTE seule → même disque (une réédition,
+      ce que le juge de l'hôte réunirait sur les titres) ; marqueur sur la plus
+      ancienne, ou des deux côtés → indécidable ; sans marqueur → deux disques ;
+    - une année inconnue : le nom nu d'un côté, un marqueur de l'autre → même
+      disque ; sinon indécidable ;
+    - même année, autres nombres au nom → deux disques ; sinon le même.
+    Décisions utilisateur 2026-12-08 (A : réédition plus récente ; B : date
+    manquante)."""
     if not meme_disque_edition(a.titre, b.titre) or _jamais_ensemble(a, b):
         return False
     if hote_en_base or not credits_compatibles(credit_a, credit_b):
-        return False
-    ya, yb = (a.date or "")[:4], (b.date or "")[:4]
-    if not ya or not yb:
-        return None
-    if ya != yb:
-        if _EDITION_AUGMENTEE.search(a.titre) or _EDITION_AUGMENTEE.search(b.titre):
-            return None
         return False
 
     def nombres(t: str) -> set[str]:
         return {re.sub(r"\s+", "", m.lower()) for m in _NOMBRES_DU_NOM.findall(t)}
 
+    def _sans_groupe(t: str) -> str:
+        return t.split("(")[0].split("[")[0]
+
+    ma, mb = bool(_EDITION_AUGMENTEE.search(a.titre)), bool(_EDITION_AUGMENTEE.search(b.titre))
+    # Une réédition : les nombres comptent hors parenthèses (« (20th Anniversary) »).
+    reedition = ma != mb and nombres(_sans_groupe(a.titre)) == nombres(_sans_groupe(b.titre))
+    da, db = (a.date or "")[:10], (b.date or "")[:10]
+    if not da or not db:
+        return True if reedition else None
+    if da[:4] != db[:4]:
+        if reedition and (mb if da < db else ma):
+            return True
+        return None if ma or mb else False
     return nombres(a.titre) == nombres(b.titre)

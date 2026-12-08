@@ -294,7 +294,13 @@ class TestRegroupementDeLHote:
     """La page d'un membre reprend le regroupement du groupe (décision 2026-12-08)."""
 
     def _base(
-        self, dm, *, hote_en_base=True, titre_b="Stankonia (25th Anniversary)", hote_deja_cree=False
+        self,
+        dm,
+        *,
+        hote_en_base=True,
+        titre_a="Stankonia",
+        titre_b="Stankonia (25th Anniversary)",
+        hote_deja_cree=False,
     ):
         _sql(dm, "INSERT INTO artists (id, name) VALUES (1, 'André 3000')")
         if hote_en_base and not hote_deja_cree:
@@ -302,7 +308,7 @@ class TestRegroupementDeLHote:
         for i in range(1, 30):
             _sql(dm, "INSERT INTO tracks (id, title, artist_id) VALUES (:i, :t, 1)", i=i, t=f"T{i}")
         parutions = [
-            (10, 1, "Stankonia", "deezer:1", "appearance", "Outkast"),
+            (10, 1, titre_a, "deezer:1", "appearance", "Outkast"),
             (11, 1, titre_b, "deezer:2", "appearance", "Outkast"),
         ]
         if hote_en_base:
@@ -336,6 +342,10 @@ class TestRegroupementDeLHote:
             dm.regrouper_projets(2)
         dm.regrouper_projets(1)
 
+    #: Sans l'hôte, deux éditions marquées toutes deux et sans date : la règle
+    #: (`verdict_d_apparitions`) ne tranche pas, seul l'hôte peut les réunir.
+    INDECIDABLE = {"titre_a": "Stankonia (Deluxe Version)"}
+
     def _projets_du_membre(self, dm):
         with dm.engine.connect() as conn:
             return conn.execute(
@@ -350,7 +360,7 @@ class TestRegroupementDeLHote:
         assert self._projets_du_membre(data_manager) == 1
 
     def test_sans_hote_en_base_rien_ne_change(self, data_manager):
-        self._base(data_manager, hote_en_base=False)
+        self._base(data_manager, hote_en_base=False, **self.INDECIDABLE)
         assert self._projets_du_membre(data_manager) == 2
 
     def test_l_audit_montre_le_disque_reste_coupe(self, data_manager):
@@ -358,7 +368,7 @@ class TestRegroupementDeLHote:
 
         from src.services import audit as au
 
-        self._base(data_manager, hote_en_base=False)
+        self._base(data_manager, hote_en_base=False, **self.INDECIDABLE)
         with closing(au._connexion(data_manager.db_path)) as c:
             cas = au.editions_separees(c, au._pistes(c, None))
         assert [x.famille for x in cas] == ["editions_separees"]
@@ -395,7 +405,7 @@ class TestRegroupementDeLHote:
         from src.services import discographie, regles
 
         dm = data_manager
-        self._base(dm, hote_en_base=False)  # le membre seul : deux projets
+        self._base(dm, hote_en_base=False, **self.INDECIDABLE)  # le membre seul : deux projets
         assert self._projets_du_membre(dm) == 2
         _sql(dm, "INSERT INTO artists (id, name) VALUES (2, 'Outkast')")
         for rid, titre in ((20, "Stankonia"), (21, "Stankonia (25th Anniversary)")):

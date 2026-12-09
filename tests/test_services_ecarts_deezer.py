@@ -1129,3 +1129,126 @@ def test_le_lien_vers_une_edition_connue_n_est_pas_a_revoir():
     avec, _ = ed.classer(albums, [fiche], [], NOUS, liens_connus={(5, 8984)})
     assert [e.nature for e in sans] == ["link_review"]
     assert "link_review" not in [e.nature for e in avec]
+
+
+class TestCompilationsConnues:
+    """Option (c) de « Lose Yourself » (2026-12-09) : la bande originale *8 Mile*
+    (Deezer 371899) est créditée à « Various Artists » et n'est donc pas dans
+    `/artist/{id}/albums` d'Eminem. La base la relie déjà à une autre fiche
+    (« Rap Game ») : elle est lue, et seule la participation de l'artiste y
+    compte (R1)."""
+
+    BO = 371899
+    TIERS = 5555
+
+    class _Client:
+        def __init__(self, bo_artiste=ed.ID_VARIOUS_ARTISTS):
+            self.bo_artiste = bo_artiste
+            self.pistes_lues = []
+            self.disques_lus = []
+
+        async def get_artist_albums_async(self, http, aid):
+            return [{"id": 1, "title": "LMF"}]
+
+        async def get_album_async(self, http, album_id):
+            if album_id == 1:
+                return {"id": 1, "title": "LMF", "artist": {"id": NOUS, "name": "Nous"}}
+            return {
+                "id": album_id,
+                "title": "8 Mile (Music From And Inspired By The Motion Picture)",
+                "record_type": "album",
+                "artist": {"id": self.bo_artiste, "name": "Various Artists"},
+            }
+
+        async def get_album_tracks_async(self, http, album_id):
+            self.disques_lus.append(album_id)
+            if album_id == 1:
+                return [{"id": 10, "title": "MW2", "artist": {"id": NOUS}}]
+            return [
+                {
+                    "id": 30,
+                    "title": "Lose Yourself",
+                    "isrc": "USIR10211559",
+                    "duration": 326,
+                    "artist": {"id": NOUS, "name": "Nous"},
+                },
+                {"id": 31, "title": "Wanksta", "duration": 219, "artist": {"id": 777}},
+                {"id": 32, "title": "Inédit BO", "duration": 200, "artist": {"id": NOUS}},
+                {"id": 33, "title": "Rap Game", "duration": 353, "artist": {"id": 778}},
+            ]
+
+        async def get_track_async(self, http, tid):
+            self.pistes_lues.append(tid)
+            auteur = NOUS if tid == 32 else 777
+            return {"id": tid, "contributors": [{"id": auteur, "name": "X"}]}
+
+    def _dm(self):
+        lose = _track("Lose Yourself", "Curtain Call: The Hits", isrc="USIR10211559")
+        lose.id, lose.duration = 5, 326
+        rap = _track("Rap Game", "8 Mile")
+        rap.id = 6
+        mw2 = _track("MW2", "LMF")
+        mw2.id = 7
+        bo = self.BO
+
+        class _DM(TestDetecterAsync._DM):
+            def discographie_reunie(self, artist):
+                return [mw2, lose, rap]
+
+            def get_deezer_release_links(self, aid):
+                return {(1, 7), (bo, 6)}
+
+        return _DM()
+
+    def _detecter(self, client):
+        artist = Artist(name="Nous")
+        artist.id = 1
+        return asyncio.run(ed.detecter_async(client, None, self._dm(), artist, deezer_id=NOUS))
+
+    def test_la_piste_de_l_artiste_sur_la_bo_est_rattachee(self):
+        client = self._Client()
+        bilan = self._detecter(client)
+        assert bilan.complete and bilan.albums_lus == 2
+        ecarts = {e.titre: e for e in bilan.ecarts if e.album.id == self.BO}
+        assert ecarts["Lose Yourself"].nature == "link"
+        assert ecarts["Lose Yourself"].matched_by == "isrc"
+        assert ecarts["Lose Yourself"].coche
+
+    def test_les_pistes_des_autres_ne_font_pas_de_fiche(self):
+        bilan = self._detecter(self._Client())
+        natures = {e.titre: e.nature for e in bilan.ecarts if e.album.id == self.BO}
+        assert "Wanksta" not in natures
+        # Sa propre piste inconnue est une apparition, jamais cochée d'office.
+        assert natures.get("Inédit BO") == "apparition"
+        assert not any(e.coche for e in bilan.ecarts if e.titre == "Inédit BO")
+        assert not any(e.nature in ("absent", "album_absent") for e in bilan.ecarts)
+
+    def test_le_disque_d_un_autre_interprete_n_est_pas_lu(self):
+        client = self._Client(bo_artiste=self.TIERS)
+        bilan = self._detecter(client)
+        assert client.disques_lus == [1]
+        assert bilan.albums_lus == 1
+
+    def test_titre_seul_sur_une_compilation_est_a_confirmer(self):
+        fiche = _track("Lose Yourself")
+        fiche.duration = None
+        bo = _album(
+            self.BO,
+            "8 Mile",
+            [_piste(30, "Lose Yourself")],
+            artist_id=ed.ID_VARIOUS_ARTISTS,
+        )
+        ecarts, _ = ed.classer([bo], [fiche], [], NOUS)
+        assert [(e.nature, e.matched_by) for e in ecarts] == [("link_candidate", "title")]
+
+    def test_titre_et_duree_sur_une_compilation_rattachent(self):
+        fiche = _track("Lose Yourself")
+        fiche.duration = 201
+        bo = _album(
+            self.BO,
+            "8 Mile",
+            [_piste(30, "Lose Yourself")],
+            artist_id=ed.ID_VARIOUS_ARTISTS,
+        )
+        ecarts, _ = ed.classer([bo], [fiche], [], NOUS)
+        assert [(e.nature, e.matched_by) for e in ecarts] == [("link", "title_duration")]

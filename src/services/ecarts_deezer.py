@@ -124,6 +124,16 @@ ECART_AUTRE_ENREGISTREMENT_S = 10
 #: portaient le sien, sa durée « confirmait » la piste).
 TEMOINS_AUTRE_ENREGISTREMENT = ("deezer", "apple_music")
 
+#: Le profil Deezer « Various Artists » : l'interprète des compilations et des
+#: bandes originales. Un tel disque n'est jamais dans `/artist/{id}/albums`
+#: de l'artiste (*8 Mile*, 371899, où Eminem a « Lose Yourself »).
+ID_VARIOUS_ARTISTS = 5080
+
+#: Sur une compilation, la seule preuve qu'une piste est la fiche : son
+#: identifiant, son ISRC, ou son titre ET sa durée (± 2 s). Le titre seul y
+#: désigne trop souvent l'homonyme d'un autre interprète.
+PREUVES_SURES_COMPILATION = frozenset({"deezer_id", "isrc", "title_duration"})
+
 
 def autre_enregistrement(isrc: str | None, duree, deezer_id, fiche) -> str | None:
     """PUR. Règle 1 (décision utilisateur 2026-11-22) : la page Deezer
@@ -647,11 +657,17 @@ def classer(
     jumelles: list[str] = []
     for album in albums:
         est_a_nous = album.artist_id == notre_id
+        # Compilation, bande originale (« Various Artists ») : comme sur le
+        # disque d'un tiers, seule la participation de l'artiste compte (R1) —
+        # jamais « connu » : ses pistes manquantes sont celles des autres.
+        compilation = album.artist_id == ID_VARIOUS_ARTISTS
         cle = cle_album(album.title)
         cle_base = base_album_key(normalize_title(album.title), cles_albums)
         cles_du_disque = {cle, cle_base, cles_par_id.get(album.id)} - {None}
-        connu = (album.id in ids_albums or cle in cles_albums or cle_base is not None) and not (
-            not est_a_nous and cles_du_disque & cles_invite_seulement
+        connu = (
+            not compilation
+            and (album.id in ids_albums or cle in cles_albums or cle_base is not None)
+            and not (not est_a_nous and cles_du_disque & cles_invite_seulement)
         )
         inconnues: list[tuple[PisteDeezer, Track | None, bool, str | None]] = []
         for p in album.pistes:
@@ -671,7 +687,12 @@ def classer(
                 album=album.title,
                 notre_id=notre_id,
             )
-            present = est_a_nous or connu or notre_id in {cid for cid, _ in p.contributors}
+            present = (
+                est_a_nous
+                or connu
+                or (compilation and p.artist_id == notre_id)
+                or notre_id in {cid for cid, _ in p.contributors}
+            )
             motif_version = (
                 autre_enregistrement(p.isrc, p.duration, p.id, existing)
                 if existing is not None
@@ -726,7 +747,8 @@ def classer(
                         )
                     )
                     continue
-                nature = "link" if match_by in PREUVES_SURES else "link_candidate"
+                sures = PREUVES_SURES_COMPILATION if compilation else PREUVES_SURES
+                nature = "link" if match_by in sures else "link_candidate"
                 ecarts.append(
                     Ecart(
                         nature=nature,
@@ -959,7 +981,14 @@ def marquer_disques_etrangers(albums: list[AlbumDeezer], ecarts: list[Ecart]) ->
     inconnus = {
         a.id for a in albums if a.pistes and all((a.id, p.id) in absentes for p in a.pistes)
     }
-    connus = {g for a in albums if a.pistes and a.id not in inconnus for g in a.genres}
+    # Le genre d'une compilation (bande originale : « Films/Jeux vidéo ») ne
+    # dit rien de l'artiste.
+    connus = {
+        g
+        for a in albums
+        if a.pistes and a.id not in inconnus and a.artist_id != ID_VARIOUS_ARTISTS
+        for g in a.genres
+    }
     if not any(a.pistes and a.id not in inconnus for a in albums):
         etrangers = {
             a.id: "aucun disque de ce profil n'est connu" for a in albums if a.id in inconnus
@@ -998,6 +1027,47 @@ def discographie_de_classement(dm, artist) -> list[Track]:
     return base
 
 
+async def _lire_contributeurs(client, http, album: AlbumDeezer, titres_connus: set[str]) -> None:
+    """Disque d'un autre : les contributeurs par piste disent si l'artiste y
+    est — lus seulement pour les pistes au titre inconnu de la base."""
+    for p in album.pistes:
+        if normalize_title(p.title) in titres_connus:
+            continue
+        detail = await client.get_track_async(http, p.id)
+        if detail:
+            p.contributors = [
+                (int(c["id"]), c.get("name") or "")
+                for c in detail.get("contributors") or []
+                if c.get("id")
+            ]
+
+
+async def _lire_compilations_connues(
+    client, http, bilan: BilanEcarts, ids: list[int], titres_connus: set[str], should_stop
+) -> list[AlbumDeezer]:
+    """Les COMPILATIONS (« Various Artists ») que la base relie déjà à une
+    fiche de l'artiste, absentes de son profil Deezer : la bande originale
+    *8 Mile* (371899) n'est pas dans `/artist/13/albums`, et « Lose Yourself »
+    n'y était jamais rattachée (2026-12-09). Seule la fiche du disque est lue
+    pour un disque d'un autre interprète, qui ne sert pas : le profil de
+    l'artiste les donne s'il y est crédité."""
+    albums: list[AlbumDeezer] = []
+    for album_id in ids:
+        if should_stop():
+            bilan.interrompu("arrêt demandé")
+            break
+        fiche = await client.get_album_async(http, album_id)
+        if not fiche or int((fiche.get("artist") or {}).get("id") or 0) != ID_VARIOUS_ARTISTS:
+            continue
+        pistes = await client.get_album_tracks_async(http, album_id)
+        album = AlbumDeezer.depuis(fiche, pistes)
+        bilan.albums_lus += 1
+        bilan.pistes_lues += len(album.pistes)
+        await _lire_contributeurs(client, http, album, titres_connus)
+        albums.append(album)
+    return albums
+
+
 async def detecter_async(
     client, http, dm, artist, *, deezer_id: int, should_stop=None, genius_api=None
 ) -> BilanEcarts:
@@ -1008,11 +1078,15 @@ async def detecter_async(
     albums_base = dm.get_albums_for_artist(artist.id)
     albums: list[AlbumDeezer] = []
     refuses = disques_refuses(artist.name)
+    liens_connus = dm.get_deezer_release_links(artist.id)
+    titres_connus = {normalize_title(t.title) for t in base}
+    lus: set[int] = set()
     try:
         for brut in await client.get_artist_albums_async(http, deezer_id):
             if should_stop():
                 bilan.interrompu("arrêt demandé")
                 break
+            lus.add(int(brut["id"]))
             if int(brut["id"]) in refuses:
                 continue
             fiche = await client.get_album_async(http, int(brut["id"]))
@@ -1024,20 +1098,17 @@ async def detecter_async(
             bilan.albums_lus += 1
             bilan.pistes_lues += len(album.pistes)
             if album.artist_id != deezer_id:
-                # Disque d'un autre : les contributeurs par piste disent si
-                # l'artiste y est — lus seulement pour les pistes inconnues.
-                connus = {normalize_title(t.title) for t in base}
-                for p in album.pistes:
-                    if normalize_title(p.title) in connus:
-                        continue
-                    detail = await client.get_track_async(http, p.id)
-                    if detail:
-                        p.contributors = [
-                            (int(c["id"]), c.get("name") or "")
-                            for c in detail.get("contributors") or []
-                            if c.get("id")
-                        ]
+                await _lire_contributeurs(client, http, album, titres_connus)
             albums.append(album)
+        if bilan.complete:
+            albums += await _lire_compilations_connues(
+                client,
+                http,
+                bilan,
+                sorted({a for a, _ in liens_connus} - lus - refuses),
+                titres_connus,
+                should_stop,
+            )
     except Exception as e:  # noqa: BLE001 — le bilan porte l'échec, il ne le cache pas
         logger.exception("Lecture Deezer interrompue")
         bilan.interrompu(f"Deezer : {e}")
@@ -1046,7 +1117,7 @@ async def detecter_async(
         base,
         albums_base,
         deezer_id,
-        liens_connus=dm.get_deezer_release_links(artist.id),
+        liens_connus=liens_connus,
         editions_connues=dm.get_artist_edition_deezer_ids(artist.id),
     )
     accrocher_genius(ecarts, artist, genius_api)

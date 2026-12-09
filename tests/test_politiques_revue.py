@@ -336,6 +336,15 @@ class TestPlaceRestante:
         arb = pol.politique_liens_deezer(cas, interlude, ctx)
         assert arb.action == "deezer_rattacher_fiche"
 
+    def test_le_correcteur_voit_aussi_la_place_restante(self):
+        """Le correcteur juge les génériques par `_generique_de_son_disque` :
+        sans la place restante, il laissait le cas (2026-12-09)."""
+        ctx = self._disque()
+        cas, interlude = self._cas(ctx)
+        arb = pol._generique_de_son_disque(cas, interlude, ctx)
+        assert arb.action == "deezer_rattacher_fiche"
+        assert ("deezer_link_candidate", arb.action) in pol.REGLES_DEEZER
+
     def test_deux_fiches_sans_place_laissent_a_l_humain(self):
         ctx = self._disque(sans_place=("Interlude 2 (HLM Rezidants)", "Interlude 3"))
         cas, interlude = self._cas(ctx)

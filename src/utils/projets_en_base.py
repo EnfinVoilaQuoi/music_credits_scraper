@@ -41,6 +41,8 @@ class BilanProjets:
     deplacees: int = 0
     #: Groupes non formés (édition cumulée), chacun ses ID d'éditions.
     a_trancher: list[list[int]] = field(default_factory=list)
+    #: Parutions sans piste retirées avant le regroupement.
+    vides_purgees: int = 0
 
 
 def _editions(conn, artist_id: int) -> list[Edition]:
@@ -246,6 +248,31 @@ def _table_existe(conn, nom: str) -> bool:
     )
 
 
+def purger_parutions_vides(conn, artist_id: int) -> int:
+    """Retire les parutions de l'artiste qui n'ont plus aucune piste, avec
+    leurs identifiants ; rend leur nombre. Leur projet se défait au
+    regroupement qui suit. Sauf si leur projet garde une édition AVEC pistes :
+    la parution vide peut seule porter la nature du disque (Drake, *Dark Sky
+    Paradise (Deluxe)*, seule au type « album » : simulé le 2026-12-09)."""
+    vides = [
+        rid
+        for (rid,) in conn.execute(
+            text(
+                "SELECT r.id FROM releases r WHERE r.artist_id = :a AND NOT EXISTS "
+                "(SELECT 1 FROM release_tracks rt WHERE rt.release_id = r.id) "
+                "AND (r.projet_id IS NULL OR NOT EXISTS (SELECT 1 FROM releases r2 "
+                "JOIN release_tracks rt2 ON rt2.release_id = r2.id "
+                "WHERE r2.projet_id = r.projet_id))"
+            ),
+            {"a": artist_id},
+        )
+    ]
+    for rid in vides:
+        conn.execute(text("DELETE FROM release_identifiers WHERE release_id = :r"), {"r": rid})
+        conn.execute(text("DELETE FROM releases WHERE id = :r"), {"r": rid})
+    return len(vides)
+
+
 def regrouper_en_base(
     conn, artist_id: int, *, maintenant: datetime | None = None, donnees: bool = True
 ) -> BilanProjets:
@@ -254,8 +281,14 @@ def regrouper_en_base(
 
     `donnees` (e68) : un projet qui disparaît lègue sa nature et ses streams à
     celui qui reprend ses éditions, puis la nature de chaque projet se recalcule.
-    Faux pour la migration e67, où ces colonnes n'existent pas encore."""
+    Faux pour la migration e67, où ces colonnes n'existent pas encore.
+
+    Une parution SANS PISTE n'est qu'un reste de retrait (une parution naît
+    toujours avec sa piste) : elle part d'abord (`purger_parutions_vides`),
+    sinon son projet fantôme restait lu par la Timeline (2026-12-09 : 121
+    parutions vides, 114 projets qui n'avaient qu'elles)."""
     maintenant = maintenant or datetime.now()
+    bilan_vides = purger_parutions_vides(conn, artist_id) if donnees else 0
     editions = _editions(conn, artist_id)
     par_id = {e.id: e for e in editions}
     regroupement = regrouper(
@@ -277,7 +310,7 @@ def regrouper_en_base(
             text("SELECT id FROM projets WHERE artist_id = :a"), {"a": artist_id}
         )
     }
-    bilan = BilanProjets(a_trancher=regroupement.a_trancher)
+    bilan = BilanProjets(a_trancher=regroupement.a_trancher, vides_purgees=bilan_vides)
     pris: set[int] = set()
     # Les plus gros groupes choisissent leur ID d'abord : un projet qui se
     # scinde garde son ID pour la part la plus grande.

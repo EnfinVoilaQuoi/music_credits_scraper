@@ -505,6 +505,42 @@ def _hors_du_disque_de_la_fiche(track, ecart: dict, ctx):
     )
 
 
+def _generique_nomme_par_son_disque(titre: str | None, track, ctx) -> bool:
+    """PUR. La piste Deezer au titre générique (« Interlude ») est la fiche que
+    Genius nomme de son disque (« Interlude (HLM Rezidants) »), sur ce même
+    disque (l'appelant a écarté un autre disque), et aucune AUTRE fiche du
+    disque ne porte ce titre (2026-12-09, Dicidens : piste 6, 75 s, = la vidéo
+    de la page, 75 s, restée à l'humain)."""
+    from src.utils.version_descriptors import (
+        meme_disque,
+        titre_generique,
+        titre_sans_son_disque,
+        titres_equivalents,
+    )
+
+    if not titre or not titre_generique(titre) or not track.album:
+        return False
+    sans = titre_sans_son_disque(track.title, track.album)
+    if sans == track.title or not titres_equivalents(titre, sans):
+        return False
+    autres = [
+        t
+        for t in (ctx.disco if ctx is not None else ())
+        if t.id != track.id
+        and meme_disque(t.album, track.album)
+        and titres_equivalents(titre, titre_sans_son_disque(t.title, t.album))
+    ]
+    return not autres
+
+
+def _temoin_d_un_generique(source: str, track) -> bool:
+    """PUR. Une durée qui prouve un générique : celle d'un catalogue, ou celle
+    de la vidéo du lien quand la page Genius l'a désignée (`genius_media`)."""
+    if famille(source) != "youtube":
+        return True
+    return source == "youtube_video" and track.youtube_url_source == "genius_media"
+
+
 def politique_liens_deezer(cas, track, _ctx):
     """Parution à confirmer : rattacher si l'ISRC est celui de la fiche, ou si
     une durée indépendante la confirme à 2 s ET que les titres désignent le
@@ -538,6 +574,12 @@ def politique_liens_deezer(cas, track, _ctx):
             return Arbitrage("garder le lien", "normal", f"{duree} s confirmée")
         return None
     meme_titre = titres_equivalents(piste.get("title"), track.title)
+    au_nom_du_disque = (
+        not meme_titre
+        and cas.detecteur == "deezer_link_candidate"
+        and _generique_nomme_par_son_disque(piste.get("title"), track, _ctx)
+    )
+    meme_titre = meme_titre or au_nom_du_disque
     if isrc and track.isrc and isrc == str(track.isrc).upper() and meme_titre:
         return Arbitrage("rattacher", "deezer_appliquer", "même ISRC, même titre")
     titre_piste = piste.get("title") or ""
@@ -557,6 +599,10 @@ def politique_liens_deezer(cas, track, _ctx):
     )
     # L'accord d'un seul témoin ne suffit pas s'il est lui-même démenti (Flynt
     # « J'éclaire ma ville » : Deezer 159 s = la vidéo isolée, fiche à 265 s).
+    if au_nom_du_disque:
+        # Un générique ne se prouve que par un catalogue, ou par la vidéo que
+        # SA page Genius désigne — jamais par une vidéo de la recherche.
+        accord = [s for s in accord if _temoin_d_un_generique(s, track)]
     if accord and meme_titre and vote and vote.nature == SOUTENUE:
         return Arbitrage(
             "rattacher", "deezer_appliquer", f"{duree} s = {', '.join(accord)}, même titre"

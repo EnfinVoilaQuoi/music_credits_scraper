@@ -813,13 +813,21 @@ def _deezer_rattacher_fiche(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict
     """Rattache la piste « absente » à la fiche de son disque
     (`politiques_revue.fiche_du_meme_disque`) — le geste de
     `_deezer_rattacher_isrc`, la fiche désignée par le disque."""
-    from src.services.politiques_revue import fiche_du_meme_disque, fiche_sans_duree_du_disque
+    from src.services.politiques_revue import (
+        fiche_de_la_place_restante,
+        fiche_du_meme_disque,
+        fiche_sans_duree_du_disque,
+    )
 
     preuve = cas.preuves["ecart"]
-    piste, disque = preuve.get("piste") or {}, (preuve.get("album") or {}).get("title")
-    disco = charger_contexte(dm, artiste).disco
-    fiche = fiche_du_meme_disque(piste, disque, disco) or fiche_sans_duree_du_disque(
-        piste, disque, disco
+    piste, album = preuve.get("piste") or {}, preuve.get("album") or {}
+    disque = album.get("title")
+    ctx = charger_contexte(dm, artiste)
+    disco = ctx.disco
+    fiche = (
+        fiche_du_meme_disque(piste, disque, disco)
+        or fiche_sans_duree_du_disque(piste, disque, disco)
+        or fiche_de_la_place_restante(piste, album, ctx)
     )
     if fiche is None:
         raise LookupError("la fiche du disque n'est plus identifiable")

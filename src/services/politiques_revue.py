@@ -560,6 +560,14 @@ def politique_liens_deezer(cas, track, _ctx):
         hors_disque = _hors_du_disque_de_la_fiche(track, ecart, _ctx)
         if hors_disque is not False:
             return hors_disque
+        restante = fiche_de_la_place_restante(piste, ecart.get("album") or {}, _ctx)
+        if restante is not None and restante is not track:
+            return Arbitrage(
+                f"piste de « {restante.title} » (place restante du disque) : rattacher",
+                "deezer_rattacher_fiche",
+                f"« {piste.get('title')} » place {piste.get('position')}, "
+                f"{piste.get('duration')} s ; #{restante.id} {restante.duration} s, sans place",
+            )
     duree, isrc = piste.get("duration"), (piste.get("isrc") or "").upper()
     durees = {s: d for s, d in _durees(track).items() if s != "deezer"}
     editions = tuple(track.durees_editions or ())
@@ -1814,6 +1822,9 @@ REGLES_DEEZER = frozenset(
         # à la durée de la fiche (Eminem, 9 / 16 `deezer_absent`).
         ("deezer_absent", "deezer_rattacher_fiche"),
         ("deezer_album_absent", "deezer_rattacher_fiche"),
+        # 2026-12-09 : la piste générique de la place restante d'un disque,
+        # à la seule fiche sans place (Dicidens « Interlude 2 »).
+        ("deezer_link_candidate", "deezer_rattacher_fiche"),
         # A1 (décision utilisateur 2026-10-31) : l'édition de SUPPORT d'une
         # fiche (même ISRC, « Clean », BO) lui est rattachée ; la version
         # d'un autre enregistrement (live, remix, démo) devient une fiche
@@ -2250,6 +2261,60 @@ def _fiches_au_titre_du_disque(piste: dict, disque: str | None, fiches) -> list:
     ]
 
 
+def _racine_generique(titre: str | None) -> str:
+    """PUR. Le mot générique d'un titre, sans son numéro ni le nom du disque
+    (« Interlude 2 (HLM Rezidants) » → « interlude »), vide si le titre n'est
+    pas générique."""
+    from src.utils.title_matching import normalize_title
+    from src.utils.version_descriptors import titre_generique
+
+    if not titre or not titre_generique(re.sub(r"\s*[\(\[].*$", "", titre)):
+        return ""
+    sans = normalize_title(re.sub(r"\s*[\(\[].*$", "", titre))
+    return re.sub(r"[\s\d]+$", "", sans).strip()
+
+
+def fiche_de_la_place_restante(piste: dict, album: dict, ctx) -> object | None:
+    """La fiche UNIQUE sans place d'un disque dont toutes les autres places
+    sont tenues, pour la piste générique de la place restante (2026-12-09,
+    Dicidens : « Interlude » piste 12, 48 s, que Deezer écrit sans le « 2 » de
+    « Interlude 2 (HLM Rezidants) », 49 s). Exige : un disque à un seul CD,
+    chaque autre place tenue par une fiche de l'artiste sur ce disque, une
+    seule fiche du disque sans place, au même mot générique, à ± 2 s."""
+    from src.utils.version_descriptors import meme_disque
+
+    if ctx is None:
+        return None
+    disque, place = album.get("title"), piste.get("position")
+    total, duree = album.get("nb_tracks"), piste.get("duration")
+    racine = _racine_generique(piste.get("title"))
+    if not (disque and place and total and duree and racine) or (piste.get("disk") or 1) != 1:
+        return None
+    positions = ctx.positions or {}
+    tenues, sans_place = set(), []
+    for t in ctx.disco:
+        # Une place se lit sur la PARUTION : l'album affiché d'une fiche peut
+        # être un autre support (maxi vinyle des pistes de *HLM Rezidants*).
+        places = {
+            p["track_number"]
+            for p in positions.get(t.id, ())
+            if meme_disque(p.get("title"), disque) and (p.get("disc_number") or 1) == 1
+        }
+        if places:
+            tenues |= places
+        elif meme_disque(t.album, disque):
+            sans_place.append(t)
+    if place in tenues or tenues != set(range(1, int(total) + 1)) - {int(place)}:
+        return None
+    candidates = [t for t in sans_place if _racine_generique(t.title) == racine]
+    if len(candidates) != 1:
+        return None
+    t = candidates[0]
+    if not t.duration or abs(int(t.duration) - int(duree)) > ECART_FICHIER_S:
+        return None
+    return t
+
+
 def fiche_sans_duree_du_disque(piste: dict, disque: str | None, fiches) -> object | None:
     """PUR. La fiche UNIQUE de son disque à ce titre de base, qui n'a ni durée
     ni ID Deezer : rien ne s'oppose à la piste, qui les lui apporte (Souffrance,
@@ -2333,6 +2398,9 @@ def _rattacher_a_la_fiche_du_disque(cas, ctx) -> Arbitrage | None:
     if fiche is None:
         fiche = fiche_sans_duree_du_disque(piste, album.get("title"), ctx.disco)
         preuve = "même disque, fiche sans durée"
+    if fiche is None:
+        fiche = fiche_de_la_place_restante(piste, album, ctx)
+        preuve = "place restante du disque"
     if fiche is None:
         return None
     return Arbitrage(

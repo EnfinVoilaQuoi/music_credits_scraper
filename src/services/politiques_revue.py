@@ -2366,6 +2366,16 @@ def _generique_de_son_disque(cas, track, ctx) -> Arbitrage | None:
     if ecart.get("matched_by") != "title_generique":
         return None
     piste, album = ecart.get("piste") or {}, ecart.get("album") or {}
+    restante = fiche_de_la_place_restante(piste, album, ctx)
+    if restante is not None and restante is not track:
+        # Le titre désignait le mauvais générique : la place restante du
+        # disque désigne la fiche (Dicidens « Interlude 2 », 2026-12-09).
+        return Arbitrage(
+            f"piste de « {restante.title} » (place restante du disque) : rattacher",
+            "deezer_rattacher_fiche",
+            f"« {piste.get('title')} » place {piste.get('position')}, "
+            f"{piste.get('duration')} s ; #{restante.id} {restante.duration} s, sans place",
+        )
     if fiche_du_meme_disque(piste, album.get("title"), ctx.disco) is not track:
         return None
     duree = piste.get("duration")

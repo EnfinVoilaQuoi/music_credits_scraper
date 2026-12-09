@@ -2106,6 +2106,12 @@ class TrackRepository:
                 conn.execute(
                     text("DELETE FROM tracks WHERE id = :delete_id"), {"delete_id": delete_id}
                 )
+                # Ce que la gardée reçoit de l'absorbée (ID Spotify secondaire,
+                # édition Deezer…) vaut pour l'ENREGISTREMENT : ses lignes
+                # sœurs le reçoivent aussi (2026-12-09 : « HLM Rezidants » de
+                # Dicidens, la sœur chez Nessbeal sans l'ID de l'absorbée).
+                rapport = synchroniser_soeurs(conn, keep_id)
+                self._toucher(conn, *rapport["jumelles"])
                 logger.info(
                     f"🔀 Track {delete_id} fusionné dans {keep_id} "
                     f"({transferred} crédit(s) transféré(s))"

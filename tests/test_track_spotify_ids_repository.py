@@ -318,6 +318,29 @@ def test_l_id_pose_par_kworb_vaut_chez_la_soeur_vide(data_manager):
     assert [e.spotify_id for e in data_manager.get_track_spotify_ids(membre.id)] == [_ID_SINGLE]
 
 
+def test_l_id_de_la_fiche_absorbee_vaut_chez_la_soeur_de_la_gardee(data_manager):
+    """Une fusion donne à la gardée l'ID Spotify de l'absorbée : ses lignes
+    sœurs le reçoivent aussi (2026-12-09 : « HLM Rezidants » de Dicidens, la
+    sœur chez Nessbeal sans l'ID de la fiche Deezer absorbée)."""
+    from sqlalchemy import text
+
+    groupe = _artiste(data_manager, "Dicidens")
+    garde = _morceau(data_manager, groupe, titre="HLM Rezidants")
+    soeur = _morceau(data_manager, _artiste(data_manager, "Nessbeal"), titre="HLM Rezidants")
+    absorbee = _morceau(data_manager, groupe, titre="HLM rézidents")
+    with data_manager.engine.begin() as conn:
+        conn.execute(
+            text("UPDATE tracks SET genius_id = 120576 WHERE id IN (:a, :b)"),
+            {"a": garde.id, "b": soeur.id},
+        )
+    data_manager.update_track_spotify_id(absorbee.id, _ID_SINGLE)
+
+    assert data_manager.merge_tracks(garde.id, absorbee.id)
+
+    ids = [e.spotify_id for e in data_manager.get_track_spotify_ids(soeur.id)]
+    assert _ID_SINGLE in ids
+
+
 class TestPageTitleSurvitAuSave:
     def test_le_titre_de_page_survit_a_un_save_sur_ligne_existante(self, data_manager):
         """`spotify_page_title` était dans l'INSERT et ABSENTE de l'UPDATE — or à

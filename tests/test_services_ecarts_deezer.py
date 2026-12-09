@@ -128,6 +128,27 @@ class TestClasser:
             ("link", "Un pour la plume"),
         ]
 
+    def test_mention_de_bande_originale_designe_la_fiche(self):
+        """2026-12-09 : « Lose Yourself (From "8 Mile" Soundtrack) » de
+        *Curtain Call* proposée absente et cochée à côté de « Lose Yourself ».
+        Un sous-titre LIBRE (« Solo (Reprise) ») ne désigne rien."""
+        base = [_track("Lose Yourself", "8 Mile"), _track("Solo", "X")]
+        albums = [
+            _album(
+                1,
+                "Curtain Call",
+                [
+                    _piste(10, 'Lose Yourself (From "8 Mile" Soundtrack)'),
+                    _piste(11, "Solo (Reprise)"),
+                ],
+            )
+        ]
+        ecarts, _ = ed.classer(albums, base, [], NOUS)
+        par_titre = {e.titre: e for e in ecarts}
+        lose = par_titre['Lose Yourself (From "8 Mile" Soundtrack)']
+        assert lose.nature != "absent" and lose.existing_track.title == "Lose Yourself"
+        assert par_titre["Solo (Reprise)"].existing_track is None
+
     def test_intro_nommee_par_son_disque(self):
         """Genius écrit « Intro (0.9) », Deezer « Intro » sur *0.9* (Booba,
         2026-10-18 : proposée absente et cochée). L'Intro d'un AUTRE disque

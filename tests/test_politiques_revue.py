@@ -292,6 +292,69 @@ class TestGeneriqueNommeParSonDisque:
         assert arb is None or arb.sens != "rattacher"
 
 
+class TestPlaceRestante:
+    """Dicidens (2026-12-09) : Deezer « Interlude », piste 12 / 16, 48 s, que
+    le titre rapprochait de « Interlude (HLM Rezidants) » (75 s) ; la seule
+    fiche du disque sans place est « Interlude 2 (HLM Rezidants) », 49 s."""
+
+    DISQUE = "HLM Rezidants"
+
+    def _disque(self, sans_place=("Interlude 2 (HLM Rezidants)",), trou=12, total=16):
+        fiches, positions = [], {}
+        for n in range(1, total + 1):
+            if n == trou:
+                continue
+            titre = "Interlude (HLM Rezidants)" if n == 6 else f"Morceau {n}"
+            t = _t(titre, 100 + n, album=self.DISQUE, duration=75 if n == 6 else 200)
+            fiches.append(t)
+            positions[t.id] = [{"title": self.DISQUE, "track_number": n, "disc_number": 1}]
+        for i, titre in enumerate(sans_place):
+            fiches.append(_t(titre, 900 + i, album=self.DISQUE, duration=49))
+        return SimpleNamespace(disco=fiches, positions=positions)
+
+    def _cas(self, ctx, duree=48, place=12, total=16):
+        interlude = next(t for t in ctx.disco if t.id == 106)
+        ecart = {
+            "piste": {"title": "Interlude", "duration": duree, "position": place},
+            "album": {"title": "HLM rezidants", "nb_tracks": total},
+            "matched_by": "title_generique",
+        }
+        return _cas("deezer_link_candidate", interlude, {"ecart": ecart}), interlude
+
+    def test_la_place_restante_designe_la_fiche_sans_place(self):
+        ctx = self._disque()
+        cas, interlude = self._cas(ctx)
+        arb = pol.politique_liens_deezer(cas, interlude, ctx)
+        assert arb.action == "deezer_rattacher_fiche" and "#900" in arb.raison
+
+    def test_une_place_tenue_par_une_fiche_d_un_autre_support_compte(self):
+        """Cinq fiches de *HLM Rezidants* affichent leur maxi vinyle comme album
+        mais tiennent leur place sur la parution."""
+        ctx = self._disque()
+        next(t for t in ctx.disco if t.id == 105).album = 'Jeunes, mais déjà essoufflés (12" Vinyl)'
+        cas, interlude = self._cas(ctx)
+        arb = pol.politique_liens_deezer(cas, interlude, ctx)
+        assert arb.action == "deezer_rattacher_fiche"
+
+    def test_deux_fiches_sans_place_laissent_a_l_humain(self):
+        ctx = self._disque(sans_place=("Interlude 2 (HLM Rezidants)", "Interlude 3"))
+        cas, interlude = self._cas(ctx)
+        arb = pol.politique_liens_deezer(cas, interlude, ctx)
+        assert arb is None or arb.action != "deezer_rattacher_fiche"
+
+    def test_une_autre_place_libre_laisse_a_l_humain(self):
+        ctx = self._disque()
+        cas, interlude = self._cas(ctx, total=17)
+        arb = pol.politique_liens_deezer(cas, interlude, ctx)
+        assert arb is None or arb.action != "deezer_rattacher_fiche"
+
+    def test_une_autre_duree_laisse_a_l_humain(self):
+        ctx = self._disque()
+        cas, interlude = self._cas(ctx, duree=60)
+        arb = pol.politique_liens_deezer(cas, interlude, ctx)
+        assert arb is None or arb.action != "deezer_rattacher_fiche"
+
+
 class TestNonMusique:
     """Pages Genius « Non-Music » sans trace (décision utilisateur 2026-11-01) :
     témoin les pages tranchées à la main le 2026-10-31 et les 16 d'Eminem."""

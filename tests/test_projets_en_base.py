@@ -526,3 +526,48 @@ def test_la_regle_reunit_ou_separe_les_apparitions_sans_l_hote(data_manager):
     p = _projets(data_manager)
     assert p[20] == p[21] is not None
     assert p[22] != p[23]
+
+
+def test_une_parution_videe_part_avec_son_projet_fantome(data_manager):
+    """Une parution dont toutes les pistes ont été retirées (lien `legacy` d'un
+    pseudo-disque, 2026-12-09) part au regroupement suivant, avec ses
+    identifiants et son projet : 114 projets n'avaient plus que des parutions
+    vides, encore lus par la Timeline."""
+    _base(data_manager)
+    _sql(
+        data_manager,
+        "INSERT INTO release_identifiers (release_id, artist_id, source, external_id) "
+        "VALUES (12, 1, 'genius', '99')",
+    )
+    data_manager.regrouper_projets(1)
+    _sql(data_manager, "DELETE FROM release_tracks WHERE release_id = 12")
+
+    bilan = data_manager.regrouper_projets(1)
+
+    assert bilan.vides_purgees == 1
+    assert 12 not in _projets(data_manager)
+    with data_manager.engine.connect() as conn:
+        assert (
+            conn.exec_driver_sql(
+                "SELECT COUNT(*) FROM release_identifiers WHERE release_id = 12"
+            ).scalar()
+            == 0
+        )
+        assert (
+            conn.exec_driver_sql("SELECT COUNT(*) FROM projets WHERE titre = 'Ma Lady'").scalar()
+            == 0
+        )
+    assert _orphelins(data_manager) == []
+
+
+def test_une_parution_videe_d_un_projet_vivant_reste(data_manager):
+    """Le Bonus vide de M.A.N reste : son projet garde l'album, et la
+    parution vide peut seule porter la nature du disque (Drake, 2026-12-09)."""
+    _base(data_manager)
+    data_manager.regrouper_projets(1)
+    _sql(data_manager, "DELETE FROM release_tracks WHERE release_id = 11")
+
+    bilan = data_manager.regrouper_projets(1)
+
+    assert bilan.vides_purgees == 0
+    assert 11 in _projets(data_manager)

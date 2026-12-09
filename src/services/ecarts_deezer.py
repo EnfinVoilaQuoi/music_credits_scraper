@@ -72,8 +72,10 @@ from src.utils.version_descriptors import (
     mention_editoriale,
     porte_une_version,
     socle_normalise,
+    sous_titre_descriptif,
     titre_generique,
     titre_sans_son_disque,
+    titre_sans_sous_titre,
 )
 
 logger = get_logger(__name__)
@@ -468,6 +470,14 @@ def _match_existing(
         candidats = [
             t for ts in by_title.values() for t in ts if graphies_equivalentes(t.title, piste.title)
         ]
+    if not candidats and sous_titre_descriptif(piste.title):
+        # Un sous-titre qui DÉCRIT la place du morceau (« Lose Yourself (From
+        # "8 Mile" Soundtrack) », « … (Extrait de la BO de …) ») n'en fait pas
+        # un autre : la fiche au titre seul, la durée jugeant comme pour un
+        # titre égal (2026-12-09, Eminem : l'édition clean de *Curtain Call*
+        # proposée absente, cochée). Le juge est celui des certifs
+        # (`sous_titre_descriptif`, jamais un sous-titre libre).
+        candidats = by_title.get(normalize_title(titre_sans_sous_titre(piste.title)), [])
     if not candidats and piste.contributors:
         # Genius nomme l'INTERPRÈTE d'un skit entre crochets : « Skit - Dream
         # Bank [Sofiane Pamart] » = la piste « Skit - Dream Bank » de Deezer

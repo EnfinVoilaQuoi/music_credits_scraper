@@ -436,6 +436,29 @@ def test_les_projets_pour_la_timeline(data_manager):
     assert projets["Booska Pefra Vol.4"]["scope"] == "appearance"
 
 
+def test_les_pistes_d_une_edition_dans_l_ordre_du_disque(data_manager):
+    # B.B. Jacques, NEW BLUES, OLD WINE (2026-12-09) : fiches sans numéro, la
+    # tracklist n'est que dans les places de la parution.
+    _base(data_manager)
+    for place, tid in enumerate(range(19, 0, -1), start=1):
+        _sql(
+            data_manager,
+            "UPDATE release_tracks SET disc_number = 1, track_number = ? "
+            "WHERE release_id = 10 AND track_id = ?",
+            place,
+            tid,
+        )
+    data_manager.regrouper_projets(1)
+    projets = {p["titre"]: p for p in data_manager.get_projets_for_artist(1)}
+    man = projets["M.A.N (Black Roses & Lost Feelings)"]
+    (base,) = [e for e in man["editions"] if e["release_id"] == 10]
+    assert base["track_ids"] == list(range(19, 0, -1))
+    assert base["places"] == list(range(1, 20))
+    assert man["track_ids"] == list(range(19, 0, -1))
+    (bonus,) = [e for e in man["editions"] if e["release_id"] == 11]
+    assert bonus["places"] == [None] * 19  # parution sans places
+
+
 def test_meme_projet_au_panneau_puis_reuni_et_retabli(data_manager):
     from src.services import revue
     from src.services.revue_actions import ContexteAction, actions_pour

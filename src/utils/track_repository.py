@@ -7240,7 +7240,10 @@ class TrackRepository:
         `[{projet_id, titre, scope, nature, nature_source, spotify_streams,
         spotify_streams_source, ytm_streams, edition_reference_id,
         track_ids: [...], editions: [{release_id, titre, date, type,
-        track_ids}], certifications: [...]}]` (`certifications` : e72, les
+        track_ids, places}], certifications: [...]}]` (`track_ids` d'une édition dans
+        l'ordre du disque — disque, place —, `places` leurs numéros, None
+        quand la parution n'en donne pas, ceux du projet dans l'ordre de la
+        première édition qui les porte ; `certifications` : e72, les
         certifs d'album du disque au format `album_certifications`), éditions de la plus ancienne à la plus récente, `type` =
         « base » (l'édition de référence), « second_disque » (décidé à la main)
         ou « bonus » ; seuls les projets qui ont au moins une fiche."""
@@ -7273,10 +7276,16 @@ class TrackRepository:
                 seconds = seconds_disques(conn, artist_id)
                 for r in conn.execute(
                     text(
-                        "SELECT r.id, r.projet_id, r.title, r.release_date, r.scope, rt.track_id "
+                        "SELECT r.id, r.projet_id, r.title, r.release_date, r.scope, rt.track_id, "
+                        "rt.track_number "
                         "FROM releases r JOIN release_tracks rt ON rt.release_id = r.id "
                         "WHERE r.artist_id = :a AND r.projet_id IS NOT NULL "
-                        "ORDER BY r.release_date IS NULL, r.release_date, r.id, rt.track_id"
+                        # Les pistes d'une édition dans l'ORDRE DU DISQUE (disque,
+                        # place) : le studio n'a pas d'autre tracklist quand les
+                        # fiches n'ont pas de numéro (2026-12-09, B.B. Jacques).
+                        "ORDER BY r.release_date IS NULL, r.release_date, r.id, "
+                        "rt.disc_number IS NULL, rt.disc_number, "
+                        "rt.track_number IS NULL, rt.track_number, rt.track_id"
                     ),
                     {"a": artist_id},
                 ).mappings():
@@ -7296,9 +7305,11 @@ class TrackRepository:
                                 else "second_disque" if r["id"] in seconds else "bonus"
                             ),
                             "track_ids": [],
+                            "places": [],
                         }
                         projet["editions"].append(ed)
                     ed["track_ids"].append(r["track_id"])
+                    ed["places"].append(r["track_number"])
                     if r["track_id"] not in projet["track_ids"]:
                         projet["track_ids"].append(r["track_id"])
                 # (e72) Les certifs d'album du disque, au format colonne.

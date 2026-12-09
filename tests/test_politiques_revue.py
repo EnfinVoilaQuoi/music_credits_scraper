@@ -246,6 +246,52 @@ class TestLiensDeezer:
         assert arb is None or arb.action != "deezer_appliquer"
 
 
+class TestGeneriqueNommeParSonDisque:
+    """Dicidens « Interlude (HLM Rezidants) » (2026-12-09) : Deezer écrit
+    « Interlude », piste 6 du même disque, 75 s = la vidéo de sa page."""
+
+    def _cas(self, t, duree=75, disque="HLM rezidants"):
+        ecart = {
+            "piste": {"title": "Interlude", "duration": duree},
+            "album": {"title": disque},
+            "matched_by": "title_generique",
+        }
+        return _cas("deezer_link_candidate", t, {"ecart": ecart})
+
+    def _fiche(self, source="genius_media", **durees):
+        t = _t(
+            "Interlude (HLM Rezidants)",
+            52107,
+            album="HLM Rezidants",
+            duration=75,
+            durations_observees=durees or {"youtube_video": 75},
+        )
+        t.youtube_url_source = source
+        return t
+
+    def _ctx(self, *fiches):
+        return SimpleNamespace(disco=list(fiches))
+
+    def test_la_video_de_sa_page_prouve_le_generique(self):
+        t = self._fiche()
+        arb = pol.politique_liens_deezer(self._cas(t), t, self._ctx(t))
+        assert arb.sens == "rattacher" and arb.action == "deezer_appliquer"
+
+    def test_une_video_de_la_recherche_ne_prouve_rien(self):
+        t = self._fiche(source="search_auto")
+        assert pol.politique_liens_deezer(self._cas(t), t, self._ctx(t)) is None
+
+    def test_un_autre_interlude_du_disque_laisse_a_l_humain(self):
+        t = self._fiche()
+        autre = _t("Interlude (HLM Rezidants)", 9, album="HLM Rezidants", duration=40)
+        assert pol.politique_liens_deezer(self._cas(t), t, self._ctx(t, autre)) is None
+
+    def test_la_duree_dementie_ne_rattache_pas(self):
+        t = self._fiche()
+        arb = pol.politique_liens_deezer(self._cas(t, duree=120), t, self._ctx(t))
+        assert arb is None or arb.sens != "rattacher"
+
+
 class TestNonMusique:
     """Pages Genius « Non-Music » sans trace (décision utilisateur 2026-11-01) :
     témoin les pages tranchées à la main le 2026-10-31 et les 16 d'Eminem."""

@@ -562,6 +562,18 @@ def test_une_parution_videe_part_avec_son_projet_fantome(data_manager):
         "INSERT INTO release_identifiers (release_id, artist_id, source, external_id) "
         "VALUES (12, 1, 'genius', '99')",
     )
+    # Ses crédits d'album Genius partent avec elle (Frank Ocean, *Boys Don't
+    # Cry (Magazine)* : 16 crédits orphelins après la purge du 2026-12-09).
+    _sql(
+        data_manager,
+        "INSERT INTO genius_album_credits (genius_album_id, name, role, libelle) "
+        "VALUES (99, 'Quelqu''un', 'Publisher', 'Publisher')",
+    )
+    _sql(
+        data_manager,
+        "INSERT INTO genius_album_lectures (genius_album_id, issue, nb_credits, lu_le) "
+        "VALUES (99, 'lu', 1, '2026-11-21 03:52:13')",
+    )
     data_manager.regrouper_projets(1)
     _sql(data_manager, "DELETE FROM release_tracks WHERE release_id = 12")
 

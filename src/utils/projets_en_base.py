@@ -270,6 +270,13 @@ def purger_parutions_vides(conn, artist_id: int) -> int:
     for rid in vides:
         conn.execute(text("DELETE FROM release_identifiers WHERE release_id = :r"), {"r": rid})
         conn.execute(text("DELETE FROM releases WHERE id = :r"), {"r": rid})
+    if vides:
+        # Les crédits d'album Genius dont la parution vient de partir ne sont
+        # plus portés par personne (Frank Ocean, *Boys Don't Cry (Magazine)*,
+        # 16 crédits orphelins après la purge du 2026-12-09).
+        from src.utils.track_repository import TrackRepository
+
+        TrackRepository._purger_credits_album_sans_parution(conn)
     return len(vides)
 
 

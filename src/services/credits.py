@@ -382,7 +382,8 @@ def _cle_youtube(credit) -> tuple[str, str]:
     `credit_doublon` (`credit_normalize.cle_de_doublon`)."""
     from src.utils.credit_normalize import cle_de_doublon
 
-    return (cle_de_doublon(credit.name) or credit.name.lower().strip(), credit.role.value)
+    role = credit.role.value
+    return (cle_de_doublon(credit.name, role) or credit.name.lower().strip(), role)
 
 
 def _phase_youtube(

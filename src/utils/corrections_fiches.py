@@ -583,7 +583,7 @@ def credits_refuses_par_personne(track) -> set[tuple[str, str]]:
     for r in _lignes(track, "credit"):
         nom_cle, role = json.loads(r["valeur"])
         detail = json.loads(r["detail"]) if r["detail"] else {}
-        cle = cle_de_doublon(detail.get("nom") or nom_cle)
+        cle = cle_de_doublon(detail.get("nom") or nom_cle, role)
         if cle:
             cles.add((cle, role))
     return cles

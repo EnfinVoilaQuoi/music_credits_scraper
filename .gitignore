@@ -74,6 +74,7 @@ data/certifications/snep/certif-.csv
 !data/certifications/**/metadata.json
 !data/certifications/**/manual_fixes.json
 !data/corrections/fiches.json
+!data/corrections/graphies.json
 
 # Outillage IA (suivi de travail, skills, mémoire) : privé
 .agents/
@@ -163,6 +164,7 @@ scripts/*
 !scripts/repair_relation_artiste.py
 !scripts/backfill_pages_genius.py
 !scripts/appliquer_corrections_fiches.py
+!scripts/appliquer_graphies_personnes.py
 !scripts/poser_contenants.py
 !scripts/fusionner_editions.py
 !scripts/deplacer_ids_spotify.py

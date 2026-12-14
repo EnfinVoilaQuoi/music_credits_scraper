@@ -623,7 +623,8 @@ class TrackRepository:
                 # (e71).
                 track.credits = fondre_graphies(track.credits)
                 for credit in track.credits:
-                    if (cle_de_doublon(credit.name), credit.role.value) in refuses:
+                    role = credit.role.value
+                    if (cle_de_doublon(credit.name, role), role) in refuses:
                         continue
                     self._save_credit(conn, track.id, credit)
 
@@ -3306,8 +3307,8 @@ class TrackRepository:
                 ).fetchall()
                 # Toutes les graphies de la personne (« Lucci » = « Lucci’ (FRA) ») :
                 # le juge du refus qui suit (`credits_refuses_par_personne`).
-                cle = cle_de_doublon(name)
-                ids = [i for i, n in lignes if cle and cle_de_doublon(n) == cle]
+                cle = cle_de_doublon(name, role)
+                ids = [i for i, n in lignes if cle and cle_de_doublon(n, role) == cle]
                 for i in ids:
                     conn.execute(text("DELETE FROM credits WHERE id = :i"), {"i": i})
             return len(ids)
@@ -3366,6 +3367,39 @@ class TrackRepository:
             par_fiche.setdefault(r["track_id"], []).append(c)
         a_fondre = {tid: graphies_a_fondre(credits) for tid, credits in par_fiche.items()}
         return {tid: groupes for tid, groupes in a_fondre.items() if groupes}
+
+    def fiches_aux_graphies_decidees(self) -> dict[int, list[tuple]]:
+        """`{track_id: [(avant, après)]}` : ce que l'écrivain ferait des crédits
+        écrits sous une graphie décidée à la main (`data/corrections/graphies.json`,
+        `graphies_personnes`) — `avant` = `(nom, rôle, détail, source)` de la
+        ligne, `après` = le nom qu'elle prend, ou None si elle se fond dans une
+        autre. Lecture ; rattrapage : `scripts/appliquer_graphies_personnes.py`."""
+        from src.utils.credit_sources import fondre_graphies, lignes_de_credit
+        from src.utils.graphies_personnes import personne_de
+
+        with self.engine.connect() as conn:
+            rows = (
+                conn.execute(text("SELECT * FROM credits WHERE name IS NOT NULL ORDER BY id"))
+                .mappings()
+                .all()
+            )
+        par_fiche: dict[int, list] = {}
+        for r, (_i, c) in zip(rows, lignes_de_credit(rows), strict=True):
+            par_fiche.setdefault(r["track_id"], []).append(c)
+        rendus: dict[int, list[tuple]] = {}
+        for tid, lus in par_fiche.items():
+            if not any(personne_de(n, c.role) for c in lus for n in c.noms):
+                continue
+            avant = [(c, (c.name, c.role, c.role_detail, c.source)) for c in lus]
+            gardes = {id(c) for c in fondre_graphies(lus)}
+            changes = [
+                (cle, c.name if id(c) in gardes else None)
+                for c, cle in avant
+                if id(c) not in gardes or c.name != cle[0]
+            ]
+            if changes:
+                rendus[tid] = changes
+        return rendus
 
     def fondre_graphies_credits(self, track_ids: Iterable[int]) -> int:
         """Fond les crédits sous deux graphies de ces fiches, en une transaction

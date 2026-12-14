@@ -1,0 +1,31 @@
+{
+  "personnes": [
+    {
+      "garder": "DKZ Record",
+      "autres": [
+        "Dkz Records"
+      ],
+      "roles": null,
+      "decide_le": "2026-12-14",
+      "motif": "Label de Django : « Dkz Records » est la même maison (Analyse de Troisième Terme, décision utilisateur)."
+    },
+    {
+      "garder": "Shiruken Music",
+      "autres": [
+        "Shiruken"
+      ],
+      "roles": null,
+      "decide_le": "2026-12-14",
+      "motif": "Producteur : « Shiruken » des descriptions YouTube = « Shiruken Music » de Genius (décision utilisateur)."
+    },
+    {
+      "garder": "Vaz Studio",
+      "autres": [
+        "Vaz"
+      ],
+      "roles": null,
+      "decide_le": "2026-12-14",
+      "motif": "Studio de mixage de Django : le « Vaz » des clips YouTube est Vaz Studio ; tous rôles (mixage, enregistrement, « Mixed At ») (décision utilisateur)."
+    }
+  ]
+}

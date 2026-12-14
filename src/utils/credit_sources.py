@@ -100,19 +100,34 @@ def retirer_source(credits: list, source: str) -> list:
     return out
 
 
-def fondre_graphies(credits: list) -> list:
+def fondre_graphies(credits: list, artiste: str | None = None) -> list:
     """Les crédits d'un morceau, une ligne par personne et rôle
     (`credit_normalize.graphies_a_fondre`) : la graphie Genius, les autres
-    sources en confirmation avec la leur (gagnants complétés sur place)."""
-    from src.utils.credit_normalize import graphies_a_fondre
+    sources en confirmation avec la leur (gagnants complétés sur place). Puis
+    chaque ligne restée sous une graphie qu'une décision humaine remplace prend
+    la graphie gardée (`graphies_a_renommer`, `data/corrections/graphies.json`) ;
+    `artiste` (celui de la fiche) pour les décisions limitées à des artistes."""
+    from src.utils.credit_normalize import graphies_a_fondre, graphies_a_renommer
 
     partis: set[int] = set()
-    for gagnant, perdants in graphies_a_fondre(credits):
+    for gagnant, perdants in graphies_a_fondre(credits, artiste):
         for p in perdants:
             gagnant.confirmer_par(p)
             gagnant.tracks = gagnant.tracks or (None if _est_heritage(p.source) else p.tracks)
             partis.add(id(p))
-    return [c for c in credits if id(c) not in partis]
+    restes = [c for c in credits if id(c) not in partis]
+    for c, garder in graphies_a_renommer(restes, artiste):
+        renommer(c, garder)
+    return restes
+
+
+def renommer(credit, garder: str) -> None:
+    """PUR. Donne à `credit` la graphie `garder` ; chacune de ses sources garde
+    la sienne dans `credits.graphies` (« Shiruken » du clip sous « Shiruken
+    Music »), rendue si la ligne repasse à une autre source (`retirer_source`)."""
+    noms = {s: credit.nom_selon(s) for s in credit.sources}
+    credit.name = garder
+    credit.graphies = {s: n for s, n in noms.items() if n != garder}
 
 
 def lignes_de_credit(rows) -> list[tuple]:
@@ -152,16 +167,28 @@ def fondre_graphies_en_base(conn, track_id: int) -> int:
     """Côté base, le pendant de `fondre_graphies` pour une fiche. Rend le nombre
     de lignes fondues (effacées)."""
     lignes = _lignes_en_base(conn, track_id)
-    gardes = {id(c) for c in fondre_graphies([c for _i, c in lignes])}
+    avant = {i: c.name for i, c in lignes}
+    gardes = {id(c) for c in fondre_graphies([c for _i, c in lignes], artiste_de(conn, track_id))}
     partis = [i for i, c in lignes if id(c) not in gardes]
-    if not partis:
+    renommees = [i for i, c in lignes if id(c) in gardes and c.name != avant[i]]
+    if not partis and not renommees:
         return 0
     for i in partis:
         _effacer_ligne(conn, i)
     for i, c in lignes:
-        if id(c) in gardes and c.graphies:
+        if id(c) in gardes and (c.graphies or i in renommees):
             _ecrire_ligne(conn, i, c)
     return len(partis)
+
+
+def artiste_de(conn, track_id: int) -> str | None:
+    """Le nom de l'artiste de la fiche (portée `artistes` des graphies décidées)."""
+    from sqlalchemy import text
+
+    return conn.execute(
+        text("SELECT a.name FROM tracks t JOIN artists a ON a.id = t.artist_id WHERE t.id = :t"),
+        {"t": track_id},
+    ).scalar()
 
 
 def _effacer_ligne(conn, credit_id: int) -> None:

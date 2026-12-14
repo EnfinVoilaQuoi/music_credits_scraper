@@ -144,7 +144,8 @@ def test_cles_fondues_seulement_sur_preuve_d_un_meme_morceau():
 
     def piste(*noms):
         return SimpleNamespace(
-            credits=[Credit(name=n, role=CreditRole.PRODUCER, source=s) for n, s in noms]
+            credits=[Credit(name=n, role=CreditRole.PRODUCER, source=s) for n, s in noms],
+            artist=None,
         )
 
     pistes = [

@@ -621,9 +621,15 @@ class TrackRepository:
                 track.credits = sans_provisoires_couverts(track.credits)
                 # Une personne à un rôle sous deux graphies : une seule ligne
                 # (e71).
-                track.credits = fondre_graphies(track.credits)
+                artiste = track.artist.name if track.artist else None
+                track.credits = fondre_graphies(track.credits, artiste)
                 for credit in track.credits:
-                    if (cle_de_doublon(credit.name), credit.role.value) in refuses:
+                    role = credit.role.value
+                    cles = {
+                        cle_de_doublon(credit.name, role),
+                        cle_de_doublon(credit.name, role, credit.source, artiste),
+                    }
+                    if any((cle, role) in refuses for cle in cles):
                         continue
                     self._save_credit(conn, track.id, credit)
 
@@ -3306,8 +3312,8 @@ class TrackRepository:
                 ).fetchall()
                 # Toutes les graphies de la personne (« Lucci » = « Lucci’ (FRA) ») :
                 # le juge du refus qui suit (`credits_refuses_par_personne`).
-                cle = cle_de_doublon(name)
-                ids = [i for i, n in lignes if cle and cle_de_doublon(n) == cle]
+                cle = cle_de_doublon(name, role)
+                ids = [i for i, n in lignes if cle and cle_de_doublon(n, role) == cle]
                 for i in ids:
                     conn.execute(text("DELETE FROM credits WHERE id = :i"), {"i": i})
             return len(ids)
@@ -3353,19 +3359,60 @@ class TrackRepository:
         """`{track_id: [(gagnant, perdants)]}` : les crédits sous deux graphies
         que l'écrivain fondrait (`credit_normalize.graphies_a_fondre`). Lecture."""
         from src.utils.credit_normalize import graphies_a_fondre
+
+        par_fiche, artistes = self._credits_par_fiche()
+        a_fondre = {
+            tid: graphies_a_fondre(credits, artistes.get(tid)) for tid, credits in par_fiche.items()
+        }
+        return {tid: groupes for tid, groupes in a_fondre.items() if groupes}
+
+    def fiches_aux_graphies_decidees(self) -> dict[int, list[tuple]]:
+        """`{track_id: [(avant, après)]}` : ce que l'écrivain ferait des crédits
+        écrits sous une graphie décidée à la main (`data/corrections/graphies.json`,
+        `graphies_personnes`) — `avant` = `(nom, rôle, détail, source)` de la
+        ligne, `après` = le nom qu'elle prend, ou None si elle se fond dans une
+        autre. Lecture ; rattrapage : `scripts/appliquer_graphies_personnes.py`."""
+        from src.utils.credit_sources import fondre_graphies
+        from src.utils.graphies_personnes import personne_de
+
+        par_fiche, artistes = self._credits_par_fiche()
+        rendus: dict[int, list[tuple]] = {}
+        for tid, lus in par_fiche.items():
+            artiste = artistes.get(tid)
+            if not any(
+                personne_de(c.nom_selon(s), c.role, s, artiste) for c in lus for s in c.sources
+            ):
+                continue
+            avant = [(c, (c.name, c.role, c.role_detail, c.source)) for c in lus]
+            gardes = {id(c) for c in fondre_graphies(lus, artiste)}
+            changes = [
+                (cle, c.name if id(c) in gardes else None)
+                for c, cle in avant
+                if id(c) not in gardes or c.name != cle[0]
+            ]
+            if changes:
+                rendus[tid] = changes
+        return rendus
+
+    def _credits_par_fiche(self) -> tuple[dict[int, list], dict[int, str]]:
+        """`({track_id: [Credit]}, {track_id: nom de l'artiste})` de toute la base."""
         from src.utils.credit_sources import lignes_de_credit
 
-        par_fiche: dict[int, list] = {}
         with self.engine.connect() as conn:
             rows = (
                 conn.execute(text("SELECT * FROM credits WHERE name IS NOT NULL ORDER BY id"))
                 .mappings()
                 .all()
             )
+            artistes = dict(
+                conn.execute(
+                    text("SELECT t.id, a.name FROM tracks t JOIN artists a ON a.id = t.artist_id")
+                ).fetchall()
+            )
+        par_fiche: dict[int, list] = {}
         for r, (_i, c) in zip(rows, lignes_de_credit(rows), strict=True):
             par_fiche.setdefault(r["track_id"], []).append(c)
-        a_fondre = {tid: graphies_a_fondre(credits) for tid, credits in par_fiche.items()}
-        return {tid: groupes for tid, groupes in a_fondre.items() if groupes}
+        return par_fiche, artistes
 
     def fondre_graphies_credits(self, track_ids: Iterable[int]) -> int:
         """Fond les crédits sous deux graphies de ces fiches, en une transaction

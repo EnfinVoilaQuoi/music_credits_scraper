@@ -230,6 +230,8 @@ scripts/*
 # Crédits YouTube en double et noms composés de clip (2026-11-03).
 !scripts/retirer_credits_youtube_doublons.py
 !scripts/fondre_deux_graphies.py
+# Photos d'invités = pochette d'une collaboration (2026-12-14).
+!scripts/photos_covers_partagees.py
 # Invités d'un album posés sur une piste par le correcteur (2026-11-06).
 !scripts/retirer_feats_d_album.py
 !scripts/rattraper_confirmations_credits.py

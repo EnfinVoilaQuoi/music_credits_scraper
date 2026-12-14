@@ -261,6 +261,13 @@ class DeezerAPI:
         """`GET /artist/{id}` (sync) — la fiche : nom, `picture_xl`, nb_album, nb_fan."""
         return self._make_request(f"artist/{artist_id}")
 
+    def get_artist_albums(self, artist_id: int) -> list[dict]:
+        """`GET /artist/{id}/albums` (sync, une page de 100) — `md5_image`,
+        `release_date` de chaque disque où il apparaît (jumeau de
+        `get_artist_albums_async`, qui pagine)."""
+        data = self._make_request(f"artist/{artist_id}/albums", {"limit": 100})
+        return list((data or {}).get("data") or [])
+
     async def get_isrc_async(self, http: "AsyncHttpSession", artist: str, title: str) -> str | None:
         """Jumeau async de `get_isrc`."""
         with source_usage.observe(_SOURCE, label=f"ISRC {artist} — {title}") as obs:

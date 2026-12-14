@@ -16,6 +16,7 @@ Frontières réseau (couche ③) : les clients Deezer/Genius et `download_image`
 avalent leurs exceptions et renvoient None/False — `apply_images` ne lève pas.
 """
 
+import re
 import time
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
@@ -57,6 +58,55 @@ _SAMPLE_REL_TYPES = {"samples", "interpolates", "cover_of", "remix_of"}
 # rarement un beatmaker, et une personne sans fichier repasse à chaque run (les
 # fiches déjà lues pendant le passage ne comptent pas).
 _MAX_PISTES_PAR_PERSONNE = 3
+
+# Photo de profil Deezer = la POCHETTE d'un de ses disques quand la personne n'a
+# pas de photo (l'empreinte de l'image est la même). Pochette d'une COLLABORATION
+# (Bawbaw 31 : « Irmão », la pochette de Django) : elle prête à confusion, on prend
+# celle d'un projet à lui seul, le plus récent ; sinon aucune photo, cercle plein
+# (décision utilisateur 2026-12-14). Fiches `/album` lues au plus pour la trouver.
+_MAX_DISQUES_LUS = 5
+_EMPREINTE_DE_L_IMAGE = re.compile(r"/images/(?:artist|cover)/([0-9a-f]{32})/")
+
+
+def empreinte_de_l_image(url: str | None) -> str | None:
+    """L'empreinte (md5) d'une image Deezer, lue dans son adresse."""
+    m = _EMPREINTE_DE_L_IMAGE.search(url or "")
+    return m.group(1) if m else None
+
+
+def _a_lui_seul(fiche: dict, personne_id) -> bool:
+    """Le disque ne crédite que cette personne (contributeurs, sinon l'artiste)."""
+    credites = fiche.get("contributors") or [fiche.get("artist") or {}]
+    return {c.get("id") for c in credites if c} == {personne_id}
+
+
+def photo_d_un_projet_a_lui(personne_id, photo: str | None, disques: list[dict], lire_disque):
+    """La photo à poser pour une personne, ou None (cercle plein).
+
+    `photo` : `picture_xl` de son profil ; `disques` : `/artist/{id}/albums` ;
+    `lire_disque(id)` : la fiche `/album/{id}` (contributeurs, `cover_xl`), ou
+    None sans réponse. Une photo qui n'est la pochette d'aucun de ses disques
+    est une vraie photo : gardée. La pochette d'un disque à lui seul aussi. La
+    pochette d'une collaboration cède la place à celle de son projet à lui le
+    plus récent ; sans réponse sur le disque, rien ne se prouve : gardée.
+    """
+    empreinte = empreinte_de_l_image(photo)
+    disque = next((d for d in disques if empreinte and d.get("md5_image") == empreinte), None)
+    if disque is None:
+        return photo
+    fiche = lire_disque(disque.get("id"))
+    if fiche is None or _a_lui_seul(fiche, personne_id):
+        return photo
+    autres = sorted(
+        (d for d in disques if d is not disque),
+        key=lambda d: d.get("release_date") or "",
+        reverse=True,
+    )
+    for d in autres[:_MAX_DISQUES_LUS]:
+        fiche = lire_disque(d.get("id"))
+        if fiche and _a_lui_seul(fiche, personne_id) and fiche.get("cover_xl"):
+            return fiche["cover_xl"]
+    return None
 
 
 def _index_des_ids(ids: Mapping[str, int] | None) -> dict[str, int]:
@@ -271,6 +321,31 @@ class _MediaRun:
             if profil:
                 yield profil
 
+    def photo_du_profil(self, profil: dict, label: str) -> str | None:
+        """`picture_xl` du profil, sauf pochette d'une collaboration
+        (`photo_d_un_projet_a_lui`)."""
+        photo, personne_id = profil.get("picture_xl"), profil.get("id")
+        if not photo or not personne_id or not empreinte_de_l_image(photo):
+            return photo
+        try:
+            disques = self.deezer.get_artist_albums(personne_id)
+        except (AttributeError, KeyError, TypeError) as e:
+            self.report.errors.append(f"Deezer albums ({label}) {personne_id}: {e}")
+            return photo
+        finally:
+            self._sleep()
+
+        def lire(disque_id):
+            try:
+                return self.deezer.get_album(disque_id)
+            except (AttributeError, KeyError, TypeError) as e:
+                self.report.errors.append(f"Deezer album ({label}) {disque_id}: {e}")
+                return None
+            finally:
+                self._sleep()
+
+        return photo_d_un_projet_a_lui(personne_id, photo, disques or [], lire)
+
     def _person_photos(self, personnes: dict[str, list], category: str, label: str) -> None:
         """Télécharge la photo Deezer PROUVÉE de chaque personne sans fichier.
 
@@ -297,7 +372,7 @@ class _MediaRun:
                 for profil in self._profils_prouves(name, tracks, label):
                     # La silhouette d'un profil sans photo est refusée au
                     # téléchargement : la preuve suivante a sa chance.
-                    if download_image(profil.get("picture_xl"), base):
+                    if download_image(self.photo_du_profil(profil, label), base):
                         telechargee = True
                         break
             if telechargee:

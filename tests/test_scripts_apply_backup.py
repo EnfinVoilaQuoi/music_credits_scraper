@@ -34,6 +34,7 @@ EXCEPTIONS: dict[str, str] = {
     # Remplace des fichiers de `data/images/artistes/`, chacun archivé avant ; la base n'est
     # pas ouverte (`artists.image_path` désigne le même chemin).
     "scripts/remplacer_photos_homonymes.py": "écrit des photos (archivées avant), pas la base",
+    "scripts/photos_covers_partagees.py": "écrit des photos (archivées avant), pas la base",
 }
 
 NOMS_APPLY = {"apply", "appliquer"}

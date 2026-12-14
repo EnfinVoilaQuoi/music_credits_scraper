@@ -6,6 +6,8 @@
         "Dkz Records"
       ],
       "roles": null,
+      "sources": null,
+      "artistes": null,
       "decide_le": "2026-12-14",
       "motif": "Label de Django : « Dkz Records » est la même maison (Analyse de Troisième Terme, décision utilisateur)."
     },
@@ -15,6 +17,8 @@
         "Shiruken"
       ],
       "roles": null,
+      "sources": null,
+      "artistes": null,
       "decide_le": "2026-12-14",
       "motif": "Producteur : « Shiruken » des descriptions YouTube = « Shiruken Music » de Genius (décision utilisateur)."
     },
@@ -24,8 +28,15 @@
         "Vaz"
       ],
       "roles": null,
+      "sources": [
+        "youtube_clip",
+        "youtube_topic"
+      ],
+      "artistes": [
+        "Django"
+      ],
       "decide_le": "2026-12-14",
-      "motif": "Studio de mixage de Django : le « Vaz » des clips YouTube est Vaz Studio ; tous rôles (mixage, enregistrement, « Mixed At ») (décision utilisateur)."
+      "motif": "Studio de mixage de Django : le « Vaz » des descriptions YouTube est Vaz Studio ; tous rôles. Limité aux lignes YouTube chez Django : un « Vaz » de Genius ou d'un autre artiste n'est pas forcément le même (décision utilisateur)."
     }
   ]
 }

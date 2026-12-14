@@ -375,7 +375,7 @@ def _clip_lisible(track: Track, options: OptionsCredits) -> bool:
     return options.tout_youtube or not (_roles_directs(track) & _WRITER_ROLES)
 
 
-def _cle_youtube(credit) -> tuple[str, str]:
+def _cle_youtube(credit, artiste: str | None = None) -> tuple[str, str]:
     """Clé « même personne, même rôle » : un crédit YouTube n'est ajouté que si
     la fiche ne l'a pas déjà SOUS UNE AUTRE GRAPHIE (« Lucci » contre
     « Lucci’ (FRA) » : 55 doublons mesurés le 2026-11-03). Même clé que l'audit
@@ -383,7 +383,8 @@ def _cle_youtube(credit) -> tuple[str, str]:
     from src.utils.credit_normalize import cle_de_doublon
 
     role = credit.role.value
-    return (cle_de_doublon(credit.name, role) or credit.name.lower().strip(), role)
+    cle = cle_de_doublon(credit.name, role, credit.source, artiste)
+    return (cle or credit.name.lower().strip(), role)
 
 
 def _phase_youtube(
@@ -440,7 +441,8 @@ def _phase_youtube(
 
         tid = track.id or id(track)
         if tid not in existing_credits:
-            existing_credits[tid] = {_cle_youtube(c): c for c in track.credits}
+            artiste = track.artist.name if track.artist else None
+            existing_credits[tid] = {_cle_youtube(c, artiste): c for c in track.credits}
         seen = existing_credits[tid]
 
         new_credits = []
@@ -452,7 +454,7 @@ def _phase_youtube(
             parsed = parse_description_topic(desc)
             if parsed:
                 for c in parsed:
-                    key = _cle_youtube(c)
+                    key = _cle_youtube(c, track.artist.name if track.artist else None)
                     if key not in seen:
                         seen[key] = c
                         new_credits.append(c)
@@ -470,7 +472,7 @@ def _phase_youtube(
 
             if parsed_clip:
                 for c in parsed_clip:
-                    key = _cle_youtube(c)
+                    key = _cle_youtube(c, track.artist.name if track.artist else None)
                     if key not in seen:
                         seen[key] = c
                         new_credits.append(c)

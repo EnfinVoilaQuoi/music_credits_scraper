@@ -1542,11 +1542,13 @@ def credit_graphie(c, pistes) -> list[Cas]:
         lus = [x for _i, x in lignes_de_credit(credits)]
         fondus = {
             id(g)
-            for g, perdants in graphies_a_fondre(lus)
+            for g, perdants in graphies_a_fondre(lus, ids[tid]["artiste"])
             if any(p.source not in SOURCES_YOUTUBE for p in perdants)
         }
         groupes = [
-            g for g in credits_sous_deux_graphies(lus) if not any(id(x) in fondus for x in g)
+            g
+            for g in credits_sous_deux_graphies(lus, ids[tid]["artiste"])
+            if not any(id(x) in fondus for x in g)
         ]
         if groupes:
             detail = " ; ".join(
@@ -2377,7 +2379,7 @@ def credits_en_double(c, pistes) -> list[Cas]:
     cas = []
     for tid, credits in par_fiche.items():
         f = fiches[tid]
-        for x in credits_youtube_en_double(credits):
+        for x in credits_youtube_en_double(credits, f["artiste"]):
             cas.append(
                 Cas(
                     "credit_doublon",
@@ -2386,7 +2388,7 @@ def credits_en_double(c, pistes) -> list[Cas]:
                     f"{_lib(f)} {x.role} « {x.name} » en double",
                 )
             )
-        for gagnant, perdants in graphies_a_fondre(credits):
+        for gagnant, perdants in graphies_a_fondre(credits, f["artiste"]):
             # Les lignes YouTube en double sont déjà comptées ci-dessus.
             perdants = [x for x in perdants if x.source not in SOURCES_YOUTUBE]
             if not perdants:

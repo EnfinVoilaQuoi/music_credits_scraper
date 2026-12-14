@@ -45,8 +45,13 @@ def main(argv=None) -> int:
     personnes = lire()  # illisible ou invalide : lève, rien n'est fait
     print(f"Décisions : {FICHIER} ({len(personnes)} personne(s))")
     for p in personnes:
-        roles = ", ".join(sorted(p.roles)) if p.roles else "tous rôles"
-        print(f"  « {p.garder} » ≡ {', '.join(f'« {a} »' for a in p.autres)} ({roles})")
+        portee = [", ".join(sorted(p.roles)) if p.roles else "tous rôles"]
+        if p.sources:
+            portee.append("sources " + ", ".join(sorted(p.sources)))
+        if p.artistes:
+            portee.append("chez " + ", ".join(sorted(p.artistes)))
+        autres = ", ".join(f"« {a} »" for a in p.autres)
+        print(f"  « {p.garder} » ≡ {autres} ({' ; '.join(portee)})")
     if args.base:
         module_dm.DATABASE_URL = f"sqlite:///{args.base.resolve().as_posix()}"
     dm = module_dm.DataManager()

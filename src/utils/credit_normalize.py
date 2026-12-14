@@ -78,7 +78,12 @@ def identity_key(name: str | None) -> str:
     return text.casefold()
 
 
-def cle_de_doublon(name: str | None, role: str | None = None) -> str:
+def cle_de_doublon(
+    name: str | None,
+    role: str | None = None,
+    source: str | None = None,
+    artiste: str | None = None,
+) -> str:
     """Clé « même personne » d'un crédit sur UN morceau : `identity_key` sans
     ponctuation ni espaces (lettres et chiffres seuls, tous scripts).
 
@@ -91,10 +96,22 @@ def cle_de_doublon(name: str | None, role: str | None = None) -> str:
     Les graphies qu'aucune lettre ne réunit (« Shiruken » / « Shiruken Music »)
     se décident à la main dans `data/corrections/graphies.json`
     (`graphies_personnes`, 2026-12-14) : deux noms d'une même entrée ont la
-    clé de la graphie gardée — pour `role` si l'entrée est limitée à des rôles."""
+    clé de la graphie gardée — pour `role`, la `source` de la ligne et
+    l'`artiste` de la fiche si l'entrée est limitée à des rôles, des sources
+    ou des artistes."""
     from src.utils.graphies_personnes import cle_de_personne
 
-    return cle_de_personne(name, role)
+    return cle_de_personne(name, role, source, artiste)
+
+
+def _lettres(name: str | None) -> str:
+    """La clé de doublon sans les décisions humaines : lettres et chiffres."""
+    return "".join(ch for ch in identity_key(name) if ch.isalnum())
+
+
+def _cle(credit, artiste: str | None) -> str:
+    """`cle_de_doublon` d'un crédit, avec son rôle et sa source."""
+    return cle_de_doublon(credit.name, _role(credit), credit.source, artiste)
 
 
 #: Sources des crédits lus dans une description YouTube : ils ne s'AJOUTENT
@@ -102,21 +119,21 @@ def cle_de_doublon(name: str | None, role: str | None = None) -> str:
 SOURCES_YOUTUBE = ("youtube_topic", "youtube_clip")
 
 
-def credits_youtube_en_double(credits) -> list:
+def credits_youtube_en_double(credits, artiste: str | None = None) -> list:
     """Les crédits YouTube qui redisent un crédit déjà porté (même rôle, même
     `cle_de_doublon`) : par une autre source, ou par une ligne YouTube qui les
     précède. Le juge commun de l'écrivain, de l'audit (`credit_doublon`) et de
     la réparation (`scripts/retirer_credits_youtube_doublons.py`)."""
     vus = {
-        (cle_de_doublon(c.name, _role(c)), _role(c))
+        (_cle(c, artiste), _role(c))
         for c in credits
-        if c.source not in SOURCES_YOUTUBE and cle_de_doublon(c.name, _role(c))
+        if c.source not in SOURCES_YOUTUBE and _cle(c, artiste)
     }
     en_double = []
     for c in credits:
         if c.source not in SOURCES_YOUTUBE:
             continue
-        cle = (cle_de_doublon(c.name, _role(c)), _role(c))
+        cle = (_cle(c, artiste), _role(c))
         if cle in vus:
             en_double.append(c)
         else:
@@ -124,7 +141,7 @@ def credits_youtube_en_double(credits) -> list:
     return en_double
 
 
-def graphies_a_fondre(credits) -> list[tuple]:
+def graphies_a_fondre(credits, artiste: str | None = None) -> list[tuple]:
     """Les crédits d'UN morceau à réunir en une ligne : `[(gagnant, perdants)]`
     (décision utilisateur 2026-11-25). Le groupe est celui de
     `credits_sous_deux_graphies`, sauf :
@@ -144,11 +161,19 @@ def graphies_a_fondre(credits) -> list[tuple]:
     from src.utils.version_heritage import est_herite
 
     rendus = []
-    for groupe in credits_sous_deux_graphies(credits):
+    for groupe in credits_sous_deux_graphies(credits, artiste):
         directs = [c for c in groupe if not est_herite(c.source)]
         if not directs:
             continue
-        decidee = personne_de(groupe[0].name, _role(groupe[0]))
+        decidee = next(
+            (
+                p
+                for c in groupe
+                if (p := personne_de(c.name, _role(c), c.source, artiste))
+                and len({_lettres(x.name) for x in groupe}) > 1
+            ),
+            None,
+        )
         noms: dict[str, set[str]] = {}
         for c in directs:
             for s in c.sources:
@@ -161,10 +186,11 @@ def graphies_a_fondre(credits) -> list[tuple]:
             (c for c in directs if tete in c.sources), directs[0]
         )
         rendus.append((gagnant, [c for c in groupe if c is not gagnant]))
-    return rendus + _youtube_a_fondre(credits, {id(p) for _g, ps in rendus for p in ps})
+    partis = {id(p) for _g, ps in rendus for p in ps}
+    return rendus + _youtube_a_fondre(credits, partis, artiste)
 
 
-def graphies_a_renommer(credits) -> list[tuple]:
+def graphies_a_renommer(credits, artiste: str | None = None) -> list[tuple]:
     """`[(crédit, graphie gardée)]` : les lignes d'UN morceau écrites sous une
     graphie qu'une décision humaine remplace (`data/corrections/graphies.json` :
     « Shiruken » → « Shiruken Music »). L'écrivain les renomme et garde la
@@ -174,13 +200,13 @@ def graphies_a_renommer(credits) -> list[tuple]:
 
     rendus = []
     for c in credits:
-        garder = graphie_gardee(c.name, _role(c))
+        garder = graphie_gardee(c.name, _role(c), c.source, artiste)
         if garder:
             rendus.append((c, garder))
     return rendus
 
 
-def _youtube_a_fondre(credits, partis: set[int]) -> list[tuple]:
+def _youtube_a_fondre(credits, partis: set[int], artiste: str | None = None) -> list[tuple]:
     """Les crédits YouTube qui redisent un crédit déjà porté
     (`credits_youtube_en_double`), fondus dans ce crédit — d'une autre source
     d'abord, sinon la ligne YouTube qui les précède. L'écrivain YouTube ne les
@@ -190,16 +216,14 @@ def _youtube_a_fondre(credits, partis: set[int]) -> list[tuple]:
     DA Uzi « Demain »)."""
     rendus: dict[int, tuple] = {}
     place = {id(c): i for i, c in enumerate(credits)}
-    for p in credits_youtube_en_double(credits):
+    for p in credits_youtube_en_double(credits, artiste):
         if id(p) in partis:
             continue
-        cle = (cle_de_doublon(p.name, _role(p)), _role(p))
+        cle = (_cle(p, artiste), _role(p))
         porteurs = [
             c
             for c in credits
-            if c is not p
-            and id(c) not in partis
-            and (cle_de_doublon(c.name, _role(c)), _role(c)) == cle
+            if c is not p and id(c) not in partis and (_cle(c, artiste), _role(c)) == cle
         ]
         cible = next((c for c in porteurs if c.source not in SOURCES_YOUTUBE), None) or next(
             (c for c in porteurs if place[id(c)] < place[id(p)]), None
@@ -221,9 +245,11 @@ def cles_fondues(tracks) -> dict[str, str]:
     base entière, 139 paires n'ont aucune preuve sur un même morceau. La clé
     retenue est la plus fréquente parmi les crédits de `tracks`, à égalité la
     première dans l'ordre ; seules les clés à fondre sont rendues. Une décision
-    humaine (`data/corrections/graphies.json`) est une preuve partout, et sa
-    graphie gardée est la clé retenue (2026-12-14). PUR."""
-    from src.utils.graphies_personnes import personnes as personnes_decidees
+    humaine (`data/corrections/graphies.json`) est une preuve sur le morceau où
+    une ligne la vérifie (rôle, source, artiste de la fiche), et sa graphie
+    gardée est la clé retenue (2026-12-14). La fusion des clés vaut ensuite
+    pour tout le graphe, comme celle de toute preuve. PUR."""
+    from src.utils.graphies_personnes import personne_de
 
     parent: dict[str, str] = {}
 
@@ -233,7 +259,9 @@ def cles_fondues(tracks) -> dict[str, str]:
         return k
 
     frequence: dict[str, int] = {}
+    gardees: list[tuple[str, str]] = []
     for track in tracks:
+        artiste = track.artist.name if track.artist else None
         for c in track.credits:
             for nom in c.noms:
                 k = identity_key(nom)
@@ -243,22 +271,19 @@ def cles_fondues(tracks) -> dict[str, str]:
         # graphie de ses autres sources (e71, `Credit.graphies`).
         preuves = [[c.name for c in g] for g in credits_sous_deux_graphies(track.credits)]
         preuves += [c.noms for c in track.credits if len(c.noms) > 1]
+        for c in track.credits:
+            for s in c.sources:
+                nom = c.nom_selon(s)
+                p = personne_de(nom, _role(c), s, artiste)
+                if p and identity_key(nom) != identity_key(p.garder):
+                    preuves.append([nom, p.garder])
+                    gardees.append((identity_key(nom), identity_key(p.garder)))
         for noms in preuves:
             cles = sorted({identity_key(n) for n in noms} - {""})
             for k in cles[1:]:
                 a, b = racine(cles[0]), racine(k)
                 if a != b:
                     parent[max(a, b)] = min(a, b)
-    gardees: list[tuple[str, str]] = []
-    for p in personnes_decidees():
-        cles = sorted({identity_key(n) for n in (p.garder, *p.autres)} - {""})
-        if len(cles) < 2 or not any(k in frequence for k in cles):
-            continue
-        for k in cles[1:]:
-            a, b = racine(cles[0]), racine(k)
-            if a != b:
-                parent[max(a, b)] = min(a, b)
-        gardees.append((cles[0], identity_key(p.garder)))
     imposees = {racine(k): garde for k, garde in gardees}
     classes: dict[str, list[str]] = {}
     for k in parent:
@@ -286,7 +311,7 @@ def _region(name: str | None) -> str | None:
     return trouve.group(0).strip(" ()").upper() if trouve else None
 
 
-def credits_sous_deux_graphies(credits) -> list[list]:
+def credits_sous_deux_graphies(credits, artiste: str | None = None) -> list[list]:
     """Le même crédit sur UN morceau sous plusieurs graphies, TOUTES sources
     (« Eric Chevet » de Discogs / « Éric Chevet » de Genius, « JeanJass » /
     « Jean Jass ») : groupes de crédits au même rôle, même détail de rôle et
@@ -297,7 +322,7 @@ def credits_sous_deux_graphies(credits) -> list[list]:
     2026-11-10 : 735 groupes, discogs + genius pour 619."""
     groupes: dict[tuple, list] = {}
     for c in credits:
-        cle = cle_de_doublon(c.name, _role(c))
+        cle = _cle(c, artiste)
         if cle and c.source not in SOURCES_YOUTUBE:
             groupes.setdefault((cle, _role(c), c.role_detail or ""), []).append(c)
     rendus = []

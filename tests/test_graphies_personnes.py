@@ -25,7 +25,13 @@ DECISIONS = {
     "personnes": [
         {"garder": "Shiruken Music", "autres": ["Shiruken"], "roles": None},
         {"garder": "DKZ Record", "autres": ["Dkz Records"], "roles": None},
-        {"garder": "Vaz Studio", "autres": ["Vaz"], "roles": ["Mixing Engineer"]},
+        {"garder": "Ruff Ryders", "autres": ["Ruff Ryders Ent"], "roles": ["Label"]},
+        {
+            "garder": "Vaz Studio",
+            "autres": ["Vaz"],
+            "sources": ["youtube_clip", "youtube_topic"],
+            "artistes": ["Django"],
+        },
     ]
 }
 
@@ -73,7 +79,9 @@ class TestFichier:
         relu = {p.garder: p for p in gp.lire()}
         assert relu["Al’Tarba"].autres == ("Al Tarba Beats",)
         assert relu["Al’Tarba"].motif == "test"
-        assert relu["Vaz Studio"].roles == frozenset({"Mixing Engineer"})
+        assert relu["Ruff Ryders"].roles == frozenset({"Label"})
+        assert relu["Vaz Studio"].sources == frozenset({"youtube_clip", "youtube_topic"})
+        assert relu["Vaz Studio"].artistes == frozenset({"Django"})
         # Une seconde écriture ne change rien (forme stable, triée).
         avant = decisions.read_text(encoding="utf-8")
         gp.ecrire(gp.lire())
@@ -105,9 +113,19 @@ class TestJuge:
     def test_meme_cle_et_portee_par_role(self, decisions):
         assert cle_de_doublon("Shiruken") == cle_de_doublon("Shiruken Music")
         assert cle_de_doublon("Dkz Records") == cle_de_doublon("DKZ Record")
-        assert cle_de_doublon("Vaz", "Mixing Engineer") == cle_de_doublon("Vaz Studio")
-        assert cle_de_doublon("Vaz", "Producer") == "vaz"
-        assert cle_de_doublon("Vaz") == "vaz"
+        assert cle_de_doublon("Ruff Ryders Ent", "Label") == cle_de_doublon("Ruff Ryders")
+        assert cle_de_doublon("Ruff Ryders Ent", "Producer") == "ruffrydersent"
+
+    def test_portee_par_source_et_par_artiste(self, decisions):
+        vaz = cle_de_doublon("Vaz Studio")
+        assert cle_de_doublon("Vaz", None, "youtube_clip", "Django") == vaz
+        # Une page Genius qui dit « Vaz » : pas forcément le même.
+        assert cle_de_doublon("Vaz", None, "genius", "Django") == "vaz"
+        # Chez un autre artiste, ou sans artiste connu : rien.
+        assert cle_de_doublon("Vaz", None, "youtube_clip", "Booba") == "vaz"
+        assert cle_de_doublon("Vaz", None, "youtube_clip") == "vaz"
+        # La graphie gardée garde sa clé partout.
+        assert cle_de_doublon("Vaz Studio", None, "genius", "Booba") == vaz
 
     def test_fondus_a_la_graphie_gardee_meme_si_la_page_dit_l_autre(self, decisions):
         out = fondre_graphies([_c("DKZ Record", "discogs"), _c("Dkz Records", "genius")])
@@ -122,11 +140,23 @@ class TestJuge:
 
     def test_une_ligne_seule_prend_la_graphie_gardee(self, decisions):
         mix = CreditRole("Mixing Engineer")
-        (c,) = fondre_graphies([_c("Vaz", "youtube_clip", role=mix)])
+        (c,) = fondre_graphies([_c("Vaz", "youtube_clip", role=mix)], "Django")
         assert (c.name, c.graphies) == ("Vaz Studio", {"youtube_clip": "Vaz"})
-        # Hors du rôle que l'entrée décide, rien ne change.
-        (c,) = fondre_graphies([_c("Vaz", "youtube_clip", role=CreditRole.PRODUCER)])
+        # Hors de la portée de l'entrée, rien ne change.
+        (c,) = fondre_graphies([_c("Vaz", "genius", role=mix)], "Django")
         assert c.name == "Vaz"
+        (c,) = fondre_graphies([_c("Vaz", "youtube_clip", role=mix)], "Booba")
+        assert c.name == "Vaz"
+        (c,) = fondre_graphies([_c("Ruff Ryders Ent", "genius", role=CreditRole.PRODUCER)])
+        assert c.name == "Ruff Ryders Ent"
+
+    def test_la_ligne_youtube_se_fond_dans_la_page_chez_l_artiste(self, decisions):
+        mix = CreditRole("Mixing Engineer")
+        credits = [_c("Vaz Studio", "genius", role=mix), _c("Vaz", "youtube_clip", role=mix)]
+        assert [c.name for c in credits_youtube_en_double(credits, "Django")] == ["Vaz"]
+        assert credits_youtube_en_double(credits, "Booba") == []
+        (c,) = fondre_graphies(credits, "Django")
+        assert (c.name, c.sources) == ("Vaz Studio", {"genius", "youtube_clip"})
 
     def test_le_nom_de_la_source_revient_si_elle_porte_seule(self, decisions):
         c = _c("Shiruken Music", "genius", confirmations=frozenset({"youtube_clip"}))
@@ -147,9 +177,14 @@ class TestJuge:
         ]
 
     def test_le_studio_fond_sur_deux_morceaux_differents(self, decisions):
+        class A:
+            def __init__(self, name):
+                self.name = name
+
         class T:
-            def __init__(self, credits):
+            def __init__(self, credits, artiste="Django"):
                 self.credits = credits
+                self.artist = A(artiste)
 
         tracks = [
             T([_c("Shiruken", "youtube_clip")]),
@@ -159,6 +194,12 @@ class TestJuge:
         assert cles_fondues(tracks) == {"shiruken": "shiruken music"}
         # Sans aucune des graphies dans les morceaux, rien n'est rendu.
         assert cles_fondues([T([_c("Autre", "genius")])]) == {}
+        # Une décision limitée ne prouve rien hors de sa portée.
+        vaz = [T([_c("Vaz", "genius")]), T([_c("Vaz Studio", "genius")])]
+        assert cles_fondues(vaz) == {}
+        vaz.append(T([_c("Vaz", "youtube_clip")]))
+        assert cles_fondues(vaz) == {"vaz": "vaz studio"}
+        assert cles_fondues([T([_c("Vaz", "youtube_clip")], "Booba")]) == {}
 
 
 class TestEcriture:
@@ -172,9 +213,11 @@ class TestEcriture:
         ]
 
     def test_une_ligne_seule_s_ecrit_a_la_graphie_gardee(self, decisions, data_manager):
-        t = _fiche(data_manager, credits=[_c("Vaz", "youtube_clip", CreditRole("Mixing Engineer"))])
+        mix = CreditRole("Mixing Engineer")
+        t = _fiche(data_manager, credits=[_c("Vaz", "youtube_clip", mix), _c("Vaz", "genius", mix)])
         assert _lignes(data_manager, t.id) == [
-            ("Vaz Studio", "Mixing Engineer", "youtube_clip", None, '{"youtube_clip": "Vaz"}')
+            ("Vaz", "Mixing Engineer", "genius", None, None),
+            ("Vaz Studio", "Mixing Engineer", "youtube_clip", None, '{"youtube_clip": "Vaz"}'),
         ]
 
     def test_un_refus_vaut_pour_toutes_les_graphies(self, decisions, data_manager):

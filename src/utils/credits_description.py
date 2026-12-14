@@ -282,10 +282,17 @@ _PROSE = re.compile(
 )
 
 
+# « poste : nom » dans le nom : la ligne nommait un AUTRE poste après « Prod »
+# (« Prod coordinator: Lucas Courtin », « Prod mastering : Cadillac » ; 2026-12-14).
+# Un deux-points collé des deux côtés reste un nom (« 5:AM », « HL:DR »).
+_POSTE_DANS_LE_NOM = re.compile(r"\S\s*:\s+\S")
+
+
 def _producteur_plausible(nom: str) -> bool:
     mots = nom.split()
     return (
         1 <= len(mots) <= 4
+        and not _POSTE_DANS_LE_NOM.search(nom)
         and (nom[:1].isalnum() or nom[:1] == "$")  # « $herwood »
         and not nom.isdigit()
         and not _SOCIETE.search(nom)

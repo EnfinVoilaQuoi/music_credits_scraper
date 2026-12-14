@@ -95,6 +95,13 @@ class TestParseDescriptionClip:
         credits = parse_description_clip("Réalisé par Brice Vdh")
         assert credits[0].role is CreditRole.VIDEO_DIRECTOR
 
+    def test_un_autre_poste_apres_prod_n_est_pas_un_producteur(self):
+        """« Prod coordinator: Lucas Courtin » : le coordinateur de production du
+        clip (Panorama de Jazzy Bazz, 2026-12-14) ; « 5:AM » reste un nom."""
+        assert parse_description_clip("Prod coordinator: Lucas Courtin") == []
+        assert parse_description_clip("Prod mastering : Cadillac") == []
+        assert [c.name for c in parse_description_clip("Prod: 5:AM")] == ["5:AM"]
+
     def test_beat_by(self):
         credits = parse_description_clip("Beat by DJ Premier")
         assert credits[0].role is CreditRole.PRODUCER

@@ -168,11 +168,16 @@ class TestTopicNeLitQueDesCredits:
     def test_les_liens_et_les_dates_ne_sont_pas_des_credits(self):
         """Avant : 4 « Other » (des URL) et un « Released on » en Other « 2016-06-15 »."""
         credits = parse_description_topic(WAXX_AUDIO)
+        # La ligne ℗ nomme deux labels, coupés au « / » (2026-12-14).
         assert [(c.name, c.role) for c in credits] == [
-            ("VF Musiques - tôt Ou tard / Fanzine Planet", CreditRole.LABEL)
+            ("VF Musiques - tôt Ou tard", CreditRole.LABEL),
+            ("Fanzine Planet", CreditRole.LABEL),
         ]
         credits = parse_description_topic(JIDDY_TOPIC)
-        assert [(c.name, c.role) for c in credits] == [("SET&QUIPE / MUSICAST", CreditRole.LABEL)]
+        assert [(c.name, c.role) for c in credits] == [
+            ("SET&QUIPE", CreditRole.LABEL),
+            ("MUSICAST", CreditRole.LABEL),
+        ]
 
 
 class TestClipFormesCourtes:
@@ -353,3 +358,24 @@ class TestNomsDUnCreditDeClip:
         # Une Topic est structurée par le distributeur : « Tefa & Masta » est un duo.
         assert noms_d_un_credit_de_clip("Tefa & Masta", "youtube_topic") == ["Tefa & Masta"]
         assert noms_d_un_credit_de_clip("Lucci", "youtube_clip") == ["Lucci"]
+
+    def test_la_ligne_label_d_une_topic_se_coupe_au_slash(self):
+        # Django « Troisième Terme » : « ℗ Dkz Records / Bendo Music » (2026-12-14).
+        from src.utils.credits_description import noms_d_un_credit_de_clip
+
+        assert noms_d_un_credit_de_clip("Dkz Records / Bendo Music", "youtube_topic", "Label") == [
+            "Dkz Records",
+            "Bendo Music",
+        ]
+        assert noms_d_un_credit_de_clip(
+            "Young Money/Cash Money Records", "youtube_topic", CreditRole.LABEL
+        ) == ["Young Money", "Cash Money Records"]
+        assert noms_d_un_credit_de_clip("Garden Club // RAGE & HOPE", "youtube_topic", "Label") == [
+            "Garden Club",
+            "RAGE & HOPE",
+        ]
+        # « doing business as » : une seule société.
+        nom = "BMG Rights Management (US) LLC d/b/a RBC Records"
+        assert noms_d_un_credit_de_clip(nom, "youtube_topic", "Label") == [nom]
+        # Hors de la ligne ℗, une Topic ne se coupe pas.
+        assert noms_d_un_credit_de_clip("A / B", "youtube_topic", "Composer") == ["A / B"]

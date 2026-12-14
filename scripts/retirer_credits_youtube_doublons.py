@@ -39,7 +39,11 @@ def plan_de_la_fiche(lignes: list[Ligne]) -> tuple[list[tuple], list[tuple]]:
 
     retirer, virtuelles, nouvelles = [], [], []
     for x in lignes:
-        noms = noms_d_un_credit_de_clip(x.name, x.source) if x.source in SOURCES_YOUTUBE else []
+        noms = (
+            noms_d_un_credit_de_clip(x.name, x.source, x.role)
+            if x.source in SOURCES_YOUTUBE
+            else []
+        )
         if x.source in SOURCES_YOUTUBE and noms != [x.name]:
             retirer.append((x.name, x.role, x.source))
             for nom in noms:

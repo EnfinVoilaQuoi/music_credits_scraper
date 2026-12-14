@@ -2401,9 +2401,9 @@ def credits_en_double(c, pistes) -> list[Cas]:
                 )
             )
         for x in credits:
-            if x.source in SOURCES_YOUTUBE and noms_d_un_credit_de_clip(x.name, x.source) != [
-                x.name
-            ]:
+            if x.source in SOURCES_YOUTUBE and noms_d_un_credit_de_clip(
+                x.name, x.source, x.role
+            ) != [x.name]:
                 cas.append(
                     Cas(
                         "credit_doublon",

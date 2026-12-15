@@ -221,6 +221,8 @@ FAMILLES = {
     "spotify_principal": "INVARIANT — ID Spotify principal sans sa ligne `track_spotify_ids` principale",
     "credit_doublon": "INVARIANT — même personne au même rôle sur deux lignes, ou nom composé",
     "credit_sans_personne": "INVARIANT — crédit dont le nom ne désigne personne (« Deleted Artist »)",
+    "credit_libelle_dans_le_nom": "crédit lu dans un texte dont le nom garde un libellé (« Recorded "
+    "by X », « Make up: Y » : erreur ; autre « X : Y » : information)",
     "tete_fabriquee": "INVARIANT — tête de section des paroles nommée à tort (« [Couplet 1 : <ligne>] »)",
     "photo_par_defaut": "INVARIANT — silhouette Deezer gardée comme photo d'artiste ou de personne",
     "heritage_sans_source": "INVARIANT — crédit hérité que l'héritage d'aujourd'hui ne poserait "
@@ -2440,6 +2442,48 @@ def credits_sans_personne(c, pistes) -> list[Cas]:
     return cas
 
 
+#: Les sources dont le NOM d'un crédit est découpé dans un texte par nos
+#: lecteurs. Genius (pages, API, héritage) donne des ENTITÉS : « Beat By
+#: Jeff », « Space Migration Tour: San Diego » y sont des noms.
+SOURCES_DE_TEXTE = ("youtube_clip", "youtube_topic", "discogs", "deezer", "spotify_web", "kworb")
+
+
+def credits_libelle_dans_le_nom(c, pistes) -> list[Cas]:
+    """Un crédit dont le nom garde un libellé de rôle (`credits_description.
+    libelle_dans_le_nom`) : « coordinator: Lucas Courtin » en producteur de
+    « Panorama » (2026-12-14), « Lindis. Make up: Emy Lee », « Recorded by
+    JA7 » (2026-12-15). Un poste ou un introducteur → erreur (les lecteurs le
+    refusent désormais) ; un autre « X : Y » → information (« MENTALITY :
+    A.a », le titre puis le producteur). Rattrapage :
+    `scripts/retirer_credits_libelle_dans_le_nom.py`."""
+    from src.utils.credits_description import POSTE_DANS_LE_NOM, libelle_dans_le_nom
+
+    fiches = {t["id"]: t for t in pistes}
+    cas = []
+    sources = ",".join("?" * len(SOURCES_DE_TEXTE))
+    for r in c.execute(
+        f"SELECT track_id, name, role, source FROM credits WHERE source IN ({sources}) "
+        "ORDER BY id",
+        SOURCES_DE_TEXTE,
+    ):
+        f = fiches.get(r["track_id"])
+        verdict = libelle_dans_le_nom(r["name"]) if f else None
+        if not verdict:
+            continue
+        erreur = verdict == POSTE_DANS_LE_NOM
+        cas.append(
+            Cas(
+                "credit_libelle_dans_le_nom",
+                f["artiste"],
+                [r["track_id"]],
+                f"{_lib(f)} {r['role']} « {r['name']} » ({r['source']}) : "
+                + ("libellé de poste dans le nom" if erreur else "« X : Y », nom à vérifier"),
+                ERREUR if erreur else INFORMATION,
+            )
+        )
+    return cas
+
+
 def tetes_fabriquees(c, pistes) -> list[Cas]:
     """Une tête de section des paroles à laquelle le scraper a ajouté à tort
     « : <artiste de la ligne> » (« [Couplet 1 : Booba] » sur « Fenwick » de
@@ -3312,6 +3356,9 @@ def auditer(
                 )
                 audit.cas += etape("credit_doublon", lambda: credits_en_double(c, pistes))
                 audit.cas += etape("credit_sans_personne", lambda: credits_sans_personne(c, pistes))
+                audit.cas += etape(
+                    "credit_libelle_dans_le_nom", lambda: credits_libelle_dans_le_nom(c, pistes)
+                )
                 audit.cas += etape("tete_fabriquee", lambda: tetes_fabriquees(c, pistes))
                 # Le dossier des photos de personnes (~1 min) : base entière seule.
                 audit.cas += etape(

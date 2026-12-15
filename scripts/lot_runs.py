@@ -36,7 +36,8 @@ du lot (« certifs search Sheldon ») : cette ligne est la dernière lancée. Un
 fichier illisible, ou une ligne qui n'est pas dans le lot, arrête aussi : un arrêt
 se rattrape, un run de trop non.
 
-Journal du lot : `data/logs/lots/<date>/lot.log` (DÉBUT / FIN / FIGÉ / DÉLAI),
+Journal du lot : `data/logs/lots/<date>/lot.log` (DÉBUT / FIN / FIGÉ / DÉLAI, et
+sous FIN les sources « 🔇 » qui n'ont répondu à aucun appel du run, 2026-12-15),
 la sortie de chaque run à côté. Codes : 0 tout est passé, 1 au moins un run en
 échec, figé ou hors délai, 2 code refusé ou impossible à figer, 3 un autre écrivain occupe la base,
 4 des colonnes dérivées ne suivent plus le code, 5 une étape `identite`, `credits`,
@@ -141,6 +142,16 @@ def nom_de_journal(n: int, args: list[str]) -> str:
     """PUR. « run_03_credits_Kanye_West.txt » : lisible, sans caractère interdit."""
     brut = "_".join(args)[:60]
     return f"run_{n:02d}_" + "".join(c if c.isalnum() or c in "._-" else "_" for c in brut) + ".txt"
+
+
+def sources_muettes_du_run(journal: Path) -> list[str]:
+    """Les lignes « 🔇 Source muette : … » du journal d'un run, sans doublon
+    (écrites par `cycle.signaler_sources_muettes`). Journal illisible : rien."""
+    try:
+        texte = journal.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    return list(dict.fromkeys(re.findall(r"🔇 Source muette : [^\x1b\r\n]+", texte)))
 
 
 def arret_demande(fichier: Path, runs: list[list[str]], n: int) -> str | None:
@@ -476,6 +487,8 @@ def executer_lot(
                 statut = "ok" if proc.returncode == 0 else f"code {proc.returncode}"
             lot.resultats.append(Resultat(args, statut, duree))
             noter(f"FIN ({statut}, {duree / 60:.0f} min) : {libelle}")
+            for ligne in sources_muettes_du_run(journal):
+                noter(f"  {ligne}")
             if statut in (FIGE, DELAI) and arreter_si_fige:
                 noter("ARRÊT : run figé ou hors délai (--arreter-si-fige)")
                 break

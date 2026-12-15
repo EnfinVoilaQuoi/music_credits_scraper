@@ -15,6 +15,7 @@ from dataclasses import dataclass, field, replace
 
 from src.models import Artist
 from src.observability import source_usage
+from src.observability.muettes import sources_muettes
 from src.observability.registry import Flow
 from src.services import (
     artiste,
@@ -28,6 +29,7 @@ from src.services import (
 from src.services.runtime import Bilan, Hooks, Manque, Runtime, restriction, selection_morceaux
 from src.utils import logger as journal
 from src.utils.logger import get_logger
+from src.utils.source_health import SOURCES_BY_KEY
 
 logger = get_logger(__name__)
 
@@ -164,98 +166,119 @@ def options_credits(options: OptionsCycle) -> credits.OptionsCredits:
     return o
 
 
+def signaler_sources_muettes(b: Bilan, scope: source_usage.RunScope) -> None:
+    """Une source qui n'a répondu à AUCUN de ses appels de l'étape la rend
+    incomplète et se nomme (2026-12-15 : la recherche Spotify muette une semaine,
+    runs « ok »). `scripts/lot_runs.py` recopie la ligne « 🔇 » au journal du lot."""
+    for muette in sources_muettes(scope.comptes):
+        spec = SOURCES_BY_KEY.get(muette.source_key)
+        texte = muette.libelle(spec.label if spec else muette.source_key)
+        logger.warning(f"🔇 Source muette : {texte}")
+        b.signaler(f"source muette : {texte}")
+
+
 def executer_etape(
     runtime: Runtime, artist: Artist, etape: str, options: OptionsCycle, hooks: Hooks
 ) -> Bilan:
-    """UNE étape, sous son scope d'observabilité. C'est aussi ce qu'appelle
-    chaque sous-commande de la CLI."""
+    """UNE étape, sous son scope d'observabilité, puis le compte de ses sources
+    muettes. C'est aussi ce qu'appelle chaque sous-commande de la CLI."""
     if etape not in _FLOWS:
         # Même exception qu'`OptionsCycle.etapes()` — le `raise` en fin de
         # fonction était mort, `_FLOWS[etape]` levait KeyError avant lui.
         raise ValueError(f"étape inconnue : {etape!r}")
-    with source_usage.run_scope(_FLOWS[etape], artist_id=artist.id, artist_name=artist.name):
-        if etape == "disco":
-            return discographie.run(runtime, artist, options.disco, hooks)
-        if etape == "identite":
-            # Toujours « manquants » par construction (ce qui n'est pas relié) ;
-            # `--force` élargit, `--manquants` n'y change rien.
-            return identite.run(runtime, artist, options_identite(options), hooks)
-        if etape == "credits":
-            par_manque, par_echec = restriction(
-                options.credits.force(), options.tout, options.manquants, options.echecs
-            )
-            kinds = manques_credits(options.credits) if par_manque else ()
-            sources = options.credits.sources_suivies() if par_echec else ()
-            tracks = selection_morceaux(
-                runtime,
-                artist,
-                manquants=kinds,
-                echecs=sources,
-                track_ids=options.credits.track_ids,
-                inclure_desactives=options.inclure_desactives,
-                sans_delais=options.sans_delais,
-            )
-            return credits.run(runtime, artist, tracks, options_credits(options), hooks)
-        if etape == "enrich":
-            par_manque, par_echec = restriction(
-                options.enrich.force_update, options.tout, options.manquants, options.echecs
-            )
-            kinds = (Manque.AUDIO,) if par_manque else ()
-            sources = enrichissement.sources_suivies(runtime, options.enrich) if par_echec else ()
-            tracks = selection_morceaux(
-                runtime,
-                artist,
-                manquants=kinds,
-                echecs=sources,
-                track_ids=options.enrich.track_ids,
-                inclure_desactives=options.inclure_desactives,
-                sans_delais=options.sans_delais,
-            )
-            return enrichissement.run(runtime, artist, tracks, options.enrich, hooks)
-        if etape == "streams":
-            ids = options.streams.track_ids
-            avec = options.inclure_desactives
-            if options.manquants:
-                voulus = {
-                    t.id
-                    for t in selection_morceaux(
-                        runtime, artist, manquants=(Manque.STREAMS,), inclure_desactives=avec
-                    )
-                    if t.id is not None
-                }
-                ids = frozenset(voulus if ids is None else voulus & set(ids))
-            opts = streams.OptionsStreams(
-                kworb=options.streams.kworb,
-                spotify_web=options.streams.spotify_web,
-                spotify_full=options.streams.spotify_full,
-                ytm=options.streams.ytm,
-                ytm_channel=options.streams.ytm_channel,
-                track_ids=streams.track_ids_actifs(runtime, artist, ids, inclure_desactives=avec),
-                fiches=(
-                    None
-                    if options.streams.fiches is None
-                    else streams.track_ids_actifs(
-                        runtime, artist, options.streams.fiches, inclure_desactives=avec
-                    )
-                ),
-            )
-            return streams.run(runtime, artist, opts, hooks)
-        if etape == "certifs":
-            with journal.etape("Certifications", artist.name) as e:
-                noms = certifs.noms_de_recherche_pour(runtime, artist)
-                bilan = certifs.rechercher_artiste(
-                    noms,
-                    sources=options.certifs_sources,
-                    progres=lambda msg: hooks.progress(0, 0, msg, "Certifs"),
-                    artiste=artist.name,
+    flux = _FLOWS[etape]
+    with source_usage.run_scope(flux, artist_id=artist.id, artist_name=artist.name) as scope:
+        b = _lancer_etape(runtime, artist, etape, options, hooks)
+    signaler_sources_muettes(b, scope)
+    return b
+
+
+def _lancer_etape(
+    runtime: Runtime, artist: Artist, etape: str, options: OptionsCycle, hooks: Hooks
+) -> Bilan:
+    """L'aiguillage vers le service de l'étape (sous le scope d'`executer_etape`)."""
+    if etape == "disco":
+        return discographie.run(runtime, artist, options.disco, hooks)
+    if etape == "identite":
+        # Toujours « manquants » par construction (ce qui n'est pas relié) ;
+        # `--force` élargit, `--manquants` n'y change rien.
+        return identite.run(runtime, artist, options_identite(options), hooks)
+    if etape == "credits":
+        par_manque, par_echec = restriction(
+            options.credits.force(), options.tout, options.manquants, options.echecs
+        )
+        kinds = manques_credits(options.credits) if par_manque else ()
+        sources = options.credits.sources_suivies() if par_echec else ()
+        tracks = selection_morceaux(
+            runtime,
+            artist,
+            manquants=kinds,
+            echecs=sources,
+            track_ids=options.credits.track_ids,
+            inclure_desactives=options.inclure_desactives,
+            sans_delais=options.sans_delais,
+        )
+        return credits.run(runtime, artist, tracks, options_credits(options), hooks)
+    if etape == "enrich":
+        par_manque, par_echec = restriction(
+            options.enrich.force_update, options.tout, options.manquants, options.echecs
+        )
+        kinds = (Manque.AUDIO,) if par_manque else ()
+        sources = enrichissement.sources_suivies(runtime, options.enrich) if par_echec else ()
+        tracks = selection_morceaux(
+            runtime,
+            artist,
+            manquants=kinds,
+            echecs=sources,
+            track_ids=options.enrich.track_ids,
+            inclure_desactives=options.inclure_desactives,
+            sans_delais=options.sans_delais,
+        )
+        return enrichissement.run(runtime, artist, tracks, options.enrich, hooks)
+    if etape == "streams":
+        ids = options.streams.track_ids
+        avec = options.inclure_desactives
+        if options.manquants:
+            voulus = {
+                t.id
+                for t in selection_morceaux(
+                    runtime, artist, manquants=(Manque.STREAMS,), inclure_desactives=avec
                 )
-                _recharger(runtime, artist)
-                appli = certifs.appliquer(runtime, artist)
-                bilan.certifies = appli.certifies
-                bilan.erreurs.extend(appli.erreurs)
-                bilan.rapport += f"\n\n{appli.rapport}"
-                return e.conclure(bilan)
-        raise AssertionError(etape)  # toutes les clés de _FLOWS sont traitées ci-dessus
+                if t.id is not None
+            }
+            ids = frozenset(voulus if ids is None else voulus & set(ids))
+        opts = streams.OptionsStreams(
+            kworb=options.streams.kworb,
+            spotify_web=options.streams.spotify_web,
+            spotify_full=options.streams.spotify_full,
+            ytm=options.streams.ytm,
+            ytm_channel=options.streams.ytm_channel,
+            track_ids=streams.track_ids_actifs(runtime, artist, ids, inclure_desactives=avec),
+            fiches=(
+                None
+                if options.streams.fiches is None
+                else streams.track_ids_actifs(
+                    runtime, artist, options.streams.fiches, inclure_desactives=avec
+                )
+            ),
+        )
+        return streams.run(runtime, artist, opts, hooks)
+    if etape == "certifs":
+        with journal.etape("Certifications", artist.name) as e:
+            noms = certifs.noms_de_recherche_pour(runtime, artist)
+            bilan = certifs.rechercher_artiste(
+                noms,
+                sources=options.certifs_sources,
+                progres=lambda msg: hooks.progress(0, 0, msg, "Certifs"),
+                artiste=artist.name,
+            )
+            _recharger(runtime, artist)
+            appli = certifs.appliquer(runtime, artist)
+            bilan.certifies = appli.certifies
+            bilan.erreurs.extend(appli.erreurs)
+            bilan.rapport += f"\n\n{appli.rapport}"
+            return e.conclure(bilan)
+    raise AssertionError(etape)  # toutes les clés de _FLOWS sont traitées ci-dessus
 
 
 def run(runtime: Runtime, nom: str, options: OptionsCycle, hooks: Hooks) -> BilanCycle:

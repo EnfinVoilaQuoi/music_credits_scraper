@@ -427,6 +427,10 @@ class Bilan:
         self.complete = False
         self.motif = motif
 
+    def signaler(self, motif: str) -> None:
+        """Un défaut de PLUS : l'étape n'est pas complète, le motif déjà posé reste."""
+        self.interrompu(motif if self.complete or not self.motif else f"{self.motif} ; {motif}")
+
 
 def conclure_sans_morceau(
     bilan: Bilan, artist: Artist, track_ids: Iterable[int] | None = None

@@ -130,7 +130,9 @@ class SpotifyIDScraperAsync(SpotifyIDScraper):
 
         # L'observation s'ouvre APRÈS le cache : un morceau servi de mémoire ne
         # sollicite pas la source et ne doit pas peser dans ses compteurs.
-        with source_usage.observe(_SOURCE, label=f"{artist} — {title}") as obs:
+        with source_usage.observe(
+            _SOURCE, label=f"{artist} — {title}", voie="recherche d'ID"
+        ) as obs:
             sid = await self._get_spotify_id_async_body(obs, artist, title, cache_key)
         if sid is None:
             source_usage.exiger_reponse(obs)

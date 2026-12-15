@@ -64,6 +64,21 @@ class TestRunsCibles:
         assert "streams Booba" in capsys.readouterr().out
 
 
+class TestSourcesMuettes:
+    """2026-12-15 : une source muette se nomme au journal du LOT, sous le run."""
+
+    def test_les_lignes_du_run_sans_couleur_ni_doublon(self, tmp_path):
+        journal = tmp_path / "run.txt"
+        ligne = "🔇 Source muette : Spotify — 29 appels, aucune réponse (parse ×29)"
+        journal.write_text(
+            f"\x1b[33m{ligne}\x1b[0m\nautre\n\x1b[33m{ligne}\x1b[0m\n", encoding="utf-8"
+        )
+        assert lot_runs.sources_muettes_du_run(journal) == [ligne]
+
+    def test_un_journal_absent_ne_dit_rien(self, tmp_path):
+        assert lot_runs.sources_muettes_du_run(tmp_path / "absent.txt") == []
+
+
 class TestVerdict:
     def test_un_run_qui_bouge_continue(self):
         assert (

@@ -10,4 +10,5 @@ donc y loger ces briques tirerait tout le pipeline à l'import d'une session HTT
   · `registry`     — pont entre les vocabulaires de noms de sources
   · `repository`   — persistance SQLAlchemy Core
   · `rollup`       — agrégation vers les colonnes d'affichage (fonctions pures)
+  · `muettes`      — une source sans aucune réponse dans une étape (fonctions pures)
 """

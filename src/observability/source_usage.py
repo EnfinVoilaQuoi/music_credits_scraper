@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -84,6 +85,9 @@ class Verdict:
     attempts: int = 0
     expected_blocked: int = 0
     at: datetime = field(default_factory=datetime.now)
+    #: Voie d'accès d'une source qui en a plusieurs (« recherche d'ID ») : sert au
+    #: compte de l'étape (`muettes`), jamais enregistrée.
+    voie: str = ""
 
 
 @dataclass
@@ -93,6 +97,8 @@ class RunScope:
     flow: str
     artist_id: int | None = None
     artist_name: str = ""
+    #: Verdicts du batch par (source, voie) : `muettes.sources_muettes` les juge.
+    comptes: dict[tuple[str, str], Counter[IssueKind]] = field(default_factory=dict)
 
 
 class Observation:
@@ -107,8 +113,10 @@ class Observation:
         label: str = "",
         absent_statuses: tuple[int, ...] = DEFAULT_ABSENT_STATUSES,
         hors_morceau: bool = False,
+        voie: str = "",
     ) -> None:
         self.source_key = source_key
+        self.voie = voie
         self.artist_id = artist_id
         self.track_id = track_id
         #: L'appel porte sur un artiste, un disque, un lot ou la session : il ne
@@ -237,6 +245,7 @@ class Observation:
 
         return Verdict(
             source_key=self.source_key,
+            voie=self.voie,
             issue=issue,
             flow=current_flow(),
             artist_id=self.artist_id if self.artist_id is not None else current_artist_id(),
@@ -369,6 +378,7 @@ def observe(
     label: str = "",
     absent_statuses: tuple[int, ...] = DEFAULT_ABSENT_STATUSES,
     hors_morceau: bool = False,
+    voie: str = "",
 ) -> Iterator[Observation]:
     """Encadre UN appel logique à une source et en tire un verdict unique.
 
@@ -381,6 +391,9 @@ def observe(
     ambiant de `track_scope`. Sans ce drapeau, un appel collectif déclenché par
     le premier morceau d'un run (un cache qui se remplit) lui serait imputé — et
     son succès effacerait l'échec réel de ce morceau dans le suivi des échecs.
+
+    `voie` nomme un usage qui peut tomber SEUL quand la source en sert plusieurs
+    (la recherche d'ID Spotify à côté des pages `/embed/`, 2026-12-15).
 
     RÉENTRANT par source : si une observation de la même source est déjà
     ouverte ici, on la réutilise au lieu d'en ouvrir une seconde. Sans quoi une
@@ -401,6 +414,7 @@ def observe(
         label=label,
         absent_statuses=absent_statuses,
         hors_morceau=hors_morceau,
+        voie=voie,
     )
     carrier = _carrier()
     with _lock:
@@ -603,6 +617,9 @@ def _emit(verdict: Verdict) -> None:
     try:
         with _lock:
             _buffer.append(verdict)
+            if _scopes:
+                cle = (verdict.source_key, verdict.voie)
+                _scopes[-1].comptes.setdefault(cle, Counter())[verdict.issue] += 1
             trop_plein = len(_buffer) >= FLUSH_EVERY
         if trop_plein:
             flush()

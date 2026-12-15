@@ -60,6 +60,11 @@ def url_de_recherche(requete: str, onglet: str | None = None) -> str:
 #: toujours la mauvaise. À la version du Chrome installé (`empreinte_navigateur`).
 _UA = ua_pour_requetes()
 
+#: Un lien relatif du lecteur web, locale comprise : `/track/<id>` (2026-07-18), puis
+#: `/intl-fr/track/<id>` depuis décembre 2026 — refusé, il rendait TOUTE recherche muette
+#: (parse, du 2026-12-08 au 2026-12-15).
+_HREF_RELATIF = re.compile(r"/(?:intl-[a-z]+/)?(?:track|artist)/")
+
 
 class SpotifyIDScraper:
     """Scraper pour récupérer les IDs Spotify via recherche directe (Playwright)"""
@@ -200,7 +205,7 @@ class SpotifyIDScraper:
         # Drift site 2026-07-18 : la recherche Spotify sert des hrefs RELATIFS
         # (`/artist/<id>`) — l'ancien garde « 'spotify' dans l'URL » les rejetait
         # tous (source muette). Les chemins relatifs /artist/ sont donc admis.
-        if not url or ("spotify" not in url.lower() and not url.startswith("/artist/")):
+        if not url or ("spotify" not in url.lower() and not _HREF_RELATIF.match(url)):
             return None
         for pattern in self.spotify_artist_id_patterns:
             match = re.search(pattern, url)
@@ -212,7 +217,7 @@ class SpotifyIDScraper:
 
     def extract_spotify_id_from_url(self, url: str) -> str | None:
         # Drift site 2026-07-18 : hrefs RELATIFS `/track/<id>` (cf. artist ci-dessus).
-        if not url or ("spotify" not in url.lower() and not url.startswith("/track/")):
+        if not url or ("spotify" not in url.lower() and not _HREF_RELATIF.match(url)):
             return None
         for pattern in self.spotify_id_patterns:
             match = re.search(pattern, url)

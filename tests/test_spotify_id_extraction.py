@@ -20,6 +20,7 @@ def scraper(tmp_path):
     "url",
     [
         f"/track/{TRACK_ID}",  # href relatif (drift 2026-07-18)
+        f"/intl-fr/track/{TRACK_ID}",  # href relatif à locale (drift 2026-12)
         f"/track/{TRACK_ID}?si=abc",
         f"https://open.spotify.com/track/{TRACK_ID}",
         f"https://open.spotify.com/intl-fr/track/{TRACK_ID}?si=abc",
@@ -34,6 +35,7 @@ def test_track_id_extrait(scraper, url):
     "url",
     [
         f"/artist/{ARTIST_ID}",  # href relatif (drift 2026-07-18)
+        f"/intl-fr/artist/{ARTIST_ID}",  # href relatif à locale (drift 2026-12)
         f"https://open.spotify.com/artist/{ARTIST_ID}",
         f"spotify:artist:{ARTIST_ID}",
     ],

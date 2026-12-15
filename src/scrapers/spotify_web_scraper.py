@@ -114,7 +114,9 @@ class SpotifyWebScraper(CrawlAIScraperBase):
              'albums': {album_id: titre}}, ou None si la page n'est pas venue.
         """
         url = self.artist_url(artist_id)
-        with source_usage.observe(_SOURCE, label=url, hors_morceau=True) as obs:
+        with source_usage.observe(
+            _SOURCE, label=url, voie="page artiste", hors_morceau=True
+        ) as obs:
             html = await sess.fetch(
                 url,
                 wait_for='css:[data-testid="tracklist-row"]',
@@ -157,7 +159,7 @@ class SpotifyWebScraper(CrawlAIScraperBase):
             page de plus) et celles des lignes listées.
         """
         url = self.track_url(track_id)
-        with source_usage.observe(_SOURCE, label=url) as obs:
+        with source_usage.observe(_SOURCE, label=url, voie="page titre") as obs:
             # On attend l'EN-TÊTE, pas le compteur : Spotify n'en affiche aucun
             # sur certaines pages (*VULTURES* de ¥$, un titre de Safaree —
             # vérifié au navigateur le 2026-10-26), et attendre `playcount`
@@ -206,7 +208,7 @@ class SpotifyWebScraper(CrawlAIScraperBase):
         Cf. `parse.parse_track_identity`. Une page par appel, un verdict.
         """
         url = self.track_url(track_id)
-        with source_usage.observe(_SOURCE, label=url) as obs:
+        with source_usage.observe(_SOURCE, label=url, voie="identité d'une page titre") as obs:
             html = await sess.fetch(url, wait_for='css:[data-testid="entityTitle"]')
             if not html:
                 obs.fail(IssueKind.UNREACHABLE, "page titre non rendue")
@@ -241,7 +243,7 @@ class SpotifyWebScraper(CrawlAIScraperBase):
             même enregistrement (cf. `parse_album_tracks`).
         """
         url = self.album_url(album_id)
-        with source_usage.observe(_SOURCE, label=url, hors_morceau=True) as obs:
+        with source_usage.observe(_SOURCE, label=url, voie="page album", hors_morceau=True) as obs:
             html = await sess.fetch(
                 url,
                 wait_for='css:[data-testid="tracklist-row"]',

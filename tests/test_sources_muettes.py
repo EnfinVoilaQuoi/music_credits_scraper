@@ -47,6 +47,43 @@ class TestJuge:
         assert sources_muettes(_comptes(indeterminate=18, skipped=50, crash=1)) == []
 
 
+class TestDeuxNiveaux:
+    def test_une_panne_eparpillee_se_voit_au_total_de_la_source(self):
+        comptes = {
+            ("deezer", "album"): Counter({IssueKind.TIMEOUT: 6}),
+            ("deezer", "piste"): Counter({IssueKind.TIMEOUT: 6}),
+        }
+        (m,) = sources_muettes(comptes)
+        assert (m.voie, m.n, m.a_l_essai) == ("", 12, False)
+
+    def test_une_source_muette_par_une_seule_voie_la_nomme_une_fois(self):
+        comptes = {
+            ("deezer", "album"): Counter({IssueKind.TIMEOUT: 12}),
+            ("deezer", "piste"): Counter({IssueKind.SKIPPED: 3}),
+        }
+        (m,) = sources_muettes(comptes)
+        assert (m.voie, m.a_l_essai) == ("album", False)
+
+    @pytest.mark.parametrize(
+        ("source", "voie", "essai"),
+        [("deezer", "album", True), ("spotify_embed", RECHERCHE, False)],
+    )
+    def test_une_voie_neuve_est_a_l_essai(self, source, voie, essai):
+        comptes = {
+            (source, voie): Counter({IssueKind.PARSE: 12}),
+            (source, "autre"): Counter({IssueKind.OK: 5}),
+        }
+        (m,) = sources_muettes(comptes)
+        assert (m.voie, m.a_l_essai) == (voie, essai)
+
+    def test_des_appels_hors_observation_n_accusent_aucun_usage(self):
+        comptes = {
+            ("genius_api", ""): Counter({IssueKind.TIMEOUT: 12}),
+            ("genius_api", "album"): Counter({IssueKind.OK: 1}),
+        }
+        assert sources_muettes(comptes) == []
+
+
 def _etape(monkeypatch, appels, bilan=None):
     def service(*a, **k):
         appels()
@@ -84,6 +121,17 @@ class TestEtape:
         b = _etape(monkeypatch, appels)
         assert not b.complete
         assert RECHERCHE in b.motif and f"{APPELS_MIN} appels" in b.motif
+
+    def test_une_voie_a_l_essai_se_dit_sans_rendre_l_etape_incomplete(self, monkeypatch, caplog):
+        def appels():
+            with su.observe("deezer", voie="album") as obs:
+                obs.ok()
+            for _ in range(APPELS_MIN):
+                with su.observe("deezer", voie="piste") as obs:
+                    obs.parse_error("x")
+
+        assert _etape(monkeypatch, appels).complete
+        assert "🔇 Source muette (à l'essai" in caplog.text
 
     def test_le_motif_deja_pose_reste(self, monkeypatch):
         bilan = identite.BilanIdentite()

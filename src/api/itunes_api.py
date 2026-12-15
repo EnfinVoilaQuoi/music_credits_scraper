@@ -94,7 +94,7 @@ class ITunesAPI:
     def _lot(self, ids: list[str], boutique: str) -> dict[str, dict]:
         """`{id: fiche}` d'un lot ; lève sur panne (l'appelant ne date rien)."""
         with source_usage.observe(
-            _SOURCE, label=f"lookup ×{len(ids)} ({boutique})", hors_morceau=True
+            _SOURCE, label=f"lookup ×{len(ids)} ({boutique})", voie="ID Apple", hors_morceau=True
         ) as obs:
             self._attendre_son_tour()
             resp = source_usage.requests_get(
@@ -119,7 +119,7 @@ class ITunesAPI:
         par `album_du_code_barres`, jamais à prendre tels quels. `[]` = code
         inconnu de la boutique ; lève sur panne."""
         with source_usage.observe(
-            _SOURCE, label=f"code-barres {upc} ({boutique})", hors_morceau=True
+            _SOURCE, label=f"code-barres {upc} ({boutique})", voie="code-barres", hors_morceau=True
         ) as obs:
             self._attendre_son_tour()
             resp = source_usage.requests_get(

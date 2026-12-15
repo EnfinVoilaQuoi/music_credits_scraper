@@ -457,7 +457,9 @@ class MusicBrainzAPI:
 
     def rechercher_artiste(self, nom: str, limite: int = 25) -> list[dict]:
         """Candidats bruts pour un nom. Le filtrage est l'affaire de l'appelant."""
-        with source_usage.observe(_SOURCE, label=f"recherche {nom}", hors_morceau=True) as obs:
+        with source_usage.observe(
+            _SOURCE, label=f"recherche {nom}", voie="recherche d'artiste", hors_morceau=True
+        ) as obs:
             # `alias:` aussi : un artiste RENOMMÉ (Kanye West → « Ye ») ne sort
             # pas d'une recherche sur le seul nom. Une saturation REMONTE
             # (`throttled`, jamais `[]` qui se lirait « aucun artiste de ce nom »).
@@ -477,7 +479,9 @@ class MusicBrainzAPI:
         Lève `MusicBrainzSature` sur 503 persistant (jamais `None` : un lookup
         muet ferait disparaître un homonyme du départage, en silence).
         """
-        with source_usage.observe(_SOURCE, label=f"lookup {mbid}", hors_morceau=True) as obs:
+        with source_usage.observe(
+            _SOURCE, label=f"lookup {mbid}", voie="artiste", hors_morceau=True
+        ) as obs:
             details = self._get(f"/artist/{mbid}", {"inc": inc})
             obs.ok()
             return details
@@ -574,7 +578,9 @@ class MusicBrainzAPI:
         if not cle:
             return []
         variantes = sorted({cle, cle.zfill(12), cle.zfill(13)})
-        with source_usage.observe(_SOURCE, label=f"code-barres {upc}", hors_morceau=True) as obs:
+        with source_usage.observe(
+            _SOURCE, label=f"code-barres {upc}", voie="code-barres", hors_morceau=True
+        ) as obs:
             data = self._get(
                 "/release/",
                 {"query": " OR ".join(f"barcode:{v}" for v in variantes), "limit": 10},

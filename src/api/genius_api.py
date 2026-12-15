@@ -119,7 +119,9 @@ class GeniusAPI:
         créée depuis Deezer (2026-09-21) : c'est l'appelant qui juge (artiste
         principal + titre normalisé identiques, hit unique), jamais le rang."""
         hits: list[dict] = []
-        with source_usage.observe(_SOURCE, label=f"search {query}", absent_statuses=_ABSENT) as obs:
+        with source_usage.observe(
+            _SOURCE, label=f"search {query}", voie="recherche de titre", absent_statuses=_ABSENT
+        ) as obs:
             try:
                 resp = source_usage.requests_get(
                     _SOURCE,
@@ -165,7 +167,11 @@ class GeniusAPI:
         d'un autre — comme la page l'aurait rendu)."""
         cible = url.strip().rstrip("/")
         with source_usage.observe(
-            _SOURCE, label=f"artiste {cible}", absent_statuses=_ABSENT, hors_morceau=True
+            _SOURCE,
+            label=f"artiste {cible}",
+            voie="artiste par adresse",
+            absent_statuses=_ABSENT,
+            hors_morceau=True,
         ) as obs:
             try:
                 resp = source_usage.requests_get(
@@ -207,6 +213,7 @@ class GeniusAPI:
         with source_usage.observe(
             _SOURCE,
             label=f"recherche {artist_name}",
+            voie="recherche d'artiste",
             absent_statuses=_ABSENT,
             hors_morceau=True,
         ) as obs:
@@ -901,7 +908,11 @@ class GeniusAPI:
         un album sans crédits (`exiger_reponse`). 429 : `QuotaGeniusAtteint`."""
         album = None
         with source_usage.observe(
-            _SOURCE, label=f"album {album_id}", absent_statuses=(404,), hors_morceau=True
+            _SOURCE,
+            label=f"album {album_id}",
+            voie="album",
+            absent_statuses=(404,),
+            hors_morceau=True,
         ) as obs:
             try:
                 resp = source_usage.requests_get(
@@ -965,7 +976,11 @@ class GeniusAPI:
         ou ne rend rien, None sans réponse (réseau, autre erreur). Lu par la
         réactivation des pages supprimées (`services.pages_supprimees`)."""
         with source_usage.observe(
-            _SOURCE, label=f"#{genius_id}", track_id=track_id, absent_statuses=_ABSENT
+            _SOURCE,
+            label=f"#{genius_id}",
+            voie="détail d'une page",
+            track_id=track_id,
+            absent_statuses=_ABSENT,
         ) as obs:
             try:
                 with source_usage.attempt(_SOURCE):
@@ -996,7 +1011,11 @@ class GeniusAPI:
         if not track.genius_id:
             return False
         with source_usage.observe(
-            _SOURCE, label=track.title, track_id=track.id, absent_statuses=_ABSENT
+            _SOURCE,
+            label=track.title,
+            voie="détail d'une page",
+            track_id=track.id,
+            absent_statuses=_ABSENT,
         ) as obs:
             try:
                 with source_usage.attempt(_SOURCE):
@@ -1257,7 +1276,10 @@ class GeniusAPI:
         url, artiste_slug, album_slug = parts
 
         with source_usage.observe(
-            _SOURCE, label=f"album:{artiste_slug}/{album_slug}", hors_morceau=True
+            _SOURCE,
+            label=f"album:{artiste_slug}/{album_slug}",
+            voie="album par adresse",
+            hors_morceau=True,
         ) as obs:
             album_id = self._resolve_album_id(url, artiste_slug, album_slug)
             if not album_id:

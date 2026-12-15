@@ -173,6 +173,9 @@ def signaler_sources_muettes(b: Bilan, scope: source_usage.RunScope) -> None:
     for muette in sources_muettes(scope.comptes):
         spec = SOURCES_BY_KEY.get(muette.source_key)
         texte = muette.libelle(spec.label if spec else muette.source_key)
+        if muette.a_l_essai:
+            logger.warning(f"🔇 Source muette (à l'essai, étape non touchée) : {texte}")
+            continue
         logger.warning(f"🔇 Source muette : {texte}")
         b.signaler(f"source muette : {texte}")
 

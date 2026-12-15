@@ -165,7 +165,9 @@ class ReccoBeatsIntegratedClient:
             logger.debug(f"Absence ReccoBeats memorisee, non perimee : {cache_key}")
             return None
 
-        with source_usage.observe(_SOURCE, label=f"spotify:{spotify_id}") as obs:
+        with source_usage.observe(
+            _SOURCE, label=f"spotify:{spotify_id}", voie="par ID Spotify"
+        ) as obs:
             try:
                 track_data = await self.get_track_from_reccobeats_async(http, spotify_id)
 
@@ -344,7 +346,9 @@ class ReccoBeatsIntegratedClient:
 
     def _lot_isrc(self, lot: list[str], *, attendre: bool) -> list[dict]:
         """UN lot `/track?ids=` sous son observation ; lève sur panne."""
-        with source_usage.observe(_SOURCE, label=f"isrc ×{len(lot)}", hors_morceau=True) as obs:
+        with source_usage.observe(
+            _SOURCE, label=f"isrc ×{len(lot)}", voie="ISRC par lot", hors_morceau=True
+        ) as obs:
             time.sleep(1.0 if attendre else 0)  # cadence prudente entre deux lots
             url = f"{self.recco_base_url}/track"
             response = self.recco_session.get(url, params={"ids": ",".join(lot)}, timeout=30)
@@ -407,7 +411,7 @@ class ReccoBeatsIntegratedClient:
             return None
 
         # Même observation que le jumeau sync (voir son commentaire).
-        with source_usage.observe(_SOURCE, label=f"isrc:{isrc}") as obs:
+        with source_usage.observe(_SOURCE, label=f"isrc:{isrc}", voie="ISRC") as obs:
             try:
                 track_data = await self.get_track_by_isrc_async(http, isrc)
                 if not track_data:

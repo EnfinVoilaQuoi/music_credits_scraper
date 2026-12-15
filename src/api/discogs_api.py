@@ -182,7 +182,9 @@ class DiscogsClient:
             return None
 
         attendus = set(noms_attendus or ()) | {artist_name}
-        with source_usage.observe(_SOURCE, label=f"{artist_name} — {track_title}") as obs:
+        with source_usage.observe(
+            _SOURCE, label=f"{artist_name} — {track_title}", voie="recherche de titre"
+        ) as obs:
             return self._search_track_body(
                 obs,
                 track_title,
@@ -649,7 +651,7 @@ class DiscogsClient:
         if not cible:
             return []
         with source_usage.observe(
-            _SOURCE, label=f"recherche artiste {nom}", hors_morceau=True
+            _SOURCE, label=f"recherche artiste {nom}", voie="recherche d'artiste", hors_morceau=True
         ) as obs:
             resultats = list(self.client.search(nom, type="artist").page(0))
             exacts = [a for a in resultats if normalize_name(nom_sans_suffixe(a.name)) == cible]
@@ -680,7 +682,9 @@ class DiscogsClient:
         Returns:
             ``{"titre", "artistes": [(id, nom)], "pistes": [(titre, [(id, nom)])]}``
         """
-        with source_usage.observe(_SOURCE, label=f"disque {release_id}", hors_morceau=True) as obs:
+        with source_usage.observe(
+            _SOURCE, label=f"disque {release_id}", voie="disque", hors_morceau=True
+        ) as obs:
             try:
                 with source_usage.attempt(_SOURCE, detail="release"):
                     release = self.client.release(int(release_id))
@@ -744,7 +748,9 @@ class DiscogsClient:
 
         if artist_id is not None:
             with (
-                source_usage.observe(_SOURCE, label=f"formations #{artist_id}", hors_morceau=True),
+                source_usage.observe(
+                    _SOURCE, label=f"formations #{artist_id}", voie="formations", hors_morceau=True
+                ),
                 source_usage.attempt(_SOURCE, detail="artist"),
             ):
                 liens = self._liens_de(self.client.artist(int(artist_id)))
@@ -764,7 +770,7 @@ class DiscogsClient:
 
         for artiste in candidats:
             with source_usage.observe(
-                _SOURCE, label=f"formations {artiste.name}", hors_morceau=True
+                _SOURCE, label=f"formations {artiste.name}", voie="formations", hors_morceau=True
             ):
                 liens = self._liens_de(artiste)
             noms_lies = {normalize_name(rel.related_name) for rel in liens}

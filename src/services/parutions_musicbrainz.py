@@ -50,7 +50,9 @@ def code_barres_deezer(deezer, album_id: int) -> str | None:
     """Le code-barres de la fiche album Deezer, ou None si Deezer a RÉPONDU
     sans (album retiré, champ vide). Lève `SansReponse` si Deezer n'a pas
     répondu : une panne n'est pas une absence."""
-    with source_usage.observe("deezer", label=f"album {album_id}", hors_morceau=True) as obs:
+    with source_usage.observe(
+        "deezer", label=f"album {album_id}", voie="album", hors_morceau=True
+    ) as obs:
         data = deezer.get_album(int(album_id))
         upc = (data or {}).get("upc")
         if cle_upc(upc):

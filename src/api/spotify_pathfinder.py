@@ -390,7 +390,9 @@ class SpotifyPathfinder:
         return data
 
     async def _lire(self, operation, variables, lecteur, *, hors_morceau: bool, label: str):
-        with source_usage.observe(SOURCE, hors_morceau=hors_morceau, label=label) as obs:
+        with source_usage.observe(
+            SOURCE, hors_morceau=hors_morceau, label=label, voie=operation
+        ) as obs:
             data = await self._requete(operation, variables)
             try:
                 lu = lecteur(data)

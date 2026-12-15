@@ -151,7 +151,7 @@ def sources_muettes_du_run(journal: Path) -> list[str]:
         texte = journal.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
-    return list(dict.fromkeys(re.findall(r"🔇 Source muette : [^\x1b\r\n]+", texte)))
+    return list(dict.fromkeys(re.findall(r"🔇 Source muette[^\x1b\r\n]+", texte)))
 
 
 def arret_demande(fichier: Path, runs: list[list[str]], n: int) -> str | None:

@@ -4,9 +4,16 @@ Du 2026-12-08 au 2026-12-15, la recherche d'ID Spotify a échoué sur tous les
 morceaux (liens à locale refusés par notre lecteur) et les runs sont restés
 « ok » : chaque morceau était bien noté en échec, personne ne regardait le total.
 
-Le compte se fait par VOIE (`observe(..., voie=…)`), pas seulement par source : la
-recherche d'ID et les pages `/embed/` partagent la clé `spotify_embed`, et les
-pages, qui répondaient, auraient caché la recherche. Module PUR.
+Deux niveaux, jamais deux fois la même panne :
+
+  · la SOURCE entière : aucune réponse, toutes voies réunies ;
+  · une VOIE (`observe(..., voie=…)`) d'une source qui répond par ailleurs : la
+    recherche d'ID et les pages `/embed/` partagent la clé `spotify_embed`, et
+    les pages, qui répondaient, auraient caché la recherche.
+
+Une voie absente de `VOIES_EPROUVEES` est À L'ESSAI : elle se dit au journal, sans
+rendre l'étape incomplète — le suivi quotidien ne garde pas les voies, rien ne
+permettait de les simuler (2026-12-15). Module PUR.
 """
 
 from __future__ import annotations
@@ -22,13 +29,19 @@ from src.observability.issues import BENIGN, FAILURES, IssueKind
 #: de vraies pannes ; 41 au seuil 5, où quelques pages lentes suffisent.
 APPELS_MIN = 10
 
+#: Voies dont le silence rend l'étape incomplète même quand la source répond
+#: ailleurs. Une voie y entre après avoir été lue sur un lot entier.
+VOIES_EPROUVEES: frozenset[tuple[str, str]] = frozenset({("spotify_embed", "recherche d'ID")})
+
 
 @dataclass(frozen=True)
 class SourceMuette:
     source_key: str
+    #: Vide quand la panne couvre plusieurs voies.
     voie: str
     #: Nature des échecs → nombre, du plus fréquent au plus rare.
     echecs: tuple[tuple[IssueKind, int], ...]
+    a_l_essai: bool = False
 
     @property
     def n(self) -> int:
@@ -40,18 +53,33 @@ class SourceMuette:
         return f"{nom} — {self.n} appels, aucune réponse ({natures})"
 
 
+def _echecs(compte: Counter[IssueKind], minimum: int) -> tuple[tuple[IssueKind, int], ...]:
+    """Les échecs d'un compte muet ; vide s'il a une réponse ou trop peu d'échecs.
+    Un appel évité (`skipped`) ou sans signal (`indeterminate`) n'est ni l'un ni
+    l'autre."""
+    if any(compte[k] for k in BENIGN):
+        return ()
+    echecs = tuple((k, n) for k, n in compte.most_common() if k in FAILURES and n)
+    return echecs if sum(n for _, n in echecs) >= minimum else ()
+
+
 def sources_muettes(
     comptes: Mapping[tuple[str, str], Counter[IssueKind]], minimum: int = APPELS_MIN
 ) -> list[SourceMuette]:
-    """Les (source, voie) sans AUCUNE réponse (donnée ou absence) et à `minimum`
-    échecs au moins. Un appel évité (`skipped`) ou sans signal
-    (`indeterminate`) n'est ni une réponse ni un échec."""
+    """Les sources, puis les voies, sans AUCUNE réponse (donnée ou absence) et à
+    `minimum` échecs au moins. Une source muette tait ses voies."""
+    par_source: dict[str, dict[str, Counter[IssueKind]]] = {}
+    for (source, voie), compte in comptes.items():
+        par_source.setdefault(source, {})[voie] = compte
     muettes = []
-    for (source, voie), compte in sorted(comptes.items()):
-        if any(compte[k] for k in BENIGN):
+    for source, voies in sorted(par_source.items()):
+        if echecs := _echecs(sum(voies.values(), Counter()), minimum):
+            fautives = [v for v, c in voies.items() if any(c[k] for k in FAILURES)]
+            muettes.append(SourceMuette(source, fautives[0] if len(fautives) == 1 else "", echecs))
             continue
-        echecs = tuple((k, n) for k, n in compte.most_common() if k in FAILURES and n)
-        muette = SourceMuette(source, voie, echecs)
-        if muette.n >= minimum:
-            muettes.append(muette)
+        for voie, compte in sorted(voies.items()):
+            # Sans nom, ce sont les appels hors observation : aucun usage à accuser.
+            if voie and (echecs := _echecs(compte, minimum)):
+                essai = (source, voie) not in VOIES_EPROUVEES
+                muettes.append(SourceMuette(source, voie, echecs, a_l_essai=essai))
     return muettes

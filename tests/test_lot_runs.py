@@ -75,6 +75,12 @@ class TestSourcesMuettes:
         )
         assert lot_runs.sources_muettes_du_run(journal) == [ligne]
 
+    def test_une_voie_a_l_essai_aussi(self, tmp_path):
+        journal = tmp_path / "run.txt"
+        ligne = "🔇 Source muette (à l'essai, étape non touchée) : Deezer, piste — 12 appels"
+        journal.write_text(f"\x1b[33m{ligne}\x1b[0m\n", encoding="utf-8")
+        assert lot_runs.sources_muettes_du_run(journal) == [ligne]
+
     def test_un_journal_absent_ne_dit_rien(self, tmp_path):
         assert lot_runs.sources_muettes_du_run(tmp_path / "absent.txt") == []
 

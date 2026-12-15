@@ -118,7 +118,9 @@ def parse_description_topic(text: str) -> list[Credit] | None:
             continue
 
         roles_part, _, name = line.partition(":")
-        name = name.strip()
+        # « Mastering Engineer: Master by Alex Gopher » : le distributeur a
+        # répété le rôle dans la partie nom (2026-12-15, 404Billy « 66% »).
+        name = sans_introducteur(name)
         if not name or roles_part.strip().lower() in _TOPIC_NON_CREDIT_KEYS:
             continue
         if _nom_anonyme(name):
@@ -288,6 +290,66 @@ _PROSE = re.compile(
 _POSTE_DANS_LE_NOM = re.compile(r"\S\s*:\s+\S")
 
 
+# ── Libellé resté dans le nom (juge commun des lecteurs et de l'audit) ───────
+
+#: Un introducteur de rôle laissé dans le nom par un lecteur de TEXTE
+#: (« Recorded by JA7 », « Master by Alex Gopher », « produit par Bien Vu » ;
+#: 2026-12-15). Limites par espaces : `\b` ne voit pas « é ».
+_INTRODUCTEUR_DE_ROLE = re.compile(
+    r"(?:^|\s)(?:(?:re-?)?record(?:ed)?|mix(?:ed)?|master(?:ed)?|produced|prod\.?|written|"
+    r"composed|arranged|engineered|directed|shot|edited|lyrics|music|beat)\s+(?:by|par)\s+(?=\S)"
+    r"|(?:^|\s)(?:produit|r[ée]alis[ée]e?|mix[ée]e?|masteris[ée]e?|enregistr[ée]e?|[ée]crit|"
+    r"compos[ée]e?|arrang[ée]e?|tourn[ée]e?|mont[ée]e?)\s+par\s+(?=\S)",
+    re.IGNORECASE,
+)
+#: « gauche : droite » (deux-points suivi d'une espace ; « 5:AM » reste un nom).
+_DEUX_POINTS = re.compile(r"^(.*?\S)\s*:\s+(\S.*)$")
+#: Un POSTE à gauche des deux-points : « Lindis. Make up: Emy Lee »,
+#: « Prod coordinator: Lucas Courtin », « mastering : Cadillac ».
+_MOT_DE_POSTE = re.compile(
+    r"\b(?:make.?up|maquillage|coordinat\w*|recovery|assistant\w*|asst|runner|styl\w*|"
+    r"r[ée]al\w*|montage|[ée]talonnage|cam[ée]ra|steadicam|dop|gaffer|colou?rist|vfx|edit\w*|"
+    r"direct\w*|prod\w*|mix\w*|master\w*|record\w*|enregistr\w*|compos\w*|beat\w*|lyrics|"
+    r"paroles|writ\w*|engineer\w*|ing[ée]\w*|son)\b",
+    re.IGNORECASE,
+)
+
+#: Verdicts de `libelle_dans_le_nom`.
+POSTE_DANS_LE_NOM = "poste"
+DEUX_POINTS_DANS_LE_NOM = "deux_points"
+
+
+def libelle_dans_le_nom(nom: str | None) -> str | None:
+    """PUR. Ce qu'un lecteur de texte a laissé du libellé dans un nom de crédit.
+
+    - ``POSTE_DANS_LE_NOM`` : un introducteur de rôle (« Recorded by JA7 ») ou
+      « poste : nom » dont la gauche nomme un poste (« Lindis. Make up: Emy
+      Lee ») — le nom est faux ;
+    - ``DEUX_POINTS_DANS_LE_NOM`` : un autre « X : Y » (« MENTALITY : A.a », le
+      titre du morceau puis son producteur) — rien ne prouve qu'il est faux ;
+    - ``None`` : un nom (« 5:AM », « HL:DR »).
+
+    Seul juge des lecteurs de descriptions (clip, Topic) et de la famille
+    d'audit `credit_libelle_dans_le_nom`. Les noms GENIUS n'y passent pas : ce
+    sont des entités (« Beat By Jeff », « Space Migration Tour: San Diego »)."""
+    n = (nom or "").strip()
+    if not n:
+        return None
+    if _INTRODUCTEUR_DE_ROLE.search(n):
+        return POSTE_DANS_LE_NOM
+    m = _DEUX_POINTS.match(n)
+    if not m:
+        return None
+    return POSTE_DANS_LE_NOM if _MOT_DE_POSTE.search(m.group(1)) else DEUX_POINTS_DANS_LE_NOM
+
+
+def sans_introducteur(nom: str) -> str:
+    """PUR. « Recorded by JA7 » → « JA7 » : l'introducteur EN TÊTE du nom est
+    retiré (descriptions Topic : « Mastering Engineer: Master by X »)."""
+    m = _INTRODUCTEUR_DE_ROLE.match(nom.strip())
+    return nom.strip()[m.end() :].strip() if m else nom.strip()
+
+
 def _producteur_plausible(nom: str) -> bool:
     mots = nom.split()
     return (
@@ -332,8 +394,8 @@ def parse_description_clip(text: str) -> list[Credit]:
             for name in _split_names(m.group(1)):
                 if role is CreditRole.PRODUCER and not _producteur_plausible(name):
                     continue
-                if valeur_vide(name):
-                    continue
+                if valeur_vide(name) or libelle_dans_le_nom(name) == POSTE_DANS_LE_NOM:
+                    continue  # « Réalisation : Lindis. Make up: Emy Lee »
                 credits.append(Credit(name=name, role=role, source="youtube_clip"))
             break
     return credits

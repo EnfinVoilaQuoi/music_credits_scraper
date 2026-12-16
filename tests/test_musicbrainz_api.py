@@ -453,6 +453,57 @@ class TestVerdictDUsage:
         assert self._verdicts() == [(IssueKind.THROTTLED, _TENTATIVES)]
 
 
+class TestReessaiSurCoupure:
+    """Une connexion fermée sans réponse est un aléa, comme le 503 : 27 runs de
+    lot rendus incomplets par une seule coupure (Future, Josman, Logic…)."""
+
+    @staticmethod
+    def _api(monkeypatch, suite):
+        import src.api.musicbrainz_api as mb
+
+        monkeypatch.setattr(mb.time, "sleep", lambda s: None)
+        api = mb.MusicBrainzAPI()
+        file = list(suite)
+
+        def get(*a, **k):
+            rendu = file.pop(0)
+            if isinstance(rendu, Exception):
+                raise rendu
+            return rendu
+
+        api.session.get = get
+        return api, file
+
+    def test_une_coupure_puis_200_rend_le_200(self, monkeypatch):
+        import requests
+
+        suite = [requests.ConnectionError("coupée"), _Reponse(200, {"name": "Future"})]
+        api, file = self._api(monkeypatch, suite)
+        assert api.details_artiste("mbid")["name"] == "Future"
+        assert file == []
+
+    def test_une_coupure_persistante_leve(self, monkeypatch):
+        import requests
+
+        from src.api.musicbrainz_api import _ATTENTES_COUPURE
+
+        api, file = self._api(monkeypatch, [requests.ConnectionError("coupée")] * 6)
+        with pytest.raises(requests.ConnectionError):
+            api.details_artiste("mbid")
+        assert len(file) == 6 - (len(_ATTENTES_COUPURE) + 1)
+
+    def test_le_rejeu_hors_ligne_ne_reessaie_pas(self, monkeypatch):
+        import requests
+
+        from src.persistence import brut
+
+        monkeypatch.setattr(brut, "rejeu_actif", lambda: True)
+        api, file = self._api(monkeypatch, [requests.ConnectionError("brut absent")] * 3)
+        with pytest.raises(requests.ConnectionError):
+            api.details_artiste("mbid")
+        assert len(file) == 2
+
+
 class TestRetryAfter:
     def test_attentes_croissantes(self):
         """2026-12-01 : 4 essais en ~5 s abandonnaient sur une saturation passagère."""

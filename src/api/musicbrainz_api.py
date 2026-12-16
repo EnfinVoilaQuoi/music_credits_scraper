@@ -71,6 +71,13 @@ _INTERVALLE_MIN_S = 1.1
 _ATTENTES_503 = (2.0, 5.0, 15.0, 30.0, 60.0)
 _TENTATIVES = len(_ATTENTES_503) + 1
 
+#: Le serveur ferme parfois la connexion sans répondre (`RemoteDisconnected`) ou
+#: dépasse le délai : un aléa de transport, comme le 503. Sans réessai, une seule
+#: coupure rendait l'identité incomplète (27 runs de lot, dont Future, Josman et
+#: Logic les 15 et 16/12/2026). Moins d'essais que le 503 : une vraie panne de
+#: réseau ne doit pas retenir chaque appel deux minutes.
+_ATTENTES_COUPURE = (2.0, 10.0)
+
 
 class MusicBrainzSature(SansReponse, RuntimeError):
     """503 persistant après `_TENTATIVES` essais : la source parle, mais pas à nous.
@@ -414,13 +421,16 @@ class MusicBrainzAPI:
         self._dernier_appel = time.monotonic()
 
     def _get(self, chemin: str, params: dict[str, Any]) -> dict:
-        """GET JSON, réessayé sur 503 (serveur saturé — cf. `_TENTATIVES`).
+        """GET JSON, réessayé sur 503 (serveur saturé — cf. `_TENTATIVES`) et sur
+        une connexion coupée (cf. `_ATTENTES_COUPURE`).
 
         `Retry-After` est honoré mais jamais en dessous de la cadence : le site
         rend `0`, et repartir aussitôt ne ferait que redemander au même serveur
         saturé. Lève `MusicBrainzSature` quand les essais sont épuisés.
         """
-        for essai in range(1, _TENTATIVES + 1):
+        coupures = 0
+        essai = 1
+        while essai <= _TENTATIVES:
             self._attendre_son_tour()
             try:
                 reponse = self.session.get(
@@ -428,6 +438,16 @@ class MusicBrainzAPI:
                 )
             except requests.RequestException as e:
                 source_usage.note_failure(_SOURCE, e)
+                # Hors ligne, « brut absent » est aussi une ConnectionError : définitive.
+                passager = (
+                    isinstance(e, requests.ConnectionError | requests.Timeout)
+                    and not magasin_brut.rejeu_actif()
+                )
+                if passager and coupures < len(_ATTENTES_COUPURE):
+                    logger.info(f"MusicBrainz : connexion coupée sur {chemin}, nouvel essai ({e})")
+                    time.sleep(_ATTENTES_COUPURE[coupures])
+                    coupures += 1
+                    continue
                 logger.warning(f"MusicBrainz injoignable ({chemin}): {e}")
                 raise
             # Chaque aller-retour est une TENTATIVE : sans elles, un succès
@@ -451,6 +471,7 @@ class MusicBrainzAPI:
             logger.info(f"MusicBrainz : 503 sur {chemin} (essai {essai}/{_TENTATIVES})")
             if essai < _TENTATIVES:
                 time.sleep(_retry_after(reponse.headers.get("Retry-After"), essai))
+            essai += 1
         raise MusicBrainzSature(
             f"503 persistant sur {chemin} après {_TENTATIVES} essais (serveur saturé)"
         )

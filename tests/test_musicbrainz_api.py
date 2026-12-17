@@ -292,8 +292,8 @@ class TestReessaiSur503:
         assert api.resoudre_artiste("Kid Cudi", set()).mbid == "e0e1"
 
     def test_autre_erreur_http_nest_pas_reessayee(self, monkeypatch):
-        api, file = _client(monkeypatch, [_Reponse(500), _Reponse(200, {})])
-        with pytest.raises(RuntimeError, match="HTTP 500"):
+        api, file = _client(monkeypatch, [_Reponse(404), _Reponse(200, {})])
+        with pytest.raises(RuntimeError, match="HTTP 404"):
             api.details_artiste("mbid")
         assert len(file) == 1
 
@@ -481,6 +481,21 @@ class TestReessaiSurCoupure:
         api, file = self._api(monkeypatch, suite)
         assert api.details_artiste("mbid")["name"] == "Future"
         assert file == []
+
+    @pytest.mark.parametrize("statut", [500, 502, 504])
+    def test_une_erreur_passagere_du_serveur_puis_200(self, monkeypatch, statut):
+        suite = [_Reponse(statut), _Reponse(200, {"name": "Fababy"})]
+        api, file = self._api(monkeypatch, suite)
+        assert api.details_artiste("mbid")["name"] == "Fababy"
+        assert file == []
+
+    def test_une_erreur_500_persistante_leve(self, monkeypatch):
+        from src.api.musicbrainz_api import _ATTENTES_COUPURE
+
+        api, file = self._api(monkeypatch, [_Reponse(500)] * 6)
+        with pytest.raises(RuntimeError, match="HTTP 500"):
+            api.details_artiste("mbid")
+        assert len(file) == 6 - (len(_ATTENTES_COUPURE) + 1)
 
     def test_une_coupure_persistante_leve(self, monkeypatch):
         import requests

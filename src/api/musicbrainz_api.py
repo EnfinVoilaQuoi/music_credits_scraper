@@ -78,6 +78,10 @@ _TENTATIVES = len(_ATTENTES_503) + 1
 #: réseau ne doit pas retenir chaque appel deux minutes.
 _ATTENTES_COUPURE = (2.0, 10.0)
 
+#: Erreurs passagères du serveur, réessayées comme une coupure (500 reçu pendant le
+#: cycle de Fababy, 2026-12-17). Le 503 a ses propres essais.
+_ERREURS_PASSAGERES = frozenset({500, 502, 504})
+
 
 class MusicBrainzSature(SansReponse, RuntimeError):
     """503 persistant après `_TENTATIVES` essais : la source parle, mais pas à nous.
@@ -422,7 +426,8 @@ class MusicBrainzAPI:
 
     def _get(self, chemin: str, params: dict[str, Any]) -> dict:
         """GET JSON, réessayé sur 503 (serveur saturé — cf. `_TENTATIVES`) et sur
-        une connexion coupée (cf. `_ATTENTES_COUPURE`).
+        une connexion coupée ou une erreur passagère du serveur
+        (cf. `_ATTENTES_COUPURE`, `_ERREURS_PASSAGERES`).
 
         `Retry-After` est honoré mais jamais en dessous de la cadence : le site
         rend `0`, et repartir aussitôt ne ferait que redemander au même serveur
@@ -463,6 +468,17 @@ class MusicBrainzAPI:
                     headers=reponse.headers,
                     source_key=_SOURCE,
                 )
+            if (
+                reponse.status_code in _ERREURS_PASSAGERES
+                and coupures < len(_ATTENTES_COUPURE)
+                and not magasin_brut.rejeu_actif()
+            ):
+                logger.info(
+                    f"MusicBrainz : erreur {reponse.status_code} sur {chemin}, nouvel essai"
+                )
+                time.sleep(_ATTENTES_COUPURE[coupures])
+                coupures += 1
+                continue
             if reponse.status_code != 503:
                 reponse.raise_for_status()
                 return reponse.json()

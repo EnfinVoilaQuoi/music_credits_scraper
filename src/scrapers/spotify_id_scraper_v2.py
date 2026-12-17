@@ -50,8 +50,12 @@ def url_de_recherche(requete: str, onglet: str | None = None) -> str:
     la page ne rendait aucune piste et chaque fiche au titre à « / » (medleys,
     dates de freestyle, « 68 3/4 ») finissait en timeout — les 270 échecs suivis
     `spotify_embed` du 2026-11-26, sans exception. Seul constructeur des deux
-    voies (jumeaux sync / async)."""
-    url = f"https://open.spotify.com/search/{urllib.parse.quote(requete, safe='')}"
+    voies (jumeaux sync / async).
+
+    Un « % » devient une espace : même encodé (`%25`), le lecteur web le décode deux
+    fois et affiche « Une erreur s'est produite » (« 18% » de Ninho, 2026-12-17)."""
+    sans_pourcent = " ".join(requete.replace("%", " ").split())
+    url = f"https://open.spotify.com/search/{urllib.parse.quote(sans_pourcent, safe='')}"
     return f"{url}/{onglet}" if onglet else url
 
 

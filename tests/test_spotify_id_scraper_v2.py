@@ -236,6 +236,14 @@ class TestUrlDeRecherche:
         assert url == "https://open.spotify.com/search/Eminem%20Testify%20%2F%20The%20Next%20One"
         assert url.count("/") == 4  # https: // open.spotify.com / search / <requête>
 
+    def test_le_pourcent_ne_part_pas_dans_l_adresse(self):
+        """« 18% » : le lecteur web décode deux fois l'adresse et tombe en erreur."""
+        from src.scrapers.spotify_id_scraper_v2 import url_de_recherche
+
+        assert url_de_recherche('"Ninho" "18%"').endswith("/search/%22Ninho%22%20%2218%20%22")
+        assert url_de_recherche("18% Freestyle Ninho").endswith("/search/18%20Freestyle%20Ninho")
+        assert "%25" not in url_de_recherche("100% Autoproduction")
+
     def test_onglet_apres_la_requete(self):
         from src.scrapers.spotify_id_scraper_v2 import url_de_recherche
 

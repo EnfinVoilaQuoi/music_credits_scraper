@@ -673,3 +673,49 @@ class TestSortieDeclaree:
         snep = _match(title="CHOUPETTA", artist_name="SOFIANE", release_date="2020-06-26")
         apply_certifications(sofiane, [t], _MatcherParArtiste({"Sofiane": [snep]}))
         assert t.certs.entries == []
+
+
+class TestGeneriqueDeSonDisque:
+    """SNEP « INTRO » et « OUTRO » de NINHO, sortie 03/12/2021 = « Intro (Jefe) »
+    et « Outro (Jefe) » ; l'« Outro » de *Destin* les portait (2026-12-17)."""
+
+    def _fiche(self, titre, album, sortie, tid):
+        t = Track(title=titre, artist=Artist(name="Ninho"), id=tid)
+        t.album, t.release_date = album, sortie
+        return t
+
+    def _poser(self, fiches, *certifs):
+        class Matcher:  # par titre, comme le vrai : « Intro (Jefe) » ne rend rien
+            def get_track_certifications(self, artist, title, extra_artists=None, juge=None):
+                return [dict(m) for m in certifs if m["title"].lower() == title.lower()]
+
+        apply_certifications(Artist(name="Ninho"), fiches, Matcher())
+
+    def test_la_certif_du_titre_nu_va_a_la_fiche_du_disque_sorti_ce_jour(self):
+        jefe = self._fiche("Intro (Jefe)", "Jefe", "2021-12-03", 1)
+        mils = self._fiche("Intro (M.I.L.S 3)", "M.I.L.S 3", "2020-03-07", 2)
+        snep = _match(title="INTRO", artist_name="NINHO", release_date="2021-12-03")
+        self._poser([jefe, mils], snep)
+        assert len(jefe.certs.entries) == 1
+        assert mils.certs.entries == []
+
+    def test_l_outro_d_un_autre_disque_la_rend(self):
+        destin = self._fiche("Outro", "Destin", "2019-03-22", 1)
+        jefe = self._fiche("Outro (Jefe)", "Jefe", "2021-12-03", 2)
+        snep = _match(title="OUTRO", artist_name="NINHO", release_date="2021-12-03")
+        self._poser([destin, jefe], snep)
+        assert destin.certs.entries == []
+        assert len(jefe.certs.entries) == 1
+
+    def test_sans_fiche_a_cette_sortie_le_titre_nu_la_garde(self):
+        """SCH « Interlude » de *Rooftop* : la SNEP écrit 2023 pour 2019."""
+        t = self._fiche("Interlude", "Rooftop", "2019-11-29", 1)
+        snep = _match(title="INTERLUDE", artist_name="NINHO", release_date="2023-11-29")
+        self._poser([t], snep)
+        assert len(t.certs.entries) == 1
+
+    def test_un_sous_titre_qui_n_est_pas_son_disque_ne_prend_rien(self):
+        t = self._fiche("Intro (Remix)", "Jefe", "2021-12-03", 1)
+        snep = _match(title="INTRO", artist_name="NINHO", release_date="2021-12-03")
+        self._poser([t], snep)
+        assert t.certs.entries == []

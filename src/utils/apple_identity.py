@@ -13,7 +13,9 @@ Mêmes règles que le gate Deezer (`deezer_identity.hit_concorde`) :
    (« Première Catégorie (Featuring Calbo Et Booba) » est crédité à Lino) ;
 2. **titre** — obligatoire, `titres_equivalents` après retrait des mentions
    d'invités (iTunes les met dans le titre) ;
-3. **durée** — ne sert qu'à CONTREDIRE, quand la fiche en a une.
+3. **durée** — ne sert qu'à CONTREDIRE, quand la fiche en a une ;
+4. **disque** — un titre générique (« Intro ») n'est la fiche que sur SON
+   disque, ou à ± 2 s d'une durée qui ne vient pas d'Apple.
 """
 
 from __future__ import annotations
@@ -23,7 +25,12 @@ import re
 from src.utils.duree_youtube import segment_de_dj_mix
 from src.utils.spotify_identity import remixeur_etranger_a_la_fiche
 from src.utils.title_matching import contains_as_words, names_match_as_words, normalize_name
-from src.utils.version_descriptors import titres_equivalents
+from src.utils.version_descriptors import (
+    meme_disque,
+    meme_disque_a_la_graphie_pres,
+    titre_generique,
+    titres_equivalents,
+)
 
 #: Champ d'observation de l'identifiant PROPOSÉ par Genius (déclaré, jamais arbitré).
 CHAMP_APPLE_PROPOSE = "apple_music_id_propose"
@@ -31,6 +38,8 @@ CHAMP_APPLE_PROPOSE = "apple_music_id_propose"
 SOURCE_APPLE = "apple_music"
 #: Écart de durée au-delà duquel ce n'est pas le même enregistrement.
 TOLERANCE_DUREE = 5
+#: Écart de durée qui prouve un titre générique servi sur un autre disque.
+TOLERANCE_GENERIQUE = 2
 
 _INVITES_RE = re.compile(r"\s*[\(\[]\s*(?:feat\.?|ft\.?|featuring|with)\b[^\)\]]*[\)\]]", re.I)
 
@@ -43,6 +52,25 @@ def noms_de_la_fiche(track) -> list[str]:
     noms = [track.artist.name if track.artist else "", track.primary_artist_name or ""]
     noms += [n.strip() for n in re.split(r",|&", track.featured_artists or "")]
     return [n for n in noms if n]
+
+
+def _generique_d_un_autre_disque(track, fiche: dict) -> bool:
+    """PUR. Chaque disque a son « Intro » : l'ID que la page Genius déclare menait
+    à celle d'un autre (« Intro » d'*I.S.P.A.C 2* de Ninho ← celle de *M.I.L.S 3*,
+    qui a entraîné Deezer, l'ISRC et les certifs, 2026-12-17). Simulé sur les 115
+    génériques à ID Apple : 4 refusés, tous sur le disque d'un autre artiste.
+    Sans album d'un côté, rien à comparer."""
+    album, collection = track.album, fiche.get("collectionName")
+    if not titre_generique(track.title) or not album or not collection:
+        return False
+    if meme_disque(album, collection) or meme_disque_a_la_graphie_pres(album, collection):
+        return False
+    duree = duree_de(fiche)
+    return not any(
+        duree and valeur and abs(int(valeur) - duree) <= TOLERANCE_GENERIQUE
+        for source, valeur in (track.durations_observees or {}).items()
+        if source not in (SOURCE_APPLE, "legacy")
+    )
 
 
 def fiche_concorde(track, fiche: dict | None) -> tuple[bool, str]:
@@ -72,6 +100,11 @@ def fiche_concorde(track, fiche: dict | None) -> tuple[bool, str]:
         track.title, track.album
     ):
         return False, f"DJ mix : iTunes sert « {titre} » de « {fiche.get('collectionName')} »"
+    if _generique_d_un_autre_disque(track, fiche):
+        return False, (
+            f"titre générique : piste de « {fiche.get('collectionName')} », "
+            f"attendu « {track.album} »"
+        )
     duree = duree_de(fiche)
     if track.duration and duree and abs(int(track.duration) - duree) > TOLERANCE_DUREE:
         return False, f"durée : {track.duration} s attendus, {duree} s chez iTunes"

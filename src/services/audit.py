@@ -942,6 +942,8 @@ def duree_aberrante(
 
 
 def certifs(pistes) -> list[Cas]:
+    from src.utils.certification_enricher import certif_du_generique
+
     cas = []
     for t in pistes:
         if not t["certifications"] or t["certifications"] in ("[]", ""):
@@ -959,6 +961,9 @@ def certifs(pistes) -> list[Cas]:
                 cas.append(Cas("certif_album", t["artiste"], [t["id"]], lib))
                 continue
             if meme_titre_normalise(t["title"], ct) or titres_equivalents(t["title"], ct):
+                continue
+            # « INTRO » sur « Intro (Jefe) » : prouvée par le disque et la sortie.
+            if certif_du_generique(t["title"], t["album"], t["release_date"], e):
                 continue
             if titre_plus_long(t["title"], ct):
                 famille = "certif_plus_long"
@@ -1049,7 +1054,7 @@ def certifs_non_reliees(c, pistes, magasin) -> list[Cas]:
     from src.utils.cert_artist import cle_certification, noms_d_audit_de
     from src.utils.cert_normalize import normalize_text
     from src.utils.cert_titres import cle
-    from src.utils.certification_enricher import interpretes_en_tete
+    from src.utils.certification_enricher import certif_du_generique, interpretes_en_tete
     from src.utils.corrections_fiches import cle_certif
 
     par = _par_artiste(pistes)
@@ -1125,7 +1130,13 @@ def certifs_non_reliees(c, pistes, magasin) -> list[Cas]:
                 fiches = [
                     t
                     for t in ts
-                    if certif_du_morceau(t["title"], titre)
+                    if (
+                        certif_du_morceau(t["title"], titre)
+                        or any(
+                            certif_du_generique(t["title"], t["album"], t["release_date"], e)
+                            for e in certs
+                        )
+                    )
                     and _credit_de_la_fiche(t, certs, cles_noms, normalize_text)
                 ]
             paliers = ", ".join(

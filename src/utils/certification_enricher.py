@@ -15,7 +15,7 @@ from src.models.certification import Certification
 from src.models.track import CreditRole
 from src.utils.cert_titres import certif_du_morceau, cle, equivalents_ou_numerotes
 from src.utils.corrections_fiches import certifs_refusees, cle_certif
-from src.utils.dates import parse_flexible
+from src.utils.dates import parse_flexible, sorties_proches
 from src.utils.logger import get_logger
 from src.utils.participation import Participation, participation
 from src.utils.title_matching import names_match_as_words
@@ -23,6 +23,8 @@ from src.utils.version_descriptors import (
     meme_version_certifiee,
     porte_une_version,
     socle_normalise,
+    titre_generique,
+    titre_sans_son_disque,
     titres_equivalents,
 )
 
@@ -264,8 +266,40 @@ def meme_sortie_declaree(sortie_certif, sortie_fiche) -> bool:
     26/06/2020), Genius la donne à HMZ avec Sofiane en invité — même jour, même
     morceau (constat utilisateur 2026-11-24). Sans elle, la certif d'un
     homonyme (« Diamonds » de Teairra Marí ft. Kanye) irait au feat."""
-    a, b = parse_flexible(sortie_certif), parse_flexible(sortie_fiche)
-    return bool(a and b) and abs((a.date() - b.date()).days) <= SORTIE_DECLAREE_JOURS
+    return sorties_proches(sortie_certif, sortie_fiche, SORTIE_DECLAREE_JOURS)
+
+
+def certif_du_generique(titre, album, sortie, certif: dict) -> bool:
+    """PUR. La fiche « Intro (Jefe) » de *Jefe* est l'« INTRO » que l'organisme
+    certifie : Genius ajoute le nom du disque à un titre générique, la SNEP non.
+    Chaque disque a son intro : la sortie déclarée doit être celle de la fiche.
+    Simulé sur toute la base le 2026-12-17 : 110 fiches de cette forme, 3 reçoivent
+    une certif (Ninho « Intro » et « Outro » de *Jefe*, J. Cole « Intro » de
+    *2014 Forest Hills Drive*), les 5 autres candidates tombent à la date."""
+    nu = titre_sans_son_disque(titre, album)
+    return (
+        nu != (titre or "")
+        and certif.get("category") != "album"
+        and cle(nu) == cle(certif.get("title"))
+        and meme_sortie_declaree(certif.get("release_date"), sortie)
+    )
+
+
+def _certifs_du_generique(matcher, cherche, extra, track: Track, deja) -> list[dict]:
+    """Les certifs au titre générique NU de la fiche (`certif_du_generique`), que
+    le pré-filtre du matcher, qui cherche « Intro (Jefe) », ne voit pas."""
+    nu = titre_sans_son_disque(track.title, track.album)
+    if nu == (track.title or ""):
+        return []
+    vus = {_cle_de_match(m) for m in deja}
+    return [
+        m
+        for m in matcher.get_track_certifications(
+            cherche, _normalize_title(nu), extra_artists=extra
+        )
+        if _cle_de_match(m) not in vus
+        and certif_du_generique(track.title, track.album, track.release_date, m)
+    ]
 
 
 def _credite(match: dict, exiges: list[str], en_tete=()) -> bool:
@@ -450,6 +484,37 @@ def _exclusivite(tracks: list[Track], sans_certif: frozenset[int] = frozenset())
     return perdues + _au_titre_equivalent(tracks)
 
 
+def _generiques_a_la_sortie(tracks: list[Track]) -> int:
+    """Une certif au titre GÉNÉRIQUE va à la fiche dont la sortie est celle que
+    l'organisme déclare, et les autres la perdent : l'« Outro » de *Destin*
+    portait le Diamant de celle de *Jefe* (Ninho, 2026-12-17). Avant
+    `_exclusivite`, qui la donnerait au titre nu. Si aucune fiche n'a cette
+    sortie, rien ne bouge : la SNEP date de 2023 l'« Interlude » de *Rooftop*
+    (SCH), sorti le même jour de 2019. Rend le nombre de fiches qui n'ont plus
+    aucune certification réelle."""
+    porteurs: dict[tuple, list[tuple[Track, dict]]] = {}
+    for t in tracks:
+        if not t.certs.needs_write:
+            continue
+        for e in t.certs.entries:
+            if titre_generique(e.get("title")):
+                porteurs.setdefault(cle_certif(e), []).append((t, e))
+    perdues = 0
+    for paires in porteurs.values():
+        a_la_date = {
+            id(t) for t, e in paires if meme_sortie_declaree(e.get("release_date"), t.release_date)
+        }
+        if not a_la_date:
+            continue
+        for t, e in paires:
+            if id(t) in a_la_date:
+                continue
+            t.certs.entries = [x for x in t.certs.entries if x is not e]
+            _poser_plus_haute(t)
+            perdues += not t.certs.reelles
+    return perdues
+
+
 def _au_titre_equivalent(tracks: list[Track]) -> int:
     """Une MÊME certif sur plusieurs fiches de titres différents : celles dont
     le titre est ÉQUIVALENT au sien (`titres_equivalents`, une autre graphie)
@@ -586,6 +651,8 @@ def apply_certifications(
                     )
                     if _nomme_l_artiste(m, track, artist.name, alias)
                 ]
+            if cherche:
+                matches += _certifs_du_generique(matcher, cherche, extra, track, matches)
             matches = [
                 m
                 for m in matches
@@ -603,7 +670,11 @@ def apply_certifications(
             matches = [
                 m
                 for m in matches
-                if m.get("category") != "album" and certif_du_morceau(track.title, m.get("title"))
+                if m.get("category") != "album"
+                and (
+                    certif_du_morceau(track.title, m.get("title"))
+                    or certif_du_generique(track.title, track.album, track.release_date, m)
+                )
             ]
             if porte_une_version(track.title):
                 # Une VERSION ne prend pas les certifs de l'original : le
@@ -646,6 +717,7 @@ def apply_certifications(
             # ce qui est en base et on le fait savoir en fin de flux.
             track.certs.needs_write = False
 
+    enriched -= _generiques_a_la_sortie(tracks)
     enriched -= _exclusivite(tracks, frozenset(sans_certif))
     enriched -= _homonymes(tracks)
     if enriched:

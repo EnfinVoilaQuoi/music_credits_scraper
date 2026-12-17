@@ -199,3 +199,9 @@ def position_dans_la_periode(sortie, debut, fin) -> str:
     if DEHORS in verdicts:
         return DEHORS
     return CHARNIERE if CHARNIERE in verdicts else DEDANS
+
+
+def sorties_proches(a, b, jours: int = 7) -> bool:
+    """PUR. Deux dates de sortie à `jours` près ; une date illisible ne prouve rien."""
+    da, db = parse_flexible(a), parse_flexible(b)
+    return bool(da and db) and abs((da.date() - db.date()).days) <= jours

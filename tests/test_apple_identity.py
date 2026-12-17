@@ -41,6 +41,46 @@ def test_titre_et_duree_contredisent():
     assert not fiche_concorde(t, None)[0]
 
 
+class TestGeneriqueSurSonDisque:
+    """Chaque disque a son « Intro » (Ninho, 2026-12-17 : celle d'*I.S.P.A.C 2*
+    portait l'ID Apple de celle de *M.I.L.S 3*, que sa page Genius déclare)."""
+
+    FICHE = {
+        "artistName": "Ninho",
+        "trackName": "Intro",
+        "collectionName": "M.I.L.S 3 (Réédition)",
+        "trackTimeMillis": 164000,
+    }
+
+    def test_l_intro_d_un_autre_disque_est_refusee(self):
+        t = _t("Intro", "Ninho", album="I.S.P.A.C 2")
+        ok, motif = fiche_concorde(t, self.FICHE)
+        assert not ok and "titre générique" in motif
+
+    def test_la_duree_d_apple_ne_se_corrobore_pas(self):
+        t = _t("Intro", "Ninho", album="I.S.P.A.C 2")
+        t.durations_observees = {"apple_music": 164, "legacy": 164, "youtube_video": 169}
+        assert not fiche_concorde(t, self.FICHE)[0]
+
+    def test_une_duree_independante_prouve(self):
+        """Fababy « Outro », sortie aussi en single (« Outro - Single »)."""
+        t = _t("Intro", "Ninho", album="I.S.P.A.C 2")
+        t.durations_observees = {"youtube": 164}
+        assert fiche_concorde(t, self.FICHE)[0]
+
+    def test_son_disque_a_l_edition_et_a_la_graphie_pres(self):
+        assert fiche_concorde(_t("Intro", "Ninho", album="M.I.L.S 3"), self.FICHE)[0]
+        fiche = {**self.FICHE, "artistName": "Senamo"}
+        fiche["collectionName"] = "Des lendemains sans nuages"
+        t = _t("Intro", "Senamo", album="Des lendemains sans nuage")
+        assert fiche_concorde(t, fiche)[0]
+
+    def test_sans_album_ou_titre_propre_rien_ne_change(self):
+        assert fiche_concorde(_t("Intro", "Ninho"), self.FICHE)[0]
+        fiche = {**self.FICHE, "trackName": "Jefe"}
+        assert fiche_concorde(_t("Jefe", "Ninho", album="Autre"), fiche)[0]
+
+
 def test_lookup_par_lots_et_par_boutique(monkeypatch):
     """Un identifiant absent de la boutique FR est redemandé aux US."""
     demandes = []

@@ -24,6 +24,7 @@ from __future__ import annotations
 import re
 
 from src.models.track import CreditRole
+from src.utils.dates import sorties_proches
 from src.utils.logger import get_logger
 from src.utils.title_matching import (
     either_contains_as_words,
@@ -36,7 +37,9 @@ from src.utils.title_matching import (
 from src.utils.track_mapper import _clean_duration
 from src.utils.version_descriptors import (
     est_remix_nu,
+    generique_a_sous_titre,
     meme_disque,
+    meme_disque_edition,
     meme_famille_de_version,
     titre_generique,
     titre_sans_son_disque,
@@ -699,18 +702,59 @@ def lire_album_page(spotify_id: str) -> str | None:
         return None
 
 
+def _generique_prouve(track, identite: dict | None) -> bool:
+    """PUR. « Intro » nue servie pour « Intro (Premium III) » : une durée qui ne
+    vient pas de l'ID à ± 2 s, ou la sortie du disque à une semaine près. Le 1er
+    janvier n'est qu'une année : il ne prouve rien."""
+    identite = identite or {}
+    duree = identite.get("duration")
+    observees = track.durations_observees or {}
+    if duree and any(
+        observees.get(s) and abs(int(observees[s]) - int(duree)) <= TOLERANCE_MEME_FICHIER
+        for s in DUREES_INDEPENDANTES
+        if s != "songbpm"  # SongBPM cherche par le titre : elle a pu suivre la même « Intro »
+    ):
+        return True
+    sortie = str(identite.get("release_date") or "")[:10]
+    return (
+        len(sortie) == 10
+        and not sortie.endswith("-01-01")
+        and sorties_proches(sortie, track.release_date)
+    )
+
+
+def _generique_a_prouver(track, identite: dict | None) -> bool:
+    """PUR. Le disque de l'ID doit-il être prouvé ? Toujours pour un titre
+    générique ; pour « Intro (Capitale Du Crime) », quand Spotify sert « Intro »
+    nue et que rien d'autre ne la prouve (2026-12-17 : l'ID menait à *Capitale
+    du crime Radio*, sorti seize ans plus tard). Simulé sur les 291 fiches de ces deux
+    formes à ID : 2 refus, tous deux vérifiés faux sur la page Spotify."""
+    if not getattr(track, "album", None):
+        return False
+    if titre_generique(track.title or ""):
+        return True
+    return (
+        generique_a_sous_titre(track.title)
+        and titre_generique((identite or {}).get("name"))
+        and not _generique_prouve(track, identite)
+    )
+
+
 def motif_titre_generique(track, identite: dict | None, album: str | None) -> str | None:
     """PUR. Un titre GÉNÉRIQUE (« Intro », « Interlude », « Outro ») ne désigne
     une piste que dans SON disque (2026-10-13) : Diam's « Intro » (*Premier
     mandat*) portait l'Intro de *Brut de femme*, Josman « Outro » (*Reste
     Calme*) « Outro Cypher » de 2024. Même règle que le gate Deezer. Sans disque
     lisible, rien ne prouve que c'est la bonne : refus."""
-    if not titre_generique(track.title or "") or not getattr(track, "album", None):
+    if not _generique_a_prouver(track, identite):
         return None
     album = (identite or {}).get("album") or album
     if not album:
         return f"titre générique : le disque Spotify est illisible, attendu « {track.album} »"
-    if not meme_disque(album, track.album):
+    # « Capitale du crime » est CONTENU dans « CAPITALE DU CRIME RADIO » : le nom
+    # d'un sous-titre exige le disque même, à l'édition près.
+    strict = not titre_generique(track.title or "")
+    if not (meme_disque_edition if strict else meme_disque)(album, track.album):
         return f"titre générique : piste du disque « {album} », attendu « {track.album} »"
     return None
 
@@ -879,11 +923,7 @@ def _disque_a_lire(track, identite) -> bool:
     """Le disque ne se prouve (pochette d'une piste sœur, sinon page titre) que
     pour un titre générique d'une fiche à disque connu, quand l'identité ne
     porte pas déjà le disque."""
-    return bool(
-        titre_generique(track.title or "")
-        and getattr(track, "album", None)
-        and not (identite or {}).get("album")
-    )
+    return _generique_a_prouver(track, identite) and not (identite or {}).get("album")
 
 
 async def valider_identite_async(

@@ -993,10 +993,35 @@ def test_certif_admise_par_le_juge_n_est_qu_une_information(titre, titre_certif,
         "id": 1,
         "title": titre,
         "artiste": "X",
+        "album": None,
+        "release_date": None,
         "certifications": json.dumps([{"title": titre_certif, "category": "single"}]),
     }
     (cas,) = au.certifs([piste])
     assert cas.nature == nature
+
+
+def test_la_certif_du_generique_de_son_disque_n_est_pas_un_cas():
+    """SNEP « INTRO » sur « Intro (Jefe) » : le juge de la pose, partagé ; à une
+    autre sortie, c'est l'« Intro » d'un autre disque (2026-12-17)."""
+
+    def cas(sortie):
+        certif = {"title": "INTRO", "category": "single", "release_date": sortie}
+        return au.certifs(
+            [
+                {
+                    "id": 1,
+                    "title": "Intro (Jefe)",
+                    "artiste": "Ninho",
+                    "album": "Jefe",
+                    "release_date": "2021-12-03",
+                    "certifications": json.dumps([certif]),
+                }
+            ]
+        )
+
+    assert cas("2021-12-03T00:00:00") == []
+    assert [c.nature for c in cas("2015-01-01")] == [au.ERREUR]
 
 
 @pytest.mark.parametrize(
@@ -1304,6 +1329,8 @@ def _certif(titre, titre_certif, categorie="single"):
         "id": 1,
         "title": titre,
         "artiste": "X",
+        "album": None,
+        "release_date": None,
         "certifications": json.dumps(
             [{"title": titre_certif, "category": categorie, "body": "SNEP"}]
         ),

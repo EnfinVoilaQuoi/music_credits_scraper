@@ -271,6 +271,19 @@ def _sans_liaison(nu: str) -> str:
     return "".join(m for m in nu.split() if m not in _LIAISONS_DE_DISQUE)
 
 
+def generique_a_sous_titre(titre: str | None) -> bool:
+    """PUR. Un titre générique suivi d'un sous-titre, quel qu'il soit : « Intro
+    (Capitale Du Crime) », « Outro [Fréquences sombres] », « Intro - CDCR ». Le
+    sous-titre NOMME un disque : la fiche n'est pas l'« Intro » nue d'un autre.
+    Contrairement à `titre_sans_son_disque`, le nom n'a pas à être celui de
+    l'album de la fiche (« Ils sont pas au courant, Vol. 1 » pour *I.S.P.A.C 1*)."""
+    titre = strip_featuring(titre or "")
+    if titre_generique(titre):
+        return False
+    m = _GROUPE_FINAL.match(titre) or _SEGMENT_FINAL.match(titre)
+    return bool(m) and titre_generique(m["titre"])
+
+
 def titre_sans_son_disque(titre: str | None, album: str | None) -> str:
     """PUR. Le titre générique sans le nom de SON disque, que Genius ajoute
     pour distinguer ses intros : « Intro (0.9) » sur *0.9* → « Intro »,

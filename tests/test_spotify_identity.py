@@ -960,3 +960,62 @@ class TestReenregistrementDuMediaGenius:
             )
             for a in appels
         )
+
+
+class TestGeneriqueASousTitre:
+    """« Intro (Capitale Du Crime) » (La Fouine, 2008) portait l'« Intro » de
+    *Capitale du crime Radio* (2024), « Outro [Fréquences sombres] » (Sheldon,
+    2014) celle des *Monstres* (2026) : trouvés par la simulation du 2026-12-17."""
+
+    def _fiche(self, titre="Intro (Capitale Du Crime)", **durees):
+        from src.models import Artist, Track
+
+        t = Track(title=titre, artist=Artist(name="La Fouine"))
+        t.album, t.release_date = "Capitale du crime", "2008-02-18"
+        t.durations_observees = durees
+        return t
+
+    def _juge(self, fiche, album="CAPITALE DU CRIME RADIO", **identite):
+        from src.utils.spotify_identity import valider_identite
+
+        servi = {
+            "name": "Intro",
+            "artists": ["La Fouine"],
+            "duration": 96,
+            "release_date": "2024-12-18",
+            **identite,
+        }
+
+        def lire_album(_sid):
+            if album is None:
+                raise AssertionError("page lue sans besoin")
+            return album
+
+        return valider_identite(fiche, "X" * 22, lambda sid: servi, lire_album=lire_album)
+
+    def test_l_intro_nue_d_un_autre_disque_est_refusee(self):
+        assert not self._juge(self._fiche())
+        assert not self._juge(self._fiche(spotify_web=96))
+        assert not self._juge(self._fiche("Intro - Capitale Du Crime"))
+
+    def test_son_disque_passe(self):
+        assert self._juge(self._fiche(), album="Capitale du crime")
+
+    def test_une_duree_independante_suffit_sans_lire_la_page(self):
+        assert self._juge(self._fiche(youtube=97), album=None)
+
+    def test_songbpm_ne_prouve_rien(self):
+        assert not self._juge(self._fiche(songbpm=96))
+
+    def test_la_sortie_du_disque_suffit(self):
+        """Oxmo Puccino « Intro (Premium III) », Kid Cudi « Intro (A Kid Named
+        Cudi Re-Release) » : seule leur date les prouve."""
+        assert self._juge(self._fiche(), album=None, release_date="2008-02-17")
+
+    def test_un_premier_janvier_n_est_qu_une_annee(self):
+        fiche = self._fiche()
+        fiche.release_date = "2008-01-01"
+        assert not self._juge(fiche, release_date="2008-01-01")
+
+    def test_spotify_qui_sert_le_sous_titre_n_a_rien_a_prouver(self):
+        assert self._juge(self._fiche(), album=None, name="Intro (Capitale Du Crime)")

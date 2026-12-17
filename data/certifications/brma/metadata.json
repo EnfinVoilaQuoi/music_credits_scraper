@@ -1,11 +1,11 @@
 {
-  "last_update": "2026-11-16T20:13:14.222171",
-  "total_records": 5867,
-  "new_records_added": 29,
-  "unique_artists": 2087,
+  "last_update": "2026-12-16T18:40:29.576702",
+  "total_records": 5886,
+  "new_records_added": 19,
+  "unique_artists": 2091,
   "updates": {
-    "GLOBAL": "2026-11-16T20:13:14.222171"
+    "GLOBAL": "2026-12-16T18:40:29.576702"
   },
   "last_source": "GLOBAL",
-  "count": 5867
+  "count": 5886
 }

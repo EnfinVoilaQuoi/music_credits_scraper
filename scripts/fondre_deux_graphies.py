@@ -88,6 +88,10 @@ def main(argv=None) -> int:
         retirees += dm.forget_credit(tid, args.fondre, args.role)
     confirmees = dm.ajouter_confirmations_credits({gid: s for _t, gid, s in plan})
     print(f"✅ {retirees} ligne(s) retirée(s), {confirmees} confirmation(s) ajoutée(s)")
+    from src.services import heritage_perime
+
+    n = heritage_perime.retirer_heritages_perimes(dm)
+    print(f"✅ héritage recalculé : {n} crédit(s) hérité(s) sans source retiré(s)")
     return 0
 
 

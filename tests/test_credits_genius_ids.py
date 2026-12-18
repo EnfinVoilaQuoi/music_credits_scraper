@@ -227,3 +227,45 @@ class TestInvariantDAudit:
         from src.services.audit import FAMILLES, INVARIANTS
 
         assert "credit_d_un_homonyme" in INVARIANTS and "credit_d_un_homonyme" in FAMILLES
+
+
+class TestClesDesHomonymes:
+    """Le studio regroupe les personnes par `identity_key` : deux homonymes au
+    même nom affiché y faisaient un seul cercle (décision utilisateur
+    2026-12-18 : distingués par l'ID, jamais par le suffixe « (FRA) »)."""
+
+    @staticmethod
+    def _pistes(*credits_par_piste):
+        from types import SimpleNamespace
+
+        return [SimpleNamespace(credits=list(cs), artist=None) for cs in credits_par_piste]
+
+    def test_le_plus_credite_garde_la_cle_l_autre_est_separe(self):
+        from src.utils.credit_normalize import cle_du_credit, cles_des_homonymes
+
+        proof_fra = _c("Proof (FRA)", gid=181338)
+        proof_us = _c("Proof", gid=1333)
+        sans_id = _c("Proof", source="discogs")
+        pistes = self._pistes([proof_fra], [proof_fra], [proof_us, sans_id])
+        homonymes = cles_des_homonymes(pistes)
+        assert homonymes == {("proof", 1333): "proof~1333"}
+        assert cle_du_credit(proof_fra, homonymes) == "proof"
+        assert cle_du_credit(proof_us, homonymes) == "proof~1333"
+        assert cle_du_credit(sans_id, homonymes) == "proof"
+
+    def test_un_seul_id_rien_ne_change(self):
+        from src.utils.credit_normalize import cles_des_homonymes
+
+        assert cles_des_homonymes(self._pistes([_c("Lucci’ (FRA)", gid=PRODUCTEUR)])) == {}
+
+    def test_l_homonyme_separe_ne_fond_pas_la_cle_de_l_autre(self):
+        """Les graphies du rappeur (« Lucci (LTF) » = « Lucci » d'une autre
+        source sur sa ligne) ne fondent pas la clé que garde le producteur."""
+        from src.utils.credit_normalize import cles_fondues
+
+        rappeur = _c("Lucci (LTF)", CreditRole.WRITER, gid=RAPPEUR)
+        rappeur.graphies = {"discogs": "Lucky Lucci"}
+        rappeur.confirmations = frozenset({"discogs"})
+        prod = _c("Lucci (LTF)", gid=PRODUCTEUR)
+        pistes = self._pistes([prod], [prod], [rappeur])
+        assert cles_fondues(pistes) == {}

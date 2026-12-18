@@ -117,6 +117,10 @@ def _lettres(name: str | None) -> str:
     return "".join(ch for ch in identity_key(name) if ch.isalnum())
 
 
+#: Nom public de `_lettres` (juges des ID Genius de personne, e74).
+cle_de_lettres = _lettres
+
+
 def _cle(credit, artiste: str | None) -> str:
     """`cle_de_doublon` d'un crédit, avec son rôle et sa source."""
     return cle_de_doublon(credit.name, _role(credit), credit.source, artiste)
@@ -137,11 +141,19 @@ def credits_youtube_en_double(credits, artiste: str | None = None) -> list:
         for c in credits
         if c.source not in SOURCES_YOUTUBE and _cle(c, artiste)
     }
+    # Deux homonymes (deux ID Genius) au même rôle et à la même clé : rien ne
+    # dit lequel la description nomme, la ligne YouTube reste (e74).
+    ids: dict[tuple, set[int]] = {}
+    for c in credits:
+        if gid := _id_genius(c):
+            ids.setdefault((_cle(c, artiste), _role(c)), set()).add(gid)
     en_double = []
     for c in credits:
         if c.source not in SOURCES_YOUTUBE:
             continue
         cle = (_cle(c, artiste), _role(c))
+        if len(ids.get(cle, ())) > 1:
+            continue
         if cle in vus:
             en_double.append(c)
         else:
@@ -243,6 +255,47 @@ def _youtube_a_fondre(credits, partis: set[int], artiste: str | None = None) -> 
     return list(rendus.values())
 
 
+#: Sépare la clé d'affichage et l'ID Genius dans la clé d'un homonyme.
+SEPARATEUR_D_ID = "~"
+
+
+def cles_des_homonymes(tracks) -> dict[tuple[str, int], str]:
+    """`{(identity_key, ID Genius): clé}` des personnes que `identity_key`
+    confond parmi les crédits de `tracks` (e74, décision utilisateur
+    2026-12-18) : « Proof (FRA) » 181338 / « Proof » 1333, « Lucci (LTF) » /
+    « Lucci » d'une chaîne Topic. Le nom affiché ne les distingue pas (les
+    suffixes de Genius ne s'affichent pas) : seul l'ID le fait.
+
+    La personne la plus créditée de la clé (à égalité, le plus petit ID) GARDE
+    la clé d'affichage — les réglages mémorisés par clé (placements, choix)
+    restent les siens, et un crédit SANS ID y reste aussi ; chaque autre ID
+    reçoit `identity_key + "~" + ID`. Seuls ceux-là sont rendus. PUR."""
+    comptes: dict[str, dict[int, int]] = {}
+    for track in tracks:
+        for c in track.credits:
+            gid = _id_genius(c)
+            cle = identity_key(c.name)
+            if gid and cle:
+                par_id = comptes.setdefault(cle, {})
+                par_id[gid] = par_id.get(gid, 0) + 1
+    rendus = {}
+    for cle, par_id in comptes.items():
+        if len(par_id) < 2:
+            continue
+        gardien = min(par_id, key=lambda g: (-par_id[g], g))
+        for gid in par_id:
+            if gid != gardien:
+                rendus[(cle, gid)] = f"{cle}{SEPARATEUR_D_ID}{gid}"
+    return rendus
+
+
+def cle_du_credit(credit, homonymes: dict[tuple[str, int], str]) -> str:
+    """La clé de la personne d'un crédit : `identity_key`, sauf pour un
+    homonyme que `cles_des_homonymes` sépare. PUR."""
+    cle = identity_key(credit.name)
+    return homonymes.get((cle, _id_genius(credit)), cle)
+
+
 def cles_fondues(tracks) -> dict[str, str]:
     """`identity_key` → `identity_key` retenue, pour les graphies d'UNE personne
     que le juge `credits_sous_deux_graphies` réunit sur un MÊME morceau
@@ -268,18 +321,26 @@ def cles_fondues(tracks) -> dict[str, str]:
 
     frequence: dict[str, int] = {}
     gardees: list[tuple[str, str]] = []
+    # Un homonyme séparé (`cles_des_homonymes`) n'apporte aucune preuve à la
+    # clé d'affichage qu'il ne porte plus : ses graphies ne sont pas celles de
+    # la personne qui la garde.
+    tracks = list(tracks)
+    homonymes = cles_des_homonymes(tracks)
     for track in tracks:
         artiste = track.artist.name if track.artist else None
-        for c in track.credits:
+        credits = [
+            c for c in track.credits if (identity_key(c.name), _id_genius(c)) not in homonymes
+        ]
+        for c in credits:
             for nom in c.noms:
                 k = identity_key(nom)
                 if k:
                     frequence[k] = frequence.get(k, 0) + 1
         # La preuve d'une même personne : deux lignes, ou une ligne qui garde la
         # graphie de ses autres sources (e71, `Credit.graphies`).
-        preuves = [[c.name for c in g] for g in credits_sous_deux_graphies(track.credits)]
-        preuves += [c.noms for c in track.credits if len(c.noms) > 1]
-        for c in track.credits:
+        preuves = [[c.name for c in g] for g in credits_sous_deux_graphies(credits)]
+        preuves += [c.noms for c in credits if len(c.noms) > 1]
+        for c in credits:
             for s in c.sources:
                 nom = c.nom_selon(s)
                 p = personne_de(nom, _role(c), s, artiste)
@@ -339,5 +400,25 @@ def credits_sous_deux_graphies(credits, artiste: str | None = None) -> list[list
             continue
         if len({r for r in (_region(c.name) for c in groupe) if r}) > 1:
             continue
+        if len(ids_genius(groupe)) > 1:
+            continue
         rendus.append(groupe)
     return rendus
+
+
+def ids_genius(credits) -> set[int]:
+    """Les ID Genius de personne (`Credit.genius_artist_id`, e74) que portent
+    ces crédits. Deux ID différents sont deux PERSONNES : aucun juge des
+    graphies ne les fond, ni une décision humaine de `graphies.json`, qui
+    réunit des graphies, pas des homonymes (décision utilisateur 2026-12-18)."""
+    return {gid for c in credits if (gid := _id_genius(c))}
+
+
+def _id_genius(credit) -> int | None:
+    """L'ID Genius de personne d'un crédit. Ces juges lisent aussi des lignes qui
+    ne sont pas des `Credit` (`Ligne` des scripts de réparation, objets du
+    studio) : sans l'attribut, l'ID est inconnu. Deux profils Genius qu'une
+    décision dit d'une même personne (`profils_genius`) rendent le même ID."""
+    from src.utils.profils_genius import canonique
+
+    return canonique(getattr(credit, "genius_artist_id", None))

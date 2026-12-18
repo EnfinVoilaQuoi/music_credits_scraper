@@ -146,6 +146,13 @@ def lignes_de_credit(rows) -> list[tuple]:
                 source=r["source"],
                 confirmations=lire(r["confirme_par"]),
                 graphies=lire_graphies(r["graphies"]),
+                # `r` : ligne SQLAlchemy ou `sqlite3.Row` (audit), qui n'a pas `get`
+                # et dont `in` cherche parmi les VALEURS : `keys()` est voulu.
+                genius_artist_id=(
+                    r["genius_artist_id"]
+                    if "genius_artist_id" in r.keys()  # noqa: SIM118
+                    else None
+                ),
             ),
         )
         for r in rows
@@ -203,7 +210,7 @@ def _ecrire_ligne(conn, credit_id: int, c) -> None:
     conn.execute(
         text(
             "UPDATE credits SET name = :n, source = :s, tracks = :p, confirme_par = :c, "
-            "graphies = :g WHERE id = :i"
+            "graphies = :g, genius_artist_id = :gid WHERE id = :i"
         ),
         {
             "n": c.name,
@@ -211,6 +218,7 @@ def _ecrire_ligne(conn, credit_id: int, c) -> None:
             "p": c.tracks,
             "c": ecrire(c.confirmations, c.source),
             "g": ecrire_graphies(c.graphies, c.sources, c.name),
+            "gid": c.genius_artist_id,
             "i": credit_id,
         },
     )

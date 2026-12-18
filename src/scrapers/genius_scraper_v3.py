@@ -19,6 +19,7 @@ from src.utils.corrections_fiches import constat_instrumental_refuse
 from src.utils.credit_roles import LIBELLES_HORS_CREDITS, map_role, valeur_vide
 from src.utils.credit_sources import retirer_source
 from src.utils.encodage import reparer_c1
+from src.utils.genius_page_etat import cle_adresse, ids_par_adresse
 from src.utils.inedits import titre_sans_marqueur
 from src.utils.logger import get_logger
 from src.utils.paroles_genius import (
@@ -665,6 +666,9 @@ class GeniusScraperV3(CrawlAIScraperBase):
           - ancien  : div.SongInfo__Credit > div.SongInfo__Label + sibling
         """
         credits: list[Credit] = []
+        # L'ID Genius de chaque artiste lié, par son adresse (e74) : deux
+        # homonymes au même nom ne se confondent plus.
+        ids = ids_par_adresse(html)
         try:
             soup = BeautifulSoup(html, "html.parser")
 
@@ -678,7 +682,9 @@ class GeniusScraperV3(CrawlAIScraperBase):
                 if role_text.lower() in LIBELLES_HORS_CREDITS:
                     continue
                 names = self._extract_names_intelligently(contributor_div)
-                self._append_credits(credits, role_text, names)
+                self._append_credits(
+                    credits, role_text, names, self._ids_des_liens(contributor_div, ids)
+                )
 
             # ── Ancien DOM Genius (SongInfo__Credit) ──────────────────────────
             if not credits:
@@ -693,13 +699,38 @@ class GeniusScraperV3(CrawlAIScraperBase):
                     if not container_div:
                         continue
                     names = self._extract_names_intelligently(container_div)
-                    self._append_credits(credits, role_text, names)
+                    self._append_credits(
+                        credits, role_text, names, self._ids_des_liens(container_div, ids)
+                    )
         except (AttributeError, KeyError, IndexError, TypeError, ValueError) as e:
             logger.error(f"GeniusScraperV3: erreur extraction BeautifulSoup: {e}")
 
         return self._deduplicate_credits(credits)
 
-    def _append_credits(self, credits: list[Credit], role_text: str, names: list[str]) -> None:
+    @staticmethod
+    def _ids_des_liens(container_div, ids: dict[str, int]) -> dict[str, int]:
+        """`{nom affiché: ID Genius}` des liens d'un contributeur, par l'adresse
+        du lien dans l'état préchargé de la page (`genius_page_etat`). Un nom
+        lié à deux ID différents dans le même conteneur n'en reçoit aucun."""
+        rendus: dict[str, int] = {}
+        doubles: set[str] = set()
+        for link in container_div.select("a"):
+            nom = link.get_text(strip=True)
+            gid = ids.get(cle_adresse(link.get("href")))
+            if not nom or gid is None:
+                continue
+            if rendus.get(nom, gid) != gid:
+                doubles.add(nom)
+            rendus[nom] = gid
+        return {n: g for n, g in rendus.items() if n not in doubles}
+
+    def _append_credits(
+        self,
+        credits: list[Credit],
+        role_text: str,
+        names: list[str],
+        ids: dict[str, int] | None = None,
+    ) -> None:
         """Ajoute un Credit par nom pour un rôle donné.
 
         Les RELATIONS (« Come as You Are by Nirvana » sous « Is A Cover Of »,
@@ -717,6 +748,7 @@ class GeniusScraperV3(CrawlAIScraperBase):
                         role=role_enum,
                         role_detail=role_text if role_enum == CreditRole.OTHER else None,
                         source="genius",
+                        genius_artist_id=(ids or {}).get(name),
                     )
                 )
 

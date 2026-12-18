@@ -788,9 +788,10 @@ class TrackRepository:
             conn.execute(
                 text(
                     "INSERT INTO credits "
-                    "(track_id, name, role, role_detail, tracks, source, confirme_par, graphies) "
+                    "(track_id, name, role, role_detail, tracks, source, confirme_par, graphies, "
+                    "genius_artist_id) "
                     "VALUES (:track_id, :name, :role, :role_detail, :tracks, :source, "
-                    ":confirme_par, :graphies)"
+                    ":confirme_par, :graphies, :genius_artist_id)"
                 ),
                 {
                     "track_id": track_id,
@@ -801,6 +802,7 @@ class TrackRepository:
                     "source": credit.source,
                     "confirme_par": ecrire_confirmations(credit.confirmations, credit.source),
                     "graphies": ecrire_graphies(credit.graphies, credit.sources, credit.name),
+                    "genius_artist_id": credit.genius_artist_id,
                 },
             )
         except SQLAlchemyError as e:
@@ -1052,6 +1054,7 @@ class TrackRepository:
             source=str(row["source"] or "legacy"),
             confirmations=lire_confirmations(row.get("confirme_par")),
             graphies=lire_graphies(row.get("graphies")),
+            genius_artist_id=row.get("genius_artist_id"),
         )
 
     # ──────────────────────────────────────────────────────────────────────
@@ -3417,6 +3420,23 @@ class TrackRepository:
         for r, (_i, c) in zip(rows, lignes_de_credit(rows), strict=True):
             par_fiche.setdefault(r["track_id"], []).append(c)
         return par_fiche, artistes
+
+    def poser_ids_genius_credits(self, ids: dict[int, int]) -> int:
+        """Pose l'ID Genius de la personne (`credits.genius_artist_id`, e74) sur
+        ces lignes `{credit_id: ID}`, en une transaction — jamais sur une ligne
+        qui en a déjà un (un ID ne se remplace pas). Rend le nombre de lignes
+        écrites. Rattrapage : `scripts/poser_ids_genius_credits.py`."""
+        n = 0
+        with self.engine.begin() as conn:
+            for credit_id, gid in ids.items():
+                n += conn.execute(
+                    text(
+                        "UPDATE credits SET genius_artist_id = :g "
+                        "WHERE id = :i AND genius_artist_id IS NULL"
+                    ),
+                    {"g": int(gid), "i": int(credit_id)},
+                ).rowcount
+        return n
 
     def fondre_graphies_credits(self, track_ids: Iterable[int]) -> int:
         """Fond les crédits sous deux graphies de ces fiches, en une transaction

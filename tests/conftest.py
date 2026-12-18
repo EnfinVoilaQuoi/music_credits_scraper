@@ -186,6 +186,12 @@ def _corrections_de_fiches_isolees(tmp_path, monkeypatch):
     from src.utils import corrections_fiches
 
     monkeypatch.setattr(corrections_fiches, "FICHIER", tmp_path / "corrections_fiches.json")
+    # Les profils Genius réunis (`data/corrections/profils_genius.json`, versionné)
+    # changeraient les clés de personne des tests : un fichier vide à part.
+    from src.utils import profils_genius
+
+    monkeypatch.setattr(profils_genius, "FICHIER", tmp_path / "profils_genius.json")
+    profils_genius.recharger()
     # Le moteur est posé par chaque `DataManager` construit : sans remise à
     # zéro, un test SANS base lirait et écrirait la base d'un test précédent.
     monkeypatch.setattr(corrections_fiches, "moteur", None)

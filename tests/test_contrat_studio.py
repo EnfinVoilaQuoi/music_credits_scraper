@@ -48,6 +48,9 @@ CONTRAT: dict[str, dict[str, list[str] | None]] = {
         "decouper_multiplicateur": ["niveau"],
     },
     "src.utils.credit_normalize": {
+        "SEPARATEUR_D_ID": None,
+        "cle_du_credit": ["credit", "homonymes"],
+        "cles_des_homonymes": ["tracks"],
         "cles_fondues": ["tracks"],
         "display_name": ["name"],
         "identity_key": ["name"],

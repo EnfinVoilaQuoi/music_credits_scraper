@@ -1,38 +1,51 @@
 """Le lanceur de lots (`scripts/lot_runs.py`) : garde de la règle « Lots de runs
-en fond » de PROJET.md (2026-10-21 : un run figé, 10 h perdues). Les runs des
-tests sont de petits `python -c`, jamais la CLI ; aucune base réelle."""
+en fond » de PROJET.md (2026-10-21 : un run figé, 10 h perdues).
+
+Depuis le gestionnaire de tâches (2026-12-18), le lot met ses lignes en file dans
+`taches.db` et le SUPERVISEUR les sert : les gardes pures se testent dans
+`src/taches/gardes.py`, le lot de bout en bout avec de petits `python -c` lancés
+à la place de la CLI (le superviseur lance `python -m src.cli <ligne>` : ici, la
+ligne EST le code). Aucune base réelle, aucun processus réel compté comme écrivain.
+"""
 
 import importlib.util
 import itertools
+import shlex
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
+from src.taches import gardes
+from src.taches.modele import Etat
+from src.taches.stockage import Stockage
+from src.taches.superviseur import Dependances, Verrou
+
 RACINE = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("lot_runs", RACINE / "scripts" / "lot_runs.py")
 lot_runs = importlib.util.module_from_spec(_spec)
-sys.modules["lot_runs"] = lot_runs  # ses dataclasses relisent leur module
+sys.modules["lot_runs"] = lot_runs
 _spec.loader.exec_module(lot_runs)
 
 
 class TestLireLot:
     def test_une_ligne_un_run_commentaires_ignores(self):
         texte = '# nuit du 22\n\ncredits "Kanye West"\nstreams "Shurik’n" --no-kworb\n'
-        assert lot_runs.lire_lot(texte) == [
+        assert gardes.lire_lot(texte) == [
             ["credits", "Kanye West"],
             ["streams", "Shurik’n", "--no-kworb"],
         ]
 
     def test_le_bom_ne_fait_pas_du_commentaire_un_run(self):
         """2026-11-24 : un lot écrit par PowerShell commençait par un BOM."""
-        assert lot_runs.lire_lot("﻿# lot\ncredits Booba --fiches 1\n") == [
+        assert gardes.lire_lot("\ufeff# lot\ncredits Booba --fiches 1\n") == [
             ["credits", "Booba", "--fiches", "1"]
         ]
 
     def test_nom_de_journal_sans_caractere_interdit(self):
-        nom = lot_runs.nom_de_journal(3, ["streams", "Shurik’n", "--no-kworb"])
-        assert nom.startswith("run_03_streams_Shurik") and nom.endswith(".txt")
+        nom = gardes.nom_de_journal(3, ["streams", "Shurik’n", "--no-kworb"])
+        assert nom.startswith("run_0003_streams_Shurik") and nom.endswith(".txt")
         assert not set(nom) & set(' "/\\:*?<>|')
 
 
@@ -41,7 +54,7 @@ class TestRunsCibles:
     l'artiste entier pour quelques fiches (~10 h, puis 3 170 pages Genius)."""
 
     def test_une_etape_d_artiste_entier_est_refusee(self):
-        runs = lot_runs.lire_lot(
+        runs = gardes.lire_lot(
             'credits "Kanye West"\nstreams Booba --fiches 1,2\n'
             'disco SCH --maj\ncycle "IAM" --genius-id 1770\n'
         )
@@ -53,15 +66,16 @@ class TestRunsCibles:
     def test_la_marque_rend_l_artiste_entier_voulu_et_part_avant_l_appel(self):
         run = ["streams", "Booba", "--artiste-entier"]
         assert lot_runs.runs_non_cibles([run]) == []
-        assert lot_runs.sans_marque(run) == ["streams", "Booba"]
+        assert gardes.sans_marque(run) == ["streams", "Booba"]
 
     def test_le_lot_entier_est_refuse_avant_de_figer(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.setattr(lot_runs, "RACINE", tmp_path)
         lot = tmp_path / "lot.txt"
         lot.write_text("streams Booba\n", encoding="utf-8")
-        monkeypatch.setattr(sys, "argv", ["lot_runs.py", str(lot)])
-        monkeypatch.setattr(lot_runs, "figer_le_code", lambda *a: pytest.fail("ne doit pas figer"))
-        assert lot_runs.main() == 5
+        dep = Dependances(figer=lambda *a: pytest.fail("ne doit pas figer"))
+        assert lot_runs.main([str(lot)], dep=dep) == 5
         assert "streams Booba" in capsys.readouterr().out
+        assert not (tmp_path / "data" / "taches.db").exists()
 
 
 class TestSourcesMuettes:
@@ -73,37 +87,34 @@ class TestSourcesMuettes:
         journal.write_text(
             f"\x1b[33m{ligne}\x1b[0m\nautre\n\x1b[33m{ligne}\x1b[0m\n", encoding="utf-8"
         )
-        assert lot_runs.sources_muettes_du_run(journal) == [ligne]
+        assert gardes.sources_muettes_du_run(journal) == [ligne]
 
     def test_une_voie_a_l_essai_aussi(self, tmp_path):
         journal = tmp_path / "run.txt"
         ligne = "🔇 Source muette (à l'essai, étape non touchée) : Deezer, piste — 12 appels"
         journal.write_text(f"\x1b[33m{ligne}\x1b[0m\n", encoding="utf-8")
-        assert lot_runs.sources_muettes_du_run(journal) == [ligne]
+        assert gardes.sources_muettes_du_run(journal) == [ligne]
 
     def test_un_journal_absent_ne_dit_rien(self, tmp_path):
-        assert lot_runs.sources_muettes_du_run(tmp_path / "absent.txt") == []
+        assert gardes.sources_muettes_du_run(tmp_path / "absent.txt") == []
 
 
 class TestVerdict:
     def test_un_run_qui_bouge_continue(self):
-        assert (
-            lot_runs.verdict(1000, debut=0, derniere_activite=990, delai_s=7200, gel_s=60) is None
-        )
+        assert gardes.verdict(1000, debut=0, derniere_activite=990, delai_s=7200, gel_s=60) is None
 
     def test_plus_rien_ne_bouge_est_fige(self):
         assert (
-            lot_runs.verdict(1000, debut=0, derniere_activite=900, delai_s=7200, gel_s=60) == "figé"
+            gardes.verdict(1000, debut=0, derniere_activite=900, delai_s=7200, gel_s=60) == "figé"
         )
 
     def test_une_activite_d_avant_le_run_ne_compte_pas(self):
         """Le gel se compte depuis le début du run, pas depuis une vieille écriture."""
-        assert lot_runs.verdict(30, debut=0, derniere_activite=-500, delai_s=7200, gel_s=60) is None
+        assert gardes.verdict(30, debut=0, derniere_activite=-500, delai_s=7200, gel_s=60) is None
 
     def test_le_delai_passe_avant_le_gel(self):
         assert (
-            lot_runs.verdict(8000, debut=0, derniere_activite=7999, delai_s=7200, gel_s=60)
-            == "délai"
+            gardes.verdict(8000, debut=0, derniere_activite=7999, delai_s=7200, gel_s=60) == "délai"
         )
 
 
@@ -115,96 +126,153 @@ def test_autres_ecrivains():
         (4, "python -m pytest"),
         (5, "python -m src.cli streams Isha"),
     ]
-    assert lot_runs.autres_ecrivains(vus, exclus={5}) == [1, 3]
+    assert gardes.autres_ecrivains(vus, exclus={5}) == [1, 3]
 
 
 def test_seul_un_python_est_un_ecrivain():
     """2026-10-29 : deux bash dont la commande citait « src.cli » ont arrêté le lot."""
-    assert lot_runs.est_python([r"C:\proj\venv\Scripts\python.exe", "-m", "src.cli"])
-    assert lot_runs.est_python(["/usr/bin/python3", "-m", "src.cli"])
-    assert not lot_runs.est_python([r"C:\Program Files\Git\bin\bash.exe", "-c", "grep src.cli"])
-    assert not lot_runs.est_python([])
+    assert gardes.est_python([r"C:\proj\venv\Scripts\python.exe", "-m", "src.cli"])
+    assert gardes.est_python(["/usr/bin/python3", "-m", "src.cli"])
+    assert not gardes.est_python([r"C:\Program Files\Git\bin\bash.exe", "-c", "grep src.cli"])
+    assert not gardes.est_python([])
 
 
-def _executer(tmp_path, codes_python, **kw):
-    """Un lot de `python -c <code>` ; la « base » et le « brut » sont des
-    fichiers du dossier temporaire."""
-    data = tmp_path / "data"
-    (data / "brut").mkdir(parents=True)
-    runs = [[c] for c in codes_python]
-    return lot_runs.executer_lot(
-        runs,
-        sortie=tmp_path / "sortie",
-        data=data,
-        code=tmp_path,
-        commande=lambda a: [sys.executable, "-c", a[0]],
-        intervalle_s=0.2,
-        anti_veille=False,
-        processus=lambda: [],
-        ecrire=lambda _: None,
-        **kw,
+# ── Le lot de bout en bout : la ligne du lot est un `python -c` ──
+
+
+def _lancer_python_c(lances: list | None = None):
+    """Le `lancer` du superviseur : `python -m src.cli <code>` devient
+    `python -c <code>` ; la fin de run, `pass`."""
+
+    def lancer(cmd, cwd, env, sortie):
+        code = "pass" if cmd[3] == "fin-de-run" else cmd[3]
+        if lances is not None:
+            lances.append((code, Path(cwd), Path(cwd).exists(), dict(env)))
+        return subprocess.Popen(
+            [sys.executable, "-c", code], cwd=cwd, env=env, stdout=sortie, stderr=subprocess.STDOUT
+        )
+
+    return lancer
+
+
+def _dep(**kw) -> Dependances:
+    base = {
+        "lancer": _lancer_python_c(),
+        "processus": lambda: [],
+        "controler": lambda code: None,
+        "anti_veille": lambda actif: None,
+        "navigateur": lambda: None,
+    }
+    return Dependances(**{**base, **kw})
+
+
+def _lot(tmp_path, codes, *options, dep=None, monkeypatch):
+    """Un lot de `python -c` sur le code vivant d'un « dépôt » temporaire."""
+    depot = tmp_path / "depot"
+    (depot / "data" / "brut").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(lot_runs, "RACINE", depot)
+    monkeypatch.setattr(sys.stdout, "reconfigure", lambda **_: None, raising=False)
+    lot = tmp_path / "lot.txt"
+    lot.write_text("".join(shlex.quote(c) + "\n" for c in codes), encoding="utf-8")
+    sortie = tmp_path / "sortie"
+    argv = [str(lot), "--code", str(depot), "--sortie", str(sortie), *options]
+    code = lot_runs.main(argv, dep=dep or _dep(), intervalle_s=0.1)
+    journal = (sortie / "lot.log").read_text(encoding="utf-8") if sortie.exists() else ""
+    return code, journal, Stockage(depot / "data" / "taches.db")
+
+
+def test_le_lot_passe_par_la_file_et_finit_une_seule_fois(tmp_path, monkeypatch):
+    lances = []
+    code, journal, stockage = _lot(
+        tmp_path,
+        ["print('a')", "print('b')"],
+        dep=_dep(lancer=_lancer_python_c(lances)),
+        monkeypatch=monkeypatch,
     )
+    assert code == 0
+    assert [c for c, *_ in lances] == ["print('a')", "print('b')", "pass"]  # fin de run : une
+    assert journal.count("FIN (ok") == 3 and "LOT TERMINÉ" in journal
+    assert {t.etat for t in stockage.lister()} == {Etat.OK}
 
 
-def test_un_run_fige_est_tue_et_le_lot_continue(tmp_path):
+def test_un_run_fige_est_tue_et_le_lot_continue(tmp_path, monkeypatch):
     """Horloge et activité injectées : le premier run ne bouge plus jamais, le
-    second est toujours actif, quel que soit le temps qu'il met à démarrer (il
-    passait pour figé, `gel_s=1` en temps réel, sur une machine chargée)."""
+    second est toujours actif, quel que soit le temps qu'il met à démarrer."""
     temps = itertools.count(0, 100)  # chaque lecture de l'horloge : 100 s de plus
 
-    def activite(journal):
-        return 0.0 if journal.name.startswith("run_01_") else float("inf")
+    def activite(data, journal):
+        return 0.0 if "time" in journal.name else float("inf")
 
-    lot = _executer(
+    code, journal, _ = _lot(
         tmp_path,
         ["import time; time.sleep(60)", "print('suivant')"],
-        delai_s=float("inf"),
-        gel_s=1,
-        horloge=lambda: next(temps),
-        activite=activite,
+        "--gel",
+        "0.01",
+        dep=_dep(horloge=lambda: next(temps), activite=activite),
+        monkeypatch=monkeypatch,
     )
-    assert [r.statut for r in lot.resultats] == ["figé", "ok"] and lot.code == 1
-    # Tué au premier relevé (une lecture pour le début, une pour le verdict).
-    assert lot.resultats[0].duree_s == 200
-    assert "FIN (figé" in (tmp_path / "sortie" / "lot.log").read_text(encoding="utf-8")
+    assert code == 1
+    assert "FIN (figé" in journal and "FIN (ok, " in journal.split("FIN (figé")[1]
 
 
-def test_un_run_hors_delai_est_tue(tmp_path):
-    code = "import time\nfor _ in range(600):\n    print('vivant', flush=True); time.sleep(0.1)"
-    lot = _executer(tmp_path, [code], delai_s=1, gel_s=600)
-    assert lot.resultats[0].statut == "délai"
+def test_un_run_hors_delai_est_tue(tmp_path, monkeypatch):
+    code_run = "import time; [(print('vivant', flush=True), time.sleep(0.1)) for _ in range(600)]"
+    code, journal, _ = _lot(tmp_path, [code_run], "--delai", "0.02", monkeypatch=monkeypatch)
+    assert code == 1 and "FIN (délai" in journal
 
 
-def test_arreter_si_fige(tmp_path):
-    lot = _executer(
+def test_arreter_si_fige(tmp_path, monkeypatch):
+    temps = itertools.count(0, 100)
+    lances = []
+    code, journal, stockage = _lot(
         tmp_path,
         ["import time; time.sleep(60)", "print('jamais')"],
-        delai_s=600,
-        gel_s=1,
-        arreter_si_fige=True,
+        "--gel",
+        "0.01",
+        "--arreter-si-fige",
+        dep=_dep(
+            horloge=lambda: next(temps),
+            activite=lambda data, journal: 0.0,
+            lancer=_lancer_python_c(lances),
+        ),
+        monkeypatch=monkeypatch,
     )
-    assert len(lot.resultats) == 1
+    assert code == 1 and "--arreter-si-fige" in journal
+    assert "print('jamais')" not in [c for c, *_ in lances]
+    assert Etat.ANNULEE in {t.etat for t in stockage.lister()}
 
 
-def test_un_code_de_sortie_non_nul_est_un_echec(tmp_path):
-    lot = _executer(tmp_path, ["import sys; sys.exit(2)", "print('ok')"])
-    assert [r.statut for r in lot.resultats] == ["code 2", "ok"] and lot.code == 1
+def test_un_code_de_sortie_non_nul_est_un_echec(tmp_path, monkeypatch):
+    code, journal, _ = _lot(
+        tmp_path, ["import sys; sys.exit(2)", "print('ok')"], monkeypatch=monkeypatch
+    )
+    assert code == 1 and "FIN (code 2" in journal and "FIN (ok" in journal
 
 
-def test_un_autre_ecrivain_arrete_le_lot_avant_de_lancer(tmp_path):
-    data = tmp_path / "data"
-    (data / "brut").mkdir(parents=True)
-    lot = lot_runs.executer_lot(
-        [["print('rien')"]],
-        sortie=tmp_path / "sortie",
-        data=data,
-        code=tmp_path,
-        commande=lambda a: [sys.executable, "-c", a[0]],
-        anti_veille=False,
+def test_un_autre_ecrivain_arrete_le_lot_avant_de_lancer(tmp_path, monkeypatch):
+    lances = []
+    dep = _dep(
         processus=lambda: [(424242, "python -m src.cli credits Booba")],
-        ecrire=lambda _: None,
+        lancer=_lancer_python_c(lances),
     )
-    assert lot.resultats == [] and lot.code == 3
+    code, _, stockage = _lot(tmp_path, ["print('rien')"], dep=dep, monkeypatch=monkeypatch)
+    assert code == 3 and not lances and stockage.lister() == []
+
+
+def test_un_superviseur_deja_lance_recoit_le_lot(tmp_path, monkeypatch):
+    """La GUI (ou `taches servir`) tient le verrou : le lot rejoint sa file."""
+    depot = tmp_path / "depot"
+    (depot / "data").mkdir(parents=True)
+    lances = []
+    with Verrou(depot / "data" / "taches.db"):
+        code, journal, stockage = _lot(
+            tmp_path,
+            ["print('a')"],
+            dep=_dep(lancer=_lancer_python_c(lances)),
+            monkeypatch=monkeypatch,
+        )
+    assert code == 0 and not lances and journal == ""
+    assert [t.etat for t in stockage.lister()] == [Etat.EN_ATTENTE]
 
 
 class TestFichierDArret:
@@ -215,10 +283,10 @@ class TestFichierDArret:
     def _raison(self, tmp_path, contenu, n):
         fichier = tmp_path / "ARRET"
         fichier.write_bytes(contenu)
-        return lot_runs.arret_demande(fichier, self.RUNS, n)
+        return gardes.arret_demande(fichier, self.RUNS, n)
 
     def test_sans_fichier_le_lot_continue(self, tmp_path):
-        assert lot_runs.arret_demande(tmp_path / "ARRET", self.RUNS, 1) is None
+        assert gardes.arret_demande(tmp_path / "ARRET", self.RUNS, 1) is None
 
     def test_vide_arrete_avant_le_prochain_run(self, tmp_path):
         assert self._raison(tmp_path, b"", 1) == "demandé"
@@ -230,7 +298,7 @@ class TestFichierDArret:
 
     def test_une_ligne_ecrite_par_powershell(self, tmp_path):
         """Fin de ligne CRLF et BOM UTF-8, ce que produit `>` sous PowerShell."""
-        assert self._raison(tmp_path, "﻿certifs search Sheldon\r\n".encode(), 2) is None
+        assert self._raison(tmp_path, "\ufeffcertifs search Sheldon\r\n".encode(), 2) is None
 
     def test_une_ligne_hors_du_lot_arrete(self, tmp_path):
         """« certifs Sheldon » pour « certifs search Sheldon » : Logic ne doit pas partir."""
@@ -240,11 +308,21 @@ class TestFichierDArret:
         assert "illisible" in self._raison(tmp_path, "certifs".encode("utf-16"), 1)
         assert "illisible" in self._raison(tmp_path, b'certifs "sans fin', 1)
 
-    def test_le_run_en_cours_va_au_bout_et_le_suivant_ne_part_pas(self, tmp_path):
+    def test_le_run_en_cours_va_au_bout_et_le_suivant_ne_part_pas(self, tmp_path, monkeypatch):
         arret = (tmp_path / "sortie" / "ARRET").as_posix()
-        lot = _executer(tmp_path, [f"open({arret!r}, 'w').close()", "print('jamais')"])
-        assert [r.statut for r in lot.resultats] == ["ok"] and lot.code == 0
-        assert "1 run(s) non lancé(s)" in (tmp_path / "sortie" / "lot.log").read_text("utf-8")
+        lances = []
+        code, journal, stockage = _lot(
+            tmp_path,
+            [f"open({arret!r}, 'w').close()", "print('jamais')"],
+            dep=_dep(lancer=_lancer_python_c(lances)),
+            monkeypatch=monkeypatch,
+        )
+        assert "print('jamais')" not in [c for c, *_ in lances]
+        assert "1 tâche(s) laissée(s) en file" in journal
+        assert "FIN (ok, 0 min) : fin-de-run" in journal  # la fin du lot se fait
+        etats = sorted(t.etat.value for t in stockage.lister())
+        assert etats == ["annulee", "ok", "ok"]
+        assert code == 1  # une ligne du lot n'est pas passée
 
 
 class TestCodeRefuse:
@@ -259,13 +337,13 @@ class TestCodeRefuse:
             lien.symlink_to(cible, target_is_directory=True)
 
     def test_le_depot_lui_meme_est_accepte(self, tmp_path):
-        assert lot_runs.refus_du_code(tmp_path, tmp_path) is None
+        assert gardes.refus_du_code(tmp_path, tmp_path) is None
 
     def test_un_vrai_dossier_data_est_refuse(self, tmp_path):
         depot, fige = tmp_path / "depot", tmp_path / "fige"
         (depot / "data").mkdir(parents=True)
         (fige / "data").mkdir(parents=True)
-        assert "autre base" in lot_runs.refus_du_code(fige, depot)
+        assert "autre base" in gardes.refus_du_code(fige, depot)
 
     def test_une_jonction_vers_le_data_du_depot_est_acceptee(self, tmp_path):
         depot, fige = tmp_path / "depot", tmp_path / "fige"
@@ -273,7 +351,7 @@ class TestCodeRefuse:
         fige.mkdir()
         self._jonction(depot / "data", fige / "data")
         try:
-            assert lot_runs.refus_du_code(fige, depot) is None
+            assert gardes.refus_du_code(fige, depot) is None
         finally:
             (fige / "data").rmdir() if sys.platform == "win32" else (fige / "data").unlink()
 
@@ -284,9 +362,9 @@ class TestCodeRefuse:
         fige.mkdir()
         self._jonction(depot / "data", fige / "data")
         try:
-            assert ".env" in lot_runs.refus_du_code(fige, depot)
+            assert ".env" in gardes.refus_du_code(fige, depot)
             (fige / ".env").write_text("X=1\n", encoding="utf-8")
-            assert lot_runs.refus_du_code(fige, depot) is None
+            assert gardes.refus_du_code(fige, depot) is None
         finally:
             (fige / "data").rmdir() if sys.platform == "win32" else (fige / "data").unlink()
 
@@ -297,7 +375,7 @@ class TestCodeRefuse:
         fige.mkdir()
         self._jonction(tmp_path / "autre", fige / "data")
         try:
-            assert lot_runs.refus_du_code(fige, depot)
+            assert gardes.refus_du_code(fige, depot)
         finally:
             (fige / "data").rmdir() if sys.platform == "win32" else (fige / "data").unlink()
 
@@ -308,25 +386,26 @@ class TestCodeRefuse:
         lot = tmp_path / "lot.txt"
         lot.write_text("credits Booba --fiches 1\n", encoding="utf-8")
         monkeypatch.setattr(lot_runs, "RACINE", depot)
-        monkeypatch.setattr(sys, "argv", ["lot_runs", str(lot), "--code", str(fige)])
         monkeypatch.setattr(sys.stdout, "reconfigure", lambda **_: None, raising=False)
-        lance = []
-        monkeypatch.setattr(lot_runs, "executer_lot", lambda *a, **k: lance.append(a))
-        assert lot_runs.main() == 2 and not lance
-        assert "Lot refusé" in capsys.readouterr().out
+        lances = []
+        dep = _dep(lancer=_lancer_python_c(lances))
+        assert lot_runs.main([str(lot), "--code", str(fige)], dep=dep, intervalle_s=0.1) == 2
+        assert not lances and "autre base" in capsys.readouterr().out
+        # La ligne n'est pas restée en file pour un prochain superviseur.
+        assert [t.etat for t in Stockage(depot / "data" / "taches.db").lister()] == [Etat.ANNULEE]
 
 
 def _depot_git(tmp_path):
     """Un petit dépôt : un module, un fichier suivi sous `data/`, la « base » et
     un `.env` non suivis."""
-    import subprocess
-
     depot = tmp_path / "depot"
     (depot / "src").mkdir(parents=True)
-    (depot / "data").mkdir()
+    (depot / "data" / "brut").mkdir(parents=True)
     (depot / "src" / "module.py").write_text("VERSION = 1\n", encoding="utf-8")
     (depot / "data" / "suivi.json").write_text("{}", encoding="utf-8")
-    (depot / ".gitignore").write_text(".env\n.claude/\ndata/*.db\n", encoding="utf-8")
+    (depot / ".gitignore").write_text(
+        ".env\n.claude/\ndata/*.db*\ndata/*.lock\ndata/logs/\n", encoding="utf-8"
+    )
     (depot / ".env").write_text("CLE=x\n", encoding="utf-8")
     (depot / "data" / "music_credits.db").write_bytes(b"base")
 
@@ -349,150 +428,119 @@ class TestCodeFige:
     correcteur et l'audit, importés paresseusement, ont lu un code à moitié neuf.
     Le lot fige désormais son code d'office."""
 
-    @pytest.fixture(autouse=True)
-    def _verdicts_a_jour(self, monkeypatch):
-        # Le contrôle des verdicts (`TestVerdictsAJour`) lancerait le vrai script.
-        monkeypatch.setattr(lot_runs, "controler_verdicts", lambda code: None)
-
     def test_le_code_fige_ne_suit_pas_une_fusion(self, tmp_path):
         depot, git = _depot_git(tmp_path)
-        fige, commit = lot_runs.figer_le_code(depot, "lot-essai")
+        fige, commit = gardes.figer_le_code(depot, "lot-essai")
         try:
             (depot / "src" / "module.py").write_text("VERSION = 2\n", encoding="utf-8")
             git("commit", "-q", "-am", "fusion")
             assert (fige / "src" / "module.py").read_text(encoding="utf-8") == "VERSION = 1\n"
             assert len(commit) == 40
-            assert lot_runs.refus_du_code(fige, depot) is None  # data en jonction, .env copié
+            assert gardes.refus_du_code(fige, depot) is None  # data en jonction, .env copié
             assert (fige / "data" / "music_credits.db").read_bytes() == b"base"
         finally:
-            assert lot_runs.retirer_le_code_fige(depot, fige) is None
+            assert gardes.retirer_le_code_fige(depot, fige) is None
 
     def test_le_retrait_garde_le_vrai_data(self, tmp_path):
         depot, _ = _depot_git(tmp_path)
-        fige, _ = lot_runs.figer_le_code(depot, "lot-essai")
-        assert lot_runs.retirer_le_code_fige(depot, fige) is None
+        fige, _ = gardes.figer_le_code(depot, "lot-essai")
+        assert gardes.retirer_le_code_fige(depot, fige) is None
         assert not fige.exists()
         assert (depot / "data" / "music_credits.db").read_bytes() == b"base"
         assert (depot / "data" / "suivi.json").exists()
 
     def test_le_non_commite_est_signale(self, tmp_path):
         depot, _ = _depot_git(tmp_path)
-        assert lot_runs.modifications_hors_du_fige(depot) == []
+        assert gardes.modifications_hors_du_fige(depot) == []
         (depot / "src" / "module.py").write_text("VERSION = 3\n", encoding="utf-8")
-        assert lot_runs.modifications_hors_du_fige(depot) == ["src/module.py"]
+        assert gardes.modifications_hors_du_fige(depot) == ["src/module.py"]
 
-    def test_le_lot_tourne_sur_le_fige_et_le_retire(self, tmp_path, monkeypatch, capsys):
-        depot, _ = _depot_git(tmp_path)
+    def _main(self, depot, tmp_path, monkeypatch, *options, dep):
         lot = tmp_path / "lot.txt"
-        lot.write_text("credits Booba --fiches 1\n", encoding="utf-8")
+        lot.write_text("\"print('a')\"\n", encoding="utf-8")
         monkeypatch.setattr(lot_runs, "RACINE", depot)
-        monkeypatch.setattr(sys, "argv", ["lot_runs", str(lot), "--sortie", str(tmp_path / "s")])
         monkeypatch.setattr(sys.stdout, "reconfigure", lambda **_: None, raising=False)
-        vus = {}
+        argv = [str(lot), "--sortie", str(tmp_path / "s"), *options]
+        return lot_runs.main(argv, dep=dep, intervalle_s=0.1)
 
-        def executer(runs, **kw):
-            vus.update(kw, existait=kw["code"].exists())
-            return lot_runs.Lot()
-
-        monkeypatch.setattr(lot_runs, "executer_lot", executer)
-        assert lot_runs.main() == 0
-        assert vus["existait"] and vus["code"].parent == depot / lot_runs.DOSSIER_FIGES
-        assert "figé au commit" in vus["code_libelle"]
-        assert not vus["code"].exists()  # retiré à la fin
-        assert (depot / "data" / "music_credits.db").exists()
+    def test_le_lot_tourne_sur_le_fige_et_le_retire(self, tmp_path, monkeypatch):
+        depot, _ = _depot_git(tmp_path)
+        lances = []
+        assert (
+            self._main(depot, tmp_path, monkeypatch, dep=_dep(lancer=_lancer_python_c(lances))) == 0
+        )
+        _, cwd, existait, _ = lances[0]
+        assert existait and cwd.parent == depot / gardes.DOSSIER_FIGES
+        assert "figé au commit" in (tmp_path / "s" / "lot.log").read_text(encoding="utf-8")
+        assert not cwd.exists()  # retiré à la fin
+        assert (depot / "data" / "music_credits.db").read_bytes() == b"base"
 
     def test_le_fige_est_retire_meme_si_le_lot_tombe(self, tmp_path, monkeypatch):
         depot, _ = _depot_git(tmp_path)
-        lot = tmp_path / "lot.txt"
-        lot.write_text("credits Booba --fiches 1\n", encoding="utf-8")
-        monkeypatch.setattr(lot_runs, "RACINE", depot)
-        monkeypatch.setattr(sys, "argv", ["lot_runs", str(lot), "--sortie", str(tmp_path / "s")])
-        monkeypatch.setattr(sys.stdout, "reconfigure", lambda **_: None, raising=False)
-        vus = {}
+        vus = []
 
-        def executer(runs, **kw):
-            vus["code"] = kw["code"]
+        def lancer(cmd, cwd, env, sortie):
+            vus.append(Path(cwd))
             raise KeyboardInterrupt
 
-        monkeypatch.setattr(lot_runs, "executer_lot", executer)
-        try:
-            lot_runs.main()
-        except KeyboardInterrupt:
-            pass
-        assert not vus["code"].exists()
-        assert (depot / "data" / "music_credits.db").exists()
+        with pytest.raises(KeyboardInterrupt):
+            self._main(depot, tmp_path, monkeypatch, dep=_dep(lancer=lancer))
+        assert vus and not vus[0].exists()
+        assert (depot / "data" / "music_credits.db").read_bytes() == b"base"
 
     def test_code_point_lance_le_code_vivant(self, tmp_path, monkeypatch):
         depot, _ = _depot_git(tmp_path)
-        lot = tmp_path / "lot.txt"
-        lot.write_text("credits Booba --fiches 1\n", encoding="utf-8")
-        monkeypatch.setattr(lot_runs, "RACINE", depot)
         monkeypatch.chdir(depot)
-        monkeypatch.setattr(
-            sys, "argv", ["lot_runs", str(lot), "--code", ".", "--sortie", str(tmp_path / "s")]
-        )
-        monkeypatch.setattr(sys.stdout, "reconfigure", lambda **_: None, raising=False)
-        vus = {}
-        monkeypatch.setattr(
-            lot_runs, "executer_lot", lambda runs, **kw: vus.update(kw) or lot_runs.Lot()
-        )
-        assert lot_runs.main() == 0
-        assert vus["code"] == depot.resolve() and vus["code_libelle"] == "le code vivant du dépôt"
-        assert not (depot / lot_runs.DOSSIER_FIGES).exists()
+        lances = []
+        dep = _dep(lancer=_lancer_python_c(lances))
+        assert self._main(depot, tmp_path, monkeypatch, "--code", ".", dep=dep) == 0
+        assert lances[0][1] == depot.resolve()
+        assert "le code vivant du dépôt" in (tmp_path / "s" / "lot.log").read_text("utf-8")
+        assert not (depot / gardes.DOSSIER_FIGES).exists()
 
 
-def test_un_run_tue_qui_traine_n_est_pas_un_autre_ecrivain(tmp_path):
+def test_un_run_tue_qui_traine_n_est_pas_un_autre_ecrivain(tmp_path, monkeypatch):
     """« streams Django » (2026-10-30) : tué pendant une copie calée vers le
-    disque externe, le processus traînait encore et le lot s'arrêtait (code 3).
+    disque externe, le processus traînait encore et le lot s'arrêtait (code 3)."""
+    temps = itertools.count(0, 100)
+    traine = []
 
-    Horloge et activité injectées, comme `test_un_run_fige_est_tue_et_le_lot_continue` :
-    le second run passait pour figé sur une machine chargée (`gel_s=1` en temps réel)."""
-    data = tmp_path / "data"
-    (data / "brut").mkdir(parents=True)
-    vus = []
-    temps = itertools.count(0, 100)  # chaque lecture de l'horloge : 100 s de plus
-
-    def activite(journal):
-        return 0.0 if journal.name.startswith("run_01_") else float("inf")
-
-    def tuer(proc):
-        lot_runs.tuer_arbre(proc)
+    def tuer(pid):
+        gardes.tuer_arbre(pid)
+        traine.append((424242, "python -m src.cli streams Django"))
         return {424242}
 
-    lot = lot_runs.executer_lot(
-        [["import time; time.sleep(60)"], ["print('suivant')"]],
-        sortie=tmp_path / "sortie",
-        data=data,
-        code=tmp_path,
-        commande=lambda a: [sys.executable, "-c", a[0]],
-        intervalle_s=0.2,
-        delai_s=float("inf"),
-        gel_s=1,
-        horloge=lambda: next(temps),
-        activite=activite,
-        anti_veille=False,
-        processus=lambda: vus or [],
-        ecrire=lambda _: vus.append((424242, "python -m src.cli streams Django")),
-        tuer=tuer,
+    lances = []
+    code, journal, _ = _lot(
+        tmp_path,
+        ["import time; time.sleep(60)", "print('suivant')"],
+        "--gel",
+        "0.01",
+        dep=_dep(
+            horloge=lambda: next(temps),
+            activite=lambda data, journal: 0.0 if "time" in journal.name else float("inf"),
+            processus=lambda: list(traine),
+            tuer=tuer,
+            lancer=_lancer_python_c(lances),
+        ),
+        monkeypatch=monkeypatch,
     )
-    assert [r.statut for r in lot.resultats] == ["figé", "ok"] and not lot.autre_ecrivain
+    assert "print('suivant')" in [c for c, *_ in lances] and "FIN (figé" in journal
 
 
 def test_un_lot_borne_la_fenetre_cloudflare(tmp_path, monkeypatch):
     """Personne devant l'écran : un défi non levé ne doit pas figer le run."""
     monkeypatch.delenv("FENETRE_VISIBLE_MAX_S", raising=False)
-    vu = tmp_path / "vu.txt"
-    code = f"import os,pathlib;pathlib.Path({str(vu)!r}).write_text(os.environ['FENETRE_VISIBLE_MAX_S'])"
-    _executer(tmp_path, [code])
-    assert vu.read_text() == str(lot_runs.FENETRE_VISIBLE_MAX_S)
+    lances = []
+    _lot(tmp_path, ["pass"], dep=_dep(lancer=_lancer_python_c(lances)), monkeypatch=monkeypatch)
+    assert lances[0][3]["FENETRE_VISIBLE_MAX_S"] == str(gardes.FENETRE_VISIBLE_MAX_S)
 
 
 def test_qui_reste_devant_leve_la_limite(tmp_path, monkeypatch):
     monkeypatch.setenv("FENETRE_VISIBLE_MAX_S", "0")
-    vu = tmp_path / "vu.txt"
-    code = f"import os,pathlib;pathlib.Path({str(vu)!r}).write_text(os.environ['FENETRE_VISIBLE_MAX_S'])"
-    _executer(tmp_path, [code])
-    assert vu.read_text() == "0"
+    lances = []
+    _lot(tmp_path, ["pass"], dep=_dep(lancer=_lancer_python_c(lances)), monkeypatch=monkeypatch)
+    assert lances[0][3]["FENETRE_VISIBLE_MAX_S"] == "0"
 
 
 class TestVerdictsAJour:
@@ -504,23 +552,29 @@ class TestVerdictsAJour:
     def _lancer(sortie, code=0):
         def lancer(cmd, **kw):
             assert cmd[-1] == "scripts/rematerialiser.py" and "--apply" not in cmd
-            return lot_runs.subprocess.CompletedProcess(cmd, code, stdout=sortie)
+            return subprocess.CompletedProcess(cmd, code, stdout=sortie)
 
         return lancer
 
     def test_rien_a_rematerialiser_le_lot_part(self, tmp_path):
         sortie = "0 fiche(s) changent : {}\n(à blanc — relancer avec --apply pour écrire)\n"
-        assert lot_runs.controler_verdicts(tmp_path, self._lancer(sortie)) is None
+        assert gardes.controler_verdicts(tmp_path, self._lancer(sortie)) is None
 
     def test_des_fiches_a_rematerialiser_refusent_le_lot(self, tmp_path):
         sortie = "8 fiche(s) changent : {'lyrics_synced': 8, 'lyrics_synced_source': 8}\n"
-        raison = lot_runs.controler_verdicts(tmp_path, self._lancer(sortie))
+        raison = gardes.controler_verdicts(tmp_path, self._lancer(sortie))
         assert raison.startswith("8 fiche(s) changent") and "--apply" in raison
 
     def test_un_controle_qui_n_a_pas_eu_lieu_refuse(self, tmp_path):
-        raison = lot_runs.controler_verdicts(tmp_path, self._lancer("Traceback…", code=1))
+        raison = gardes.controler_verdicts(tmp_path, self._lancer("Traceback…", code=1))
         assert raison and "impossible" in raison
 
     def test_lecture_de_la_sortie(self):
-        assert lot_runs.fiches_a_rematerialiser("[log]\n12 fiche(s) changent : {}") == 12
-        assert lot_runs.fiches_a_rematerialiser("") is None
+        assert gardes.fiches_a_rematerialiser("[log]\n12 fiche(s) changent : {}") == 12
+        assert gardes.fiches_a_rematerialiser("") is None
+
+    def test_des_verdicts_en_retard_refusent_le_lot(self, tmp_path, monkeypatch):
+        lances = []
+        dep = _dep(controler=lambda code: "3 fiche(s) changent", lancer=_lancer_python_c(lances))
+        code, journal, _ = _lot(tmp_path, ["print('a')"], dep=dep, monkeypatch=monkeypatch)
+        assert code == 4 and not lances and "3 fiche(s) changent" in journal

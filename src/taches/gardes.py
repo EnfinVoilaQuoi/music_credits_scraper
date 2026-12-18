@@ -1,8 +1,9 @@
 """Les gardes des runs en fond (règle « Lots de runs en fond » de PROJET.md),
 reprises de `scripts/lot_runs.py` pour le superviseur.
 
-`lot_runs.py` les importe d'ici (ses tests les surveillent sous ses noms) ; son
-exécuteur cédera la place au superviseur après le premier essai réel.
+Depuis le premier essai réel du superviseur (2026-12-18), `lot_runs.py` n'a plus
+d'exécuteur : il met son lot en file et le superviseur le sert (`tests/test_lot_runs.py`
+garde ces fonctions et le lot de bout en bout).
 
 - code FIGÉ : worktree détaché au commit courant, `data/` en jonction, `.env` copié ;
 - chien de garde : DÉLAI d'un run, GEL quand ni son journal, ni la base, ni le brut
@@ -45,6 +46,9 @@ DOSSIER_FIGES = Path(".claude") / "worktrees"
 #: Secondes laissées à un arbre tué pour disparaître.
 ATTENTE_MORTS_S = 120
 
+#: Le fichier qui arrête un lot (ou une session du superviseur) entre deux runs.
+FICHIER_ARRET = "ARRET"
+
 
 def run_non_cible(args: Sequence[str]) -> bool:
     """PUR. Étape ciblable lancée sur l'artiste entier, sans option qui cible
@@ -67,6 +71,32 @@ def lire_lot(texte: str) -> list[list[str]]:
         if ligne and not ligne.startswith("#"):
             runs.append(shlex.split(ligne, posix=True))
     return runs
+
+
+def arret_demande(fichier: Path, runs: list[list[str]], n: int) -> str | None:
+    """La raison d'arrêter avant le run `n` (à partir de 1) de `runs`, None pour
+    continuer. Vide : arrêt ; une ligne de `runs` : la dernière lancée ; illisible
+    ou hors de `runs` : arrêt aussi (un arrêt se rattrape, un run de trop non)."""
+    try:
+        lignes = lire_lot(fichier.read_bytes().decode("utf-8-sig"))
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        return f"fichier d'arrêt illisible ({exc})"
+    if not lignes:
+        return "demandé"
+    places = [i for i, run in enumerate(runs, start=1) if run == lignes[0]]
+    libelle = " ".join(lignes[0])
+    if not places:
+        return f"demandé, mais « {libelle} » n'est pas dans le lot"
+    return f"demandé après « {libelle} »" if n > max(places) else None
+
+
+def avertissement_navigateur() -> str | None:
+    """Chromium de patchright en retard sur le Chrome installé (dit au départ)."""
+    from src.utils.versions_navigateur import avertissement_navigateur as avertir
+
+    return avertir()
 
 
 def sans_marque(args: Sequence[str]) -> list[str]:

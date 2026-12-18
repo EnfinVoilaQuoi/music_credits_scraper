@@ -64,6 +64,7 @@ class Monde:
             hors_du_fige=lambda racine: [],
             controler=lambda code: self.refus_verdicts,
             anti_veille=self.veille.append,
+            navigateur=lambda: None,
             python="python",
         )
 

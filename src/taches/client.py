@@ -175,13 +175,21 @@ def servir(stockage: Stockage, a: argparse.Namespace, racine: Path) -> int:
         figer=not a.code_vivant,
         controler_verdicts=not a.sans_verdicts,
     )
-    sup = Superviseur(stockage, reglages)
     try:
         verrou = Verrou(stockage.chemin)
         verrou.prendre()
     except SuperviseurDejaLance as e:
         print(f"❌ {e}")
         return ERREUR
+    sup = Superviseur(stockage, reglages)
+    code = servir_au_premier_plan(sup, verrou, jusqu_a_vide=a.jusqu_a_vide)
+    return code or COMPLET
+
+
+def servir_au_premier_plan(sup: Superviseur, verrou: Verrou, *, jusqu_a_vide: bool) -> int:
+    """La boucle du superviseur dans ce terminal, verrou déjà pris (rendu à la
+    fin). Ctrl-C : fermer après la tâche en cours, puis arrêt propre, puis sortie
+    brute. Rend le code du refus (2 code, 4 verdicts), sinon 0."""
     appuis = {"n": 0}
 
     def ctrl_c(_signum, _frame) -> None:
@@ -199,14 +207,14 @@ def servir(stockage: Stockage, a: argparse.Namespace, racine: Path) -> int:
 
     ancien = signal.signal(signal.SIGINT, ctrl_c)
     try:
-        print(f"Superviseur : {stockage.chemin} (Ctrl-C : fermer après la tâche en cours)")
-        sup.servir(jusqu_a_vide=a.jusqu_a_vide)
+        print(f"Superviseur : {sup.stockage.chemin} (Ctrl-C : fermer après la tâche en cours)")
+        sup.servir(jusqu_a_vide=jusqu_a_vide)
     finally:
         signal.signal(signal.SIGINT, ancien)
         verrou.rendre()
     if sup.refus:
         print(f"❌ {sup.refus}")
-        return REFUS_VERDICTS
+        return sup.code_refus
     return COMPLET
 
 

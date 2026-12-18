@@ -37,7 +37,7 @@ from typing import IO, Protocol
 
 from src.taches import gardes, lien_run
 from src.taches.modele import ACTIFS, Etat, Execution, Origine, Tache, issue_du_code
-from src.taches.ordonnanceur import choisir
+from src.taches.ordonnanceur import choisir, ordre_de_file
 from src.taches.ressources import ECRITURE, ressources_de
 from src.taches.stockage import Stockage, battre
 
@@ -71,6 +71,9 @@ class Reglages:
     figer: bool = True  # False = le code vivant du dépôt (`--code .` des lots)
     controler_verdicts: bool = True
     anti_veille: bool = True
+    code: Path | None = None  # un code déjà prêt (`--code <dossier>` des lots) : ni figé, ni retiré
+    sortie: Path | None = None  # dossier des journaux d'une session (défaut data/logs/lots/<date>)
+    arreter_si_fige: bool = False  # un run figé ou hors délai ferme le superviseur
 
     @property
     def data(self) -> Path:
@@ -102,6 +105,7 @@ class Dependances:
     hors_du_fige: Callable[[Path], list[str]] = gardes.modifications_hors_du_fige
     controler: Callable[[Path], str | None] = gardes.controler_verdicts
     anti_veille: Callable[[bool], None] = gardes.anti_veille
+    navigateur: Callable[[], str | None] = gardes.avertissement_navigateur
     python: str = field(default_factory=lambda: sys.executable)
 
 
@@ -122,7 +126,9 @@ class Superviseur:
         self.n = 0
         self.fin_due = False
         self.refus: str | None = None
+        self.code_refus = 0  # 2 : code refusé ou impossible à figer ; 4 : verdicts
         self.verdicts_controles = False
+        self.lances: list[tuple[str, ...]] = []  # de la session, pour le fichier ARRET
         self.fermeture: Fermeture | None = None
         self.message = ""
         self._veille_bloquee = False
@@ -171,6 +177,8 @@ class Superviseur:
     # ── un tour ──
     def tour(self) -> None:
         self._suivre()
+        if self.fermeture is None and self.sortie is not None:
+            self._lire_arret()
         if self.fermeture is None:
             self._lancer_ce_qui_peut_partir()
         self._finir_la_session_si_vide()
@@ -209,6 +217,7 @@ class Superviseur:
             )
             if statut:
                 self.tues |= self.dep.tuer(suivi.proc.pid)
+                suivi.proc.poll()  # relève la fin : un Popen tué jamais relevé reste « en cours »
                 self._finir(suivi, Etat.DELAI if statut == gardes.DELAI else Etat.FIGEE, None)
 
     def _finir(self, suivi: _Suivi, issue: Etat, code: int | None) -> None:
@@ -241,6 +250,23 @@ class Superviseur:
             self._noter(f"  {ligne}")
         if t.args[:1] != ("fin-de-run",):
             self.fin_due = True
+        if issue in (Etat.FIGEE, Etat.DELAI) and self.r.arreter_si_fige and self.fermeture is None:
+            self._noter("ARRÊT : run figé ou hors délai (--arreter-si-fige)")
+            self.fermer(Fermeture.APRES_COURANTE)
+
+    def _lire_arret(self) -> None:
+        """Le fichier `ARRET` du dossier de la session, comme celui des lots : vide,
+        plus rien de nouveau ; une ligne, la dernière tâche lancée ; illisible ou
+        hors de la file, plus rien non plus. Les tâches non lancées RESTENT en file."""
+        file = sorted(self.stockage.lister([Etat.EN_ATTENTE]), key=ordre_de_file)
+        suite = [list(t.args) for t in file]
+        runs = [list(a) for a in self.lances] + suite
+        raison = gardes.arret_demande(
+            self.sortie / gardes.FICHIER_ARRET, runs, len(self.lances) + 1
+        )
+        if raison:
+            self._noter(f"ARRÊT : {raison} — {len(suite)} tâche(s) laissée(s) en file")
+            self.fermer(Fermeture.APRES_COURANTE)
 
     def _lancer_ce_qui_peut_partir(self) -> None:
         taches = self.stockage.lister()
@@ -269,11 +295,16 @@ class Superviseur:
 
     def _ouvrir_session(self) -> bool:
         self.session = f"{self.dep.maintenant():%Y%m%d_%H%M%S}"
-        self.sortie = self.r.data / "logs" / "lots" / self.session
+        self.sortie = self.r.sortie or self.r.data / "logs" / "lots" / self.session
         self.sortie.mkdir(parents=True, exist_ok=True)
         self.n = 0
+        self.lances = []
         try:
-            if self.r.figer:
+            if self.r.code is not None:
+                self.code = self.r.code.resolve()
+                vivant = self.code == self.r.racine.resolve()
+                self._noter(f"CODE : {'le code vivant du dépôt' if vivant else self.code}")
+            elif self.r.figer:
                 hors = self.dep.hors_du_fige(self.r.racine)
                 self.fige, self.commit = self.dep.figer(self.r.racine, f"lot-{self.session}")
                 self.code = self.fige
@@ -284,9 +315,15 @@ class Superviseur:
                 self.code = self.r.racine
                 self._noter("CODE : le code vivant du dépôt")
         except (subprocess.CalledProcessError, OSError) as exc:
-            return self._refuser(f"impossible de figer le code ({exc})")
+            return self._refuser(f"impossible de figer le code ({exc})", 2)
         refus = gardes.refus_du_code(self.code, self.r.racine)
-        return self._refuser(refus) if refus else True
+        if refus:
+            return self._refuser(refus, 2)
+        navigateur = self.dep.navigateur()
+        if navigateur:
+            self._noter(f"⚠ Navigateur : {navigateur}")
+        self._noter(f"Pour arrêter : {self.sortie / gardes.FICHIER_ARRET}")
+        return True
 
     def _verdicts_a_jour(self) -> bool:
         """Avant le PREMIER écrivain d'une session (jamais quand un autre écrivain
@@ -299,12 +336,13 @@ class Superviseur:
         refus = self.dep.controler(self.code)
         self.message = ""
         if refus:
-            return self._refuser(refus)
+            return self._refuser(refus, 4)
         self.verdicts_controles = True
         return True
 
-    def _refuser(self, raison: str) -> bool:
+    def _refuser(self, raison: str, code: int) -> bool:
         self.refus = f"rien n'est lancé : {raison}"
+        self.code_refus = code
         self._noter(f"ARRÊT : {raison}")
         logger.error(self.refus)
         return False
@@ -313,14 +351,18 @@ class Superviseur:
         self.n += 1
         journal = self.sortie / gardes.nom_de_journal(self.n, tache.args)
         env = {
-            **os.environ,
+            # Borne du défi Cloudflare ; « 0 » dans l'environnement (quelqu'un reste
+            # devant l'écran) l'emporte, comme dans les lots.
             "FENETRE_VISIBLE_MAX_S": str(gardes.FENETRE_VISIBLE_MAX_S),
+            **os.environ,
             lien_run.ENV_TACHE: str(tache.id),
             lien_run.ENV_BASE: str(self.stockage.chemin),
             lien_run.ENV_FIN_DE_RUN: lien_run.FIN_DIFFEREE,
         }
         cmd = [self.dep.python, "-m", "src.cli", *gardes.sans_marque(tache.args)]
         self._noter(f"DÉBUT : {' '.join(tache.args)}")
+        if tache.args[:1] != ("fin-de-run",):
+            self.lances.append(tuple(tache.args))
         with journal.open("w", encoding="utf-8") as sortie:
             proc = self.dep.lancer(cmd, self.code, env, sortie)
         debut = self.dep.maintenant()
@@ -355,10 +397,7 @@ class Superviseur:
             )
             self._lancer(tache)  # même pendant une fermeture : la fin d'un lot se fait
             return
-        if self.fige is not None:
-            reste = self.dep.retirer(self.r.racine, self.fige)
-            if reste:
-                logger.warning(reste)
+        self._retirer_le_fige()
         self._noter("LOT TERMINÉ")
         self.session = self.sortie = self.code = self.fige = self.commit = None
         self.verdicts_controles = False
@@ -388,8 +427,29 @@ class Superviseur:
                     if jusqu_a_vide and not self._reste_a_faire():
                         break
                 dormir(self.r.intervalle_s)
+        except BaseException:
+            self._abandonner()
+            raise
         finally:
             self._veille(False)
+
+    def _retirer_le_fige(self) -> None:
+        if self.fige is not None:
+            reste = self.dep.retirer(self.r.racine, self.fige)
+            if reste:
+                logger.warning(reste)
+            self.fige = None
+
+    def _abandonner(self) -> None:
+        """Sortie brute (troisième Ctrl-C, exception) : les runs sont tués — ils
+        tournent sur le code figé, qui est retiré — et restent `en_cours` ; le
+        prochain démarrage les dira interrompus."""
+        for suivi in list(self.suivis.values()):
+            self.dep.tuer(suivi.proc.pid)
+            suivi.proc.poll()
+        if self.suivis or self.session is not None:
+            self._noter("INTERROMPU : sortie brute du superviseur")
+        self._retirer_le_fige()
 
     def _reste_a_faire(self) -> bool:
         if self.refus:

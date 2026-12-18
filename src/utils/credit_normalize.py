@@ -117,6 +117,10 @@ def _lettres(name: str | None) -> str:
     return "".join(ch for ch in identity_key(name) if ch.isalnum())
 
 
+#: Nom public de `_lettres` (juges des ID Genius de personne, e74).
+cle_de_lettres = _lettres
+
+
 def _cle(credit, artiste: str | None) -> str:
     """`cle_de_doublon` d'un crédit, avec son rôle et sa source."""
     return cle_de_doublon(credit.name, _role(credit), credit.source, artiste)
@@ -137,11 +141,19 @@ def credits_youtube_en_double(credits, artiste: str | None = None) -> list:
         for c in credits
         if c.source not in SOURCES_YOUTUBE and _cle(c, artiste)
     }
+    # Deux homonymes (deux ID Genius) au même rôle et à la même clé : rien ne
+    # dit lequel la description nomme, la ligne YouTube reste (e74).
+    ids: dict[tuple, set[int]] = {}
+    for c in credits:
+        if gid := _id_genius(c):
+            ids.setdefault((_cle(c, artiste), _role(c)), set()).add(gid)
     en_double = []
     for c in credits:
         if c.source not in SOURCES_YOUTUBE:
             continue
         cle = (_cle(c, artiste), _role(c))
+        if len(ids.get(cle, ())) > 1:
+            continue
         if cle in vus:
             en_double.append(c)
         else:
@@ -339,5 +351,22 @@ def credits_sous_deux_graphies(credits, artiste: str | None = None) -> list[list
             continue
         if len({r for r in (_region(c.name) for c in groupe) if r}) > 1:
             continue
+        if len(ids_genius(groupe)) > 1:
+            continue
         rendus.append(groupe)
     return rendus
+
+
+def ids_genius(credits) -> set[int]:
+    """Les ID Genius de personne (`Credit.genius_artist_id`, e74) que portent
+    ces crédits. Deux ID différents sont deux PERSONNES : aucun juge des
+    graphies ne les fond, ni une décision humaine de `graphies.json`, qui
+    réunit des graphies, pas des homonymes (décision utilisateur 2026-12-18)."""
+    return {gid for c in credits if (gid := _id_genius(c))}
+
+
+def _id_genius(credit) -> int | None:
+    """L'ID Genius de personne d'un crédit. Ces juges lisent aussi des lignes qui
+    ne sont pas des `Credit` (`Ligne` des scripts de réparation, objets du
+    studio) : sans l'attribut, l'ID est inconnu."""
+    return getattr(credit, "genius_artist_id", None)

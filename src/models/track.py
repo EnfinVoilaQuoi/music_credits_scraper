@@ -318,6 +318,12 @@ class Credit:
     # La graphie des sources qui n'écrivent pas `name` (« Al Tarba » de Discogs
     # sur la ligne Genius « Al’Tarba »), colonne `credits.graphies` (e71).
     graphies: dict[str, str] = field(default_factory=dict, compare=False)
+    # L'ID Genius de la PERSONNE créditée (colonne `credits.genius_artist_id`,
+    # e74, 2026-12-18), quand une source le donne (page ou API Genius) : deux
+    # homonymes au même nom affiché ne se confondent plus (« Lucci’ (FRA) »,
+    # producteur 1839505, et « Lucci (LTF) », rappeur 316221). None = inconnu.
+    # Hors de l'égalité, comme la preuve : la clé de la table reste le nom.
+    genius_artist_id: int | None = field(default=None, compare=False)
 
     @property
     def noms(self) -> tuple[str, ...]:
@@ -337,6 +343,9 @@ class Credit:
         """Note les sources d'`autre` (même crédit) comme confirmations. Un
         héritage ne confirme rien : ce n'est pas une source, c'est une copie
         d'une autre fiche (`version_heritage`), recalculée à chaque passage."""
+        if self.genius_artist_id is None and autre.genius_artist_id is not None:
+            # L'ID d'une source qui le connaît complète la ligne qui l'ignore.
+            self.genius_artist_id = autre.genius_artist_id
         ajout = frozenset(s for s in autre.sources if s and not _est_heritage(s)) - {self.source}
         nouvelles = ajout - self.confirmations
         for s in nouvelles:
@@ -860,6 +869,8 @@ class Track:
                 and existing.role_detail == credit.role_detail
             ):
                 if _est_heritage(existing.source) and not _est_heritage(credit.source):
+                    if credit.genius_artist_id is None:
+                        credit.genius_artist_id = existing.genius_artist_id
                     self.credits[i] = credit
                 else:
                     existing.confirmer_par(credit)

@@ -82,18 +82,54 @@ def _est_l_artiste(nom: str | None, noms) -> bool:
     return bool(nom) and any(names_match_as_words(n, nom) for n in noms if n)
 
 
+def credits_de_la_fiche(track: Track, noms) -> list:
+    """Les crédits de la fiche, sans ceux d'un HOMONYME de l'artiste : un crédit
+    dont l'ID Genius de personne (e74) n'est pas celui de l'artiste de la fiche
+    ne lui est jamais rattaché par son nom (« Lucci (LTF) », rappeur 316221,
+    n'est pas « Lucci’ (FRA) », producteur 1839505). Seulement quand `noms` sont
+    ceux de l'artiste de la fiche : pour le membre d'une formation (fiche de la
+    formation), l'ID de l'artiste de la ligne ne dit rien de lui."""
+    artiste = track.artist
+    if artiste is None or not artiste.genius_id or not _est_l_artiste(artiste.name, noms):
+        return list(track.credits)
+    return [c for c in track.credits if not est_un_homonyme(c, artiste.name, artiste.genius_id)]
+
+
+def est_un_homonyme(credit, nom: str | None, genius_id) -> bool:
+    """PUR. Le crédit porte le nom `nom` de l'artiste (aux lettres près :
+    « Lucci (LTF) » = « Lucci ») sous un AUTRE ID Genius de personne que
+    `genius_id`. Son nom seul, pas ses alias : un alias a souvent sa propre
+    page Genius (« Larry Fisherman », 31881, chez Mac Miller, 820). Un membre
+    crédité sous son propre nom (« JeanJass » chez « Caballero & JeanJass »)
+    n'en est pas un non plus : son nom n'est pas celui de l'artiste."""
+    from src.utils.credit_normalize import cle_de_lettres
+
+    if not credit.genius_artist_id or not genius_id:
+        return False
+    if int(credit.genius_artist_id) == int(genius_id):
+        return False
+    cle = cle_de_lettres(credit.name)
+    return bool(cle) and cle == cle_de_lettres(nom)
+
+
 def a_produit(track: Track, noms) -> bool:
     """L'artiste a-t-il produit ce morceau ? Par son rôle OU par ses crédits —
     une fiche importée avant le 2026-09-25 peut porter « Additional Vocals »
     pour un artiste qui a AUSSI produit."""
     if map_role(track.secondary_role or "") in _PRODUCER_ROLES:
         return True
-    return any(c.role in _PRODUCER_ROLES and _est_l_artiste(c.name, noms) for c in track.credits)
+    return any(
+        c.role in _PRODUCER_ROLES and _est_l_artiste(c.name, noms)
+        for c in credits_de_la_fiche(track, noms)
+    )
 
 
 def _chante_ce_qu_il_a_ecrit(track: Track, noms) -> bool:
     """Auteur du morceau ET pas un sample d'un de ses titres."""
-    auteur = any(c.role in _WRITER_ROLES and _est_l_artiste(c.name, noms) for c in track.credits)
+    auteur = any(
+        c.role in _WRITER_ROLES and _est_l_artiste(c.name, noms)
+        for c in credits_de_la_fiche(track, noms)
+    )
     if not auteur:
         return False
     return not any(
@@ -205,7 +241,10 @@ def participation(track: Track, noms, formations=()) -> Participation:
         if track.is_featuring:
             return Participation.FEAT
         if sans_participation(
-            track.primary_artist_name, [c.name for c in track.credits], noms, formations
+            track.primary_artist_name,
+            [c.name for c in credits_de_la_fiche(track, noms)],
+            noms,
+            formations,
         ):
             if signe_son_disque(
                 track.signatures_disque, noms, (*formations, *track.formations_artiste)

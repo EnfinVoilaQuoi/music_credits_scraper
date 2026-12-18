@@ -43,7 +43,7 @@ _CHAMPS = (
 )
 
 
-def _credit(nom: str, libelle: str) -> Credit:
+def _credit(nom: str, libelle: str, genius_artist_id: int | None = None) -> Credit:
     role = map_role(libelle)
     return Credit(
         name=nom,
@@ -52,17 +52,28 @@ def _credit(nom: str, libelle: str) -> Credit:
         # un `Other`, sans quoi rien ne permettrait de le reclasser plus tard.
         role_detail=libelle if role == CreditRole.OTHER else None,
         source=SOURCE_API,
+        genius_artist_id=genius_artist_id,
     )
 
 
-def credits_du_detail(song: dict) -> list[Credit]:
-    """Les crédits d'une réponse `GET /songs/{id}` (clé `song`), dédoublonnés
-    par (nom, rôle) comme ceux du scrape."""
-    bruts: list[tuple[str, str]] = []
+def _id_genius(art: dict) -> int | None:
+    """L'ID Genius d'un artiste de la réponse (e74), None s'il n'en a pas."""
+    try:
+        return int(art["id"]) if art.get("id") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def personnes_du_detail(song: dict) -> list[tuple[str, str, int | None]]:
+    """`[(nom, libellé de la page, ID Genius)]` des personnes que la réponse
+    `GET /songs/{id}` crédite, dans l'ordre de la page (producteurs, auteurs,
+    invités, puis les autres rôles). Lu aussi par le rattrapage hors ligne
+    `scripts/poser_ids_genius_credits.py`."""
+    bruts: list[tuple[str, str, int | None]] = []
     for champ, libelle in _CHAMPS:
         for art in song.get(champ) or []:
             if isinstance(art, dict):
-                bruts.append((art.get("name") or "", libelle))
+                bruts.append((art.get("name") or "", libelle, _id_genius(art)))
     for perf in song.get("custom_performances") or []:
         if not isinstance(perf, dict):
             continue
@@ -71,15 +82,21 @@ def credits_du_detail(song: dict) -> list[Credit]:
             continue
         for art in perf.get("artists") or []:
             if isinstance(art, dict):
-                bruts.append((art.get("name") or "", libelle))
+                bruts.append((art.get("name") or "", libelle, _id_genius(art)))
+    return bruts
 
+
+def credits_du_detail(song: dict) -> list[Credit]:
+    """Les crédits d'une réponse `GET /songs/{id}` (clé `song`), dédoublonnés
+    par (nom, rôle) comme ceux du scrape, chacun avec l'ID Genius de la
+    personne (e74)."""
     vus: set[tuple[str, str]] = set()
     credits = []
-    for nom, libelle in bruts:
+    for nom, libelle, gid in personnes_du_detail(song):
         nom = nom.strip()
         if len(nom) < 2 or valeur_vide(nom):
             continue
-        c = _credit(nom, libelle)
+        c = _credit(nom, libelle, gid)
         cle = (nom.lower(), c.role.value)
         if cle not in vus:
             vus.add(cle)
@@ -145,8 +162,12 @@ def poser(track, song: dict) -> bool:
     frais = credits_du_detail(song)
     if not frais:
         return False
-    avant = {(c.name, c.role, c.role_detail) for c in track.credits if c.source == SOURCE_API}
-    if avant == {(c.name, c.role, c.role_detail) for c in frais}:
+    avant = {
+        (c.name, c.role, c.role_detail, c.genius_artist_id)
+        for c in track.credits
+        if c.source == SOURCE_API
+    }
+    if avant == {(c.name, c.role, c.role_detail, c.genius_artist_id) for c in frais}:
         return False
     from src.utils.credit_sources import retirer_source
 

@@ -76,7 +76,12 @@ from src.utils.meme_enregistrement import (
     durees_par_identifiant,
     fusion_par_isrc,
 )
-from src.utils.participation import SQL_SIGNATURES_DE_DISQUES, sans_participation, signe_son_disque
+from src.utils.participation import (
+    SQL_SIGNATURES_DE_DISQUES,
+    est_un_homonyme,
+    sans_participation,
+    signe_son_disque,
+)
 from src.utils.title_matching import contains_as_words, meme_album, normalize_name, normalize_title
 from src.utils.track_mapper import recherche_de_ligne
 from src.utils.track_repository import CHAMP_COMPTEURS_YTM, lire_compteurs_ytm, total_ytm
@@ -222,6 +227,8 @@ FAMILLES = {
     "spotify_principal": "INVARIANT — ID Spotify principal sans sa ligne `track_spotify_ids` principale",
     "credit_doublon": "INVARIANT — même personne au même rôle sur deux lignes, ou nom composé",
     "credit_sans_personne": "INVARIANT — crédit dont le nom ne désigne personne (« Deleted Artist »)",
+    "credit_d_un_homonyme": "INVARIANT — fiche que seul le crédit d'un homonyme (autre ID "
+    "Genius, même nom) rattache à l'artiste",
     "credit_libelle_dans_le_nom": "crédit lu dans un texte dont le nom garde un libellé (« Recorded "
     "by X », « Make up: Y » : erreur ; autre « X : Y » : information)",
     "tete_fabriquee": "INVARIANT — tête de section des paroles nommée à tort (« [Couplet 1 : <ligne>] »)",
@@ -269,6 +276,7 @@ INVARIANTS = (
     "spotify_principal",
     "credit_doublon",
     "credit_sans_personne",
+    "credit_d_un_homonyme",
     "tete_fabriquee",
     "photo_par_defaut",
     "heritage_sans_source",
@@ -2665,6 +2673,85 @@ def ids_spotify_sans_compteur(c, pistes) -> list[Cas]:
     return cas
 
 
+@dataclass(frozen=True)
+class _CreditLu:
+    """Le nom et l'ID Genius de personne d'une ligne `credits` (juge
+    `participation.est_un_homonyme`)."""
+
+    name: str
+    genius_artist_id: int | None
+
+
+def _ids_genius_des_artistes(c) -> dict[int, int]:
+    """`{artist_id: ID Genius}` des artistes de la base qui en ont un."""
+    return {
+        r["id"]: int(r["genius_id"])
+        for r in c.execute("SELECT id, genius_id FROM artists WHERE genius_id IS NOT NULL")
+    }
+
+
+def _alias_confirmes(c) -> dict[int, set[str]]:
+    alias = collections.defaultdict(set)
+    for r in c.execute(
+        "SELECT artist_id, related_name FROM artist_relations "
+        "WHERE kind = 'alias' AND status = 'confirmed' AND related_name IS NOT NULL"
+    ):
+        if sum(x.isalnum() for x in r["related_name"]) >= ALIAS_LETTRES_MIN:
+            alias[r["artist_id"]].add(r["related_name"])
+    return alias
+
+
+def credits_d_un_homonyme(c, pistes) -> list[Cas]:
+    """INVARIANT (e74, 2026-12-18) : une fiche de l'artiste que seul le crédit
+    d'un HOMONYME lui rattache. Le crédit porte le nom de l'artiste, aux lettres
+    près (pas un alias : il a souvent sa propre page Genius), mais un AUTRE ID
+    Genius de personne que le sien (`participation.est_un_homonyme`), et rien
+    d'autre ne le met sur la fiche : ni interprète principal, ni invité, ni
+    crédit à son ID ou sans ID. Cas
+    d'origine : « Lucci’ (FRA) » (producteur 1839505) et « Lucci (LTF) »
+    (rappeur 316221), un seul « Lucci » pour `display_name`. Cible zéro : le
+    juge de participation (`credits_de_la_fiche`) n'en tient pas compte, une
+    fiche ainsi rattachée n'est pas la sienne."""
+    from src.utils.credit_normalize import cle_de_lettres
+    from src.utils.participation import _est_l_artiste
+
+    gid_de = _ids_genius_des_artistes(c)
+    alias = _alias_confirmes(c)
+    fiches = {
+        t["id"]: t
+        for t in pistes
+        if gid_de.get(t["artist_id"])
+        and not t["is_featuring"]
+        and not _est_l_artiste(t["primary_artist_name"], (t["artiste"], *alias[t["artist_id"]]))
+    }
+    if not fiches:
+        return []
+    nommants: dict[int, list] = collections.defaultdict(list)
+    for r in c.execute(
+        "SELECT track_id, name, role, genius_artist_id FROM credits WHERE name IS NOT NULL"
+    ):
+        t = fiches.get(r["track_id"])
+        cle = cle_de_lettres(r["name"])
+        if t and cle and cle == cle_de_lettres(t["artiste"]):
+            nommants[r["track_id"]].append(r)
+    cas = []
+    for tid, lignes in nommants.items():
+        t, gid = fiches[tid], gid_de[fiches[tid]["artist_id"]]
+        if any(not r["genius_artist_id"] or int(r["genius_artist_id"]) == gid for r in lignes):
+            continue
+        autres = sorted({f"{r['name']} [{r['role']}] = {r['genius_artist_id']}" for r in lignes})
+        cas.append(
+            Cas(
+                "credit_d_un_homonyme",
+                t["artiste"],
+                [tid],
+                f"{_lib(t)} : crédité seulement sous un autre ID Genius que {gid} "
+                f"({' ; '.join(autres)})",
+            )
+        )
+    return cas
+
+
 def fiches_sans_participation(c, pistes) -> list[Cas]:
     """Le morceau d'un autre sur le disque de l'artiste (« Still D.R.E. » chez
     Eminem, *JACKBOYS 2* chez Travis Scott) : gardé, hors de ses totaux (décision
@@ -2690,9 +2777,20 @@ def fiches_sans_participation(c, pistes) -> list[Cas]:
     if not candidates:
         return []
     voulues = {t["id"] for t in candidates}
+    # Le crédit d'un HOMONYME (autre ID Genius que l'artiste de la fiche, e74)
+    # ne compte pas : même juge que `participation.credits_de_la_fiche`.
+    gid_de = _ids_genius_des_artistes(c)
+    gid_fiche = {t["id"]: gid_de.get(t["artist_id"]) for t in candidates}
+    par_id = {t["id"]: t for t in candidates}
     credites = collections.defaultdict(set)
-    for r in c.execute("SELECT track_id, name FROM credits WHERE name IS NOT NULL"):
+    for r in c.execute(
+        "SELECT track_id, name, genius_artist_id FROM credits WHERE name IS NOT NULL"
+    ):
         if r["track_id"] in voulues:
+            g = gid_fiche[r["track_id"]]
+            t = par_id[r["track_id"]]
+            if est_un_homonyme(_CreditLu(r["name"], r["genius_artist_id"]), t["artiste"], g):
+                continue
             credites[r["track_id"]].add(r["name"])
     signatures = collections.defaultdict(list)
     for r in c.execute(SQL_SIGNATURES_DE_DISQUES, {"artiste": None}):
@@ -3314,6 +3412,7 @@ def auditer(
             audit.cas += etape("echecs", lambda: echecs(c, pistes, pages_desactivees(pistes)))
             audit.cas += etape("heritage_sans_source", lambda: heritage_sans_source(c, pistes))
             audit.cas += etape("credit_graphie", lambda: credit_graphie(c, pistes))
+            audit.cas += etape("credit_d_un_homonyme", lambda: credits_d_un_homonyme(c, pistes))
             audit.cas += etape("studio_sur_live", lambda: studio_sur_live(c, pistes))
             audit.cas += etape("singles_fondus", lambda: singles_fondus(c, pistes))
 

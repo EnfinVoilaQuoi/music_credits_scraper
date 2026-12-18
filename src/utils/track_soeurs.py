@@ -535,9 +535,9 @@ def _unir_credits(conn, source_id: int, cible_id: int) -> int:
     return conn.execute(
         text(
             "INSERT INTO credits (track_id, name, role, role_detail, tracks, source, "
-            "confirme_par, graphies) "
+            "confirme_par, graphies, genius_artist_id) "
             "SELECT :cible, c.name, c.role, c.role_detail, c.tracks, c.source, "
-            "c.confirme_par, c.graphies "
+            "c.confirme_par, c.graphies, c.genius_artist_id "
             "FROM credits c WHERE c.track_id = :source AND NOT EXISTS ("
             "  SELECT 1 FROM credits d WHERE d.track_id = :cible AND d.name = c.name "
             "    AND d.role = c.role "

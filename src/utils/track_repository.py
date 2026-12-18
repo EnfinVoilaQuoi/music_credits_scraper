@@ -2541,7 +2541,7 @@ class TrackRepository:
         """Les crédits dont le nom ne désigne personne (`credit_roles.valeur_vide` :
         « Deleted Artist », « Unknown »…), avec le titre de leur fiche, pour
         `reclasser_credits`."""
-        from src.utils.credit_roles import valeur_vide
+        from src.utils.credit_roles import ne_designe_personne
 
         with self.engine.connect() as conn:
             lignes = conn.execute(
@@ -2550,7 +2550,11 @@ class TrackRepository:
                     "FROM credits c JOIN tracks t ON t.id = c.track_id ORDER BY c.id"
                 )
             ).mappings()
-            return [dict(ligne) for ligne in lignes if valeur_vide(ligne["name"])]
+            return [
+                dict(ligne)
+                for ligne in lignes
+                if ne_designe_personne(ligne["name"], ligne["source"])
+            ]
 
     def credits_au_nom_d_annee(self) -> list[dict[str, Any]]:
         """Les crédits dont le nom est une année, avec le titre de leur fiche."""

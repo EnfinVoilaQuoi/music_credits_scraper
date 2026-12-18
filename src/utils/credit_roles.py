@@ -42,6 +42,41 @@ def valeur_vide(nom: str | None) -> bool:
     return n in _VALEURS_VIDES or not any(ch.isalnum() for ch in n)
 
 
+#: Les sources dont le NOM d'un crédit est découpé dans un texte par nos
+#: lecteurs. Genius (pages, API, héritage) donne des ENTITÉS : « Beat By
+#: Jeff », « Space Migration Tour: San Diego », même « Studio Méga (Paris »
+#: y sont des noms.
+SOURCES_DE_TEXTE = ("youtube_clip", "youtube_topic", "discogs", "deezer", "spotify_web", "kworb")
+
+
+def nom_tronque(nom: str | None) -> bool:
+    """Une parenthèse (ou un crochet) fermée avant d'être ouverte, ou restée
+    ouverte : le nom est un morceau de texte mal découpé, pas une personne.
+    « Alpha 5.20) / Syndrome de Stockholm (feat. Sefyu) / La Rue En Direct
+    (feat. Alonzo & Sinik » (contributeur Deezer de « Le Mal Qu'on Fait »),
+    « Bobine) pour La Sucrerie » (description de clip) : 8 / 8 noms de
+    sources de texte, mesuré le 2026-12-18."""
+    for ouvrante, fermante in (("(", ")"), ("[", "]")):
+        profondeur = 0
+        for ch in nom or "":
+            if ch == ouvrante:
+                profondeur += 1
+            elif ch == fermante:
+                profondeur -= 1
+                if profondeur < 0:
+                    return True
+        if profondeur:
+            return True
+    return False
+
+
+def ne_designe_personne(nom: str | None, source: str | None) -> bool:
+    """Juge de l'invariant `credit_sans_personne` et de son rattrapage : un nom
+    vide (`valeur_vide`), ou découpé de travers dans un texte (`nom_tronque`,
+    sources de texte seulement)."""
+    return valeur_vide(nom) or (source in SOURCES_DE_TEXTE and nom_tronque(nom))
+
+
 _EXACT: dict[str, CreditRole] = {
     # --- Genius / anglais standard ---
     "Producer": CreditRole.PRODUCER,

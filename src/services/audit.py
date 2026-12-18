@@ -59,6 +59,7 @@ from src.utils.concordance_paroles import (
     paroles_de_reference,
     recouvrement_bigrammes,
 )
+from src.utils.credit_roles import SOURCES_DE_TEXTE  # noqa: F401 (lu par les familles)
 from src.utils.duree_youtube import (
     DUREE_MAX_MORCEAU,
     DUREE_MIN_MORCEAU,
@@ -2434,14 +2435,16 @@ def credits_sans_personne(c, pistes) -> list[Cas]:
     """Un crédit dont le « nom » ne désigne personne (`credit_roles.valeur_vide` :
     « Deleted Artist », « Unknown », « N/A »…). Les lecteurs le refusent à
     l'entrée depuis le 2026-11-15 (4 « Deleted Artist » Genius, 1 « Unknown »
-    d'une description Topic) ; rattrapage : `scripts/retirer_credits_sans_personne.py`."""
-    from src.utils.credit_roles import valeur_vide
+    d'une description Topic) ; rattrapage : `scripts/retirer_credits_sans_personne.py`.
+    Depuis le 2026-12-18, aussi un nom de source de texte aux parenthèses
+    mal formées (`credit_roles.nom_tronque` : débris de titres Deezer)."""
+    from src.utils.credit_roles import ne_designe_personne
 
     fiches = {t["id"]: t for t in pistes}
     cas = []
-    for r in c.execute("SELECT track_id, name, role FROM credits ORDER BY id"):
+    for r in c.execute("SELECT track_id, name, role, source FROM credits ORDER BY id"):
         f = fiches.get(r["track_id"])
-        if f and valeur_vide(r["name"]):
+        if f and ne_designe_personne(r["name"], r["source"]):
             cas.append(
                 Cas(
                     "credit_sans_personne",
@@ -2451,12 +2454,6 @@ def credits_sans_personne(c, pistes) -> list[Cas]:
                 )
             )
     return cas
-
-
-#: Les sources dont le NOM d'un crédit est découpé dans un texte par nos
-#: lecteurs. Genius (pages, API, héritage) donne des ENTITÉS : « Beat By
-#: Jeff », « Space Migration Tour: San Diego » y sont des noms.
-SOURCES_DE_TEXTE = ("youtube_clip", "youtube_topic", "discogs", "deezer", "spotify_web", "kworb")
 
 
 def credits_libelle_dans_le_nom(c, pistes) -> list[Cas]:

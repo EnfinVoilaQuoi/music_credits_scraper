@@ -40,6 +40,7 @@ from src.services import (  # noqa: E402
     streams,
 )
 from src.services.runtime import Hooks, Runtime, fermer  # noqa: E402
+from src.taches import lien_run  # noqa: E402
 from src.utils.logger import configurer_journaux, get_logger  # noqa: E402
 
 logger = get_logger(__name__)
@@ -383,6 +384,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--sans-revue", action="store_true", help="sans les cas du panneau « À trancher »"
     )
 
+    sub.add_parser(
+        "fin-de-run",
+        help="export des décisions, sauvegarde du brut, copie hors disque (une fois par lot)",
+    )
+
     cy = sub.add_parser("cycle", help="l'enchaînement complet")
     _artiste_args(cy)
     _manquants_arg(cy)
@@ -544,7 +550,15 @@ def code_de(bilan) -> int:
 def _hooks() -> Hooks:
     # Progression par défaut (muette) : `Hooks` la raconte déjà en console,
     # espacée — imprimer chaque morceau ici la doublait (cf. `utils/logger`).
-    return Hooks(should_stop=lifecycle.stop_requested)
+    lien = lien_run.depuis_l_environnement()
+    if lien is None:
+        return Hooks(should_stop=lifecycle.stop_requested)
+    # Lancé par le superviseur du gestionnaire de tâches : progression publiée
+    # dans `taches.db`, arrêt demandé lu au même endroit (en plus du Ctrl-C).
+    return Hooks(
+        progress=lien.progress,
+        should_stop=lambda: lifecycle.stop_requested() or lien.arret_demande(),
+    )
 
 
 def _configurer_console(a: argparse.Namespace) -> None:
@@ -659,6 +673,9 @@ def _executer_commande(a: argparse.Namespace, runtime: Runtime) -> tuple[int, ob
             f"python -m src.cli identite {a.nom} {' '.join(deplaces)}"
         )
         return ERREUR, None
+    if a.commande == "fin-de-run":
+        return COMPLET, None  # tout est dans le `finally` de `main`
+
     if a.commande == "artiste":
         art = _charger(runtime, a, creer=True)
         print(f"✅ {art.name} — ID Genius {art.genius_id} — {len(art.tracks)} morceau(x) en base")
@@ -667,7 +684,7 @@ def _executer_commande(a: argparse.Namespace, runtime: Runtime) -> tuple[int, ob
     if a.commande == "certifs" and a.action == "update":
         avant = certifs.cles_du_corpus()
         bilan = certifs.mettre_a_jour(
-            a.sources or None, should_stop=lifecycle.stop_requested, progres=print
+            a.sources or None, should_stop=hooks.should_stop, progres=print
         )
         _imprimer_bilan("Certifs — mise à jour globale", "\n".join(bilan.lignes))
         # Une source aboutie suffit : ses certifs nouvelles se posent tout de suite.
@@ -955,10 +972,15 @@ def main(argv: list[str] | None = None) -> int:
         logger.exception("Échec de la commande")
         return ERREUR
     finally:
-        _exporter_decisions(runtime)
+        # Sous le superviseur, la fin de run est DIFFÉRÉE : faite une fois par
+        # lot par la commande `fin-de-run` (plan du gestionnaire de tâches, P1).
+        complete = a.commande == "fin-de-run" or not lien_run.fin_de_run_differee()
+        if complete:
+            _exporter_decisions(runtime)
         _fermer(runtime)
-        _sauvegarder_brut()
-        _copier_sauvegardes_hors_disque()
+        if complete:
+            _sauvegarder_brut()
+            _copier_sauvegardes_hors_disque()
 
 
 def _exporter_decisions(runtime: Runtime) -> None:

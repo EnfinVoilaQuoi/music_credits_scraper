@@ -58,6 +58,18 @@ taches = Table(
     Column("groupe", Text, index=True),
     Column("commit_code", String(64)),
     Column("maj_le", String(32), nullable=False),
+    # Suivi : posé par le superviseur…
+    Column("debut", String(32)),
+    Column("fin", String(32)),
+    Column("pid", Integer),
+    Column("journal", Text),
+    Column("code", Integer),
+    # … et la progression, par le run lui-même (`lien_run`).
+    Column("courant", Integer, nullable=False, server_default="0"),
+    Column("total", Integer, nullable=False, server_default="0"),
+    Column("libelle", Text, nullable=False, server_default=""),
+    Column("etape", Text, nullable=False, server_default=""),
+    Column("progression_le", String(32)),
 )
 
 executions = Table(
@@ -107,6 +119,16 @@ def _tache(r: RowMapping) -> Tache:
         ressources=frozenset(json.loads(r["ressources"])),
         groupe=r["groupe"],
         commit=r["commit_code"],
+        debut=_date(r["debut"]),
+        fin=_date(r["fin"]),
+        pid=r["pid"],
+        journal=r["journal"],
+        code=r["code"],
+        courant=r["courant"],
+        total=r["total"],
+        libelle=r["libelle"],
+        etape=r["etape"],
+        progression_le=_date(r["progression_le"]),
     )
 
 
@@ -199,15 +221,43 @@ class Stockage:
         with self.moteur.connect() as cx:
             return [_tache(r) for r in cx.execute(requete).mappings()]
 
-    def changer_etat(self, tache_id: int, etat: Etat, commit: str | None = None) -> Tache:
+    def changer_etat(self, tache_id: int, etat: Etat, **suivi: object) -> Tache:
+        """Change l'état ; `suivi` pose aussi `commit`, `debut`, `fin`, `pid`,
+        `journal`, `code` (réservé au superviseur)."""
+        inconnus = set(suivi) - {"commit", "debut", "fin", "pid", "journal", "code"}
+        if inconnus:
+            raise TypeError(f"champs de suivi inconnus : {sorted(inconnus)}")
         valeurs: dict[str, object] = {"etat": etat.value, "maj_le": self._maintenant()}
-        if commit is not None:
-            valeurs["commit_code"] = commit
+        for cle, valeur in suivi.items():
+            colonne = "commit_code" if cle == "commit" else cle
+            valeurs[colonne] = _iso(valeur) if isinstance(valeur, datetime) else valeur
         with self.moteur.begin() as cx:
             n = cx.execute(taches.update().where(taches.c.id == tache_id).values(**valeurs))
         if n.rowcount == 0:
             raise TacheInconnue(tache_id)
         return self.tache(tache_id)
+
+    def noter_progression(
+        self, tache_id: int, courant: int, total: int, libelle: str, etape: str
+    ) -> None:
+        """La progression qu'un run publie (`lien_run`) ; une étape vide garde
+        la précédente. N'écrit que ces colonnes : l'état reste au superviseur."""
+        valeurs: dict[str, object] = {
+            "courant": courant,
+            "total": total,
+            "libelle": libelle,
+            "progression_le": self._maintenant(),
+        }
+        if etape:
+            valeurs["etape"] = etape
+        with self.moteur.begin() as cx:
+            cx.execute(taches.update().where(taches.c.id == tache_id).values(**valeurs))
+
+    def etat(self, tache_id: int) -> Etat | None:
+        """L'état seul (lecture légère, pour le run qui guette son arrêt)."""
+        with self.moteur.connect() as cx:
+            valeur = cx.execute(select(taches.c.etat).where(taches.c.id == tache_id)).scalar()
+        return Etat(valeur) if valeur is not None else None
 
     def deplacer(self, tache_id: int, avant: int | None) -> Tache:
         """Place la tâche juste AVANT la tâche `avant` (None = en fin de file).

@@ -7,11 +7,11 @@ disjointes. Toute ressource est EXCLUSIVE : une à la fois la tient.
   lots). Un passage À BLANC qui écrit puis annule en est un (`rematerialiser`,
   donc l'invariant `colonne_verdict` de l'audit) : toute étape sur un artiste se
   termine par son audit, elle écrit.
-- `FIN_DE_RUN` : tout `src.cli` finit par l'export des décisions, la sauvegarde
-  du brut et la copie des sauvegardes hors disque (`cli.main`). Deux fins en même
-  temps se disputeraient ces fichiers : tenue par TOUTE commande, elle sérialise
-  aujourd'hui les runs CLI entre eux. Le parallélisme (P3 du plan) passera par
-  une fin de run que le superviseur fait une fois, à part.
+- `FIN_DE_RUN` : l'export des décisions, la sauvegarde du brut et la copie des
+  sauvegardes hors disque. Sous le superviseur, chaque run les DIFFÈRE
+  (`TACHES_FIN_DE_RUN=differee`, `lien_run`) et la commande `fin-de-run` les
+  fait une fois par lot : elle seule tient cette ressource (lecture de la base
+  seulement, elle peut tourner pendant le run suivant).
 - Les sources réseau partagées (quota Genius de 24 h, le Chrome de debug que
   Genius ET la BRMA empruntent, plafonds Spotify…) : déclarées dès maintenant,
   PAR ÉTAPE, pour qu'un jour une étape réseau d'un run puisse chevaucher une
@@ -98,8 +98,10 @@ def _certifs(args: Sequence[str]) -> frozenset[str]:
 def ressources_de(args: Sequence[str]) -> frozenset[str]:
     """Les ressources que tient `python -m src.cli <args>`."""
     if not args:
-        return frozenset({ECRITURE, FIN_DE_RUN})
+        return frozenset({ECRITURE})
     commande = args[0]
+    if commande == "fin-de-run":
+        return frozenset({FIN_DE_RUN})
     tenues: frozenset[str]
     if commande in RESEAU_DES_ETAPES and commande != "certifs":
         tenues = frozenset({ECRITURE}) | RESEAU_DES_ETAPES[commande]
@@ -120,4 +122,4 @@ def ressources_de(args: Sequence[str]) -> frozenset[str]:
         tenues = frozenset({ECRITURE})  # `colonne_verdict` écrit puis annule
     else:
         tenues = frozenset({ECRITURE})
-    return tenues | {FIN_DE_RUN}
+    return tenues

@@ -89,6 +89,17 @@ class Tache:
     ressources: frozenset[str] = field(default_factory=frozenset)
     groupe: str | None = None
     commit: str | None = None
+    # ── suivi (posé par le superviseur, la progression par le run lui-même) ──
+    debut: datetime | None = None
+    fin: datetime | None = None
+    pid: int | None = None
+    journal: str | None = None
+    code: int | None = None
+    courant: int = 0
+    total: int = 0
+    libelle: str = ""
+    etape: str = ""
+    progression_le: datetime | None = None
 
     @property
     def active(self) -> bool:

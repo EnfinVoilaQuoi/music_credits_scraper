@@ -48,10 +48,6 @@ class TestRessources:
         for etape in ("disco", "identite", "credits", "enrich", "streams", "cycle"):
             assert R.ECRITURE in R.ressources_de((etape, "Josman"))
 
-    def test_toute_commande_tient_la_fin_de_run(self):
-        for args in (("kworb", "X"), ("audit",), ("revue", "X"), ("inconnue",), ()):
-            assert R.FIN_DE_RUN in R.ressources_de(args)
-
     def test_lectures_seules(self):
         for args in (("kworb", "X"), ("echecs", "X"), ("revue", "X"), ("deezer", "X")):
             assert R.ECRITURE not in R.ressources_de(args)

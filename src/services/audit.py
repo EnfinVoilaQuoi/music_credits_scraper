@@ -2714,6 +2714,7 @@ def credits_d_un_homonyme(c, pistes) -> list[Cas]:
     fiche ainsi rattachée n'est pas la sienne."""
     from src.utils.credit_normalize import cle_de_lettres
     from src.utils.participation import _est_l_artiste
+    from src.utils.profils_genius import canonique
 
     gid_de = _ids_genius_des_artistes(c)
     alias = _alias_confirmes(c)
@@ -2737,7 +2738,10 @@ def credits_d_un_homonyme(c, pistes) -> list[Cas]:
     cas = []
     for tid, lignes in nommants.items():
         t, gid = fiches[tid], gid_de[fiches[tid]["artist_id"]]
-        if any(not r["genius_artist_id"] or int(r["genius_artist_id"]) == gid for r in lignes):
+        if any(
+            not r["genius_artist_id"] or canonique(r["genius_artist_id"]) == canonique(gid)
+            for r in lignes
+        ):
             continue
         autres = sorted({f"{r['name']} [{r['role']}] = {r['genius_artist_id']}" for r in lignes})
         cas.append(

@@ -1,0 +1,1544 @@
+{
+  "paires": [
+    {
+      "ids": [
+        230,
+        17555
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Cassidy",
+        "Cassidy (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : twitter cassidy_larsiny / instagram cassidy_xmen"
+    },
+    {
+      "ids": [
+        361,
+        2706205
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Sway",
+        "SWAY (JPN)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook swaydasafo, instagram swaydasafo, twitter swaydasafo / instagram sway_ldh, twitter sway_official"
+    },
+    {
+      "ids": [
+        392,
+        3265036
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Snow",
+        "Snow (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook dkosnow, instagram snowdko / instagram snow_yrif"
+    },
+    {
+      "ids": [
+        408,
+        1836148
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Mims",
+        "MIMS (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook mims, instagram mimslife, twitter mimslife / instagram mimsofficiel"
+    },
+    {
+      "ids": [
+        723,
+        2922975
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Blur",
+        "Blur (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook blur, instagram blurofficial, twitter blurofficial / instagram ayo.blur"
+    },
+    {
+      "ids": [
+        731,
+        531937
+      ],
+      "verdict": "deux",
+      "origine": "regle:meme_page",
+      "noms": [
+        "Omen",
+        "Omen (Producer)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "crédités tous deux sur une même page"
+    },
+    {
+      "ids": [
+        1068,
+        1730412
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Cage",
+        "Cage (Producer)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : twitter cagewm / instagram cagegothatcold"
+    },
+    {
+      "ids": [
+        1806,
+        181590
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Ali (FRA)",
+        "Ali (CHE)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : FRA / CHE"
+    },
+    {
+      "ids": [
+        1972,
+        2012613
+      ],
+      "verdict": "deux",
+      "origine": "regle:meme_page",
+      "noms": [
+        "Mad Max",
+        "Mad Max (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "crédités tous deux sur une même page"
+    },
+    {
+      "ids": [
+        4130,
+        639900
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Menace (USA)",
+        "Menace"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : instagram cptmenace1, twitter comptonmenace / instagram menacegotbeats"
+    },
+    {
+      "ids": [
+        4524,
+        572117
+      ],
+      "verdict": "deux",
+      "origine": "regle:meme_page",
+      "noms": [
+        "Hype",
+        "Hype (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "crédités tous deux sur une même page"
+    },
+    {
+      "ids": [
+        4703,
+        2269661
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Omar (UK)",
+        "OMAR"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook omarofficialuk, instagram omar_lyefook, twitter omarlyefook / instagram omar76"
+    },
+    {
+      "ids": [
+        4703,
+        2682360
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Omar (UK)",
+        "OMAR (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : UK / FRA"
+    },
+    {
+      "ids": [
+        4773,
+        336612
+      ],
+      "verdict": "deux",
+      "origine": "regle:meme_page",
+      "noms": [
+        "Niko",
+        "Niko (Producer)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "crédités tous deux sur une même page"
+    },
+    {
+      "ids": [
+        6667,
+        4639834
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "Loko",
+        "Loko (Producer)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (ingenierie), artiste principal commun : Jok’Air"
+    },
+    {
+      "ids": [
+        7470,
+        2612850
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "LIZ",
+        "LIZ (DEU)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook lizy2k, instagram liz_y2k, twitter liz_y2k / instagram bleibe.liz"
+    },
+    {
+      "ids": [
+        10832,
+        2734159
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "RR",
+        "RR (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (ecriture, voix), formation en base : IAM"
+    },
+    {
+      "ids": [
+        11597,
+        2302982
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Seal",
+        "Seal (Producer)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook seal, instagram seal, twitter seal / instagram seal____"
+    },
+    {
+      "ids": [
+        11871,
+        1167185
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Nach",
+        "NACH (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook nachofficial, instagram nachsoyyo, twitter nachsoyyo / facebook nachofficiel, instagram nachmusicofficiel, twitter nachofficiel"
+    },
+    {
+      "ids": [
+        13219,
+        996200
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Jason (DEU)",
+        "Jason (OFM)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : DEU / OFM"
+    },
+    {
+      "ids": [
+        13945,
+        1264244
+      ],
+      "verdict": "deux",
+      "origine": "regle:meme_page",
+      "noms": [
+        "Sango",
+        "Sango (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "crédités tous deux sur une même page"
+    },
+    {
+      "ids": [
+        14934,
+        1156477
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "Freeman (FRA)",
+        "Freeman"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (ecriture, voix), artiste principal commun : IAM"
+    },
+    {
+      "ids": [
+        15514,
+        1828697
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "Titan",
+        "Titan (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (voix), artiste principal commun : A2H"
+    },
+    {
+      "ids": [
+        15736,
+        3447329
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "Frenchie",
+        "Frenchie (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (production), artiste principal commun : 113"
+    },
+    {
+      "ids": [
+        16725,
+        1014410
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Koma (FRA)",
+        "Koma (ESP)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : FRA / ESP"
+    },
+    {
+      "ids": [
+        16985,
+        2232576
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "Demon",
+        "Demon (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (production), artiste principal commun : 113"
+    },
+    {
+      "ids": [
+        17145,
+        1487896
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Gio (DEU)",
+        "Gio (CHE)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : DEU / CHE"
+    },
+    {
+      "ids": [
+        18408,
+        2968272
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Hugo Délire",
+        "Hugo Délire (CCB)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook pages/hugo-délire-officiel/109157509147059 / instagram hugodelire36, twitter hugodelire36"
+    },
+    {
+      "ids": [
+        19022,
+        670738
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "AmiR (Producer)",
+        "Amir"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : twitter amirvee / facebook amirpageofficielle, instagram amir_officiel_, twitter amir_off"
+    },
+    {
+      "ids": [
+        23018,
+        3301598
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "Luce",
+        "Luce (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (ecriture), artiste principal commun : Luce (FRA)"
+    },
+    {
+      "ids": [
+        26577,
+        910421
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Aminé",
+        "Amine (MAR)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook heyamine, instagram amine, twitter heyamine / facebook amine"
+    },
+    {
+      "ids": [
+        28577,
+        2745738
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "VR",
+        "VR (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (ecriture, voix), artiste principal commun : Dosseh"
+    },
+    {
+      "ids": [
+        31236,
+        1862605
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "JONAH (Producer)",
+        "Jonah"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : instagram jjonah___ / facebook jonahofficial, instagram jonahmusic"
+    },
+    {
+      "ids": [
+        33216,
+        664136
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Masta (FRA)",
+        "Masta"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : instagram mastakilomaitre, twitter mastakilomaitre / instagram mastaogbigbabe"
+    },
+    {
+      "ids": [
+        34892,
+        4660698
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "TMS",
+        "TMS (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook tmsldn, instagram tmsldn, twitter tmsldn / instagram tms_ls"
+    },
+    {
+      "ids": [
+        35164,
+        648446
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "Hal",
+        "Hal (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (production), formation en base : Akhenaton / IAM"
+    },
+    {
+      "ids": [
+        36389,
+        1402033
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Dexter",
+        "Dexter (Producer)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : instagram diggidexter, twitter diggidexter / instagram dexterlivemusic, twitter dexterlivemusic"
+    },
+    {
+      "ids": [
+        36603,
+        2921656
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Astral (USA)",
+        "Astral (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : USA / FRA"
+    },
+    {
+      "ids": [
+        37078,
+        401378
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "Sti",
+        "STI (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (ingenierie, production), formation en base : Sniper"
+    },
+    {
+      "ids": [
+        40046,
+        2861696
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "AYMEN (US)",
+        "Aymen (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : USA / FRA"
+    },
+    {
+      "ids": [
+        61438,
+        1987141
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "Komar (FRA)",
+        "Komar"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (ecriture), artiste principal commun : Furax Barbarossa"
+    },
+    {
+      "ids": [
+        61849,
+        2671180
+      ],
+      "verdict": "deux",
+      "origine": "regle:meme_page",
+      "noms": [
+        "Manny",
+        "Manny (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "crédités tous deux sur une même page"
+    },
+    {
+      "ids": [
+        63583,
+        1815711
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Jerzey",
+        "Jerzeÿ (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook jerzey, instagram the.jerzey, twitter the_jerzey / instagram prodbyjerzey"
+    },
+    {
+      "ids": [
+        64851,
+        2692524
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "Kenzy",
+        "Kenzy (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (production), artiste principal commun : Ghost Killer Track"
+    },
+    {
+      "ids": [
+        64851,
+        3338796
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Kenzy",
+        "Kenzy (CHE)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : instagram sadboykenzy, twitter tristegarskenzy / instagram kb___20"
+    },
+    {
+      "ids": [
+        75590,
+        994261
+      ],
+      "verdict": "deux",
+      "origine": "regle:meme_page",
+      "noms": [
+        "Sima (FI)",
+        "Sima (BEL)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "crédités tous deux sur une même page"
+    },
+    {
+      "ids": [
+        75590,
+        2706370
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Sima (FI)",
+        "Sima (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : FI / FRA"
+    },
+    {
+      "ids": [
+        87398,
+        2040104
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "75ème Session",
+        "75ème Session (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (Label, Other, Video Director), artiste principal commun : 2Fingz, Nekfeu"
+    },
+    {
+      "ids": [
+        140122,
+        1244319
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Juice",
+        "Juice (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook juice93official, instagram juice.jedan.jedini / instagram theojuice_, twitter juiceakakanda"
+    },
+    {
+      "ids": [
+        140122,
+        3839566
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Juice",
+        "Juice (Producer)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook juice93official, instagram juice.jedan.jedini / instagram prodbyjuice2, twitter prodbyjuice"
+    },
+    {
+      "ids": [
+        141993,
+        2288867
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Santo",
+        "Santo (Producer)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : instagram wearesanto / instagram prodsanto"
+    },
+    {
+      "ids": [
+        187914,
+        994214
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Sky (FRA)",
+        "SKY (BEL)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : FRA / BEL"
+    },
+    {
+      "ids": [
+        248449,
+        2998294
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Sloan",
+        "SLOAN (Producer)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook sloanmusic, instagram sloanmusic, twitter sloanmusic / instagram bagboisloan"
+    },
+    {
+      "ids": [
+        267730,
+        1696257
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Seven (BEL)",
+        "Seven (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : BEL / FRA"
+    },
+    {
+      "ids": [
+        290783,
+        2036597
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Diez",
+        "Diez (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : instagram diez_doublediamond / instagram diez.31diez"
+    },
+    {
+      "ids": [
+        364046,
+        3108855
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Nello (USA)",
+        "Nello (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : USA / FRA"
+    },
+    {
+      "ids": [
+        451727,
+        1801551
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "RAF (BEL)",
+        "RAF (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : BEL / FRA"
+    },
+    {
+      "ids": [
+        451727,
+        3534524
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "RAF (BEL)",
+        "Raf (BRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : BEL / BRA"
+    },
+    {
+      "ids": [
+        454050,
+        2338650
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Costa",
+        "Costa (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : instagram costagamberro / facebook costablf, instagram costa.blf"
+    },
+    {
+      "ids": [
+        459906,
+        1660682
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "MDK",
+        "MDK (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook mdkofficial, instagram morgandavidking, twitter mdkofficial / instagram _mdk____, twitter _mdk____"
+    },
+    {
+      "ids": [
+        619957,
+        2564931
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "Jack Begert",
+        "Jack Begert (Producer)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (Video Director), artiste principal commun : Kendrick Lamar"
+    },
+    {
+      "ids": [
+        628723,
+        2613351
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Dave",
+        "Dave (Beatmaker)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook santandave1, instagram santandave, twitter santandave1 / instagram dave.production, twitter proddave"
+    },
+    {
+      "ids": [
+        635842,
+        5180299
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Toy (USA)",
+        "Toy (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : USA / FRA"
+    },
+    {
+      "ids": [
+        651264,
+        1505774
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "JADE",
+        "jäde (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook jadeofficial222, instagram jadethirlwall, twitter jadethirlwall / facebook your.jade, instagram your.jade, twitter jeunejade"
+    },
+    {
+      "ids": [
+        651698,
+        4138888
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Riddla",
+        "Riddla (GLP)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : instagram _riddla_ / instagram riddla_de_mariegalante"
+    },
+    {
+      "ids": [
+        956154,
+        1786549
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Swan (ODP)",
+        "Swan (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : ODP / FRA"
+    },
+    {
+      "ids": [
+        989807,
+        2343012
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "SBOY",
+        "Sboy (BEL)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : instagram sboythc, twitter sboybeats / instagram s.boyyy"
+    },
+    {
+      "ids": [
+        990283,
+        2233210
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "Mark Robinson",
+        "Mark Robinson (OVO)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (voix), artiste principal commun : Drake"
+    },
+    {
+      "ids": [
+        990866,
+        5150695
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "Chloe Rose",
+        "Chloe Rose (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (Other), artiste principal commun : Lord Esperanza"
+    },
+    {
+      "ids": [
+        994261,
+        2706370
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Sima (BEL)",
+        "Sima (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : BEL / FRA"
+    },
+    {
+      "ids": [
+        1000532,
+        4165126
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "GAZ",
+        "GAZ (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : instagram gazgolderlive, twitter gazgolder / instagram behindthegaz"
+    },
+    {
+      "ids": [
+        1009011,
+        2775603
+      ],
+      "verdict": "deux",
+      "origine": "regle:meme_page",
+      "noms": [
+        "Gandhi",
+        "Gandhi (BEL)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "crédités tous deux sur une même page"
+    },
+    {
+      "ids": [
+        1029638,
+        2643969
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Alien (VSO)",
+        "Alien (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : VSO / FRA"
+    },
+    {
+      "ids": [
+        1045132,
+        4750243
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Yamine",
+        "Yamine (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook david hayes, instagram yamine_the_rapper, twitter yaminetherapper / instagram yamine__off"
+    },
+    {
+      "ids": [
+        1058524,
+        1146862
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Mena (FR)",
+        "Ména (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : FR / FRA"
+    },
+    {
+      "ids": [
+        1084270,
+        1827566
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Myra",
+        "Myra (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook myratherapper, instagram ektemyra, twitter ektemyra / facebook smartkidmyra, instagram smartkidmyra"
+    },
+    {
+      "ids": [
+        1106502,
+        2467038
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Oscar",
+        "Oscar (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook oscarromania, instagram oscarfaceit / instagram oscar_stv, twitter oscar_stv"
+    },
+    {
+      "ids": [
+        1114057,
+        5185634
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Kiro",
+        "Kiro (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : instagram kiroshere / instagram rasheed_kiro_farrio"
+    },
+    {
+      "ids": [
+        1211649,
+        4844537
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Syntax (AU)",
+        "Syntax (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : AU / FRA"
+    },
+    {
+      "ids": [
+        1244319,
+        3839566
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Juice (FRA)",
+        "Juice (Producer)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : instagram theojuice_, twitter juiceakakanda / instagram prodbyjuice2, twitter prodbyjuice"
+    },
+    {
+      "ids": [
+        1277783,
+        2831354
+      ],
+      "verdict": "deux",
+      "origine": "regle:meme_page",
+      "noms": [
+        "Eli Brown (CAN)",
+        "Eli Brown"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "crédités tous deux sur une même page"
+    },
+    {
+      "ids": [
+        1488760,
+        1813992
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Shadow (Producer)",
+        "Shadow"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : instagram shadow6x, twitter 6xshadow / instagram 1800_shadow"
+    },
+    {
+      "ids": [
+        1501333,
+        3988357
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Willy (DNK)",
+        "Willy (DZA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : DNK / DZA"
+    },
+    {
+      "ids": [
+        1615152,
+        4044322
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "FROST",
+        "frost (Producer)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (production), artiste principal commun : Ninho"
+    },
+    {
+      "ids": [
+        1645521,
+        3925634
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Ghosty",
+        "Ghosty (USA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : instagram ghostyufo, twitter ghostyufo / instagram pga.global"
+    },
+    {
+      "ids": [
+        1661998,
+        2528428
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Dixon",
+        "Dixon (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook dixxxondude, instagram dixongram, twitter dixxxonline / instagram dixon_bf, twitter dixon_bf"
+    },
+    {
+      "ids": [
+        1793786,
+        3071593
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "Leoh",
+        "Leoh (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (production), artiste principal commun : A2H, Dinaa"
+    },
+    {
+      "ids": [
+        1801551,
+        3534524
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "RAF (FRA)",
+        "Raf (BRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : FRA / BRA"
+    },
+    {
+      "ids": [
+        1968747,
+        2706205
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Sway (USA)",
+        "SWAY (JPN)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : USA / JPN"
+    },
+    {
+      "ids": [
+        1988389,
+        2688626
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "Wolf (Producer)",
+        "Wolf"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (production), artiste principal commun : Kembe X"
+    },
+    {
+      "ids": [
+        2016258,
+        3494667
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "AMIN (BEL)",
+        "Amin (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : BEL / FRA"
+    },
+    {
+      "ids": [
+        2087562,
+        3818132
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "BERRY (BEL)",
+        "Berry (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : BEL / FRA"
+    },
+    {
+      "ids": [
+        2111396,
+        2457538
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Don (beatmaker)",
+        "Don (Producer)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : twitter whotfis_don / instagram tfisdon"
+    },
+    {
+      "ids": [
+        2207101,
+        2943534
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "TIGRI",
+        "Tigri (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : instagram tigrimusica / instagram its_tigri"
+    },
+    {
+      "ids": [
+        2237579,
+        2298111
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Gen (FRA)",
+        "Gen (MKD)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : FRA / MKD"
+    },
+    {
+      "ids": [
+        2242313,
+        4218063
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "ZAK (FRA)",
+        "Zak (DZA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : FRA / DZA"
+    },
+    {
+      "ids": [
+        2372551,
+        2688918
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Juss (FRA)",
+        "Juss"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : facebook juss.officiel, instagram juss_off / instagram yoursjuss"
+    },
+    {
+      "ids": [
+        2423887,
+        2609524
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Cici (FRA)",
+        "Cici (FR)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : FRA / FR"
+    },
+    {
+      "ids": [
+        2574603,
+        4238126
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "Ameya",
+        "Ameya (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (Video Camera Operator, Video Editor), artiste principal commun : Rentre dans le Cercle"
+    },
+    {
+      "ids": [
+        2604993,
+        4731313
+      ],
+      "verdict": "deux",
+      "origine": "regle:meme_page",
+      "noms": [
+        "Paula Arias (PER)",
+        "Paula Arias"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "crédités tous deux sur une même page"
+    },
+    {
+      "ids": [
+        2653067,
+        4683574
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Imani (BEL)",
+        "Imani (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : BEL / FRA"
+    },
+    {
+      "ids": [
+        2692524,
+        3338796
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Kenzy (FRA)",
+        "Kenzy (CHE)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : FRA / CHE"
+    },
+    {
+      "ids": [
+        2701045,
+        3857475
+      ],
+      "verdict": "deux",
+      "origine": "regle:meme_page",
+      "noms": [
+        "Dani Lascar",
+        "Dani Lascar (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "crédités tous deux sur une même page"
+    },
+    {
+      "ids": [
+        2742476,
+        4170691
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "Gash (FRA)",
+        "Gash (Producer)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (production), formation en base : Souffrance / L’uZine"
+    },
+    {
+      "ids": [
+        2773688,
+        4308379
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "ZZ (CHE)",
+        "ZZ (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : CHE / FRA"
+    },
+    {
+      "ids": [
+        2784500,
+        3033666
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "Gabbi (Producer)",
+        "Gabbi (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : instagram gabbi.prod / instagram gabbizer"
+    },
+    {
+      "ids": [
+        2812046,
+        4028668
+      ],
+      "verdict": "deux",
+      "origine": "regle:meme_page",
+      "noms": [
+        "Callus",
+        "Callus (Producer)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "crédités tous deux sur une même page"
+    },
+    {
+      "ids": [
+        2845519,
+        2948683
+      ],
+      "verdict": "deux",
+      "origine": "regle:comptes",
+      "noms": [
+        "SRK (FRA)",
+        "SRK"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "comptes différents : instagram srk__766, twitter srk_766 / instagram srkprodd"
+    },
+    {
+      "ids": [
+        3777574,
+        4125177
+      ],
+      "verdict": "deux",
+      "origine": "regle:suffixes",
+      "noms": [
+        "Badri (RUS)",
+        "Badri (FRA)"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "suffixes Genius différents : RUS / FRA"
+    },
+    {
+      "ids": [
+        4414652,
+        4522086
+      ],
+      "verdict": "meme",
+      "origine": "regle:contexte",
+      "noms": [
+        "Fak (FRA)",
+        "FAK"
+      ],
+      "decide_le": "2026-12-18",
+      "motif": "même rôle (ecriture, voix), artiste principal commun : L’Hexaler"
+    }
+  ]
+}

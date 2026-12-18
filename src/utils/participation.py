@@ -103,10 +103,11 @@ def est_un_homonyme(credit, nom: str | None, genius_id) -> bool:
     crédité sous son propre nom (« JeanJass » chez « Caballero & JeanJass »)
     n'en est pas un non plus : son nom n'est pas celui de l'artiste."""
     from src.utils.credit_normalize import cle_de_lettres
+    from src.utils.profils_genius import canonique
 
     if not credit.genius_artist_id or not genius_id:
         return False
-    if int(credit.genius_artist_id) == int(genius_id):
+    if canonique(credit.genius_artist_id) == canonique(genius_id):
         return False
     cle = cle_de_lettres(credit.name)
     return bool(cle) and cle == cle_de_lettres(nom)

@@ -417,5 +417,8 @@ def ids_genius(credits) -> set[int]:
 def _id_genius(credit) -> int | None:
     """L'ID Genius de personne d'un crédit. Ces juges lisent aussi des lignes qui
     ne sont pas des `Credit` (`Ligne` des scripts de réparation, objets du
-    studio) : sans l'attribut, l'ID est inconnu."""
-    return getattr(credit, "genius_artist_id", None)
+    studio) : sans l'attribut, l'ID est inconnu. Deux profils Genius qu'une
+    décision dit d'une même personne (`profils_genius`) rendent le même ID."""
+    from src.utils.profils_genius import canonique
+
+    return canonique(getattr(credit, "genius_artist_id", None))

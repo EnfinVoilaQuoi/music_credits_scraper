@@ -35,6 +35,9 @@ EXCEPTIONS: dict[str, str] = {
     # pas ouverte (`artists.image_path` désigne le même chemin).
     "scripts/remplacer_photos_homonymes.py": "écrit des photos (archivées avant), pas la base",
     "scripts/photos_covers_partagees.py": "écrit des photos (archivées avant), pas la base",
+    # Écrit `data/corrections/profils_genius.json` (versionné, écriture atomique,
+    # jamais par-dessus une décision humaine) ; la base est lue en `mode=ro`.
+    "scripts/reunir_profils_genius.py": "écrit le fichier versionné des profils, pas la base",
 }
 
 NOMS_APPLY = {"apply", "appliquer"}

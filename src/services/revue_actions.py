@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 
 from src.services.revue import Cas
 from src.utils.logger import get_logger
+from src.utils.profils_genius import DEUX, MEME
 
 logger = get_logger(__name__)
 
@@ -483,6 +484,21 @@ def _statut_lien(statut: str):
     return executer
 
 
+def _profils_genius(verdict: str):
+    """👤 `profils_genius` : la décision humaine sur la paire, écrite dans
+    `data/corrections/profils_genius.json` (réversible : `profils_genius.oublier`)."""
+
+    def executer(ctx: ContexteAction, cas: Cas) -> str:
+        from src.utils.profils_genius import decider
+
+        (a, b), noms = cas.preuves["ids"], cas.preuves["noms"]
+        decider(a, b, verdict, noms=noms, motif="décision au panneau")
+        dit = "une même personne" if verdict == MEME else "deux personnes"
+        return f"« {noms[0]} » et « {noms[1]} » : {dit}"
+
+    return executer
+
+
 def _renvoi(nom: str, *args_de_cas: Callable):
     def executer(ctx: ContexteAction, cas: Cas) -> str:
         ouvrir = ctx.renvois.get(nom)
@@ -696,6 +712,17 @@ def actions_pour(cas: Cas) -> list[Action]:
                 "Réunir ces éditions en un seul projet ? Leurs streams d'album et leur "
                 "nature seront ceux d'un même disque.",
             )
+        ]
+    if d == "profils_genius" and not cas.preuves.get("profil_non_lu"):
+        return [
+            Action(
+                "meme_personne",
+                "👤 Même personne",
+                _profils_genius(MEME),
+                "Ces deux profils Genius sont-ils une même personne ? Ses crédits se "
+                "réuniront (graphe du studio, graphies, participation).",
+            ),
+            Action("deux_personnes", "≠ Deux personnes", _profils_genius(DEUX)),
         ]
     if d == "hors_du_disque":
         return [

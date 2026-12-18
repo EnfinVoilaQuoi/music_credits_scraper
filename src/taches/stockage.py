@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -90,6 +91,17 @@ executions = Table(
     Column("groupe", Text),
     # Un import de `lot.log` rejoué n'ajoute rien (idempotent).
     UniqueConstraint("source", "groupe", "debut", "args", name="ux_executions_passage"),
+)
+
+#: Une seule ligne : le superviseur vivant (battement) et ce qu'il dit aux clients.
+superviseur = Table(
+    "superviseur",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("pid", Integer),
+    Column("depuis", String(32)),
+    Column("battement", String(32)),
+    Column("message", Text, nullable=False, server_default=""),
 )
 
 #: version cible → fonction qui y mène depuis la précédente.
@@ -317,6 +329,42 @@ class Stockage:
             requete = requete.where(executions.c.commande == commande)
         with self.moteur.connect() as cx:
             return [_execution(r) for r in cx.execute(requete).mappings()]
+
+
+@dataclass(frozen=True)
+class EtatSuperviseur:
+    pid: int | None
+    depuis: datetime | None
+    battement: datetime | None
+    message: str
+
+
+def _battre(stockage: Stockage, pid: int, depuis: datetime | None, message: str) -> None:
+    valeurs = {
+        "pid": pid,
+        "depuis": _iso(depuis),
+        "battement": stockage._maintenant(),
+        "message": message,
+    }
+    with stockage.moteur.begin() as cx:
+        if (
+            cx.execute(superviseur.update().where(superviseur.c.id == 1).values(**valeurs)).rowcount
+            == 0
+        ):
+            cx.execute(superviseur.insert().values(id=1, **valeurs))
+
+
+def battre(stockage: Stockage, pid: int, depuis: datetime | None, message: str = "") -> None:
+    """Le superviseur dit qu'il vit (à chaque tour) et ce qu'il attend."""
+    _battre(stockage, pid, depuis, message)
+
+
+def etat_superviseur(stockage: Stockage) -> EtatSuperviseur | None:
+    with stockage.moteur.connect() as cx:
+        r = cx.execute(select(superviseur).where(superviseur.c.id == 1)).mappings().first()
+    if r is None:
+        return None
+    return EtatSuperviseur(r["pid"], _date(r["depuis"]), _date(r["battement"]), r["message"])
 
 
 def chemin_par_defaut() -> Path:

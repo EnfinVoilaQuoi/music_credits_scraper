@@ -30,6 +30,7 @@ class Etat(StrEnum):
     FIGEE = "figee"  # tuée par le chien de garde : plus rien ne bougeait
     ARRETEE = "arretee"  # arrêtée à la demande avant d'avoir fini
     ANNULEE = "annulee"  # retirée de la file sans avoir tourné
+    BLOQUEE = "bloquee"  # une de ses dépendances a échoué : ne partira jamais seule
     INTERROMPUE = "interrompue"  # en cours quand le superviseur est mort
 
 
@@ -45,7 +46,15 @@ ISSUES = frozenset(Etat) - ACTIFS - {Etat.EN_ATTENTE}
 
 #: Issues qu'un humain doit regarder (badge « à regarder » des clients).
 A_REGARDER = frozenset(
-    {Etat.AMBIGU, Etat.EN_HAUSSE, Etat.ERREUR, Etat.DELAI, Etat.FIGEE, Etat.INTERROMPUE}
+    {
+        Etat.AMBIGU,
+        Etat.EN_HAUSSE,
+        Etat.ERREUR,
+        Etat.DELAI,
+        Etat.FIGEE,
+        Etat.INTERROMPUE,
+        Etat.BLOQUEE,
+    }
 )
 
 #: Codes de sortie de `src.cli` (`cli.COMPLET`…) → issue.

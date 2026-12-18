@@ -1,0 +1,451 @@
+"""Le SUPERVISEUR : prend les tâches de la file et lance chacune en
+sous-processus (`python -m src.cli …`), sous les gardes des lots.
+
+Il vit dans l'app SEULEMENT (décision utilisateur 2026-12-18) : la GUI Qt
+l'héberge, ou `python -m src.cli taches servir` en terminal ; app fermée, rien
+ne tourne. Un seul superviseur à la fois (`Verrou`).
+
+Chaque tour (`tour`, toutes les `intervalle_s`) :
+1. suit les runs en cours : fini → issue d'après le code de sortie ; sinon chien
+   de garde (DÉLAI, GEL) qui tue l'arbre ;
+2. sort de la file les tâches BLOQUÉES (une dépendance a échoué) ;
+3. lance ce que l'ordonnanceur choisit — jamais un écrivain si un autre
+   processus du projet tient la base ; la première tâche d'une SESSION fige le
+   code (worktree détaché) et contrôle les verdicts ;
+4. file vide après au moins un run : met en file la fin de run (`fin-de-run`,
+   une fois par lot) ; puis, inactif, retire le code figé.
+
+Les clients ne parlent au superviseur que par `taches.db` : ajouter, déplacer,
+annuler (état ANNULEE), arrêter (état ARRET_DEMANDE, lu par le run). Chaque
+session écrit aussi un `lot.log` au format de `scripts/lot_runs.py` (DÉBUT / FIN),
+lu par les notes et par `historique_lots`.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import StrEnum
+from pathlib import Path
+from typing import IO, Protocol
+
+from src.taches import gardes, lien_run
+from src.taches.modele import ACTIFS, Etat, Execution, Origine, Tache, issue_du_code
+from src.taches.ordonnanceur import choisir
+from src.taches.ressources import ECRITURE, ressources_de
+from src.taches.stockage import Stockage, battre
+
+logger = logging.getLogger(__name__)
+
+TITRE_FIN_DE_RUN = "Fin de run (décisions, brut, sauvegardes hors disque)"
+
+
+class Processus(Protocol):
+    pid: int
+    returncode: int | None
+
+    def poll(self) -> int | None: ...
+
+
+def lancer_popen(cmd: Sequence[str], cwd: Path, env: dict[str, str], sortie: IO) -> Processus:
+    return subprocess.Popen(list(cmd), cwd=cwd, env=env, stdout=sortie, stderr=subprocess.STDOUT)
+
+
+class Fermeture(StrEnum):
+    APRES_COURANTE = "apres_courante"  # plus rien de nouveau, les runs vont au bout
+    MAINTENANT = "maintenant"  # arrêt propre demandé aux runs (entre deux morceaux)
+
+
+@dataclass
+class Reglages:
+    racine: Path  # le dépôt (son `data/`, son `.env`)
+    delai_s: float = 120 * 60
+    gel_s: float = 20 * 60
+    intervalle_s: float = 2.0
+    figer: bool = True  # False = le code vivant du dépôt (`--code .` des lots)
+    controler_verdicts: bool = True
+    anti_veille: bool = True
+
+    @property
+    def data(self) -> Path:
+        return self.racine / "data"
+
+
+@dataclass
+class _Suivi:
+    tache: Tache
+    proc: Processus
+    debut: float
+    debut_dt: datetime
+    journal: Path
+
+
+@dataclass
+class Dependances:
+    """Tout ce qui touche le système, injectable (tests)."""
+
+    lancer: Callable[[Sequence[str], Path, dict[str, str], IO], Processus] = lancer_popen
+    horloge: Callable[[], float] = time.time
+    maintenant: Callable[[], datetime] = datetime.now
+    processus: Callable[[], list[tuple[int, str]]] = gardes.processus_python
+    tuer: Callable[[int], set[int]] = gardes.tuer_arbre
+    vivant: Callable[[int | None], bool] = gardes.vivant
+    activite: Callable[[Path, Path], float] | None = None  # (data, journal) → date
+    figer: Callable[[Path, str], tuple[Path, str]] = gardes.figer_le_code
+    retirer: Callable[[Path, Path], str | None] = gardes.retirer_le_code_fige
+    hors_du_fige: Callable[[Path], list[str]] = gardes.modifications_hors_du_fige
+    controler: Callable[[Path], str | None] = gardes.controler_verdicts
+    anti_veille: Callable[[bool], None] = gardes.anti_veille
+    python: str = field(default_factory=lambda: sys.executable)
+
+
+class Superviseur:
+    def __init__(self, stockage: Stockage, reglages: Reglages, dep: Dependances | None = None):
+        self.stockage = stockage
+        self.r = reglages
+        self.dep = dep or Dependances()
+        self.pid = os.getpid()
+        self.depuis: datetime | None = None
+        self.suivis: dict[int, _Suivi] = {}
+        self.tues: set[int] = set()
+        self.session: str | None = None
+        self.sortie: Path | None = None
+        self.code: Path | None = None
+        self.fige: Path | None = None
+        self.commit: str | None = None
+        self.n = 0
+        self.fin_due = False
+        self.refus: str | None = None
+        self.verdicts_controles = False
+        self.fermeture: Fermeture | None = None
+        self.message = ""
+        self._veille_bloquee = False
+
+    # ── cycle de vie ──
+    def demarrer(self) -> list[Tache]:
+        """Reprise : une tâche restée « en cours » d'un superviseur mort est
+        INTERROMPUE (son run, s'il vit encore, n'est pas le nôtre : il bloque les
+        écrivains tant qu'il tient la base). Rend les tâches interrompues."""
+        self.depuis = self.dep.maintenant()
+        interrompues = []
+        for t in self.stockage.lister(ACTIFS):
+            orphelin = self.dep.vivant(t.pid)
+            self.stockage.changer_etat(t.id, Etat.INTERROMPUE, fin=self.dep.maintenant())
+            if t.debut is not None:
+                self.stockage.noter_execution(
+                    Execution(
+                        t.args,
+                        t.debut,
+                        Etat.INTERROMPUE,
+                        tache_id=t.id,
+                        journal=t.journal,
+                        commit=t.commit,
+                    )
+                )
+            logger.warning(
+                f"Tâche {t.id} « {t.titre} » interrompue"
+                + (f" (son run, PID {t.pid}, tourne encore)" if orphelin else "")
+            )
+            interrompues.append(t)
+        self._battre()
+        return interrompues
+
+    def fermer(self, mode: Fermeture) -> None:
+        """Demande de fermeture : plus rien de nouveau ; `MAINTENANT` demande aussi
+        l'arrêt propre des runs en cours."""
+        self.fermeture = mode
+        if mode is Fermeture.MAINTENANT:
+            for tache_id in self.suivis:
+                self.stockage.changer_etat(tache_id, Etat.ARRET_DEMANDE)
+
+    @property
+    def inactif(self) -> bool:
+        return not self.suivis
+
+    # ── un tour ──
+    def tour(self) -> None:
+        self._suivre()
+        if self.fermeture is None:
+            self._lancer_ce_qui_peut_partir()
+        self._finir_la_session_si_vide()
+        self._veille(bool(self.suivis))
+        self._battre()
+
+    def _battre(self) -> None:
+        battre(self.stockage, self.pid, self.depuis, self.refus or self.message)
+
+    def _veille(self, active: bool) -> None:
+        if self.r.anti_veille and active != self._veille_bloquee:
+            self.dep.anti_veille(active)
+            self._veille_bloquee = active
+
+    def _activite(self, journal: Path) -> float:
+        if self.dep.activite is not None:
+            return self.dep.activite(self.r.data, journal)
+        return gardes.derniere_activite(gardes.a_surveiller(self.r.data, journal))
+
+    def _suivre(self) -> None:
+        for tache_id, suivi in list(self.suivis.items()):
+            code = suivi.proc.poll()
+            if code is not None:
+                etat = self.stockage.etat(tache_id)
+                issue = issue_du_code(code)
+                if etat is Etat.ARRET_DEMANDE and issue is Etat.PARTIEL:
+                    issue = Etat.ARRETEE
+                self._finir(suivi, issue, code)
+                continue
+            statut = gardes.verdict(
+                self.dep.horloge(),
+                suivi.debut,
+                self._activite(suivi.journal),
+                self.r.delai_s,
+                self.r.gel_s,
+            )
+            if statut:
+                self.tues |= self.dep.tuer(suivi.proc.pid)
+                self._finir(suivi, Etat.DELAI if statut == gardes.DELAI else Etat.FIGEE, None)
+
+    def _finir(self, suivi: _Suivi, issue: Etat, code: int | None) -> None:
+        t = suivi.tache
+        del self.suivis[t.id]
+        fin = self.dep.maintenant()
+        self.stockage.changer_etat(t.id, issue, fin=fin, code=code)
+        self.stockage.noter_execution(
+            Execution(
+                t.args,
+                suivi.debut_dt,
+                issue,
+                fin=fin,
+                code=code,
+                tache_id=t.id,
+                commit=self.commit,
+                journal=str(suivi.journal),
+                groupe=self.session,
+            )
+        )
+        if issue is Etat.FIGEE:
+            statut = gardes.FIGE
+        elif issue is Etat.DELAI:
+            statut = gardes.DELAI
+        else:
+            statut = "ok" if code == 0 else f"code {code}"
+        duree = (self.dep.horloge() - suivi.debut) / 60
+        self._noter(f"FIN ({statut}, {duree:.0f} min) : {' '.join(t.args)}")
+        for ligne in gardes.sources_muettes_du_run(suivi.journal):
+            self._noter(f"  {ligne}")
+        if t.args[:1] != ("fin-de-run",):
+            self.fin_due = True
+
+    def _lancer_ce_qui_peut_partir(self) -> None:
+        taches = self.stockage.lister()
+        choix = choisir(taches, self.dep.maintenant())
+        for tache, raison in choix.bloquees:
+            self.stockage.changer_etat(tache.id, Etat.BLOQUEE)
+            logger.warning(f"Tâche {tache.id} « {tache.titre} » {raison}")
+        self.message = ""
+        a_lancer = list(choix.lancer)
+        if not a_lancer or self.refus:
+            return
+        if any(ECRITURE in t.ressources for t in a_lancer):
+            autres = gardes.autres_ecrivains(
+                self.dep.processus(),
+                {self.pid, *self.tues, *(s.proc.pid for s in self.suivis.values())},
+            )
+            if autres:
+                self.message = f"attend : un autre écrivain tient la base (PID {autres})"
+                a_lancer = [t for t in a_lancer if ECRITURE not in t.ressources]
+        if a_lancer and self.session is None and not self._ouvrir_session():
+            return
+        if any(ECRITURE in t.ressources for t in a_lancer) and not self._verdicts_a_jour():
+            return
+        for tache in a_lancer:
+            self._lancer(tache)
+
+    def _ouvrir_session(self) -> bool:
+        self.session = f"{self.dep.maintenant():%Y%m%d_%H%M%S}"
+        self.sortie = self.r.data / "logs" / "lots" / self.session
+        self.sortie.mkdir(parents=True, exist_ok=True)
+        self.n = 0
+        try:
+            if self.r.figer:
+                hors = self.dep.hors_du_fige(self.r.racine)
+                self.fige, self.commit = self.dep.figer(self.r.racine, f"lot-{self.session}")
+                self.code = self.fige
+                if hors:
+                    self._noter(f"⚠ Non commité, absent du code figé : {', '.join(hors)}")
+                self._noter(f"CODE : figé au commit {self.commit[:10]} ({self.fige})")
+            else:
+                self.code = self.r.racine
+                self._noter("CODE : le code vivant du dépôt")
+        except (subprocess.CalledProcessError, OSError) as exc:
+            return self._refuser(f"impossible de figer le code ({exc})")
+        refus = gardes.refus_du_code(self.code, self.r.racine)
+        return self._refuser(refus) if refus else True
+
+    def _verdicts_a_jour(self) -> bool:
+        """Avant le PREMIER écrivain d'une session (jamais quand un autre écrivain
+        tient la base : le contrôle, qui écrit puis annule, l'attendrait) :
+        `rematerialiser.py` à blanc ne doit rien changer (règle des lots, code 4)."""
+        if self.verdicts_controles or not self.r.controler_verdicts:
+            return True
+        self.message = "contrôle des verdicts (rematerialiser à blanc)…"
+        self._battre()
+        refus = self.dep.controler(self.code)
+        self.message = ""
+        if refus:
+            return self._refuser(refus)
+        self.verdicts_controles = True
+        return True
+
+    def _refuser(self, raison: str) -> bool:
+        self.refus = f"rien n'est lancé : {raison}"
+        self._noter(f"ARRÊT : {raison}")
+        logger.error(self.refus)
+        return False
+
+    def _lancer(self, tache: Tache) -> None:
+        self.n += 1
+        journal = self.sortie / gardes.nom_de_journal(self.n, tache.args)
+        env = {
+            **os.environ,
+            "FENETRE_VISIBLE_MAX_S": str(gardes.FENETRE_VISIBLE_MAX_S),
+            lien_run.ENV_TACHE: str(tache.id),
+            lien_run.ENV_BASE: str(self.stockage.chemin),
+            lien_run.ENV_FIN_DE_RUN: lien_run.FIN_DIFFEREE,
+        }
+        cmd = [self.dep.python, "-m", "src.cli", *gardes.sans_marque(tache.args)]
+        self._noter(f"DÉBUT : {' '.join(tache.args)}")
+        with journal.open("w", encoding="utf-8") as sortie:
+            proc = self.dep.lancer(cmd, self.code, env, sortie)
+        debut = self.dep.maintenant()
+        tache = self.stockage.changer_etat(
+            tache.id,
+            Etat.EN_COURS,
+            debut=debut,
+            pid=proc.pid,
+            journal=str(journal),
+            commit=self.commit,
+        )
+        self.suivis[tache.id] = _Suivi(tache, proc, self.dep.horloge(), debut, journal)
+
+    def _finir_la_session_si_vide(self) -> None:
+        if self.suivis or self.session is None:
+            return
+        en_attente = self.stockage.lister([Etat.EN_ATTENTE])
+        pretes = choisir(en_attente, self.dep.maintenant()).lancer if not self.refus else ()
+        if pretes and self.fermeture is None:
+            return
+        if self.fin_due and self.code is not None:
+            self.fin_due = False
+            tache = self.stockage.ajouter(
+                Tache(
+                    args=("fin-de-run",),
+                    titre=TITRE_FIN_DE_RUN,
+                    origine=Origine.REGLE,
+                    ressources=ressources_de(("fin-de-run",)),
+                    priorite=1,
+                    groupe=self.session,
+                )
+            )
+            self._lancer(tache)  # même pendant une fermeture : la fin d'un lot se fait
+            return
+        if self.fige is not None:
+            reste = self.dep.retirer(self.r.racine, self.fige)
+            if reste:
+                logger.warning(reste)
+        self._noter("LOT TERMINÉ")
+        self.session = self.sortie = self.code = self.fige = self.commit = None
+        self.verdicts_controles = False
+
+    def _noter(self, texte: str) -> None:
+        ligne = f"=== {self.dep.maintenant():%Y-%m-%d %H:%M:%S} {texte}"
+        logger.info(ligne)
+        if self.sortie is not None:
+            with (self.sortie / "lot.log").open("a", encoding="utf-8") as f:
+                f.write(ligne + "\n")
+
+    # ── la boucle ──
+    def servir(
+        self,
+        *,
+        jusqu_a_vide: bool = False,
+        dormir: Callable[[float], None] = time.sleep,
+    ) -> None:
+        """Tours jusqu'à la fermeture (runs finis), ou jusqu'à la file vide."""
+        self.demarrer()
+        try:
+            while True:
+                self.tour()
+                if self.inactif and self.session is None:
+                    if self.fermeture is not None:
+                        break
+                    if jusqu_a_vide and not self._reste_a_faire():
+                        break
+                dormir(self.r.intervalle_s)
+        finally:
+            self._veille(False)
+
+    def _reste_a_faire(self) -> bool:
+        if self.refus:
+            return False
+        return bool(choisir(self.stockage.lister(), self.dep.maintenant()).lancer)
+
+
+class SuperviseurDejaLance(RuntimeError):
+    pass
+
+
+class Verrou:
+    """Un seul superviseur par `taches.db` : verrou d'OS sur un fichier voisin,
+    rendu par l'OS si le processus meurt."""
+
+    def __init__(self, base: Path) -> None:
+        self.chemin = Path(base).with_suffix(".superviseur.lock")
+        self._f: IO | None = None
+
+    def prendre(self) -> None:
+        f = self.chemin.open("a+")
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            f.close()
+            raise SuperviseurDejaLance(f"un superviseur tient déjà {self.chemin}") from exc
+        self._f = f
+
+    def rendre(self) -> None:
+        if self._f is None:
+            return
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                self._f.seek(0)
+                msvcrt.locking(self._f.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(self._f.fileno(), fcntl.LOCK_UN)
+        finally:
+            self._f.close()
+            self._f = None
+
+    def __enter__(self) -> Verrou:
+        self.prendre()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.rendre()

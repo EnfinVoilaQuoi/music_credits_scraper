@@ -1,0 +1,280 @@
+"""Les gardes des runs en fond (règle « Lots de runs en fond » de PROJET.md),
+reprises de `scripts/lot_runs.py` pour le superviseur.
+
+⚠ Doublon TEMPORAIRE (P1b) : `lot_runs.py` garde encore sa copie, que ses tests
+surveillent ; en P1c il devient un raccourci du superviseur et ses tests
+passent sur ce module.
+
+- code FIGÉ : worktree détaché au commit courant, `data/` en jonction, `.env` copié ;
+- chien de garde : DÉLAI d'un run, GEL quand ni son journal, ni la base, ni le brut
+  ne bougent plus ;
+- un seul ÉCRIVAIN : un autre processus Python du projet qui tient la base ;
+- runs CIBLÉS : une étape ciblable sur l'artiste entier est refusée à la mise en file ;
+- verdicts à jour : `rematerialiser.py` à blanc ne doit rien changer ;
+- anti-veille (Windows).
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+from collections.abc import Callable, Iterable, Sequence
+from pathlib import Path
+
+import psutil
+
+#: Ce qui, dans la ligne de commande d'un processus, en fait un écrivain de la base.
+ECRIVAINS = ("src.cli", "src.main", "src.gui_qt", "src/main.py", "src\\main.py")
+
+FIGE, DELAI = "figé", "délai"
+
+#: Secondes accordées à un défi Cloudflare en fenêtre visible (personne devant).
+FENETRE_VISIBLE_MAX_S = 180
+
+#: Étapes qui savent se limiter à des fiches : un rattrapage est CIBLÉ.
+ETAPES_CIBLABLES = frozenset({"identite", "credits", "enrich", "streams"})
+MARQUE_ARTISTE_ENTIER = "--artiste-entier"
+OPTIONS_CIBLEES = frozenset({"--fiches", "--albums-seuls"})
+
+#: Où le code figé est fabriqué (sous `.claude/`, ignoré par git).
+DOSSIER_FIGES = Path(".claude") / "worktrees"
+
+#: Secondes laissées à un arbre tué pour disparaître.
+ATTENTE_MORTS_S = 120
+
+
+def run_non_cible(args: Sequence[str]) -> bool:
+    """PUR. Étape ciblable lancée sur l'artiste entier, sans option qui cible
+    ni la marque `--artiste-entier` (règle « Un run de rattrapage est CIBLÉ »)."""
+    return bool(
+        args
+        and args[0] in ETAPES_CIBLABLES
+        and not OPTIONS_CIBLEES.intersection(args)
+        and MARQUE_ARTISTE_ENTIER not in args
+    )
+
+
+def sans_marque(args: Sequence[str]) -> list[str]:
+    """PUR. Les arguments à passer à `src.cli` : sans la marque de lot."""
+    return [a for a in args if a != MARQUE_ARTISTE_ENTIER]
+
+
+def nom_de_journal(n: int, args: Sequence[str]) -> str:
+    """PUR. « run_0003_credits_Kanye_West.txt » : lisible, sans caractère interdit."""
+    brut = "_".join(args)[:60]
+    return f"run_{n:04d}_" + "".join(c if c.isalnum() or c in "._-" else "_" for c in brut) + ".txt"
+
+
+def sources_muettes_du_run(journal: Path) -> list[str]:
+    """Les lignes « 🔇 Source muette : … » du journal d'un run, sans doublon."""
+    try:
+        texte = journal.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    return list(dict.fromkeys(re.findall(r"🔇 Source muette[^\x1b\r\n]+", texte)))
+
+
+def verdict(
+    maintenant: float, debut: float, derniere_activite: float, delai_s: float, gel_s: float
+) -> str | None:
+    """PUR. `DELAI` si le run dure trop, `FIGE` si plus rien ne bouge, sinon None."""
+    if maintenant - debut > delai_s:
+        return DELAI
+    if maintenant - max(debut, derniere_activite) > gel_s:
+        return FIGE
+    return None
+
+
+def est_python(cmdline: Sequence[str]) -> bool:
+    """PUR. Seul un interpréteur Python peut tenir la base (un shell qui CITE
+    « src.cli » n'est pas un écrivain, 2026-10-29)."""
+    if not cmdline:
+        return False
+    exe = cmdline[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return exe.startswith("python") or exe in ("py", "py.exe", "pythonw.exe")
+
+
+def autres_ecrivains(processus: Iterable[tuple[int, str]], exclus: set[int]) -> list[int]:
+    """PUR. Les PID (hors `exclus`) dont la ligne de commande en fait un écrivain.
+    `taches servir` (le superviseur lui-même) n'en est pas un."""
+    return [
+        pid
+        for pid, cmd in processus
+        if pid not in exclus
+        and "lot_runs" not in cmd
+        and "taches servir" not in cmd
+        and any(e in cmd for e in ECRIVAINS)
+    ]
+
+
+def processus_python() -> list[tuple[int, str]]:
+    vus = []
+    for p in psutil.process_iter(["pid", "cmdline"]):
+        try:
+            cmdline = p.info["cmdline"] or []
+            if est_python(cmdline):
+                vus.append((p.info["pid"], " ".join(cmdline)))
+        except (psutil.Error, TypeError):
+            continue
+    return vus
+
+
+def derniere_activite(chemins: Iterable[Path]) -> float:
+    """La date de modification la plus récente parmi `chemins` (0 si aucun)."""
+    dates = []
+    for p in chemins:
+        try:
+            dates.append(p.stat().st_mtime)
+        except OSError:
+            continue
+    return max(dates, default=0.0)
+
+
+def a_surveiller(data: Path, journal: Path) -> list[Path]:
+    """Le journal du run, la base et le brut (avec leurs -wal / -shm)."""
+    return [journal, *data.glob("music_credits.db*"), *(data / "brut").glob("*.db*")]
+
+
+def tuer_arbre(pid: int) -> set[int]:
+    """Le processus et tout ce qu'il a lancé (navigateurs, pilote patchright).
+    Rend les PID tués : un processus bloqué dans une écriture disque ne meurt
+    qu'au retour de l'écriture, et ne doit pas passer pour un AUTRE écrivain."""
+    try:
+        parent = psutil.Process(pid)
+        enfants = parent.children(recursive=True)
+    except psutil.Error:
+        return {pid}
+    for p in [*enfants, parent]:
+        try:
+            p.kill()
+        except psutil.Error:
+            continue
+    psutil.wait_procs([*enfants, parent], timeout=ATTENTE_MORTS_S)
+    return {pid, *(p.pid for p in enfants)}
+
+
+def vivant(pid: int | None) -> bool:
+    if not pid:
+        return False
+    try:
+        return psutil.Process(pid).is_running()
+    except psutil.Error:
+        return False
+
+
+# ── code figé ──
+def _git(depot: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", *args], cwd=depot, check=True, capture_output=True, text=True, encoding="utf-8"
+    ).stdout.strip()
+
+
+def _creer_jonction(cible: Path, lien: Path) -> None:
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(cible), str(lien))
+    else:
+        lien.symlink_to(cible, target_is_directory=True)
+
+
+def est_un_lien(chemin: Path) -> bool:
+    """Jonction Windows ou lien symbolique : le retirer ne touche pas sa cible."""
+    return chemin.is_symlink() or os.path.isjunction(chemin)
+
+
+def figer_le_code(racine: Path, nom: str) -> tuple[Path, str]:
+    """Worktree DÉTACHÉ au commit courant de `racine`, `data/` en jonction vers
+    celui du dépôt, `.env` du dépôt. Rend (dossier, commit)."""
+    dossier = racine / DOSSIER_FIGES / nom
+    _git(racine, "worktree", "add", "--detach", str(dossier), "HEAD")
+    data = dossier / "data"
+    if data.exists() and not est_un_lien(data):
+        shutil.rmtree(data)  # la copie des fichiers suivis : un vrai dossier, neuf
+    _creer_jonction(racine / "data", data)
+    if (racine / ".env").exists():
+        shutil.copy2(racine / ".env", dossier / ".env")
+    return dossier, _git(dossier, "rev-parse", "HEAD")
+
+
+def retirer_le_code_fige(racine: Path, dossier: Path) -> str | None:
+    """La jonction D'ABORD, puis le worktree : un retrait récursif qui suivrait la
+    jonction viderait le vrai `data/`. Rend None, ou pourquoi le worktree reste."""
+    data = dossier / "data"
+    if est_un_lien(data):
+        if data.is_symlink():
+            data.unlink()
+        else:
+            os.rmdir(data)  # sur une jonction : retire le lien, jamais la cible
+    if os.path.lexists(data) and data.resolve() == (racine / "data").resolve():
+        return f"{data} mène encore au data du dépôt : worktree gardé, à retirer à la main"
+    try:
+        _git(racine, "worktree", "remove", "--force", str(dossier))
+    except (subprocess.CalledProcessError, OSError) as exc:
+        return f"worktree {dossier} non retiré ({exc})"
+    return None
+
+
+def modifications_hors_du_fige(racine: Path) -> list[str]:
+    """Les fichiers suivis modifiés et non commités : absents du code figé."""
+    sortie = _git(racine, "status", "--porcelain", "--untracked-files=no")
+    return [ligne.split(maxsplit=1)[1] for ligne in sortie.splitlines() if ligne.strip()]
+
+
+def refus_du_code(code: Path, racine: Path) -> str | None:
+    """Pourquoi `code` ne peut pas lancer de run : son `data` doit être celui du
+    dépôt, et il lui faut le `.env` du dépôt."""
+    if (code / "data").resolve() != (racine / "data").resolve():
+        return f"{code / 'data'} n'est pas {racine / 'data'} : les runs tourneraient sur une autre base."
+    if (racine / ".env").exists() and not (code / ".env").exists():
+        return f"{code / '.env'} manque : copier celui du dépôt."
+    return None
+
+
+# ── verdicts à jour ──
+_CHANGEMENTS = re.compile(r"^(\d+) fiche\(s\) changent", re.M)
+
+
+def fiches_a_rematerialiser(sortie: str) -> int | None:
+    m = _CHANGEMENTS.search(sortie or "")
+    return int(m.group(1)) if m else None
+
+
+def controler_verdicts(
+    code: Path, lancer: Callable[..., subprocess.CompletedProcess] = subprocess.run
+) -> str | None:
+    """Raison de ne rien lancer, ou None : `rematerialiser.py` à blanc, avec le
+    code des runs, ne doit rien changer. Un contrôle illisible refuse aussi."""
+    fini = lancer(
+        [sys.executable, "scripts/rematerialiser.py"],
+        cwd=code,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    n = fiches_a_rematerialiser(fini.stdout)
+    if n is None:
+        return f"contrôle des verdicts impossible (code {fini.returncode}) : {fini.stdout[-300:]}"
+    if n:
+        ligne = _CHANGEMENTS.search(fini.stdout)
+        detail = fini.stdout[ligne.start() :].splitlines()[0]
+        return (
+            f"{detail} — une règle de verdict n'a pas été rematérialisée : "
+            "python scripts/rematerialiser.py --apply"
+        )
+    return None
+
+
+def anti_veille(actif: bool) -> None:
+    """Windows : interdit la mise en veille (pas l'écran) tant que `actif`."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    es_continuous, es_system_required = 0x80000000, 0x00000001
+    etat = es_continuous | (es_system_required if actif else 0)
+    ctypes.windll.kernel32.SetThreadExecutionState(etat)

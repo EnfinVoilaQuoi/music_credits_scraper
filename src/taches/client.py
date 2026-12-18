@@ -51,7 +51,9 @@ def ajouter_parser(sub) -> None:
     aj.add_argument("--apres", type=int, action="append", default=[], help="attend cette tâche")
     aj.add_argument("--titre")
     aj.add_argument("--groupe")
-    aj.add_argument("commande", nargs=argparse.REMAINDER, help="-- <arguments de src.cli>")
+    aj.add_argument(
+        "run", nargs=argparse.REMAINDER, help="-- <arguments de src.cli>"
+    )  # pas « commande » : le dest du parseur principal
 
     im = t_sub.add_parser("importer", help="met en file les lignes d'un fichier de lot")
     im.add_argument("lot", type=Path)
@@ -215,7 +217,7 @@ def main(a: argparse.Namespace, *, stockage: Stockage | None = None) -> int:
 
     stockage = stockage or Stockage(chemin_par_defaut())
     if a.action == "ajouter":
-        args = _commande(a.commande)
+        args = _commande(a.run)
         if not args:
             print("❌ Rien à mettre en file : taches ajouter -- <arguments de src.cli>")
             return ERREUR

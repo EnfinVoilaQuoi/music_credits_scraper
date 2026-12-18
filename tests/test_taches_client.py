@@ -135,3 +135,6 @@ def test_la_cli_ne_construit_pas_de_runtime(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(client, "chemin_par_defaut", lambda: tmp_path / "taches.db")
     assert cli.main(["taches", "liste"]) == 0
     assert "File vide." in capsys.readouterr().out
+    # `ajouter` a un positionnel : il ne doit pas écraser le dest `commande`
+    assert cli.main(["taches", "ajouter", "--", "streams", "A", "--fiches", "1"]) == 0
+    assert "+ #1 streams A --fiches 1" in capsys.readouterr().out

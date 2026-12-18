@@ -105,13 +105,63 @@ def resoudre(runtime: Runtime, nom: str, *, genius_id: int | None = None) -> Art
     logger.info(f"🌐 Artiste non trouvé en base, tentative : {url}")
     artist = fetch_artist_from_genius_url(url, nom, runtime.genius_api)
     if artist and artist.genius_id:
-        return artist
+        if _slug_confirme(runtime, artist, nom):
+            return artist
+        logger.warning(
+            f"⚠️ {url} désigne {artist.name} (ID Genius {artist.genius_id}), qui ne "
+            f"porte aucune des pages où la base crédite « {nom} » : homonyme ?"
+        )
     try:
         candidats = runtime.genius_api.search_artist_candidates(nom)
     except Exception:  # dernier ressort : frontière réseau déjà gardée en amont
         logger.exception("Recherche de candidats Genius échouée")
         candidats = []
     raise ArtisteAmbigu(nom, candidats)
+
+
+def pages_qui_le_creditent(dm, nom: str) -> set[int]:
+    """Les pages Genius de la base qui créditent `nom` (un crédit à ce nom, ou
+    l'interprète principal), au nom normalisé près."""
+    from sqlalchemy import text
+
+    from src.utils.title_matching import normalize_name
+
+    cle = normalize_name(nom)
+    with dm.engine.connect() as conn:
+        lignes = conn.execute(
+            text(
+                "SELECT t.genius_id, c.name FROM credits c JOIN tracks t ON t.id = c.track_id "
+                "WHERE t.genius_id IS NOT NULL "
+                "UNION SELECT genius_id, primary_artist_name FROM tracks "
+                "WHERE genius_id IS NOT NULL AND primary_artist_name IS NOT NULL"
+            )
+        ).all()
+    return {int(gid) for gid, nom_lu in lignes if nom_lu and normalize_name(nom_lu) == cle}
+
+
+def _slug_confirme(runtime: Runtime, artist: Artist, nom: str) -> bool:
+    """L'artiste du slug est-il celui que la base connaît sous `nom` ?
+
+    Le slug peut désigner un homonyme : « halfBREED » menait à l'ID 6503, un
+    autre artiste ; « Soleil Noir » aussi (2026-12-18, 2 slugs faux sur les 161
+    artistes de la base ; la recherche Genius ne montrait aucun des deux
+    homonymes). Quand la base crédite `nom` sur des pages, l'artiste doit en
+    porter au moins une dans sa liste Genius. Sans page connue, rien ne se
+    compare : le slug est cru, et le journal le dit."""
+    connues = pages_qui_le_creditent(runtime.data_manager, nom)
+    if not connues:
+        logger.warning(
+            f"Aucune page de la base ne crédite « {nom} » : ID Genius {artist.genius_id} "
+            "pris sur la foi du slug, non vérifié"
+        )
+        return True
+    chansons = runtime.genius_api.chansons_brutes(artist.genius_id)
+    if chansons is None:
+        # Sans réponse, rien n'est prouvé dans un sens ni dans l'autre : le slug
+        # garde le crédit qu'il avait avant la vérification.
+        logger.warning(f"Liste Genius de l'artiste {artist.genius_id} illisible : slug non vérifié")
+        return True
+    return any(s.get("id") in connues for s in chansons)
 
 
 def charger_ou_ajouter(runtime: Runtime, nom: str, *, genius_id: int | None = None) -> Artist:

@@ -75,6 +75,7 @@ data/certifications/snep/certif-.csv
 !data/certifications/**/manual_fixes.json
 !data/corrections/fiches.json
 !data/corrections/graphies.json
+!data/corrections/profils_genius.json
 
 # Outillage IA (suivi de travail, skills, mémoire) : privé
 .agents/
@@ -236,6 +237,8 @@ scripts/*
 !scripts/retirer_feats_d_album.py
 !scripts/rattraper_confirmations_credits.py
 !scripts/fondre_graphies_credits.py
+!scripts/poser_ids_genius_credits.py
+!scripts/reunir_profils_genius.py
 !scripts/typer_edition.py
 !scripts/fusionner_copies_de_groupe.py
 !scripts/recalculer_heritage.py

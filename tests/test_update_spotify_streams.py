@@ -725,12 +725,12 @@ def test_les_editions_connues_de_la_BASE_sont_visitees():
 class TestEntreePublique:
     def test_sans_id_artiste_aucun_vote_ici(self, monkeypatch):
         """② (2026-09-28) : Streams CONSOMME l'ID d'artiste, l'étape Identité le
-        pose. Sans lui, rien n'est voté ni crawlé, et c'est dit."""
+        pose. Sans lui ni ID sur ses fiches, rien n'est voté ni crawlé, et c'est dit."""
         import src.utils.update_spotify_streams as uss
 
         artist = _Artist()
         artist.spotify_id = None
-        dm = _DataManager()
+        dm = _DataManager(tracks=[_Track(10, None), _Track(11, None)])
         votes = []
         monkeypatch.setattr(
             "src.utils.update_kworb._vote_artist_spotify_id", lambda a, d: votes.append(1)
@@ -738,6 +738,34 @@ class TestEntreePublique:
         result = uss.update_spotify_streams(artist, dm)
         assert result["aborted"].startswith("aucun ID artiste") and result["pages"] == 0
         assert "Identité" in result["aborted"] and votes == []
+
+    def _sans_profil(self, monkeypatch, dm, scraper, fiches=None):
+        import src.utils.update_spotify_streams as uss
+
+        artist = _Artist()
+        artist.spotify_id = None
+        monkeypatch.setattr(uss.async_loop, "run_sync", lambda coro: asyncio.run(coro))
+        return uss.update_spotify_streams(artist, dm, scraper=scraper, fiches=fiches)
+
+    def test_sans_profil_les_fiches_nommees_sont_lues(self, monkeypatch):
+        """75e Session (2026-12-18) : un collectif sans profil Spotify à lui, ses
+        morceaux rangés chez ses membres. Ses fiches ont des ID : leurs pages
+        titre se lisent, sans page artiste ni auditeurs."""
+        dm = _DataManager()
+        scraper = _Scraper(None, track_pages={_ID_A: {"playcounts": {_ID_A: 4321}}})
+        result = self._sans_profil(monkeypatch, dm, scraper, fiches={10})
+        assert result["aborted"] is None
+        assert scraper.visited == [_ID_A]
+        assert dm.listeners_calls == []
+        assert result["recorded"] == 1
+
+    def test_sans_profil_hors_fiches_seules_les_fiches_sans_stream(self, monkeypatch):
+        dm = _DataManager(tracks=[_Track(10, _ID_A, streams=None), _Track(11, _ID_B)])
+        scraper = _Scraper(None, track_pages={_ID_A: {"playcounts": {_ID_A: 4321}}})
+        result = self._sans_profil(monkeypatch, dm, scraper)
+        assert result["aborted"] is None
+        assert scraper.visited == [_ID_A], "la fiche qui a déjà un compteur n'est pas relue"
+        assert dm.listeners_calls == [] and dm.album_calls == []
 
     def test_avec_id_artiste_le_crawl_le_consomme(self, monkeypatch):
         import src.utils.update_spotify_streams as uss

@@ -338,6 +338,10 @@ def test_seule_une_edition_numerotee_est_double():
         ("Intro - Savoir et Vivre Ensemble", "Savoir & vivre ensemble", "Intro"),
         ("Intro (The Documentary 2)", "The Documentary 2", "Intro"),
         ("Intro (0.9)", "0.9", "Intro"),
+        # Le sigle du disque (La Fouine, 2026-12-18), jamais deux lettres.
+        ("Intro - CDCR", "CAPITALE DU CRIME RADIO", "Intro"),
+        ("Intro CDC4", "Capitale du crime Vol. 4", None),
+        ("Intro (CD)", "Capitale Disque", None),
         # Le segment n'est pas le disque, ou le titre n'est pas générique.
         ("Intro - Bonus", "Savoir & vivre ensemble", "Intro - Bonus"),
         ("Ensemble - Savoir et Vivre Ensemble", "Savoir & vivre ensemble", None),
@@ -347,6 +351,16 @@ def test_titre_sans_son_disque(titre, album, attendu):
     from src.utils.version_descriptors import titre_sans_son_disque
 
     assert titre_sans_son_disque(titre, album) == (attendu or titre)
+
+
+def test_titre_sans_l_annee_de_sa_sortie():
+    """Sheldon (2026-12-18) : « Outro (2026) » sur *Les monstres* (2026)."""
+    from src.utils.version_descriptors import titre_sans_son_disque
+
+    assert titre_sans_son_disque("Outro (2026)", "Les monstres", "2026") == "Outro"
+    assert titre_sans_son_disque("Outro (2026)", "Les monstres", "2014") == "Outro (2026)"
+    assert titre_sans_son_disque("Outro (2026)", "Les monstres") == "Outro (2026)"
+    assert titre_sans_son_disque("Suzy (2003)", "X", "2003") == "Suzy (2003)"  # pas générique
 
 
 @pytest.mark.parametrize(

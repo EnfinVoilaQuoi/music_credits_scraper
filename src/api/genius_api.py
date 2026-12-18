@@ -1377,6 +1377,21 @@ class GeniusAPI:
             if url
         }
 
+    def profil_artiste(self, genius_id) -> dict | None:
+        """La clé `artist` de `GET /artists/{id}` (comptes de réseaux, autres
+        noms, photo, description), None sur erreur. La session garde la
+        réponse au brut (`profils_genius.profil_au_brut`)."""
+        if not genius_id:
+            return None
+        try:
+            with source_usage.attempt(_SOURCE):
+                data = self.genius.artist(genius_id)
+        except (requests.RequestException, AssertionError) as e:
+            logger.warning(f"genius.artist({genius_id}) échec: {e}")
+            return None
+        artiste = (data or {}).get("artist")
+        return artiste if isinstance(artiste, dict) else None
+
     def get_artist_image(self, genius_id) -> str | None:
         """URL de la photo de profil d'un artiste (`GET /artists/{id}` → image_url).
 

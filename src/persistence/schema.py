@@ -205,6 +205,10 @@ credits = Table(
     # Le nom que chacune de ces sources donne, quand il diffère de `name` (e71) :
     # JSON `{source: nom}`, NULL = aucun.
     Column("graphies", Text),
+    # L'ID Genius de la personne créditée (e74, 2026-12-18) : deux homonymes au
+    # même nom affiché (« Lucci’ (FRA) » / « Lucci (LTF) ») ne se confondent
+    # plus. NULL = inconnu (source sans ID Genius, ou pas encore rattrapé).
+    Column("genius_artist_id", Integer),
     UniqueConstraint("track_id", "name", "role", "role_detail"),
     sqlite_autoincrement=True,
 )

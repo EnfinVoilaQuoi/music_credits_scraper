@@ -387,10 +387,15 @@ def nom_de_contributeur_plausible(nom: str | None) -> bool:
     contributeur de « La Colombe » de Médine (2026-09-24). Une parenthèse
     orpheline trahit la coupure — jamais un nom d'artiste. « Traditional » non
     plus : c'est la mention d'un air du domaine public (« Al-Jilani » de Kery
-    James, 2026-11-06), pas un invité."""
+    James, 2026-11-06), pas un invité. Les parenthèses se jugent dans
+    l'ORDRE, pas au seul compte : « Alpha 5.20) / Syndrome de Stockholm (feat.
+    Sefyu) / La Rue En Direct (feat. Alonzo & Sinik » en a autant d'ouvrantes
+    que de fermantes (« Le Mal Qu'on Fait », 2026-12-15)."""
+    from src.utils.credit_roles import nom_tronque
+
     if not nom or not nom.strip() or normalize_name(nom) in _MENTIONS_SANS_ARTISTE:
         return False
-    return nom.count("(") == nom.count(")") and nom.count("[") == nom.count("]")
+    return not nom_tronque(nom)
 
 
 def _edition_de_diffusion(piste: PisteDeezer) -> str | None:

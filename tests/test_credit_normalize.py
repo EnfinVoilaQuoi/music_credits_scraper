@@ -33,6 +33,9 @@ DISPLAY_CASES = [
     ("﻿Kalim", "Kalim"),  # BOM en tête
     ("Lucci' (FRA)", "Lucci'"),  # suffixe régional Genius retiré
     ("Some Guy (UK)", "Some Guy"),  # idem, autre code région
+    ("Equus (2)", "Equus"),  # numéro Discogs d'homonyme retiré (2026-12-18)
+    ("Jesse Jackson (10)", "Jesse Jackson"),
+    ("(2)", "(2)"),  # rien d'autre : le nom reste
     ("Nom (Prod)", "Nom (Prod)"),  # casse mixte → PAS un code région, conservé
     ("Chilea's", "Chilea's"),  # apostrophe conservée
     ("Rémy", "Rémy"),  # accents conservés à l'affichage
@@ -109,6 +112,7 @@ def test_identity_key_idempotent():
         ("Shurik'n", "Shurik’n"),
         ("wavyvaye", "WAVYVAYÉ"),
         ("Anh Ninh Garret", "Anh-Ninh Garret"),
+        ("EQuuS", "Equus (2)"),  # numéro Discogs (2026-12-18)
     ],
 )
 def test_cle_de_doublon_fusionne_les_graphies(a, b):

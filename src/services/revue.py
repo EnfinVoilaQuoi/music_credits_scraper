@@ -258,6 +258,10 @@ class Contexte:
     #: `charger_contexte` : la règle C des génériques y cherche le disque le
     #: plus ancien qui porte la même plage (2026-11-19).
     pistes_deezer_absentes: list = field(default_factory=list)
+    #: Paires de profils Genius sous un même nom affiché que le juge ne tranche
+    #: pas (`profils_genius.paires_a_trancher`, 2026-12-18), lues par
+    #: `charger_contexte` : le détecteur reste pur.
+    profils_a_trancher: list = field(default_factory=list)
     #: Noms sûrs de l'artiste et de ses membres confirmés (base et brut Discogs,
     #: `temoins_des_liens`), lus par `charger_contexte` quand des liens sont
     #: proposés : les règles des liens proposés restent pures (2026-11-22).
@@ -3180,6 +3184,53 @@ def proprietaire_de_la_video(fiches, v):
     return proprietaire_et_temoin(fiches, v)[0]
 
 
+def _profils_a_trancher(data_manager, artiste) -> list:
+    """`profils_genius.paires_a_trancher` sur la base du `DataManager` ; rien
+    sans brut lisible (un worktree sans données, une base de test)."""
+    from src.utils.donnees_lues import DonneesAbsentes
+    from src.utils.profils_genius import paires_a_trancher
+
+    # Une fenêtre de test passe un faux gestionnaire, sans base sur disque.
+    db_path = getattr(data_manager, "db_path", None)
+    if artiste.id is None or db_path is None:
+        return []
+    try:
+        return paires_a_trancher(db_path, artiste.id)
+    except DonneesAbsentes:
+        return []
+
+
+def profils_genius(ctx):
+    """Deux profils Genius sous le même nom affiché (« Leoh » / « Leoh (FRA) »)
+    que le juge (`profils_genius.juger_paire`) ne tranche pas : une personne ou
+    deux ? Décision utilisateur 2026-12-18 : au panneau, avec le contexte (rôles
+    et artistes principaux communs, formation, profils vides). « 👤 Même
+    personne » les réunit (décision humaine dans `data/corrections/profils_genius.json`),
+    « ≠ Deux personnes » les garde à part. Un profil que le brut n'a pas encore
+    lu fait un cas « à faire par un run » (`scripts/reunir_profils_genius.py
+    --relire`)."""
+    cas = []
+    for p in ctx.profils_a_trancher:
+        (a, b), (na, nb) = p["ids"], p["noms"]
+        cas.append(
+            (
+                f"{na} ({a}) / {nb} ({b})",
+                p["motif"],
+                {
+                    "ids": [a, b],
+                    "noms": [na, nb],
+                    "kind": f"{a}|{b}",
+                    "profil_non_lu": p["profil_non_lu"],
+                },
+            )
+        )
+    return cas
+
+
+def nature_profils_genius(preuves, ctx) -> str:
+    return RUN if preuves.get("profil_non_lu") else DECISION
+
+
 def meme_projet(ctx):
     """Deux éditions (ou plus) que les règles des projets (`utils/projets_disques`,
     e67) ne réunissent ni ne séparent avec assurance : une édition qui en
@@ -4194,6 +4245,13 @@ DETECTEURS_ARTISTE: tuple[DetecteurArtiste, ...] = (
         "soeurs_identite", "Lignes sœurs : identité divergente", "🧬", soeurs_identite_divergente
     ),
     DetecteurArtiste("meme_projet", "Éditions : un même projet ?", "💽", meme_projet),
+    DetecteurArtiste(
+        "profils_genius",
+        "Deux profils Genius : une même personne ?",
+        "👤",
+        profils_genius,
+        nature_du_cas=nature_profils_genius,
+    ),
 )
 
 
@@ -4672,6 +4730,7 @@ def charger_contexte(data_manager, artiste) -> Contexte:
     }
     ctx.paroles_autres_artistes = data_manager.paroles_d_autres_artistes(artiste.id, textes)
     ctx.projets_a_trancher = data_manager.cas_de_projets(artiste.id)
+    ctx.profils_a_trancher = _profils_a_trancher(data_manager, artiste)
     ctx.non_music_sortis = data_manager.non_music_sortis(tracks)
     ctx.natures_formations = natures_des_formations(data_manager, ctx.relations_proposees)
     ctx.formations_prouvees = formations_prouvees_par_genius(

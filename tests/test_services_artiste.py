@@ -35,8 +35,12 @@ class _FakeDM:
 
 
 class _FakeGenius:
-    def __init__(self, candidats):
+    def __init__(self, candidats, chansons=None):
         self.candidats = candidats
+        self.chansons = chansons
+
+    def chansons_brutes(self, genius_id):
+        return self.chansons
 
     def search_artist_candidates(self, nom, max_candidates=6):
         return self.candidats
@@ -72,6 +76,7 @@ class TestResoudre:
 
     def test_slug_trouve(self, monkeypatch):
         vus = {}
+        monkeypatch.setattr(artiste, "pages_qui_le_creditent", lambda dm, nom: set())
 
         def fake_fetch(url, nom, *_):
             vus["url"] = url
@@ -80,6 +85,28 @@ class TestResoudre:
         monkeypatch.setattr(artiste, "fetch_artist_from_genius_url", fake_fetch)
         a = artiste.resoudre(_runtime(_FakeDM()), "Swing")
         assert a.genius_id == 7 and vus["url"] == "https://genius.com/artists/Swing"
+
+    def test_slug_confirme_par_une_page_connue(self, monkeypatch):
+        monkeypatch.setattr(
+            artiste, "fetch_artist_from_genius_url", lambda *a: Artist(name="Swing", genius_id=7)
+        )
+        monkeypatch.setattr(artiste, "pages_qui_le_creditent", lambda dm, nom: {500, 501})
+        genius = _FakeGenius([], chansons=[{"id": 1}, {"id": 501}])
+        assert artiste.resoudre(_runtime(_FakeDM(), genius), "Swing").genius_id == 7
+
+    def test_slug_d_un_homonyme_rend_ambigu(self, monkeypatch):
+        """« halfBREED » menait à l'ID 6503, un autre artiste (2026-12-18) : le
+        slug n'est pas cru si l'artiste ne porte aucune page où la base crédite
+        ce nom."""
+        monkeypatch.setattr(
+            artiste, "fetch_artist_from_genius_url", lambda *a: Artist(name="X", genius_id=6503)
+        )
+        monkeypatch.setattr(artiste, "pages_qui_le_creditent", lambda dm, nom: {500})
+        candidat = Artist(name="halfBREED", genius_id=3467082)
+        genius = _FakeGenius([candidat], chansons=[{"id": 1}])
+        with pytest.raises(artiste.ArtisteAmbigu) as exc:
+            artiste.resoudre(_runtime(_FakeDM(), genius), "halfBREED")
+        assert exc.value.candidats == [candidat]
 
     def test_slug_rate_ne_choisit_jamais_mais_liste(self, monkeypatch):
         """Même avec UN seul candidat au nom exact : on refuse. Un homonyme rend
@@ -123,6 +150,7 @@ class TestChargerOuAjouter:
         nepal = Artist(name="Népal", genius_id=19547)
         dm = _FakeDM()
         dm.get_artist_by_name = lambda nom: nepal if nom == "Népal" else None
+        monkeypatch.setattr(artiste, "pages_qui_le_creditent", lambda dm, nom: set())
         monkeypatch.setattr(
             artiste,
             "fetch_artist_from_genius_url",

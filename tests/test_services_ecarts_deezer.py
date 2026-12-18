@@ -962,6 +962,12 @@ def test_contributeur_au_nom_malforme_ecarte():
     assert not nom_de_contributeur_plausible("Traditional")
     assert nom_de_contributeur_plausible("Soprano")
     assert nom_de_contributeur_plausible("Swing (BE)")
+    # Autant de parenthèses ouvrantes que de fermantes, dans le mauvais ordre
+    # (« Le Mal Qu'on Fait », 2026-12-15).
+    assert not nom_de_contributeur_plausible(
+        "Alpha 5.20) / Syndrome de Stockholm (feat. Sefyu) / La Rue En Direct (feat. Alonzo & Sinik"
+    )
+    assert nom_de_contributeur_plausible("Mos Def (Yasiin Bey)")
 
 
 class TestSignalementsDuPanneau:

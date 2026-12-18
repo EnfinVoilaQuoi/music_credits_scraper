@@ -464,7 +464,13 @@ def heriter(version, socle, *, famille: str | None = None) -> Heritage:
         if c.source == SOURCE:
             continue  # on n'hérite pas d'un héritage : la source reste le socle
         if regle.transmet(c.role) and (c.name, c.role) not in deja:
-            herite = Credit(name=c.name, role=c.role, role_detail=c.role_detail, source=SOURCE)
+            herite = Credit(
+                name=c.name,
+                role=c.role,
+                role_detail=c.role_detail,
+                source=SOURCE,
+                genius_artist_id=c.genius_artist_id,
+            )
             version.credits.append(herite)
             bilan.credits.append(herite)
             deja.add((c.name, c.role))

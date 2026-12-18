@@ -68,3 +68,55 @@ def test_l_invariant_le_voit_et_la_reparation_le_retire_seul(data_manager):
             for r in conn.execute(text("SELECT name FROM credits WHERE track_id = :t"), {"t": t.id})
         ]
     assert restants == ["Kanye West"]
+
+
+# ── Noms découpés de travers dans un texte (2026-12-18) ──────────────────────
+
+DEBRIS_DEEZER = (
+    "Alpha 5.20) / Syndrome de Stockholm (feat. Sefyu) / La Rue En Direct (feat. Alonzo & Sinik"
+)
+
+
+@pytest.mark.parametrize(
+    "nom",
+    [DEBRIS_DEEZER, "Tiers monde) (Inedit", "Bobine) pour La Sucrerie", "Tha Bizness]_x.com"],
+)
+def test_un_nom_aux_parentheses_mal_formees_est_tronque(nom):
+    from src.utils.credit_roles import nom_tronque
+
+    assert nom_tronque(nom)
+
+
+@pytest.mark.parametrize("nom", ["Swing (BE)", "Mos Def (Yasiin Bey)", "Kalim", "A [B] (C)"])
+def test_un_nom_bien_forme_n_est_pas_tronque(nom):
+    from src.utils.credit_roles import nom_tronque
+
+    assert not nom_tronque(nom)
+
+
+def test_le_clip_refuse_un_nom_tronque():
+    assert [c.name for c in parse_description_clip("Prod : Bobine) pour La Sucrerie")] == []
+
+
+def test_le_debris_deezer_est_vu_et_retire_mais_pas_l_entite_genius(data_manager):
+    """Le contributeur Deezer découpé dans un titre est un cas, et part au
+    rattrapage ; « Studio Méga (Paris » de Genius est une entité, elle reste."""
+    a = Artist(name="Rohff")
+    a.id = data_manager.save_artist(a)
+    t = Track(title="Le Mal Qu'on Fait", artist=a)
+    t.genius_id = 778
+    t.credits = [
+        Credit(name=DEBRIS_DEEZER, role=CreditRole.FEATURED, source="deezer"),
+        Credit(name="Studio Méga (Paris", role=CreditRole.RECORDING_ENGINEER, source="genius"),
+    ]
+    data_manager.save_track(t)
+
+    cas = [
+        c for c in au.auditer(data_manager, revue=False).cas if c.famille == "credit_sans_personne"
+    ]
+    assert len(cas) == 1 and "Alpha 5.20)" in cas[0].libelle
+
+    a_retirer = data_manager.credits_sans_personne()
+    assert [c["name"] for c in a_retirer] == [DEBRIS_DEEZER]
+    data_manager.reclasser_credits({}, [c["id"] for c in a_retirer])
+    assert not data_manager.credits_sans_personne()

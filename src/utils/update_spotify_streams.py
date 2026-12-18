@@ -182,7 +182,17 @@ def update_spotify_streams(
 
     spotify_artist_id = _resolve_artist_id(artist, data_manager, result)
     if not spotify_artist_id:
-        return result
+        if not any(t.spotify_id for t in data_manager.get_artist_tracks(artist.id)):
+            return result
+        # Sans profil (2026-12-18) : un collectif dont Spotify range les
+        # morceaux sous les profils de ses membres (75e Session) n'a pas de
+        # page artiste, mais ses fiches ont des ID, jugés par l'étape Identité.
+        # Leurs pages titre se lisent seules : ni auditeurs, ni albums.
+        result["aborted"] = None
+        logger.warning(
+            f"Spotify web : pas de profil pour '{artist.name}' — pages titre de "
+            f"ses fiches seules (ni auditeurs, ni albums)"
+        )
     result["spotify_artist_id"] = spotify_artist_id
 
     own_scraper = scraper is None
@@ -238,7 +248,7 @@ async def _crawl(
     artist,
     data_manager,
     scraper,
-    spotify_artist_id: str,
+    spotify_artist_id: str | None,
     stop_requested,
     result: dict,
     full_crawl: bool = True,
@@ -260,6 +270,37 @@ async def _crawl(
     constats = _ConstatsSansCompteur(data_manager, now)
 
     async with scraper.session() as sess:
+        if not spotify_artist_id:
+            # Sans profil : les fiches nommées, sinon celles à ID sans stream.
+            if fiches is not None:
+                await _visiter_fiches(
+                    sess,
+                    scraper,
+                    artist,
+                    data_manager,
+                    id_map,
+                    fiches,
+                    releves,
+                    stop_requested,
+                    result,
+                    constats,
+                )
+            else:
+                await _visiter_sans_stream(
+                    sess,
+                    scraper,
+                    artist,
+                    data_manager,
+                    id_map,
+                    seen_dates,
+                    now,
+                    releves,
+                    stop_requested,
+                    result,
+                    constats,
+                )
+            return result
+
         # ── Passe A : la page artiste (une seule page, toujours) ─────────────
         page = await scraper.afetch_artist(sess, spotify_artist_id)
         result["pages"] += 1

@@ -36,6 +36,12 @@ _PRODUCER_SUFFIX_RE = re.compile(r"\s*\(\s*(?:producer|beatmaker)\s*\)\s*$", re.
 # reste minuscule/mixte et ne doit pas sauter).
 _REGION_SUFFIX_RE = re.compile(r"\s*\(\s*[A-Z]{2,4}\s*\)\s*$")
 
+# Suffixe de désambiguïsation Discogs : « Equus (2) », « Jesse Jackson (10) »
+# (7 659 lignes Discogs au 2026-12-18, recopiées par l'héritage et parfois par
+# Genius ; ~258 paires de doublons avec la graphie Genius sans suffixe).
+# Des chiffres seuls entre parenthèses, en fin de nom.
+_DISCOGS_SUFFIX_RE = re.compile(r"\s+\(\d+\)\s*$")
+
 # Apostrophes / accents isolés → apostrophe droite (même parti pris que
 # `cert_normalize`) : ‘ ’ ` ´ sont autant de graphies du même caractère.
 _APOSTROPHE_TABLE = {
@@ -50,7 +56,8 @@ def display_name(name: str | None) -> str:
     """Nettoyage léger pour l'affichage (garde casse, accents, apostrophes).
 
     Retire les caractères invisibles, les suffixes Genius ` (Producer)`, ` (Beatmaker)` et
-    ` (FRA)`/` (UK)`… (désambiguïsation régionale), et normalise les espaces
+    ` (FRA)`/` (UK)`… (désambiguïsation régionale), le numéro Discogs ` (2)`
+    (désambiguïsation d'homonymes), et normalise les espaces
     (y compris insécables) en une seule espace.
     """
     if not name:
@@ -59,7 +66,8 @@ def display_name(name: str | None) -> str:
     text = re.sub(r"\s+", " ", text).strip()
     text = _PRODUCER_SUFFIX_RE.sub("", text).strip()
     text = _REGION_SUFFIX_RE.sub("", text).strip()
-    return text
+    sans_numero = _DISCOGS_SUFFIX_RE.sub("", text).strip()
+    return sans_numero or text
 
 
 def identity_key(name: str | None) -> str:

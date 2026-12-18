@@ -40,6 +40,7 @@ from src.services import (  # noqa: E402
     streams,
 )
 from src.services.runtime import Hooks, Runtime, fermer  # noqa: E402
+from src.taches import client as taches_client  # noqa: E402
 from src.taches import lien_run  # noqa: E402
 from src.utils.logger import configurer_journaux, get_logger  # noqa: E402
 
@@ -383,6 +384,8 @@ def build_parser() -> argparse.ArgumentParser:
     au.add_argument(
         "--sans-revue", action="store_true", help="sans les cas du panneau « À trancher »"
     )
+
+    taches_client.ajouter_parser(sub)
 
     sub.add_parser(
         "fin-de-run",
@@ -940,6 +943,10 @@ def _rejouer_kworb(a: argparse.Namespace, runtime: Runtime) -> int:
 def main(argv: list[str] | None = None) -> int:
     a = build_parser().parse_args(argv)
     _configurer_console(a)
+    if a.commande == "taches":
+        # Le gestionnaire de tâches ne parle qu'à `taches.db` : ni Runtime, ni
+        # base musicale (le superviseur lance les runs en sous-processus).
+        return taches_client.main(a)
     _installer_ctrl_c()
     runtime = Runtime.build()
     # Persistance de l'usage des sources (sans elle, les verdicts sont jetés).

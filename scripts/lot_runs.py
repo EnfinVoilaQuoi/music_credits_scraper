@@ -56,19 +56,49 @@ from __future__ import annotations
 
 import argparse
 import os
-import re
-import shlex
-import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 import psutil
 
+# Les gardes vivent dans `src/taches/gardes.py`, partagées avec le superviseur du
+# gestionnaire de tâches (plan du 2026-12-18) ; leurs noms restent ici.
+from src.taches.gardes import (  # noqa: E402,F401
+    _CHANGEMENTS,
+    ATTENTE_MORTS_S,
+    DELAI,
+    DOSSIER_FIGES,
+    ETAPES_CIBLABLES,
+    FENETRE_VISIBLE_MAX_S,
+    FIGE,
+    MARQUE_ARTISTE_ENTIER,
+    OPTIONS_CIBLEES,
+    _creer_jonction,
+    _git,
+    a_surveiller,
+    autres_ecrivains,
+    controler_verdicts,
+    derniere_activite,
+    est_python,
+    est_un_lien,
+    fiches_a_rematerialiser,
+    figer_le_code,
+    lire_lot,
+    modifications_hors_du_fige,
+    refus_du_code,
+    retirer_le_code_fige,
+    run_non_cible,
+    sans_marque,
+    sources_muettes_du_run,
+    verdict,
+)
+from src.taches.gardes import anti_veille as _anti_veille  # noqa: E402
+from src.taches.gardes import processus_python as _processus  # noqa: E402
 from src.utils.versions_navigateur import avertissement_navigateur
 
 RACINE = Path(__file__).resolve().parent.parent
@@ -79,79 +109,22 @@ GEL_MIN = 20
 #: Secondes entre deux regards sur le run.
 INTERVALLE_S = 30
 
-#: Ce qui, dans la ligne de commande d'un processus, en fait un écrivain de la base.
-_ECRIVAINS = ("src.cli", "src.main", "src.gui_qt", "src/main.py", "src\\main.py")
-
-FIGE, DELAI = "figé", "délai"
 
 #: Dans le dossier de journaux du lot : sa présence demande l'arrêt.
 FICHIER_ARRET = "ARRET"
-#: Secondes accordées à un défi Cloudflare en fenêtre visible : un lot tourne sans
-#: personne devant l'écran (Aketo, 2026-11-06). Sans cette limite, le chien de garde
-#: tuait le run, et tout ce qu'il restait à en faire. FENETRE_VISIBLE_MAX_S=0 dans
-#: l'environnement du lot la lève, pour qui reste devant.
-FENETRE_VISIBLE_MAX_S = 180
-
-#: Étapes qui savent se limiter à des fiches (`--fiches <id,…>`). Lancées sur
-#: l'artiste entier dans un lot, elles relisent tout pour quelques cas
-#: (2026-11-14 : `streams <artiste>` pour 1 à 9 fiches sans compteur, ~25 min
-#: chacun, ~10 h ; `credits "Kanye West"` pour 57 fiches, 3 170 pages Genius,
-#: coupé à 27 % après 2 h). Demande utilisateur répétée : un lot de rattrapage
-#: est CIBLÉ.
-ETAPES_CIBLABLES = frozenset({"identite", "credits", "enrich", "streams"})
-#: Marque de lot (retirée avant l'appel) : l'artiste entier est VOULU (artiste
-#: neuf, demande explicite).
-MARQUE_ARTISTE_ENTIER = "--artiste-entier"
-#: Options qui ciblent sans `--fiches` : `credits --albums-seuls` ne relit
-#: aucune fiche, seulement les crédits d'album jamais lus (2026-11-20).
-OPTIONS_CIBLEES = frozenset({"--fiches", "--albums-seuls"})
 
 
 def runs_non_cibles(runs: list[list[str]]) -> list[str]:
     """PUR. Les lignes d'une étape ciblable lancée sur l'artiste entier sans
     option qui cible (`--fiches`, `--albums-seuls`) ni la marque
     `--artiste-entier`."""
-    return [
-        " ".join(run)
-        for run in runs
-        if run
-        and run[0] in ETAPES_CIBLABLES
-        and not OPTIONS_CIBLEES.intersection(run)
-        and MARQUE_ARTISTE_ENTIER not in run
-    ]
-
-
-def sans_marque(run: list[str]) -> list[str]:
-    """PUR. Les arguments à passer à `src.cli` : sans la marque de lot."""
-    return [a for a in run if a != MARQUE_ARTISTE_ENTIER]
-
-
-def lire_lot(texte: str) -> list[list[str]]:
-    """PUR. Les runs d'un fichier de lot : une ligne = les arguments d'un run.
-    Le BOM d'un fichier écrit par PowerShell (`Set-Content -Encoding utf8`) est
-    retiré : il faisait de la première ligne de commentaire un run (2026-11-24)."""
-    runs = []
-    for ligne in texte.lstrip("﻿").splitlines():
-        ligne = ligne.strip()
-        if ligne and not ligne.startswith("#"):
-            runs.append(shlex.split(ligne, posix=True))
-    return runs
+    return [" ".join(run) for run in runs if run_non_cible(run)]
 
 
 def nom_de_journal(n: int, args: list[str]) -> str:
     """PUR. « run_03_credits_Kanye_West.txt » : lisible, sans caractère interdit."""
     brut = "_".join(args)[:60]
     return f"run_{n:02d}_" + "".join(c if c.isalnum() or c in "._-" else "_" for c in brut) + ".txt"
-
-
-def sources_muettes_du_run(journal: Path) -> list[str]:
-    """Les lignes « 🔇 Source muette : … » du journal d'un run, sans doublon
-    (écrites par `cycle.signaler_sources_muettes`). Journal illisible : rien."""
-    try:
-        texte = journal.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
-    return list(dict.fromkeys(re.findall(r"🔇 Source muette[^\x1b\r\n]+", texte)))
 
 
 def arret_demande(fichier: Path, runs: list[list[str]], n: int) -> str | None:
@@ -169,147 +142,6 @@ def arret_demande(fichier: Path, runs: list[list[str]], n: int) -> str | None:
     if not places:
         return f"demandé, mais « {libelle} » n'est pas dans le lot"
     return f"demandé après « {libelle} »" if n > max(places) else None
-
-
-def refus_du_code(code: Path, racine: Path) -> str | None:
-    """Pourquoi `code` ne peut pas lancer le lot : son `data` doit être celui du dépôt,
-    et il lui faut le `.env` du dépôt (sans lui, ni clés d'API ni export des décisions)."""
-    if (code / "data").resolve() != (racine / "data").resolve():
-        return (
-            f"{code / 'data'} n'est pas {racine / 'data'} : le lot tournerait sur une autre "
-            "base. Remplacer ce dossier par une jonction vers le data du dépôt."
-        )
-    if (racine / ".env").exists() and not (code / ".env").exists():
-        return f"{code / '.env'} manque : copier celui du dépôt."
-    return None
-
-
-#: Où le lot fabrique son worktree figé (sous `.claude/`, ignoré par git).
-DOSSIER_FIGES = Path(".claude") / "worktrees"
-
-
-def _git(depot: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=depot, check=True, capture_output=True, text=True, encoding="utf-8"
-    ).stdout.strip()
-
-
-def _creer_jonction(cible: Path, lien: Path) -> None:
-    if sys.platform == "win32":
-        import _winapi
-
-        _winapi.CreateJunction(str(cible), str(lien))
-    else:
-        lien.symlink_to(cible, target_is_directory=True)
-
-
-def est_un_lien(chemin: Path) -> bool:
-    """Jonction Windows ou lien symbolique : le retirer ne touche pas sa cible."""
-    return chemin.is_symlink() or os.path.isjunction(chemin)
-
-
-def figer_le_code(racine: Path, nom: str) -> tuple[Path, str]:
-    """Un worktree DÉTACHÉ au commit courant de `racine` : le code du lot ne bouge
-    plus, quoi qu'on fusionne pendant qu'il tourne (2026-11-11 : la fusion de
-    `hors-du-disque` en plein run d'Aketo, import paresseux du nouveau code,
-    correcteur et audit tombés). Son `data/` devient une jonction vers celui du
-    dépôt, son `.env` est celui du dépôt. Rend (dossier, commit)."""
-    dossier = racine / DOSSIER_FIGES / nom
-    _git(racine, "worktree", "add", "--detach", str(dossier), "HEAD")
-    data = dossier / "data"
-    if data.exists() and not est_un_lien(data):
-        shutil.rmtree(data)  # la copie des fichiers suivis : un vrai dossier, neuf
-    _creer_jonction(racine / "data", data)
-    if (racine / ".env").exists():
-        shutil.copy2(racine / ".env", dossier / ".env")
-    return dossier, _git(dossier, "rev-parse", "HEAD")
-
-
-def retirer_le_code_fige(racine: Path, dossier: Path) -> str | None:
-    """La jonction D'ABORD, puis le worktree : un retrait récursif qui suivrait la
-    jonction viderait le vrai `data/`. Rend None, ou pourquoi le worktree reste."""
-    data = dossier / "data"
-    if est_un_lien(data):
-        if data.is_symlink():
-            data.unlink()
-        else:
-            os.rmdir(data)  # sur une jonction : retire le lien, jamais la cible
-    if os.path.lexists(data) and data.resolve() == (racine / "data").resolve():
-        return f"{data} mène encore au data du dépôt : worktree gardé, à retirer à la main"
-    try:
-        _git(racine, "worktree", "remove", "--force", str(dossier))
-    except (subprocess.CalledProcessError, OSError) as exc:
-        return f"worktree {dossier} non retiré ({exc})"
-    return None
-
-
-def modifications_hors_du_fige(racine: Path) -> list[str]:
-    """Les fichiers suivis modifiés et non commités : ils ne seront pas dans le code figé."""
-    sortie = _git(racine, "status", "--porcelain", "--untracked-files=no")
-    # `_git` retire l'espace de tête du statut (« ␣M chemin ») : découper au premier blanc.
-    return [ligne.split(maxsplit=1)[1] for ligne in sortie.splitlines() if ligne.strip()]
-
-
-def verdict(
-    maintenant: float, debut: float, derniere_activite: float, delai_s: float, gel_s: float
-) -> str | None:
-    """PUR. `DELAI` si le run dure trop, `FIGE` si plus rien ne bouge, sinon None."""
-    if maintenant - debut > delai_s:
-        return DELAI
-    if maintenant - max(debut, derniere_activite) > gel_s:
-        return FIGE
-    return None
-
-
-def autres_ecrivains(processus: Iterable[tuple[int, str]], exclus: set[int]) -> list[int]:
-    """PUR. Les PID (hors `exclus`) dont la ligne de commande en fait un écrivain."""
-    return [
-        pid
-        for pid, cmd in processus
-        if pid not in exclus and "lot_runs" not in cmd and any(e in cmd for e in _ECRIVAINS)
-    ]
-
-
-def est_python(cmdline: list[str]) -> bool:
-    """PUR. Le processus est un interpréteur Python : seul lui peut tenir la base.
-    Un shell dont la commande CITE « src.cli » (un grep, un message de commit)
-    arrêtait le lot (2026-10-29, deux bash d'une autre session)."""
-    if not cmdline:
-        return False
-    exe = cmdline[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
-    return exe.startswith("python") or exe in ("py", "py.exe", "pythonw.exe")
-
-
-def _processus() -> list[tuple[int, str]]:
-    vus = []
-    for p in psutil.process_iter(["pid", "cmdline"]):
-        try:
-            cmdline = p.info["cmdline"] or []
-            if est_python(cmdline):
-                vus.append((p.info["pid"], " ".join(cmdline)))
-        except (psutil.Error, TypeError):
-            continue
-    return vus
-
-
-def derniere_activite(chemins: Iterable[Path]) -> float:
-    """La date de modification la plus récente parmi `chemins` (0 si aucun)."""
-    dates = []
-    for p in chemins:
-        try:
-            dates.append(p.stat().st_mtime)
-        except OSError:
-            continue
-    return max(dates, default=0.0)
-
-
-def a_surveiller(data: Path, journal: Path) -> list[Path]:
-    """Le journal du run, la base et le brut (avec leurs -wal / -shm)."""
-    return [journal, *data.glob("music_credits.db*"), *(data / "brut").glob("*.db*")]
-
-
-#: Secondes laissées à un arbre tué pour disparaître.
-ATTENTE_MORTS_S = 120
 
 
 def tuer_arbre(proc: subprocess.Popen) -> set[int]:
@@ -350,54 +182,6 @@ class Lot:
         if self.autre_ecrivain:
             return 3
         return 0 if all(r.statut == "ok" for r in self.resultats) else 1
-
-
-_CHANGEMENTS = re.compile(r"^(\d+) fiche\(s\) changent", re.M)
-
-
-def fiches_a_rematerialiser(sortie: str) -> int | None:
-    """Le nombre de fiches que `rematerialiser.py` à blanc changerait, lu dans
-    sa sortie ; None si la sortie ne le dit pas (script en erreur)."""
-    m = _CHANGEMENTS.search(sortie or "")
-    return int(m.group(1)) if m else None
-
-
-def controler_verdicts(
-    code: Path, lancer: Callable[..., subprocess.CompletedProcess] = subprocess.run
-) -> str | None:
-    """Raison de refuser le lot, ou None : `rematerialiser.py` à blanc, lancé
-    avec le code du lot, ne doit rien changer. Un script illisible refuse aussi :
-    un contrôle qui n'a pas eu lieu ne vaut pas un contrôle passé."""
-    fini = lancer(
-        [sys.executable, "scripts/rematerialiser.py"],
-        cwd=code,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    n = fiches_a_rematerialiser(fini.stdout)
-    if n is None:
-        return f"contrôle des verdicts impossible (code {fini.returncode}) : {fini.stdout[-300:]}"
-    if n:
-        ligne = _CHANGEMENTS.search(fini.stdout)
-        detail = fini.stdout[ligne.start() :].splitlines()[0]
-        return (
-            f"{detail} — une règle de verdict n'a pas été rematérialisée : "
-            "python scripts/rematerialiser.py --apply, ou --sans-verdicts"
-        )
-    return None
-
-
-def _anti_veille(actif: bool) -> None:
-    """Windows : interdit la mise en veille (pas l'écran) tant que `actif`."""
-    if sys.platform != "win32":
-        return
-    import ctypes
-
-    es_continuous, es_system_required = 0x80000000, 0x00000001
-    etat = es_continuous | (es_system_required if actif else 0)
-    ctypes.windll.kernel32.SetThreadExecutionState(etat)
 
 
 def executer_lot(

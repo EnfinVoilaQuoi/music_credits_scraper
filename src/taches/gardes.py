@@ -1,9 +1,8 @@
 """Les gardes des runs en fond (règle « Lots de runs en fond » de PROJET.md),
 reprises de `scripts/lot_runs.py` pour le superviseur.
 
-⚠ Doublon TEMPORAIRE (P1b) : `lot_runs.py` garde encore sa copie, que ses tests
-surveillent ; en P1c il devient un raccourci du superviseur et ses tests
-passent sur ce module.
+`lot_runs.py` les importe d'ici (ses tests les surveillent sous ses noms) ; son
+exécuteur cédera la place au superviseur après le premier essai réel.
 
 - code FIGÉ : worktree détaché au commit courant, `data/` en jonction, `.env` copié ;
 - chien de garde : DÉLAI d'un run, GEL quand ni son journal, ni la base, ni le brut
@@ -18,6 +17,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -55,6 +55,18 @@ def run_non_cible(args: Sequence[str]) -> bool:
         and not OPTIONS_CIBLEES.intersection(args)
         and MARQUE_ARTISTE_ENTIER not in args
     )
+
+
+def lire_lot(texte: str) -> list[list[str]]:
+    """PUR. Les runs d'un fichier de lot : une ligne = les arguments d'un run ;
+    lignes vides et « # … » ignorées. Le BOM d'un fichier écrit par PowerShell est
+    retiré : il faisait de la première ligne de commentaire un run (2026-11-24)."""
+    runs = []
+    for ligne in texte.lstrip("\ufeff").splitlines():
+        ligne = ligne.strip()
+        if ligne and not ligne.startswith("#"):
+            runs.append(shlex.split(ligne, posix=True))
+    return runs
 
 
 def sans_marque(args: Sequence[str]) -> list[str]:
@@ -264,7 +276,7 @@ def controler_verdicts(
         detail = fini.stdout[ligne.start() :].splitlines()[0]
         return (
             f"{detail} — une règle de verdict n'a pas été rematérialisée : "
-            "python scripts/rematerialiser.py --apply"
+            "python scripts/rematerialiser.py --apply, ou --sans-verdicts"
         )
     return None
 

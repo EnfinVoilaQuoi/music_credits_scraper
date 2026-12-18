@@ -473,6 +473,33 @@ class TestFicheDuMemeDisque:
         autre = _t("Intro (The Documentary 2)", 15206, album="LAX", duration=81)
         assert self._juger(self._cas("Intro", 81, "LAX"), autre) is None
 
+    def test_generique_a_l_annee_de_son_disque_dit_version(self):
+        """Sheldon (2026-12-18) : « Outro » de *Les monstres*, 144 s, jugée
+        « version » de l'« Outro » de 2014 ; c'est « Outro (2026) » #17894."""
+        from datetime import datetime
+
+        outro_2026 = _t(
+            "Outro (2026)",
+            17894,
+            album="Les monstres",
+            duration=144,
+            release_date=datetime(2026, 4, 24),
+            deezer_id=None,
+        )
+        outro_2014 = _t("Outro", 1, album="Le Rap Fanzine", duration=61, deezer_id=5)
+        cas = self._cas("Outro", 144, "Les monstres")
+        cas = revue.Cas("deezer_version", None, "Outro", "", 0, cas.preuves, "k")
+        arb = self._juger(cas, outro_2026, outro_2014)
+        assert arb.action == "deezer_rattacher_fiche" and "#17894" in arb.raison
+        assert ("deezer_version", "deezer_rattacher_fiche") in pol.REGLES_DEEZER
+        # Une autre année que celle de la fiche reste au titre : pas de rattachement.
+        outro_2026.release_date = datetime(2025, 1, 1)
+        assert self._juger(cas, outro_2026, outro_2014) is None
+        # La fiche du disque a déjà sa page Deezer : l'humain (une édition ?).
+        outro_2026.release_date = datetime(2026, 4, 24)
+        outro_2026.deezer_id = 99
+        assert self._juger(cas, outro_2026, outro_2014) is None
+
     def test_deux_fiches_possibles_l_humain(self):
         a = _t("Paul Rosenberg (Skit)", 1, album="The Eminem Show", duration=22)
         b = _t("Paul Rosenberg (Skit) [2002]", 2, album="The Eminem Show", duration=23)

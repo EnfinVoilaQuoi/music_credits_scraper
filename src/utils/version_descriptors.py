@@ -284,7 +284,7 @@ def generique_a_sous_titre(titre: str | None) -> bool:
     return bool(m) and titre_generique(m["titre"])
 
 
-def titre_sans_son_disque(titre: str | None, album: str | None) -> str:
+def titre_sans_son_disque(titre: str | None, album: str | None, annee: str | None = None) -> str:
     """PUR. Le titre générique sans le nom de SON disque, que Genius ajoute
     pour distinguer ses intros : « Intro (0.9) » sur *0.9* → « Intro »,
     « Intro (Vieilles merdes vol.II) » sur *Vieilles Merdes, Vol. II*. Là où
@@ -292,15 +292,32 @@ def titre_sans_son_disque(titre: str | None, album: str | None) -> str:
     *0.9* proposée absente chez Deezer, son ID refusé chez Spotify). Rendu
     inchangé si le groupe final n'est pas le disque de la fiche. Aussi en segment
     final, à la liaison près (« Intro - Savoir et Vivre Ensemble » sur *Savoir &
-    vivre ensemble*, 2026-11-06)."""
+    vivre ensemble*, 2026-11-06). Avec `annee` (celle de la sortie de la
+    fiche), l'année entre parenthèses part aussi : « Outro (2026) » sur *Les
+    monstres* (2026), où Deezer écrit « Outro » (Sheldon, 2026-12-18)."""
     titre = titre or ""
     m = _GROUPE_FINAL.match(titre) or _SEGMENT_FINAL.match(titre)
-    if not m or not album or not titre_generique(m["titre"]):
+    if not m or not titre_generique(m["titre"]):
+        return titre
+    if annee and m["groupe"].strip() == str(annee)[:4]:
+        return m["titre"]
+    if not album:
         return titre
     groupe = _sans_liaison(normalize_title(m["groupe"]))
-    if not groupe or groupe != _sans_liaison(normalize_title(album)):
-        return titre
-    return m["titre"]
+    if groupe and groupe == _sans_liaison(normalize_title(album)):
+        return m["titre"]
+    if _sigle_du_disque(m["groupe"], album):
+        return m["titre"]
+    return titre
+
+
+def _sigle_du_disque(groupe: str, album: str) -> bool:
+    """Le groupe est le SIGLE du disque, ses initiales (trois au moins) :
+    « Intro - CDCR » sur *CAPITALE DU CRIME RADIO*, où Deezer écrit « Intro »
+    (La Fouine, 2026-12-18)."""
+    lettres = "".join(ch for ch in normalize_title(groupe) if ch.isalnum())
+    initiales = "".join(mot[0] for mot in normalize_title(album).split() if mot[:1].isalnum())
+    return len(lettres) >= 3 and lettres == initiales
 
 
 #: Un groupe entre parenthèses ou crochets. UNE définition : une seconde, plus bas,

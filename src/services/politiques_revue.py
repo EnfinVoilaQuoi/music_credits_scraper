@@ -1825,6 +1825,9 @@ REGLES_DEEZER = frozenset(
         # 2026-12-09 : la piste générique de la place restante d'un disque,
         # à la seule fiche sans place (Dicidens « Interlude 2 »).
         ("deezer_link_candidate", "deezer_rattacher_fiche"),
+        # 2026-12-18 : la « version » d'un générique est la fiche de son disque
+        # au même titre de base et à ± 2 s (Sheldon, « Outro (2026) »).
+        ("deezer_version", "deezer_rattacher_fiche"),
         # A1 (décision utilisateur 2026-10-31) : l'édition de SUPPORT d'une
         # fiche (même ISRC, « Clean », BO) lui est rattachée ; la version
         # d'un autre enregistrement (live, remix, démo) devient une fiche
@@ -2233,7 +2236,12 @@ def fiche_du_meme_disque(piste: dict, disque: str | None, fiches) -> object | No
         for t in fiches
         if meme_disque(t.album, disque)
         and (
-            meme_titre_de_base(titre_sans_son_disque(t.title, t.album), piste.get("title"))
+            meme_titre_de_base(
+                titre_sans_son_disque(
+                    t.title, t.album, str(t.release_date)[:4] if t.release_date else None
+                ),
+                piste.get("title"),
+            )
             or _generique_au_nom_du_disque(piste.get("title"), disque, t)
         )
         and t.duration
@@ -2398,11 +2406,36 @@ def _generique_de_son_disque(cas, track, ctx) -> Arbitrage | None:
 
 def _rattacher_a_la_fiche_du_disque(cas, ctx) -> Arbitrage | None:
     """La piste « absente » est celle d'une fiche existante de son disque
-    (`fiche_du_meme_disque`) : rattacher, pas créer."""
-    if cas.detecteur not in ("deezer_absent", "deezer_album_absent") or ctx is None:
+    (`fiche_du_meme_disque`) : rattacher, pas créer.
+
+    Une piste dite « version » d'un morceau connu (autre ISRC, autre durée)
+    aussi, quand son titre est GÉNÉRIQUE et qu'une fiche SANS page
+    Deezer de son disque la porte, au même titre de base et à ± 2 s : le
+    classement l'avait comparée au générique d'un autre disque (Sheldon,
+    « Outro » de *Les monstres*, 144 s = « Outro (2026) » #17894, jugée
+    « version » de l'« Outro » de 2014 à 61 s ; 2026-12-18)."""
+    if ctx is None:
         return None
     ecart = (cas.preuves or {}).get("ecart") or {}
     piste, album = ecart.get("piste") or {}, ecart.get("album") or {}
+    if cas.detecteur == "deezer_version":
+        from src.utils.version_descriptors import titre_generique
+
+        if not titre_generique(piste.get("title")):
+            # Un autre titre déjà porté par le disque reste à l'humain (A1,
+            # 2026-12-03 : « Hip Hop Fat » / « Hip Hop Fat 2.0 »).
+            return None
+        fiche = fiche_du_meme_disque(piste, album.get("title"), ctx.disco)
+        if fiche is None or fiche.deezer_id:
+            return None
+        return Arbitrage(
+            f"piste de « {fiche.title} » (même disque, même durée) : rattacher",
+            "deezer_rattacher_fiche",
+            f"« {piste.get('title')} » {piste.get('duration')} s de « {album.get('title')} » ; "
+            f"#{fiche.id} {fiche.duration} s sur « {fiche.album} »",
+        )
+    if cas.detecteur not in ("deezer_absent", "deezer_album_absent"):
+        return None
     fiche = fiche_du_meme_disque(piste, album.get("title"), ctx.disco)
     preuve = "même disque, même durée"
     if fiche is None:

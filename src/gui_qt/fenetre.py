@@ -209,6 +209,7 @@ class FenetrePrincipale(QMainWindow):
         self._relier()
         self._restaurer()
         self._afficher_vide()
+        self._sur_file()  # pastille et boutons dès l'ouverture, sans attendre la relecture
         QTimer.singleShot(0, self._charger_liste_artistes)
         QTimer.singleShot(0, self._compter_certifs)
 

@@ -707,6 +707,7 @@ def test_bandeau_de_rattrapage(qtbot, data_manager, tmp_path, monkeypatch):
     f = FenetrePrincipale(runtime, reglages, file)
     qtbot.addWidget(f)
     assert f.bandeau.isVisibleTo(f)
+    assert f.b_file.pastille == "1"  # dès l'ouverture
     assert "1 tâche en file" in f.bandeau_texte.text()
     assert "1 interrompue" in f.bandeau_texte.text()
     f.b_rattraper.click()

@@ -61,6 +61,9 @@ CATALOGUES: list[tuple[str, str]] = [
     # rappeurs de la base (Lucio Bukowski, Limsa, « Gunners » de Flynt) — le
     # morceau peut appartenir à l'un ou l'autre (correction utilisateur 2026-10-14).
     ("UCaG37kVuqCDOvJtcio88k9Q", "Mani Deïz"),
+    # Label YES HIGH TECH (Toulouse) : lives de Redbong (2010), Fedayi Pacha,
+    # Bomborokosso — ses seules traces pour six morceaux de Redbong (2026-12-19).
+    ("UCatNR1qUkltYKADHsnx3mCQ", "YES HIGH TECH"),
 ]
 
 

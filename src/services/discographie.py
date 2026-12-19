@@ -1044,19 +1044,46 @@ def clients_hors_plateformes(artist: Artist) -> tuple:
     return musicbrainz, discogs
 
 
+def lecteur_de_chaines():
+    """`channel_id -> vidéos | None` des chaînes déclarées (YouTube Data API).
+    Remplaçable dans les tests (aucun réseau)."""
+    from src.api.ytmusic_api import YTMusicAPI
+
+    return YTMusicAPI().videos_de_la_chaine
+
+
 def _hors_plateformes(
     runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks, bilan: BilanDisco
 ) -> None:
-    """Les parutions que les plateformes n'ont pas (MusicBrainz, Discogs) :
-    `parutions_hors_plateformes`, après la voie Deezer."""
-    from src.services import parutions_hors_plateformes
+    """Ce que les plateformes n'ont pas, après la voie Deezer : les parutions
+    MusicBrainz et Discogs (`parutions_hors_plateformes`), puis les morceaux
+    que seule une chaîne YouTube déclarée porte (`chaines_hors_plateformes`)."""
+    from src.services import chaines_hors_plateformes
 
-    musicbrainz, discogs = clients_hors_plateformes(artist)
-    if musicbrainz is None and discogs is None:
-        return
     supprimes = (
         runtime.deleted.load_deleted_titres(artist.name) if options.respect_deleted else set()
     )
+    musicbrainz, discogs = clients_hors_plateformes(artist)
+    if musicbrainz is not None or discogs is not None:
+        _parutions_hors_plateformes(runtime, artist, musicbrainz, discogs, supprimes, hooks, bilan)
+    if hooks.should_stop() or not chaines_hors_plateformes.chaines_de(artist.name):
+        return
+    chaines = chaines_hors_plateformes.completer(
+        runtime.data_manager,
+        artist,
+        lire_videos=lecteur_de_chaines(),
+        titres_supprimes=supprimes,
+        should_stop=hooks.should_stop,
+    )
+    bilan.recuperes += len(chaines.crees)
+    bilan.erreurs.extend(chaines.erreurs)
+
+
+def _parutions_hors_plateformes(
+    runtime, artist, musicbrainz, discogs, supprimes, hooks, bilan
+) -> None:
+    from src.services import parutions_hors_plateformes
+
     hors = parutions_hors_plateformes.completer(
         runtime.data_manager,
         artist,

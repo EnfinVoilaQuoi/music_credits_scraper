@@ -390,7 +390,7 @@ def fiche(artist, p: ParutionExterne, piste: PisteExterne) -> Track:
     return track
 
 
-def _relier_a_son_original(track: Track, base: list, artist) -> None:
+def relier_a_son_original(track: Track, base: list, artist) -> None:
     """Une version (« La Moustafette (remix) », « Striptease (Rmx By DJ
     O'Legg) ») naît reliée à son original et en hérite, comme une version créée
     par la voie Deezer (`ecarts_deezer.creer_lignes`)."""
@@ -489,7 +489,7 @@ def completer(
             logger.info("⏹️ Parutions hors plateformes : arrêt demandé")
             break
         track = fiche(artist, p, piste)
-        _relier_a_son_original(track, base, artist)
+        relier_a_son_original(track, base, artist)
         dm.save_track(track)
         dm.record_pending(track)
         base.append(track)

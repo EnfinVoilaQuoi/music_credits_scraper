@@ -771,6 +771,67 @@ class YTMusicAPI:
         logger.info(f"YouTube Data API v3 : {len(counts)}/{len(unique_ids)} viewCounts récupérés")
         return counts
 
+    def videos_de_la_chaine(self, channel_id: str, *, pages_max: int = 40) -> list[dict] | None:
+        """TOUTES les vidéos d'une chaîne déclarée (`chaines_youtube`), par sa
+        liste « uploads » : `[{video_id, title, duration, channel, channel_id,
+        views, published}]`, les plus récentes d'abord. None sans clé d'API ou si
+        la chaîne est illisible (on ne conclut pas). Coût : 1 unité de quota
+        par page de 50, plus 1 par lot de 50 vidéos (durées, vues)."""
+        if not self._use_yt_api:
+            logger.info("videos_de_la_chaine ignoré : pas de YOUTUBE_API_KEY")
+            return None
+        try:
+            from googleapiclient.discovery import build
+        except ImportError:
+            logger.warning("google-api-python-client non installé")
+            return None
+        youtube = build("youtube", "v3", developerKey=YOUTUBE_API_KEY)
+        try:
+            chaine = ytmusic_brut.executer_youtube_data(
+                youtube.channels().list(part="contentDetails", id=channel_id)
+            )
+            items = chaine.get("items") or []
+            if not items:
+                logger.warning(f"Chaîne YouTube {channel_id} introuvable")
+                return None
+            uploads = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+            videos: list[dict] = []
+            jeton = None
+            for _ in range(pages_max):
+                page = ytmusic_brut.executer_youtube_data(
+                    youtube.playlistItems().list(
+                        part="snippet", playlistId=uploads, maxResults=50, pageToken=jeton
+                    )
+                )
+                for item in page.get("items") or []:
+                    extrait = item.get("snippet") or {}
+                    vid = (extrait.get("resourceId") or {}).get("videoId")
+                    if vid:
+                        videos.append(
+                            {
+                                "video_id": vid,
+                                "title": extrait.get("title"),
+                                "published": (extrait.get("publishedAt") or "")[:10] or None,
+                            }
+                        )
+                jeton = page.get("nextPageToken")
+                if not jeton:
+                    break
+        except (GoogleApiError, OSError, KeyError, ValueError) as e:
+            logger.error(f"Chaîne YouTube {channel_id} illisible : {e}")
+            return None
+        details: dict[str, dict] = {}
+        vues = self.fetch_view_counts_batch([v["video_id"] for v in videos], details)
+        for v in videos:
+            d = details.get(v["video_id"]) or {}
+            v.update(
+                duration=d.get("duration"),
+                channel=d.get("channel"),
+                channel_id=d.get("channel_id") or channel_id,
+                views=vues.get(v["video_id"]),
+            )
+        return videos
+
     def fetch_video_meta_batch(self, video_ids: list[str]) -> dict[str, dict]:
         """Vues + titre + chaîne pour une liste de videoId (chantier « Media »).
 

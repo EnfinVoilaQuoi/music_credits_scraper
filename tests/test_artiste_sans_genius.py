@@ -73,6 +73,7 @@ class _Deezer:
 def _sans_effets(monkeypatch):
     # Les parutions hors plateformes ont leurs propres tests (aucun réseau ici).
     monkeypatch.setattr(disco, "clients_hors_plateformes", lambda artist: (None, None))
+    monkeypatch.setattr(disco, "lecteur_de_chaines", lambda: lambda chaine: [])
     monkeypatch.setattr(
         "src.utils.database_backup.get_backup_manager",
         lambda: SimpleNamespace(create_backup=lambda tag: None),
@@ -493,3 +494,52 @@ class TestHorsPlateformes:
         disco.run(rt, a, OPTIONS, Hooks())
         titres = {t.title for t in data_manager.get_artist_tracks(a.id)}
         assert "Lost My Way" not in titres and "Lost My Way (Rmx By B R OAD WAY)" in titres
+
+
+CHAINE = json.loads(
+    (Path(__file__).parent / "fixtures" / "cassettes" / "chaine_yeshightek.json").read_text(
+        encoding="utf-8"
+    )
+)
+
+
+class TestChaineDuLabel:
+    """Après Deezer, MusicBrainz et Discogs, la chaîne du label déclarée
+    (YES HIGH TECH) : dix lives de Redbong que rien d'autre ne porte."""
+
+    @pytest.fixture
+    def redbong(self, data_manager, monkeypatch):
+        monkeypatch.setattr(
+            disco, "clients_hors_plateformes", lambda artist: (_MusicBrainz(), _Discogs())
+        )
+        lues = []
+
+        def lire(chaine):
+            lues.append(chaine)
+            return CHAINE["videos"] if chaine == CHAINE["channel_id"] else []
+
+        monkeypatch.setattr(disco, "lecteur_de_chaines", lambda: lire)
+        rt = _runtime(data_manager)
+        return rt, _ajouter(rt, discogs_id=442813), lues
+
+    def test_les_lives_du_label_sont_crees_et_relies(self, data_manager, redbong):
+        rt, a, lues = redbong
+        bilan = disco.run(rt, a, OPTIONS, Hooks())
+        assert bilan.complete, bilan.motif
+        assert CHAINE["channel_id"] in lues
+        fiches = data_manager.get_artist_tracks(a.id)
+        assert len(fiches) == 43 + 26 + 10
+        lost = next(t for t in fiches if t.title == "Lost My Way (Live)")
+        assert [(r["type"], r["title"]) for r in lost.relationships] == [
+            ("version_of", "Lost My Way")
+        ]
+        keski = next(t for t in fiches if t.title == "Keskiiiaa (Live)")
+        assert keski.youtube_url_source == "chaine_declaree" and keski.duration == 236
+        videos = data_manager.get_track_videos(keski.id)
+        assert [(v.source, v.channel) for v in videos] == [("chaine_declaree", "YES HIGH TECH")]
+
+    def test_un_second_passage_ne_cree_rien(self, data_manager, redbong):
+        rt, a, _ = redbong
+        disco.run(rt, a, OPTIONS, Hooks())
+        a = data_manager.get_artist_by_name("Redbong")
+        assert disco.run(rt, a, OPTIONS, Hooks()).nouveaux == 0

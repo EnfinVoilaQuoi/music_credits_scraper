@@ -56,7 +56,7 @@ class SyncedLyricsOutcome:
 #: Provenances des vidéos d'une fiche, par ordre de CONFIANCE : un lien choisi
 #: à la main, puis le morceau relevé dans les albums YTM de l'artiste, puis le
 #: lien Genius, puis le lien retenu par une recherche.
-_ORDRE_VIDEOS = ("manual", "ytm_album", "genius_media", "search_auto")
+_ORDRE_VIDEOS = ("manual", "ytm_album", "genius_media", "chaine_declaree", "search_auto")
 
 
 def videos_connues(track) -> list[str]:

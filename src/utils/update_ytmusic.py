@@ -404,8 +404,9 @@ def choisir_le_canal(api, artist, data_manager, db_tracks, db_norm_albums) -> Ch
 # la vidéo cesse d'être partagée et recompte pour le morceau qui la garde.
 #: Provenances d'un rattachement vidéo ↔ fiche qui l'AFFIRMENT (album du canal
 #: YouTube Music, lien saisi à la main, lien donné par Genius) — contre la
-#: recherche automatique, qui le SUPPOSE.
-_RATTACHEMENTS_AFFIRMES = frozenset({"ytm_album", "manual", "genius_media"})
+#: recherche automatique, qui le SUPPOSE. `chaine_declaree` (2026-12-19) : la
+#: vidéo d'une chaîne déclarée qui a fait naître la fiche hors plateformes.
+_RATTACHEMENTS_AFFIRMES = frozenset({"ytm_album", "manual", "genius_media", "chaine_declaree"})
 
 
 def porteurs_d_une_autre_version(vid_counts: dict, titres: dict, fiches: dict) -> list:

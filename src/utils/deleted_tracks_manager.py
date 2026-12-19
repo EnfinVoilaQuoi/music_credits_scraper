@@ -144,6 +144,20 @@ class DeletedTracksManager:
             if not e.get("genius_id") and e.get("deezer_id") is None and e.get("title")
         }
 
+    def load_tous_les_titres(self, artist_name: str) -> set[str]:
+        """Titres normalisés de TOUTES les fiches supprimées, pages Genius
+        comprises : une source sans ID Genius (MusicBrainz, Discogs) ne les
+        recrée pas. Sans les titres génériques : « Intro » supprimée sur un
+        disque ne dit rien de celle d'un autre."""
+        from src.utils.title_matching import normalize_title
+        from src.utils.version_descriptors import titre_generique
+
+        return {
+            normalize_title(e["title"])
+            for e in self._read(artist_name).values()
+            if e.get("title") and not titre_generique(e["title"])
+        }
+
     def load_deleted_ids(self, artist_name: str) -> set[int]:
         """Set des genius_id supprimés (int)."""
         out = set()

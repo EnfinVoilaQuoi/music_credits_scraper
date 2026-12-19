@@ -66,6 +66,11 @@ _COUCHES = (
         "Nature des disques (EP / album / single) 💿",
         "Catalogue Deezer d'abord ; une saisie manuelle n'est jamais écrasée.",
     ),
+    (
+        "hors_plateformes",
+        "Disques hors plateformes (MusicBrainz, Discogs) 📀",
+        "Crée les morceaux que ni Genius ni Deezer n'ont ; relu une fois par mois.",
+    ),
 )
 
 

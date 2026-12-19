@@ -29,7 +29,7 @@ DEEZER = json.loads(
 def _base_deezer_de_redbong():
     """Les 43 fiches que la voie Deezer crée (cassette réelle de son catalogue)."""
     return [
-        N(title=p["title"], album=a["title"], track_number=p["track_position"], isrc=p["isrc"])
+        _fiche(p["title"], a["title"], p["track_position"], p["isrc"])
         for aid, a in DEEZER["albums"].items()
         for p in DEEZER["pistes"][aid]
     ]
@@ -53,8 +53,8 @@ def _parution(titre="Disque", pistes=("A",), **k):
     )
 
 
-def _fiche(titre, album=None, numero=None, isrc=None):
-    return N(title=titre, album=album, track_number=numero, isrc=isrc)
+def _fiche(titre, album=None, numero=None, isrc=None, duree=None):
+    return N(title=titre, album=album, track_number=numero, isrc=isrc, duration=duree)
 
 
 class TestLecture:
@@ -233,3 +233,134 @@ class TestFiche:
         assert ("isrc", "FR3", "musicbrainz") in {
             (o.field, o.value, o.source) for o in t.observations
         }
+
+
+def _crees(plan):
+    return [h.titre_net(x.titre) for _, x in plan.a_creer]
+
+
+class TestTriDesPistes:
+    """Les règles qui ouvrent l'étape aux artistes À page Genius (décision
+    utilisateur 2026-12-19), sur les cas de la simulation (20 artistes)."""
+
+    def test_ce_qui_n_est_pas_un_morceau(self):
+        p = _parution(
+            pistes=("Making-of", "Bouge de là (clip)", "[unknown]", "Teaser", "Samedi soir")
+        )
+        plan = h.planifier([p], [], "MC Solaar")
+        assert _crees(plan) == ["Samedi soir"] and plan.bruit == 4
+
+    def test_un_disque_video_est_ecarte(self):
+        d = {
+            "id": 1,
+            "title": "Vidéos",
+            "formats": [{"name": "DVD"}],
+            "tracklist": [{"type_": "track", "position": "1", "title": "A"}],
+        }
+        assert h.motif_d_ecart(h.depuis_discogs(d)) == "support vidéo"
+
+    def test_les_versions_d_un_maxi_suivent_leur_original(self):
+        """Un maxi apporte ses instrumentaux et a cappella ; « (Vocal) » et
+        « (Album Version) » sont le morceau lui-même."""
+        base = [_fiche("Un pour la plume", "J'éclaire ma ville", 2)]
+        p = _parution(
+            "1 pour la plume",
+            pistes=(
+                "1 pour la plume (Vocal)",
+                "1 pour la plume (Album Version)",
+                "1 pour la plume (instrumental)",
+                "1 pour la plume - Version Instrumentale",
+                "1 pour la plume (acapella)",
+                "Inconnu au bataillon (instrumental)",
+            ),
+        )
+        plan = h.planifier([p], base, "Flynt")
+        assert _crees(plan) == ["1 pour la plume (instrumental)", "1 pour la plume (acapella)"]
+        assert plan.douteuses == [
+            "Inconnu au bataillon (instrumental) [1 pour la plume, musicbrainz] : "
+            "version sans son original"
+        ]
+
+    def test_un_original_connu_par_son_seul_remix_se_cree(self):
+        p = _parution("Lost Horse", pistes=("Lost Horse",))
+        plan = h.planifier([p], [_fiche("Lost Horse (Remix)")], "MC Solaar")
+        assert _crees(plan) == ["Lost Horse"]
+
+    def test_l_artiste_remixeur_signe_la_version(self):
+        p = _parution("Tomboy", pistes=("Tomboy (20syl Remix)", "Tomboy (Autre Remix)"))
+        assert _crees(h.planifier([p], [], "20syl")) == ["Tomboy (20syl Remix)"]
+
+    def test_un_disque_que_la_base_a_en_entier_n_apporte_rien(self):
+        """*La Garde* de Faf Larage : 17 fiches, 17 pistes, trois titres écrits
+        autrement (« T'as pas envie » / « J'ai pas envie »)."""
+        base = [_fiche("J'ai pas envie", "La Garde"), _fiche("Face à face", "La Garde")]
+        p = _parution("La garde", pistes=("T'as pas envie", "Face à face"))
+        assert _crees(h.planifier([p], base, "Faf Larage")) == []
+
+    def test_une_graphie_proche_sans_preuve_va_au_journal(self):
+        p = _parution("Rimeurs D'élite", pistes=("Sans (re)père", "Gomez et Dubois"))
+        plan = h.planifier([p], [_fiche("Sans repères", "Gravé dans la roche")], "Sniper")
+        assert _crees(plan) == ["Gomez et Dubois"] and "proche de" in plan.douteuses[0]
+
+    def test_deux_pistes_d_un_meme_disque_sont_deux_morceaux(self):
+        p = h.ParutionExterne(
+            source=h.MUSICBRAINZ,
+            id="1",
+            titre="Le Mont Analogue",
+            pistes=(
+                h.PisteExterne("Téhéran", numero=1, duree=120),
+                h.PisteExterne("Râga VS cumulards", numero=2, duree=120),
+            ),
+        )
+        assert len(h.planifier([p], [], "Lucio Bukowski").a_creer) == 2
+
+    def test_sur_un_disque_partage_seules_ses_pistes(self):
+        pistes = (
+            h.PisteExterne("Scars", numero=1, artistes=("Ill Bill", "La Coka Nostra")),
+            h.PisteExterne("Cult Leader", numero=2, artistes=("Non Phixion",)),
+        )
+
+        def p(*artistes):
+            return h.ParutionExterne(
+                source=h.MUSICBRAINZ, id="1", titre="X", artistes=artistes, pistes=pistes
+            )
+
+        partage = h.planifier([p("Ill Bill", "La Coka Nostra")], [], "La Coka Nostra")
+        assert _crees(partage) == ["Scars"]
+        sien = h.planifier([p("La Coka Nostra")], [], "La Coka Nostra")
+        assert _crees(sien) == ["Scars", "Cult Leader"]
+
+    def test_un_disque_de_plus_de_trois_artistes_sans_interprete_par_piste(self):
+        p = _parution("IV My People", artistes=("Kool Shen", "Busta Flex", "Salif", "Zoxea"))
+        plan = h.planifier([p], [], "Kool Shen")
+        assert plan.a_creer == [] and "plus de trois artistes" in plan.douteuses[0]
+
+    def test_le_generique_renomme_est_reconnu_au_passage_suivant(self):
+        p = _parution("Première Faze", pistes=("Intro",))
+        base = [_fiche("Intro (Première Faze)", "Première Faze", None)]
+        assert h.planifier([p], base, "Hocus Pocus").a_creer == []
+
+
+class TestDisqueProuve:
+    """*Sula Bassana* de 20Syl : retenu par la règle des homonymes (genre Jazz),
+    prouvé par MusicBrainz lu par le profil de l'artiste."""
+
+    @staticmethod
+    def _ecarts(*titres, artist_id=4433429):
+        album = N(id=606740922, title="Sula Bassana", artist_id=artist_id)
+        return [
+            N(album=album, piste=N(id=i, title=t), disque_etranger=True)
+            for i, t in enumerate(titres)
+        ]
+
+    def test_le_meme_disque_et_ses_pistes(self):
+        p = _parution("Sula Bassana", pistes=("Zef", "Heart Storm", "Dreams"))
+        assert h.disques_prouves([p], self._ecarts("Zef", "Dreams"), 4433429) == {606740922}
+
+    def test_le_titre_du_disque_seul_ne_prouve_rien(self):
+        p = _parution("Sula Bassana", pistes=("Autre", "Encore", "Rien"))
+        assert h.disques_prouves([p], self._ecarts("Zef", "Dreams"), 4433429) == set()
+
+    def test_un_disque_credite_a_un_autre_profil_reste_a_l_humain(self):
+        p = _parution("Sula Bassana", pistes=("Zef", "Dreams"))
+        assert h.disques_prouves([p], self._ecarts("Zef", "Dreams", artist_id=9), 4433429) == set()

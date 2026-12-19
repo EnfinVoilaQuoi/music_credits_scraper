@@ -9,6 +9,9 @@ les fonctions EXISTANTES dans l'ordre de la force de la preuve, et rien d'autre
     1a artiste Deezer      (oracle `deezer_identite`)
     1b MusicBrainz+Discogs (formations et alias PROPOSÉS, identité Discogs)
     2a catalogue Deezer    (écarts : liens prouvés écrits, le reste « à trancher »)
+    2e hors plateformes    (parutions MusicBrainz et Discogs des profils de
+       l'artiste : ses disques absents de Genius et de Deezer ; après 1b, avant
+       3a, qui cherche les ID des fiches créées) — 2026-12-19
     3a Deezer par morceau  (provider ; B0 : la piste liée se lit par son id)
     1c artiste Spotify     (vote sur les IDs des non-feats — Kworb en a besoin)
     2c catalogue Kworb     (le vrai catalogue Spotify de l'artiste, ID compris ;
@@ -66,6 +69,7 @@ class OptionsIdentite:
     parutions_spotify: bool = True  # 2d
     isrc: bool = True  # 3d
     nature_disques: bool = True  # 2b
+    hors_plateformes: bool = True  # 2e
     force: bool = False
     deezer_id: int | None = None
     spotify_id: str | None = None
@@ -129,6 +133,8 @@ class BilanIdentite(Bilan):
     spotify_parutions: object = None  # spotify_parutions.BilanSpotifyParutions
     #: 3d : ID Spotify tirés de l'ISRC (ReccoBeats), gate d'identité passé.
     isrc_spotify: int = 0
+    #: 2e : fiches créées depuis MusicBrainz et Discogs.
+    hors_plateformes: object = None  # parutions_hors_plateformes.BilanHorsPlateformes
     types_albums: int = 0
     albums_ignores: list[str] = field(default_factory=list)
     avant: dict[str, int] = field(default_factory=dict)
@@ -359,6 +365,38 @@ def _passage(runtime, artist, tracks, source: str, hooks: Hooks, tache: str):
     return enrichissement.run(runtime, artist, tracks, options, hooks, tache=tache)
 
 
+def completer_hors_plateformes(
+    runtime: Runtime, artist: Artist, options: OptionsIdentite, hooks: Hooks, ecarts=None
+):
+    """2e — les disques que ni Genius ni Deezer n'ont. None si rien n'est à lire :
+    artiste sans page Genius (sa discographie le fait), run ciblé sur des
+    fiches, profils inconnus, lecture encore fraîche."""
+    from src.services import parutions_hors_plateformes
+    from src.services.discographie import clients_hors_plateformes
+    from src.utils import lectures_hors_plateformes as lectures
+
+    if not artist.genius_id or options.track_ids is not None:
+        return None
+    if not (artist.discogs_id or artist.spotify_id):
+        return None
+    if not (options.force or options.sans_delais or lectures.a_relire(artist.name)):
+        return None
+    hooks.progress(0, 1, "Disques absents des plateformes", "MusicBrainz et Discogs")
+    musicbrainz, discogs = clients_hors_plateformes(artist)
+    res = parutions_hors_plateformes.completer(
+        runtime.data_manager,
+        artist,
+        musicbrainz=musicbrainz,
+        discogs=discogs,
+        titres_supprimes=runtime.deleted.load_tous_les_titres(artist.name),
+        ecarts_deezer=ecarts,
+        should_stop=hooks.should_stop,
+    )
+    if not res.erreurs and not hooks.should_stop():
+        lectures.noter(artist.name)
+    return res
+
+
 def _recharger(runtime: Runtime, artist: Artist) -> None:
     artist.tracks = runtime.data_manager.discographie_reunie(artist)
 
@@ -433,6 +471,21 @@ def run(runtime: Runtime, artist: Artist, options: OptionsIdentite, hooks: Hooks
             logger.exception("Identité (MusicBrainz) : échec")
             bilan.artistes["musicbrainz"] = f"panne — {e}"
             panne("MusicBrainz", str(e))
+
+    # 2e — parutions hors plateformes (après 1b, qui pose l'identité Discogs)
+    if options.hors_plateformes and not arret("parutions hors plateformes"):
+        try:
+            hors = completer_hors_plateformes(
+                runtime, artist, options, hooks, getattr(bilan.catalogue, "ecarts", None)
+            )
+            bilan.hors_plateformes = hors
+            if hors is not None and hors.erreurs:
+                panne("parutions hors plateformes", " ; ".join(hors.erreurs))
+            if hors is not None:
+                _recharger(runtime, artist)
+        except Exception as e:  # noqa: BLE001 — une couche en panne n'arrête pas les suivantes
+            logger.exception("Identité (hors plateformes) : échec")
+            panne("parutions hors plateformes", str(e))
 
     # 3a — Deezer par morceau (APRÈS le catalogue : ce qu'il a relié sort de la sélection)
     hits_albums: dict[int, int] = {}

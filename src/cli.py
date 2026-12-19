@@ -178,6 +178,9 @@ def _identite_args(p: argparse.ArgumentParser, *, etape_seule: bool) -> None:
     _bool_flags(p, "apple", True, "ID Apple Music proposés par Genius, vérifiés par iTunes")
     _bool_flags(p, "isrc", True, "ID Spotify tirés de l'ISRC (ReccoBeats), gate d'identité")
     _bool_flags(p, "nature-disques", True, "EP / album / single (catalogue Deezer)")
+    _bool_flags(
+        p, "hors-plateformes", True, "disques absents de Genius et Deezer (MusicBrainz, Discogs)"
+    )
     p.add_argument(
         "--force" if etape_seule else "--force-identite",
         dest="force_identite",
@@ -513,6 +516,7 @@ def options_identite(a: argparse.Namespace) -> identite.OptionsIdentite:
         apple=a.apple,
         isrc=a.isrc,
         nature_disques=a.nature_disques,
+        hors_plateformes=a.hors_plateformes,
         force=a.force_identite,
         deezer_id=a.deezer_id,
         spotify_id=a.spotify_artist_id or None,

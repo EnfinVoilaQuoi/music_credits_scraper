@@ -242,6 +242,47 @@ class TestAlbum:
         assert asyncio.run(client.pistes_album("x")) is None
 
 
+class TestDiscographie:
+    """Tous les disques d'un profil (`queryArtistDiscographyAll`) : la preuve du
+    premier passage d'un artiste sans page Genius (2026-12-19). Réponse RÉELLE
+    allégée du profil de Redbong, lue le 2026-12-19."""
+
+    def test_tous_les_disques_du_profil(self):
+        client, requete = _client(_fixture("discographie"))
+        disques = asyncio.run(client.disques_de_l_artiste("0ASLvbhdtNTgD3SRpYrWWi"))
+        assert [t for _, t in disques] == [
+            "La crise sur le gâteau",
+            "Divisés (Pour mieux régner)",
+            "La France Qui Se Leve Tard ....",
+        ]
+        assert requete.appels[0][0] == "queryArtistDiscographyAll"
+        assert _verdicts() == [("spotify_pathfinder", IssueKind.OK)]
+
+    def test_pagination_jusqu_au_total(self, monkeypatch):
+        monkeypatch.setattr(sp, "DISQUES_PAR_PAGE", 2)
+        complet = _fixture("discographie")
+        items = complet["artistUnion"]["discography"]["all"]["items"]
+
+        def page(debut, fin):
+            data = json.loads(json.dumps(complet))
+            data["artistUnion"]["discography"]["all"]["items"] = items[debut:fin]
+            return data
+
+        client, requete = _client(page(0, 2), page(2, 3))
+        disques = asyncio.run(client.disques_de_l_artiste("x"))
+        assert len(disques) == 3
+        assert [v["offset"] for _, v in requete.appels] == [0, 2]
+
+    def test_profil_inconnu(self):
+        client, _ = _client({"artistUnion": {"__typename": "NotFound"}})
+        assert asyncio.run(client.disques_de_l_artiste("x")) is None
+
+    def test_structure_changee(self):
+        client, _ = _client({"artistUnion": {"__typename": "Artist", "discography": {}}})
+        with pytest.raises(SansReponse):
+            asyncio.run(client.disques_de_l_artiste("x"))
+
+
 class TestRejeu:
     def test_le_rejeu_sert_le_brut_sans_appel(self):
         client, _ = _client(_fixture("piste"))

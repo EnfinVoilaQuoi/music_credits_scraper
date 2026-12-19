@@ -742,3 +742,36 @@ class TestModeForce:
         t = self._avec_credit_discogs()
         client.enrich_track_data(t, force_update=True)
         assert {c.name for c in t.credits} == {"G"}
+
+
+class TestTitresDesParutions:
+    """Les parutions où l'artiste est PRINCIPAL : preuve du premier passage d'un
+    artiste sans page Genius (2026-12-19). Bonobo : 803 parutions, dont 539
+    apparitions et 130 remixes qui ne sont pas ses disques."""
+
+    class _Parution:
+        def __init__(self, title, role):
+            self.data = {"title": title, "role": role}
+
+    def _client(self, client, parutions=None, erreur=None):
+        def artist(aid):
+            if erreur is not None:
+                raise erreur
+            return type("A", (), {"releases": parutions})()
+
+        client.client = type("C", (), {"artist": staticmethod(artist)})()
+        return client
+
+    def test_seuls_les_disques_de_l_artiste(self, client):
+        P = self._Parution
+        c = self._client(
+            client,
+            [P("Coup De Grisou", "Main"), P("Compil", "TrackAppearance"), P("X", "Remix")],
+        )
+        assert c.titres_des_parutions(442813) == ["Coup De Grisou"]
+
+    def test_illisible_ne_conclut_pas(self, client):
+        import requests
+
+        c = self._client(client, erreur=requests.ConnectionError("hors ligne"))
+        assert c.titres_des_parutions(442813) is None

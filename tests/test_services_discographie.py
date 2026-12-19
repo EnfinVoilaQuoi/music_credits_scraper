@@ -330,7 +330,12 @@ class TestRun:
             "src.utils.certification_enricher.apply_certifications",
             lambda *a, **k: recu.update(k) or 0,
         )
-        artist = Artist(name="OrelSan")
+        # Avec un ID Genius, la fin de discographie pose aussi ceux des formations.
+        monkeypatch.setattr(
+            "src.services.formations_genius.poser_ids_genius",
+            lambda *a, **k: SimpleNamespace(poses=[], signales=[]),
+        )
+        artist = Artist(name="OrelSan", genius_id=1)
         artist.id = 1
         artist.tracks = []
         dm = _DM([])

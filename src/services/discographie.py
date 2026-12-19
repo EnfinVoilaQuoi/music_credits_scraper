@@ -705,7 +705,6 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     logger.info(f"📦 {len(existants)} morceaux déjà en base avant récupération")
     bilan.ids_avant = frozenset(t.id for t in existants if t.id is not None)
 
-
     if not artist.genius_id:
         # Aucune page Genius d'artiste (Redbong, 2026-11-08) : le catalogue
         # Deezer, tranché à l'ajout (`artiste.ajouter_sans_genius`), est la source.
@@ -958,6 +957,7 @@ def _run_par_deezer(
         deezer_id=int(artist.deezer_id),
         should_stop=hooks.should_stop,
         genius_api=runtime.genius_api,
+        preuves=preuves_du_premier_passage(runtime, artist),
     )
     if not lecture.complete:
         bilan.interrompu(f"catalogue Deezer : {lecture.motif}")
@@ -1024,6 +1024,44 @@ def _remplacer_les_pages_mortes(runtime, artist, mortes, hooks, bilan) -> None:
     if faits:
         bilan.pages_recreees += faits
         artist.tracks = runtime.data_manager.get_artist_tracks(artist.id)
+
+
+def preuves_du_premier_passage(runtime: Runtime, artist: Artist):
+    """Au PREMIER passage (aucune fiche en base), les preuves qui jugent les
+    disques du profil Deezer donné (`ecarts_deezer.PreuvesProfil`) : titres des
+    disques du profil Spotify et des parutions Discogs donnés à l'ajout. Ensuite
+    None : la règle des genres connus reprend. Une source muette donne None,
+    jamais une liste vide (qui voudrait dire « aucun disque »)."""
+    from src.services.ecarts_deezer import PreuvesProfil
+
+    if runtime.data_manager.get_artist_tracks(artist.id):
+        return None
+    spotify = discogs = None
+    if artist.spotify_id:
+        from src.api.spotify_pathfinder import SpotifyPathfinder
+        from src.concurrency import async_loop
+        from src.observability.issues import SansReponse
+
+        async def _lire():
+            async with SpotifyPathfinder() as sp:
+                return await sp.disques_de_l_artiste(artist.spotify_id)
+
+        try:
+            lus = async_loop.run_sync(_lire())
+            spotify = tuple(t for _, t in lus) if lus is not None else None
+        except SansReponse as e:
+            logger.warning(f"Discographie Spotify de {artist.name} illisible : {e}")
+    if artist.discogs_id:
+        from src.api.discogs_api import DiscogsClient, token_discogs
+
+        lus = DiscogsClient(token_discogs()).titres_des_parutions(int(artist.discogs_id))
+        discogs = tuple(lus) if lus is not None else None
+    logger.info(
+        f"🔎 Premier passage de {artist.name} : "
+        f"{'—' if spotify is None else len(spotify)} disque(s) Spotify, "
+        f"{'—' if discogs is None else len(discogs)} parution(s) Discogs"
+    )
+    return PreuvesProfil(int(artist.deezer_id), spotify, discogs)
 
 
 def _images_des_fiches_creees(runtime, artist, crees, hooks, bilan) -> None:

@@ -53,6 +53,10 @@ URL_REQUETES = "https://api-partner.spotify.com/pathfinder/v2/query"
 OP_PISTE = "getTrack"
 OP_PISTES_ALBUM = "queryAlbumTracks"
 OP_ARTISTE = "queryArtistOverview"
+OP_DISCOGRAPHIE = "queryArtistDiscographyAll"
+
+#: Disques demandés par page de discographie (le lecteur web en demande 50).
+DISQUES_PAR_PAGE = 50
 
 #: Pistes demandées par page d'album (le lecteur web en demande 300).
 PISTES_PAR_PAGE = 300
@@ -236,6 +240,27 @@ def lire_artiste(data: object) -> ArtisteSpotify | None:
         top_titres=tuple(_top_titres(discographie.get("topTracks"))),
         disques=tuple(_disques(discographie)),
     )
+
+
+def lire_discographie(data: object) -> tuple[list[tuple[str, str]], int] | None:
+    """Réponse de `queryArtistDiscographyAll` → ((ID, titre) des disques de la
+    page, toutes éditions, nombre total de disques) ; None si `NotFound`."""
+    artiste = _union(data, "artistUnion")
+    if artiste is None:
+        return None
+    discographie = artiste.get("discography")
+    tous = discographie.get("all") if isinstance(discographie, Mapping) else None
+    if not isinstance(tous, Mapping):
+        raise StructureInattendue("discographie sans rayon « all »")
+    disques: list[tuple[str, str]] = []
+    for item in _items(tous):
+        for edition in _items(item.get("releases")) or [item]:
+            id_ = edition.get("id") or _id_de_l_uri(edition.get("uri"))
+            titre = edition.get("name")
+            if isinstance(id_, str) and isinstance(titre, str):
+                disques.append((id_, titre))
+    total = _entier(tous.get("totalCount"))
+    return disques, total if total is not None else len(disques)
 
 
 def _items(rayon: object) -> list[Mapping[str, Any]]:
@@ -446,6 +471,32 @@ class SpotifyPathfinder:
             hors_morceau=True,
             label=f"artiste {spotify_id}",
         )
+
+    async def disques_de_l_artiste(self, spotify_id: str) -> list[tuple[str, str]] | None:
+        """(ID, titre) de TOUS les disques d'un profil (albums, singles,
+        compilations ; la page artiste n'en cite que ~10 par rayon). None si le
+        profil n'existe pas."""
+        disques: list[tuple[str, str]] = []
+        for page in range(PAGES_MAX):
+            lu = await self._lire(
+                OP_DISCOGRAPHIE,
+                {
+                    "uri": f"spotify:artist:{spotify_id}",
+                    "offset": page * DISQUES_PAR_PAGE,
+                    "limit": DISQUES_PAR_PAGE,
+                    "order": "DATE_DESC",
+                },
+                lire_discographie,
+                hors_morceau=True,
+                label=f"discographie {spotify_id}",
+            )
+            if lu is None:
+                return None if page == 0 else disques
+            lot, total = lu
+            disques.extend(lot)
+            if not lot or (page + 1) * DISQUES_PAR_PAGE >= total:
+                return disques
+        return disques
 
     async def pistes_album(self, album_id: str) -> tuple[list[PisteSpotify], int] | None:
         """`(pistes, total annoncé)` d'un album, dans l'ordre disque / place, avec

@@ -550,6 +550,35 @@ class DiscogsClient:
         disque = self.lire_disque(release_id)
         return None if disque is None else disque["artistes"]
 
+    def titres_des_parutions(self, artist_id: int) -> list[str] | None:
+        """Titres des parutions où l'artiste est crédité en PRINCIPAL (rôle
+        « Main » : ni remix, ni apparition), masters et disques confondus ;
+        `None` si la liste est illisible (on ne conclut pas)."""
+        with source_usage.observe(
+            _SOURCE, label=f"parutions {artist_id}", voie="parutions", hors_morceau=True
+        ) as obs:
+            try:
+                with source_usage.attempt(_SOURCE, detail="artist releases"):
+                    titres = [
+                        r.data.get("title")
+                        for r in self.client.artist(int(artist_id)).releases
+                        if r.data.get("role") == "Main" and r.data.get("title")
+                    ]
+            except HTTPError as e:
+                obs.note_status(e.status_code or 0)
+                logger.warning(f"Discogs : parutions de {artist_id} illisibles ({e})")
+                return None
+            except (DiscogsAPIError, requests.RequestException) as e:
+                obs.fail(IssueKind.UNREACHABLE, f"parutions {artist_id} : {e}")
+                logger.warning(f"Discogs : parutions de {artist_id} illisibles ({e})")
+                return None
+            except (AttributeError, TypeError, ValueError) as e:
+                obs.parse_error(f"parutions {artist_id} : {e}")
+                logger.warning(f"Discogs : parutions de {artist_id} inexploitables ({e})")
+                return None
+            obs.ok()
+            return titres
+
     def lire_disque(self, release_id: int) -> dict | None:
         """Ce qu'il faut pour juger l'identité d'un disque : ses artistes et,
         piste par piste, le titre et les artistes crédités (compilations).

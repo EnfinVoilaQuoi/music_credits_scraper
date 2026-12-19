@@ -314,6 +314,11 @@ def build_parser() -> argparse.ArgumentParser:
     a_add.add_argument(
         "--spotify-artist-id", help="avec --sans-genius : ID Spotify de l'artiste (facultatif)"
     )
+    a_add.add_argument(
+        "--discogs-artist-id",
+        type=int,
+        help="avec --sans-genius : ID Discogs de l'artiste (facultatif, preuve du premier passage)",
+    )
 
     d = sub.add_parser("disco", help="discographie Genius (illimitée par défaut)")
     _artiste_args(d)
@@ -972,7 +977,11 @@ def _executer_commande(a: argparse.Namespace, runtime: Runtime) -> tuple[int, ob
                 return ERREUR, None
             try:
                 art = artiste.ajouter_sans_genius(
-                    runtime, a.nom, deezer_id=a.deezer_id, spotify_id=a.spotify_artist_id
+                    runtime,
+                    a.nom,
+                    deezer_id=a.deezer_id,
+                    spotify_id=a.spotify_artist_id,
+                    discogs_id=a.discogs_artist_id,
                 )
             except artiste.AjoutRefuse as e:
                 print(f"❌ {e}")

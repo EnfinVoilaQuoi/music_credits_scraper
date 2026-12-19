@@ -1036,7 +1036,60 @@ def accrocher_genius(ecarts: list[Ecart], artist, genius_api) -> None:
 # ── Détection (async) ────────────────────────────────────────────────────────
 
 
-def marquer_disques_etrangers(albums: list[AlbumDeezer], ecarts: list[Ecart]) -> None:
+@dataclass(frozen=True)
+class PreuvesProfil:
+    """Ce qui juge le PREMIER passage d'un artiste ajouté sans page Genius, sur
+    le profil Deezer donné à la main (`artiste.ajouter_sans_genius`) : aucun de
+    ses disques n'est encore connu, la règle « aucun disque connu ⇒ tout à
+    l'humain » n'y créerait jamais rien (Redbong, 2026-12-19).
+
+    `titres_spotify` / `titres_discogs` : titres des disques du profil Spotify
+    et des parutions Discogs (rôle « Main ») donnés à l'ajout ; None = non lus."""
+
+    profil_deezer_id: int
+    titres_spotify: tuple[str, ...] | None = None
+    titres_discogs: tuple[str, ...] | None = None
+
+
+def etrangers_du_premier_passage(
+    albums: list[AlbumDeezer], inconnus: set[int], preuves: PreuvesProfil
+) -> dict[int, str]:
+    """PUR. Les disques du premier passage qui vont à l'humain, avec leur motif
+    (décision utilisateur 2026-12-19). Passe d'office un disque CRÉDITÉ au
+    profil donné, au genre majoritaire des disques du profil OU présent sur le
+    profil Spotify ou dans les parutions Discogs donnés (`meme_disque`).
+
+    Le genre seul est trop bruyant (simulé : 6 vrais disques de Bonobo classés
+    « Dans » au lieu d'« Electro ») ; avec Spotify, 0 faux sur Redbong, Karlit &
+    Kabok et Bonobo, et les disques d'autres artistes du profil (*City Lounge*
+    de Gush, singles de Chris Lake) vont à l'humain. Reste invisible : un
+    homonyme au même genre sur les DEUX profils."""
+    from src.utils.version_descriptors import meme_disque
+
+    du_profil = [a for a in albums if a.pistes and a.artist_id == preuves.profil_deezer_id]
+    comptes = Counter(g for a in du_profil for g in set(a.genres))
+    plus = max(comptes.values(), default=0)
+    majoritaires = {g for g, n in comptes.items() if n == plus}
+    ailleurs = (preuves.titres_spotify or ()) + (preuves.titres_discogs or ())
+    etrangers: dict[int, str] = {}
+    for a in albums:
+        if a.id not in inconnus:
+            continue
+        if a.artist_id != preuves.profil_deezer_id:
+            etrangers[a.id] = f"premier passage, disque crédité à {a.artist_name or 'un autre'}"
+        elif not (majoritaires & set(a.genres)) and not any(
+            meme_disque(a.title, t) for t in ailleurs
+        ):
+            genre = ", ".join(a.genres) or "sans genre"
+            etrangers[a.id] = (
+                f"premier passage, genre {genre} hors du profil, ni sur Spotify ni sur Discogs"
+            )
+    return etrangers
+
+
+def marquer_disques_etrangers(
+    albums: list[AlbumDeezer], ecarts: list[Ecart], preuves: PreuvesProfil | None = None
+) -> None:
     """Un profil Deezer peut mêler deux homonymes (Anton Serra, 1666208 : le
     rappeur et le flûtiste, 22 fiches créées d'office le 2026-11-04). Un disque
     dont AUCUNE piste n'est connue, d'un genre qu'aucun disque connu de l'artiste
@@ -1066,7 +1119,9 @@ def marquer_disques_etrangers(albums: list[AlbumDeezer], ecarts: list[Ecart]) ->
         if a.pistes and a.id not in inconnus and a.artist_id != ID_VARIOUS_ARTISTS
         for g in a.genres
     }
-    if not any(a.pistes and a.id not in inconnus for a in albums):
+    if not any(a.pistes and a.id not in inconnus for a in albums) and preuves is not None:
+        etrangers = etrangers_du_premier_passage(albums, inconnus, preuves)
+    elif not any(a.pistes and a.id not in inconnus for a in albums):
         etrangers = {
             a.id: "aucun disque de ce profil n'est connu" for a in albums if a.id in inconnus
         }
@@ -1199,9 +1254,18 @@ async def _lire_compilations_connues(
 
 
 async def detecter_async(
-    client, http, dm, artist, *, deezer_id: int, should_stop=None, genius_api=None
+    client,
+    http,
+    dm,
+    artist,
+    *,
+    deezer_id: int,
+    should_stop=None,
+    genius_api=None,
+    preuves: PreuvesProfil | None = None,
 ) -> BilanEcarts:
-    """Lit la discographie Deezer et classe les écarts. `client` = `DeezerAPI`."""
+    """Lit la discographie Deezer et classe les écarts. `client` = `DeezerAPI`.
+    `preuves` : premier passage d'un artiste sans page Genius (`PreuvesProfil`)."""
     bilan = BilanEcarts(deezer_id=deezer_id, artiste=artist.name or "")
     should_stop = should_stop or (lambda: False)
     base = discographie_de_classement(dm, artist)
@@ -1262,7 +1326,7 @@ async def detecter_async(
     # autres travaux partagent (D17 de la revue du 2026-12-22).
     await asyncio.to_thread(accrocher_genius, ecarts, artist, genius_api)
     cocher_par_defaut(ecarts, base)
-    marquer_disques_etrangers(albums, ecarts)
+    marquer_disques_etrangers(albums, ecarts, preuves)
     bilan.ecarts = ecarts
     bilan.editions_jumelles = jumelles
     bilan.albums = albums
@@ -1270,7 +1334,15 @@ async def detecter_async(
 
 
 @etape_de_flux("Écarts Deezer")
-def detecter(runtime, artist, *, deezer_id: int, should_stop=None, genius_api=None) -> BilanEcarts:
+def detecter(
+    runtime,
+    artist,
+    *,
+    deezer_id: int,
+    should_stop=None,
+    genius_api=None,
+    preuves: PreuvesProfil | None = None,
+) -> BilanEcarts:
     """Pont sync (CLI, worker GUI) : la session async vit sur la boucle unique."""
     from src.concurrency import async_loop
 
@@ -1285,6 +1357,7 @@ def detecter(runtime, artist, *, deezer_id: int, should_stop=None, genius_api=No
             deezer_id=deezer_id,
             should_stop=should_stop,
             genius_api=genius_api,
+            preuves=preuves,
         )
     )
 

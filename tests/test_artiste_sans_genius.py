@@ -18,6 +18,7 @@ from src.concurrency import async_loop
 from src.models import Artist
 from src.services import artiste
 from src.services import discographie as disco
+from src.services.ecarts_deezer import AlbumDeezer, PreuvesProfil, etrangers_du_premier_passage
 from src.services.runtime import Hooks, Runtime
 from src.utils.deleted_tracks_manager import DeletedTracksManager
 
@@ -161,7 +162,9 @@ class TestAjout:
 
     def test_l_ajout_classique_reste_ambigu_sans_genius(self, data_manager, monkeypatch):
         """Sans `--sans-genius`, rien ne change : jamais d'artiste créé par défaut."""
-        monkeypatch.setattr(artiste, "fetch_artist_from_genius_url", lambda url, nom: None)
+        monkeypatch.setattr(
+            artiste, "fetch_artist_from_genius_url", lambda url, nom, api=None: None
+        )
         with pytest.raises(artiste.ArtisteAmbigu):
             artiste.charger_ou_ajouter(_runtime(data_manager), "Redbong")
         assert data_manager.get_artist_by_name("Redbong") is None
@@ -278,3 +281,110 @@ class TestHistoriqueDesSupprimes:
     def test_sans_aucune_cle_rien_n_est_note(self, deleted):
         assert not deleted.add_deleted("X", None, "Rien")
         assert deleted.load_deleted_deezer_ids("X") == set()
+
+
+PROFIL = 2108
+
+
+def _disque(id_, titre, genres, artiste=PROFIL, nom="Bonobo"):
+    return AlbumDeezer(
+        id=id_, title=titre, artist_id=artiste, artist_name=nom, genres=list(genres), pistes=[1]
+    )
+
+
+class TestPremierPassage:
+    """Le premier passage d'un artiste ajouté sans page Genius (décision
+    utilisateur 2026-12-19) : aucun disque n'est connu, la règle « tout à
+    l'humain » n'y créait rien. Cas tirés de la mesure du profil Deezer de
+    Bonobo (59 disques, genre majoritaire « Electro »)."""
+
+    DISQUES = [
+        _disque(1, "Migration", ["Electro"]),
+        _disque(2, "Black Sands", ["Electro", "Dans"]),
+        _disque(6, "Fragments", ["Electro"]),
+        _disque(7, "The North Borders", ["Electro"]),
+        _disque(3, "Animal Magic", ["Dans"]),  # vrai disque, mal classé par Deezer
+        _disque(4, "City Lounge, Vol 1.1", ["Electro"], artiste=99, nom="Gush"),
+        _disque(5, "Ibrik", ["Dans"]),
+    ]
+
+    def _juger(self, spotify=None, discogs=None):
+        return etrangers_du_premier_passage(
+            self.DISQUES, {d.id for d in self.DISQUES}, PreuvesProfil(PROFIL, spotify, discogs)
+        )
+
+    def test_le_genre_majoritaire_du_profil_passe(self):
+        etrangers = self._juger(spotify=())
+        assert 1 not in etrangers and 2 not in etrangers
+
+    def test_un_autre_genre_sur_le_profil_spotify_passe(self):
+        etrangers = self._juger(spotify=("Animal Magic", "Ibrik"))
+        assert 3 not in etrangers and 5 not in etrangers
+
+    def test_un_autre_genre_dans_discogs_passe(self):
+        etrangers = self._juger(spotify=("Ibrik",), discogs=("Animal Magic",))
+        assert 3 not in etrangers
+
+    def test_un_autre_genre_sans_autre_preuve_va_a_l_humain(self):
+        etrangers = self._juger(spotify=("Ibrik",))
+        assert "ni sur Spotify ni sur Discogs" in etrangers[3]
+
+    def test_le_disque_d_un_autre_artiste_va_a_l_humain(self):
+        """Même au bon genre et même nommé ailleurs : *City Lounge* est de Gush."""
+        etrangers = self._juger(spotify=("City Lounge, Vol 1.1",))
+        assert "Gush" in etrangers[4]
+
+    def test_sans_preuve_lue_le_genre_seul_decide(self):
+        assert set(self._juger()) == {3, 4, 5}
+
+
+class TestPreuvesDuPremierPassage:
+    def _rt(self, dm):
+        return _runtime(dm)
+
+    def test_l_id_discogs_donne_a_l_ajout_est_garde_a_la_main(self, data_manager):
+        a = _ajouter(_runtime(data_manager), discogs_id=442813)
+        relu = data_manager.get_artist_by_name("Redbong")
+        assert (relu.discogs_id, relu.discogs_id_source) == (442813, "manuelle")
+        assert (a.discogs_id, a.discogs_id_source) == (442813, "manuelle")
+
+    def test_premier_passage_lit_spotify_et_discogs(self, data_manager, monkeypatch):
+        async def disques(self, sid):
+            assert sid == "0ASLvbhdtNTgD3SRpYrWWi"
+            return [("x", "Divisés (Pour mieux régner)")]
+
+        monkeypatch.setattr(
+            "src.api.spotify_pathfinder.SpotifyPathfinder.disques_de_l_artiste", disques
+        )
+        monkeypatch.setattr(
+            "src.api.discogs_api.DiscogsClient.__init__", lambda self, token=None: None
+        )
+        monkeypatch.setattr(
+            "src.api.discogs_api.DiscogsClient.titres_des_parutions",
+            lambda self, aid: ["Coup De Grisou"],
+        )
+        rt = _runtime(data_manager)
+        a = _ajouter(rt, spotify_id="0ASLvbhdtNTgD3SRpYrWWi", discogs_id=442813)
+        preuves = disco.preuves_du_premier_passage(rt, a)
+        assert preuves == PreuvesProfil(
+            REDBONG, ("Divisés (Pour mieux régner)",), ("Coup De Grisou",)
+        )
+
+    def test_une_source_muette_n_est_pas_une_liste_vide(self, data_manager, monkeypatch):
+        from src.observability.issues import IssueKind, SansReponse
+
+        async def muette(self, sid):
+            raise SansReponse("spotify_pathfinder", IssueKind.TIMEOUT, "délai")
+
+        monkeypatch.setattr(
+            "src.api.spotify_pathfinder.SpotifyPathfinder.disques_de_l_artiste", muette
+        )
+        rt = _runtime(data_manager)
+        a = _ajouter(rt, spotify_id="0ASLvbhdtNTgD3SRpYrWWi")
+        assert disco.preuves_du_premier_passage(rt, a) == PreuvesProfil(REDBONG, None, None)
+
+    def test_apres_le_premier_passage_plus_de_preuves(self, data_manager):
+        rt = _runtime(data_manager)
+        a = _ajouter(rt)
+        disco.run(rt, a, OPTIONS, Hooks())
+        assert disco.preuves_du_premier_passage(rt, a) is None

@@ -74,14 +74,20 @@ class TestSousCommandes:
     def test_artiste_add_sans_genius(self, sans_effets, monkeypatch, capsys):  # noqa: F811
         vus = {}
 
-        def ajouter(rt, nom, *, deezer_id, spotify_id=None):
-            vus.update(nom=nom, deezer_id=deezer_id, spotify_id=spotify_id)
+        def ajouter(rt, nom, *, deezer_id, spotify_id=None, discogs_id=None):
+            vus.update(nom=nom, deezer_id=deezer_id, spotify_id=spotify_id, discogs_id=discogs_id)
             return SimpleNamespace(name=nom, genius_id=None, deezer_id=deezer_id, tracks=[])
 
         monkeypatch.setattr(cli.artiste, "ajouter_sans_genius", ajouter)
         argv = ["artiste", "add", "Redbong", "--sans-genius", "--deezer-id", "58651"]
-        assert cli.main(argv + ["--spotify-artist-id", "0ASL"]) == cli.COMPLET
-        assert vus == {"nom": "Redbong", "deezer_id": 58651, "spotify_id": "0ASL"}
+        argv += ["--spotify-artist-id", "0ASL", "--discogs-artist-id", "442813"]
+        assert cli.main(argv) == cli.COMPLET
+        assert vus == {
+            "nom": "Redbong",
+            "deezer_id": 58651,
+            "spotify_id": "0ASL",
+            "discogs_id": 442813,
+        }
         assert "Redbong — sans page Genius (Deezer 58651)" in capsys.readouterr().out
 
     def test_artiste_add_sans_genius_exige_l_id_deezer(
@@ -94,7 +100,7 @@ class TestSousCommandes:
         assert "exige --deezer-id" in capsys.readouterr().out
 
     def test_artiste_add_sans_genius_refuse(self, sans_effets, monkeypatch, capsys):  # noqa: F811
-        def refuser(rt, nom, *, deezer_id, spotify_id=None):
+        def refuser(rt, nom, *, deezer_id, spotify_id=None, discogs_id=None):
             raise artiste.AjoutRefuse("ID Deezer 1 = « Redbone », pas « Redbong »")
 
         monkeypatch.setattr(cli.artiste, "ajouter_sans_genius", refuser)

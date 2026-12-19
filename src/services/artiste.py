@@ -194,6 +194,7 @@ def ajouter_sans_genius(
     *,
     deezer_id: int,
     spotify_id: str | None = None,
+    discogs_id: int | None = None,
     lire_artiste_deezer=None,
 ) -> Artist:
     """Ajoute un artiste qu'AUCUNE page Genius ne connaît (Redbong, 2026-11-08) :
@@ -246,10 +247,15 @@ def ajouter_sans_genius(
     if spotify_id:
         runtime.data_manager.update_artist_spotify_id(artist.id, spotify_id)
         artist.spotify_id = spotify_id
+    if discogs_id:
+        # Choisi à la main : l'oracle `discogs_identite` ne le remet pas en cause.
+        runtime.data_manager.update_artist_discogs_id(artist.id, int(discogs_id), "manuelle")
+        artist.discogs_id, artist.discogs_id_source = int(discogs_id), "manuelle"
     artist.tracks = []
     logger.info(
         f"✅ Artiste ajouté SANS page Genius : {artist.name} (Deezer {deezer_id}"
         + (f", Spotify {spotify_id}" if spotify_id else "")
+        + (f", Discogs {discogs_id}" if discogs_id else "")
         + ")"
     )
     return artist

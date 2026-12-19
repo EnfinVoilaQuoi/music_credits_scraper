@@ -1,0 +1,48 @@
+{
+  "artistUnion": {
+    "__typename": "Artist",
+    "discography": {
+      "all": {
+        "totalCount": 3,
+        "items": [
+          {
+            "releases": {
+              "items": [
+                {
+                  "id": "3IRZ6U0fzza5XbRnJ0sAjW",
+                  "name": "La crise sur le gâteau",
+                  "uri": "spotify:album:3IRZ6U0fzza5XbRnJ0sAjW",
+                  "type": "ALBUM"
+                }
+              ]
+            }
+          },
+          {
+            "releases": {
+              "items": [
+                {
+                  "id": "36pOgIf83TnWI0ZfxRtjWN",
+                  "name": "Divisés (Pour mieux régner)",
+                  "uri": "spotify:album:36pOgIf83TnWI0ZfxRtjWN",
+                  "type": "ALBUM"
+                }
+              ]
+            }
+          },
+          {
+            "releases": {
+              "items": [
+                {
+                  "id": "27CQqwJU1MY1FP70fTqQku",
+                  "name": "La France Qui Se Leve Tard ....",
+                  "uri": "spotify:album:27CQqwJU1MY1FP70fTqQku",
+                  "type": "ALBUM"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

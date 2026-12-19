@@ -130,6 +130,9 @@ class Superviseur:
         self.verdicts_controles = False
         self.lances: list[tuple[str, ...]] = []  # de la session, pour le fichier ARRET
         self.fermeture: Fermeture | None = None
+        #: File RETENUE : les runs en cours sont suivis, rien de nouveau ne part
+        #: (bandeau de rattrapage de la GUI : « Plus tard »).
+        self.retenue = False
         self.message = ""
         self._veille_bloquee = False
 
@@ -170,6 +173,13 @@ class Superviseur:
             for tache_id in self.suivis:
                 self.stockage.changer_etat(tache_id, Etat.ARRET_DEMANDE)
 
+    def reessayer(self) -> None:
+        """Lève un refus (code, verdicts) : le prochain tour retente, contrôle
+        compris — pour l'hôte de la GUI, qui ne s'arrête pas sur un refus."""
+        self.refus = None
+        self.code_refus = 0
+        self.verdicts_controles = False
+
     @property
     def inactif(self) -> bool:
         return not self.suivis
@@ -179,7 +189,7 @@ class Superviseur:
         self._suivre()
         if self.fermeture is None and self.sortie is not None:
             self._lire_arret()
-        if self.fermeture is None:
+        if self.fermeture is None and not self.retenue:
             self._lancer_ce_qui_peut_partir()
         self._finir_la_session_si_vide()
         self._veille(bool(self.suivis))

@@ -159,6 +159,66 @@ def options_complet(mode: ModeComplet) -> cycle.OptionsCycle:
     )
 
 
+# ── la même portée, en commande `src.cli` (file des tâches, P2) ───────────────
+#: La sous-commande de chaque étape lancée seule.
+COMMANDES = {
+    "disco": ("disco",),
+    "identite": ("identite",),
+    "credits": ("credits",),
+    "enrich": ("enrich",),
+    "streams": ("streams",),
+    "certifs": ("certifs", "search"),
+}
+#: Les étapes qui LISENT chacun des critères (`cycle._lancer_etape`) : les
+#: autres l'ignorent, la commande ne le porte donc pas.
+_LISENT_TOUT_ET_ECHECS = frozenset({"credits", "enrich"})
+_LISENT_MANQUANTS = frozenset({"credits", "enrich", "streams"})
+#: Cible de la marque « artiste entier » (`taches.gardes`, sans import : ce
+#: module reste pur de toute dépendance au gestionnaire).
+MARQUE_ARTISTE_ENTIER = "--artiste-entier"
+
+
+def args_flux(etape: str, portee: PorteeFlux, coches: Iterable[int], nom: str) -> tuple[str, ...]:
+    """La commande `src.cli` qui fait ce que `options_flux` ferait (même
+    `RunImpossible`). Sans sélection, une étape ciblable porte la marque
+    `--artiste-entier` : c'est le choix de l'utilisateur, pas un rattrapage."""
+    options = options_flux(etape, portee, coches)
+    args: list[str] = [*COMMANDES[etape], nom]
+    if options.tout and etape in _LISENT_TOUT_ET_ECHECS:
+        args.append("--tout")
+    if options.manquants and etape in _LISENT_MANQUANTS:
+        args.append("--manquants")
+    if options.echecs and etape in _LISENT_TOUT_ET_ECHECS:
+        args.append("--echecs")
+    if options.inclure_desactives:
+        args.append("--inclure-desactives")
+    forcer = portee.forcer and etape in ETAPES_FORCABLES
+    if forcer:
+        args.extend(("--force-credits", "--force-paroles") if etape == "credits" else ("--force",))
+    ids = {
+        "identite": options.identite.track_ids,
+        "credits": options.credits.track_ids,
+        "enrich": options.enrich.track_ids,
+        "streams": options.streams.track_ids,
+    }.get(etape)
+    if ids:
+        args.extend(("--fiches", ",".join(str(i) for i in sorted(ids))))
+    elif etape in ETAPES_PAR_FICHES:
+        args.append(MARQUE_ARTISTE_ENTIER)
+    return tuple(args)
+
+
+def args_complet(mode: ModeComplet, nom: str) -> tuple[str, ...]:
+    """La commande `src.cli cycle` de Run Complet (mêmes options qu'`options_complet`)."""
+    options_complet(mode)  # même refus
+    drapeau = {
+        ModeComplet.TOUT: ("--tout",),
+        ModeComplet.ECHECS: ("--echecs",),
+        ModeComplet.IGNORER_DELAIS: ("--sans-delais",),
+    }.get(mode, ())
+    return ("cycle", nom, *drapeau)
+
+
 def resume_portee(etape: str, portee: PorteeFlux, n_coches: int) -> str:
     """Une ligne qui dit ce qui va partir (infobulle et confirmation)."""
     if portee.selection and etape in ETAPES_PAR_FICHES:

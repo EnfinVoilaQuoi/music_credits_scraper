@@ -1,0 +1,275 @@
+"""La FILE des tâches vue de la GUI Qt (P2 du gestionnaire de tâches) : la
+fenêtre lit `taches.db`, met en file, annule, arrête, déplace — et HÉBERGE le
+superviseur (`taches.hote`) quand aucun autre ne le tient.
+
+Les runs ne tournent plus dans le processus de la GUI : chaque tâche est un
+`python -m src.cli …` lancé par le superviseur, avec la même fin de run que la
+CLI (audit, décisions, brut, copie hors disque). Fermer l'app arrête le
+superviseur hébergé (décision utilisateur 2026-12-18 : il vit dans l'app) ;
+un `taches servir` lancé à part fait de la GUI un simple client.
+
+La lecture est périodique (`intervalle_ms`) : la file est petite, la base à
+part (`taches.db`, WAL) ne bloque jamais la base des données.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from PyQt6.QtCore import QObject, QTimer, pyqtSignal
+from sqlalchemy.exc import SQLAlchemyError
+
+from src.taches import client
+from src.taches.modele import ACTIFS, Etat, Origine, Tache
+from src.taches.ordonnanceur import ordre_de_file
+from src.taches.stockage import Stockage, TacheInconnue, chemin_par_defaut, etat_superviseur
+from src.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+#: Combien de tâches finies la liste garde à l'écran.
+FINIES_MONTREES = 40
+
+
+@dataclass(frozen=True)
+class Rattrapage:
+    """Ce que la GUI trouve au lancement (bandeau) : la file restée en attente
+    et les tâches qu'un superviseur mort a laissées « en cours »."""
+
+    en_attente: int
+    interrompues: tuple[Tache, ...]
+
+    @property
+    def vide(self) -> bool:
+        return not self.en_attente and not self.interrompues
+
+
+def ordre_d_affichage(taches: list[Tache], maintenant: datetime) -> dict[str, list[Tache]]:
+    """PUR. Les sections du centre : en cours, en attente (ordre de la file),
+    planifiées (pas avant une heure future), finies (plus récentes d'abord)."""
+    actives = [t for t in taches if t.etat in ACTIFS]
+    attente = sorted((t for t in taches if t.etat is Etat.EN_ATTENTE), key=ordre_de_file)
+    planifiees = [t for t in attente if t.pas_avant is not None and t.pas_avant > maintenant]
+    attente = [t for t in attente if t not in planifiees]
+    finies = sorted(
+        (t for t in taches if t.finie),
+        key=lambda t: (t.fin or t.cree_le or datetime.min),
+        reverse=True,
+    )[:FINIES_MONTREES]
+    return {"actives": actives, "attente": attente, "planifiees": planifiees, "finies": finies}
+
+
+def avant_pour(attente: list[Tache], tache_id: int, sens: str) -> tuple[bool, int | None]:
+    """PUR. Pour `Stockage.deplacer` : (bouger ?, ID devant lequel la poser ;
+    None = en fin). `sens` : « tete », « haut », « bas », « fin »."""
+    ids = [t.id for t in attente]
+    if tache_id not in ids:
+        return False, None
+    i = ids.index(tache_id)
+    if sens == "tete":
+        return i > 0, ids[0]
+    if sens == "haut":
+        return i > 0, ids[i - 1] if i > 0 else None
+    if sens == "bas":
+        if i >= len(ids) - 1:
+            return False, None
+        return True, ids[i + 2] if i + 2 < len(ids) else None
+    if sens == "fin":
+        return i < len(ids) - 1, None
+    raise ValueError(f"sens inconnu : {sens!r}")
+
+
+def artiste_de(tache: Tache) -> str | None:
+    """Le nom d'artiste d'une commande `src.cli` (« credits X … », « certifs
+    search X »), None pour une tâche sans artiste (fin de run, MàJ certifs)."""
+    args = list(tache.args)
+    if args[:1] == ["certifs"]:
+        return args[2] if len(args) > 2 and args[1] in ("search", "apply") else None
+    if args[:1] in (["fin-de-run"], ["taches"], ["audit"]) or len(args) < 2:
+        return None
+    return args[1]
+
+
+class FileTaches(QObject):
+    """`changee()` : la file relue ; `terminee(tache)` : une tâche vue en cours
+    vient de finir ; `etape(tache)` : une tâche en cours change d'étape."""
+
+    changee = pyqtSignal()
+    terminee = pyqtSignal(object)
+    etape = pyqtSignal(object)
+
+    def __init__(
+        self,
+        stockage: Stockage,
+        hote=None,
+        *,
+        externe: str | None = None,
+        rattrapage: Rattrapage | None = None,
+        intervalle_ms: int = 1000,
+        horloge: Callable[[], datetime] = datetime.now,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.stockage = stockage
+        #: `taches.hote.Hote` quand la GUI héberge le superviseur, sinon None.
+        self.hote = hote
+        #: Pourquoi la GUI n'héberge pas (un autre superviseur tient la file).
+        self.externe = externe
+        self.rattrapage = rattrapage or Rattrapage(0, ())
+        self.horloge = horloge
+        self.taches: list[Tache] = []
+        self._suivies: dict[int, str | None] = {}  # id → étape (None : en attente)
+        self._minuterie = QTimer(self)
+        self._minuterie.timeout.connect(self.relire)
+        self.relire()
+        self._minuterie.start(intervalle_ms)
+
+    # ── ouverture : héberger, sinon être client ──
+    @classmethod
+    def ouvrir(cls, chemin: Path | None = None, racine: Path | None = None, parent=None):
+        """La file de l'app : `data/taches.db`, superviseur hébergé si personne
+        ne le tient. File restée en attente ou tâches interrompues = RETENUE
+        jusqu'à ce que l'utilisateur dise « Lancer » (bandeau de rattrapage)."""
+        from src.taches.hote import Hote
+        from src.taches.superviseur import Reglages, Superviseur, SuperviseurDejaLance
+
+        stockage = Stockage(chemin or chemin_par_defaut())
+        if racine is None:
+            from src.config import BASE_DIR
+
+            racine = Path(BASE_DIR)
+        en_attente = len(stockage.lister([Etat.EN_ATTENTE]))
+        orphelines = stockage.lister(ACTIFS)
+        hote = Hote(Superviseur(stockage, Reglages(racine=racine)))
+        try:
+            interrompues = hote.demarrer(retenue=bool(en_attente or orphelines))
+        except SuperviseurDejaLance:
+            etat = etat_superviseur(stockage)
+            pid = f" (PID {etat.pid})" if etat and etat.pid else ""
+            externe = f"Un autre superviseur sert la file{pid} : l'app n'est que cliente."
+            logger.info(externe)
+            return cls(stockage, None, externe=externe, parent=parent)
+        rattrapage = Rattrapage(en_attente, tuple(interrompues))
+        if rattrapage.vide:
+            hote.retenir(False)
+        return cls(stockage, hote, rattrapage=rattrapage, parent=parent)
+
+    # ── lecture ──
+    @property
+    def heberge(self) -> bool:
+        return self.hote is not None
+
+    @property
+    def retenue(self) -> bool:
+        return self.hote is not None and self.hote.sup.retenue
+
+    @property
+    def message_superviseur(self) -> str:
+        if self.hote is None:
+            return self.externe or ""
+        sup = self.hote.sup
+        return sup.refus or sup.message or ""
+
+    def sections(self) -> dict[str, list[Tache]]:
+        return ordre_d_affichage(self.taches, self.horloge())
+
+    def actives(self) -> list[Tache]:
+        return [t for t in self.taches if t.etat in ACTIFS]
+
+    def tache(self, tache_id: int | None) -> Tache | None:
+        return next((t for t in self.taches if t.id == tache_id), None)
+
+    def relire(self) -> None:
+        try:
+            self.taches = self.stockage.lister()
+        except (SQLAlchemyError, OSError) as e:  # la minuterie ne doit pas mourir
+            logger.warning(f"File des tâches illisible : {e}")
+            return
+        # Suivies dès l'attente : une tâche courte qui part et finit entre deux
+        # lectures dit quand même sa fin ; une annulation n'est pas une fin.
+        vues = self._suivies
+        for t in self.taches:
+            if not t.finie:
+                if t.etat in ACTIFS and vues.get(t.id) not in (None, t.etape):
+                    self.etape.emit(t)
+                vues[t.id] = t.etape if t.etat in ACTIFS else None
+            elif t.id in vues:
+                del vues[t.id]
+                if t.etat is not Etat.ANNULEE:
+                    self.terminee.emit(t)
+        self.changee.emit()
+
+    # ── actions ──
+    def mettre_en_file(self, args: tuple[str, ...], titre: str) -> Tache | None:
+        """None si refusée ou déjà en attente (la raison est journalisée)."""
+        raisons: list[str] = []
+        tache = client.mettre_en_file(
+            self.stockage, list(args), titre=titre, origine=Origine.MANUELLE, ecrire=raisons.append
+        )
+        if tache is None:
+            logger.info(" ; ".join(raisons))
+        self._apres_action()
+        return tache
+
+    def deja_en_file(self, args: tuple[str, ...]) -> bool:
+        return any(t.etat is Etat.EN_ATTENTE and t.args == tuple(args) for t in self.taches)
+
+    def annuler(self, tache_id: int) -> None:
+        t = self.stockage.tache(tache_id)
+        if t.etat is Etat.EN_ATTENTE:
+            self.stockage.changer_etat(tache_id, Etat.ANNULEE)
+        self._apres_action()
+
+    def arreter(self, tache_id: int) -> None:
+        """Arrêt propre, entre deux morceaux : le run le lit dans la file."""
+        t = self.stockage.tache(tache_id)
+        if t.etat is Etat.EN_COURS:
+            self.stockage.changer_etat(tache_id, Etat.ARRET_DEMANDE)
+        self._apres_action()
+
+    def deplacer(self, tache_id: int, sens: str) -> None:
+        bouger, avant = avant_pour(self.sections()["attente"], tache_id, sens)
+        if bouger:
+            try:
+                self.stockage.deplacer(tache_id, avant)
+            except TacheInconnue as e:
+                logger.info(f"Déplacement impossible : {e}")
+        self._apres_action()
+
+    def remettre(self, tache_id: int, *, en_tete: bool = False) -> Tache | None:
+        """Une tâche finie (interrompue, en erreur…) remise en file, à l'identique."""
+        t = self.stockage.tache(tache_id)
+        nouvelle = self.mettre_en_file(t.args, t.titre)
+        if nouvelle is not None and en_tete:
+            self.deplacer(nouvelle.id, "tete")
+        return nouvelle
+
+    def lancer_le_rattrapage(self) -> None:
+        """« Lancer » du bandeau : les interrompues remises en tête, file relâchée."""
+        for t in reversed(self.rattrapage.interrompues):
+            if t.args[:1] != ("fin-de-run",):
+                self.remettre(t.id, en_tete=True)
+        self.rattrapage = Rattrapage(0, ())
+        self.retenir(False)
+
+    def retenir(self, oui: bool) -> None:
+        if self.hote is not None:
+            self.hote.retenir(oui)
+            self.hote.sup.retenue = oui  # lu tout de suite par l'IHM ; la boucle le repose
+        self._apres_action()
+
+    def reessayer(self) -> None:
+        if self.hote is not None:
+            self.hote.reessayer()
+        self._apres_action()
+
+    def _apres_action(self) -> None:
+        if self.hote is not None:
+            self.hote.reveiller()
+        self.relire()
+
+    def fermer_minuterie(self) -> None:
+        self._minuterie.stop()

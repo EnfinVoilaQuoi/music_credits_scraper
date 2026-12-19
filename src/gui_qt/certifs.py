@@ -54,15 +54,15 @@ class FenetreCertifs(QDialog):
         artist=None,
         etats: Callable[[], list[tuple[str, dict]]] | None = None,
         trous: Callable[[str], dict] | None = None,
-        lancer: Callable[[str, str, Callable], bool] | None = None,
+        mettre_en_file: Callable[[tuple[str, ...], str], bool] | None = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
         self.runtime = runtime
         self.taches = taches
-        #: (clé, titre, corps) -> lancé ou mis en file ? La fenêtre principale
-        #: passe sa FILE D'ATTENTE ; seule, la fenêtre lance ou refuse.
-        self.lancer = lancer or self._lancer_seule
+        #: (commande `src.cli`, titre) -> en file ? La fenêtre principale passe
+        #: la FILE des tâches ; seule (tests), la fenêtre lance dans l'app.
+        self.mettre_en_file = mettre_en_file
         taches.terminee.connect(self._apres)
         self.artist = artist
         #: () -> [(source, freshness)] — `all_certification_sources()` en vrai.
@@ -197,11 +197,15 @@ class FenetreCertifs(QDialog):
             return False
         return self.taches.lancer(cle, titre, corps)
 
-    def _lancer(self, cle: str, titre: str, corps) -> None:
-        occupe = self.taches.occupe
-        if self.lancer(cle, titre, corps):
-            quoi = "mis en attente" if occupe else "lancé"
-            self.etat.setText(f"« {titre} » {quoi} — suivi dans la liste de tâches.")
+    def _lancer(self, cle: str, titre: str, corps, args: tuple[str, ...] | None = None) -> None:
+        """Par la FILE quand la commande existe (`args`) : le run tourne en
+        sous-processus, sa sortie est dans son journal (liste de tâches)."""
+        if args is not None and self.mettre_en_file is not None:
+            if self.mettre_en_file(args, titre):
+                self.etat.setText(f"« {titre} » mis en file — suivi dans la liste de tâches.")
+            return
+        if self._lancer_seule(cle, titre, corps):
+            self.etat.setText(f"« {titre} » lancé — suivi dans la liste de tâches.")
 
     def _apres(self, cle: str) -> None:
         if not cle.startswith("certifs:") or sip.isdeleted(self):
@@ -235,7 +239,9 @@ class FenetreCertifs(QDialog):
             )
             return _Bilan([service.ligne_bilan(source, code, sortie)], code == 0)
 
-        self._lancer(f"certifs:{source}", f"Mise à jour {source}", corps)
+        self._lancer(
+            f"certifs:{source}", f"Mise à jour {source}", corps, ("certifs", "update", source)
+        )
 
     def tout_mettre_a_jour(self) -> None:
         def corps(hooks):
@@ -244,7 +250,7 @@ class FenetreCertifs(QDialog):
                 progres=lambda m: hooks.progress(0, 0, m, "Certifications"),
             )
 
-        self._lancer("certifs:toutes", "Mise à jour des quatre bases", corps)
+        self._lancer("certifs:toutes", "Mise à jour des quatre bases", corps, ("certifs", "update"))
 
     def recuperer_artiste(self) -> None:
         noms = [n.strip() for n in self.noms.text().split(";") if n.strip()]
@@ -267,7 +273,12 @@ class FenetreCertifs(QDialog):
         def corps(hooks):
             return service.appliquer(self.runtime, artist)
 
-        self._lancer("certifs:appliquer", f"Certifs appliquées — {artist.name}", corps)
+        self._lancer(
+            "certifs:appliquer",
+            f"Certifs appliquées — {artist.name}",
+            corps,
+            ("certifs", "apply", artist.name),
+        )
 
 
 class _Bilan:

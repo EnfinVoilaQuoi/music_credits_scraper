@@ -120,3 +120,78 @@ class TestTitresDesactives:
             "toute la discographie, données manquantes et échecs, désactivés compris"
         )
         assert runs.resume_portee("disco", p, 0) == "toute la discographie"
+
+
+# ── la même portée en commande `src.cli` (file des tâches, P2) ───────────────
+_PORTEES = [
+    PorteeFlux(),
+    PorteeFlux().avec(tout=True),
+    PorteeFlux().avec(echecs=False),
+    PorteeFlux().avec(manquants=False),
+    PorteeFlux(forcer=True),
+    PorteeFlux(desactives=True),
+    PorteeFlux(selection=True, forcer=True, desactives=True),
+    PorteeFlux(selection=True).avec(tout=True),
+]
+
+
+def _lu_par_la_cli(args):
+    from src import cli
+
+    a = cli.build_parser().parse_args([x for x in args if x != runs.MARQUE_ARTISTE_ENTIER])
+    etape = "certifs" if a.commande == "certifs" else a.commande
+    return cli.options_etape_seule(a, etape)
+
+
+def _effectif(o, etape):
+    """Ce que l'étape LIT de ses options (`cycle._lancer_etape`)."""
+    lu = {
+        "disco": o.disco,
+        "identite": o.identite,
+        "credits": o.credits,
+        "enrich": o.enrich,
+        "streams": o.streams,
+        "certifs": o.certifs_sources,
+    }[etape]
+    restriction = ()
+    if etape in ("credits", "enrich"):
+        restriction = (o.tout, o.manquants, o.echecs)
+    elif etape == "streams":
+        restriction = (o.manquants,)
+    return lu, restriction, o.inclure_desactives, o.sans_delais
+
+
+class TestArgsFlux:
+    @pytest.mark.parametrize("portee", _PORTEES)
+    @pytest.mark.parametrize(
+        "etape", ["disco", "identite", "credits", "enrich", "streams", "certifs"]
+    )
+    def test_la_cli_lit_les_memes_options_que_le_bouton(self, etape, portee):
+        args = runs.args_flux(etape, portee, {3, 1}, "Isha")
+        attendu = runs.options_flux(etape, portee, {3, 1})
+        assert _effectif(_lu_par_la_cli(args), etape) == _effectif(attendu, etape)
+
+    def test_selection_en_fiches_triees(self):
+        args = runs.args_flux("credits", PorteeFlux(selection=True), {12, 3}, "Isha")
+        assert args[:2] == ("credits", "Isha")
+        assert args[-2:] == ("--fiches", "3,12")
+
+    def test_l_artiste_entier_est_marque_comme_un_choix(self):
+        from src.taches import gardes
+
+        assert runs.MARQUE_ARTISTE_ENTIER == gardes.MARQUE_ARTISTE_ENTIER
+        args = runs.args_flux("streams", PorteeFlux(), (), "Isha")
+        assert not gardes.run_non_cible(args)
+        assert runs.args_flux("disco", PorteeFlux(), (), "Isha") == ("disco", "Isha")
+
+    def test_selection_vide_ne_part_pas(self):
+        with pytest.raises(RunImpossible):
+            runs.args_flux("credits", PorteeFlux(selection=True), set(), "Isha")
+
+    @pytest.mark.parametrize("mode", list(ModeComplet))
+    def test_run_complet(self, mode):
+        from src import cli
+
+        args = runs.args_complet(mode, "Isha")
+        a = cli.build_parser().parse_args(list(args))
+        assert cli.options_cycle(a) == runs.options_complet(mode)

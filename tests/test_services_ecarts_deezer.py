@@ -7,6 +7,8 @@ versions ; Lucio Bukowski a de vrais trous et deux EP jumeaux « … » / « ...
 
 import asyncio
 import dataclasses
+import json
+from pathlib import Path
 
 import pytest
 
@@ -1361,3 +1363,69 @@ class TestCompilationsConnues:
         )
         ecarts, _ = ed.classer([bo], [fiche], [], NOUS)
         assert [(e.nature, e.matched_by) for e in ecarts] == [("link", "title_duration")]
+
+
+def _mix(nom):
+    """Les deux mixes RÉELS de Bonobo (Deezer, lus le 2026-12-19)."""
+    brut = json.loads(
+        (Path(__file__).parent / "fixtures" / "cassettes" / "mixes_de_dj.json").read_text(
+            encoding="utf-8"
+        )
+    )[nom]
+    pistes = [
+        _piste(i, p["titre"], artist_id=NOUS if p["artiste"] == "Bonobo" else 100 + i)
+        for i, p in enumerate(brut["pistes"], 1)
+    ]
+    for p, b in zip(pistes, brut["pistes"], strict=True):
+        p.duration = b["duree"]
+    return _album(7, brut["titre"], pistes)
+
+
+class TestMixDeDj:
+    """Décision utilisateur 2026-12-19 : un disque garde toutes ses pistes parce
+    qu'elles ont été FAITES pour lui ; le mix d'un DJ réunit des morceaux déjà
+    parus, il n'apporte que ceux de l'artiste."""
+
+    def _crees(self, album, base=()):
+        return [e.piste.title for e in ed.classer([album], list(base), [], NOUS)[0]]
+
+    def test_fabric_n_apporte_que_ses_morceaux(self):
+        assert self._crees(_mix("fabric")) == [
+            "Flicker (Mixed)",
+            "Boston Common (Mixed)",
+            "Ibrik (Mixed)",
+        ]
+
+    def test_late_night_tales_sans_le_mix_continu(self):
+        album = _mix("late_night_tales")
+        assert ed.piste_du_mix_continu(album).duration == 4497
+        assert self._crees(album) == ["Get Thy Bearings (feat. Szjerdene)"]
+
+    def test_un_disque_de_morceaux_d_autres_garde_tout(self):
+        """*Chardons Bleus* de Mani Deiz, *Echelon* de Vald : les pistes des
+        autres sont des originaux faits pour le disque."""
+        pistes = [_piste(i, f"Morceau {i}", artist_id=100 + i) for i in range(1, 12)]
+        album = _album(8, "Echelon, Vol. 1", [_piste(50, "A lui"), *pistes])
+        assert not ed.est_un_mix_de_dj(album) and len(self._crees(album)) == 12
+
+    def test_mixed_by_n_est_pas_un_mix(self):
+        pistes = [_piste(i, f"Morceau {i} (Mixed by X)") for i in range(1, 6)]
+        assert not ed.est_un_mix_de_dj(_album(8, "Mixtape", pistes))
+
+    def test_un_invite_credite_et_un_lien_par_isrc_restent(self):
+        album = _mix("fabric")
+        album.pistes[2].contributors = [(NOUS, "Nous")]
+        album.pistes[3].isrc = "GBX1"
+        connue = _track("Hidden Tropics (Mixed)", isrc="GBX1")
+        ecarts = ed.classer([album], [connue], [], NOUS)[0]
+        assert "Jacquot (Waters Of Praslin) (Mixed)" in [e.piste.title for e in ecarts]
+        assert [e.existing_track for e in ecarts if e.nature == "link"] == [connue]
+
+    def test_un_homonyme_de_titre_ne_se_rattache_pas(self):
+        assert "Roach (Mixed)" not in self._crees(_mix("fabric"), [_track("Roach")])
+
+    def test_un_mix_inconnu_ne_passe_pas_pour_un_disque_connu(self):
+        album = _mix("fabric")
+        ecarts = ed.classer([album], [], [], NOUS)[0]
+        ed.marquer_disques_etrangers([album], ecarts)
+        assert ecarts and all(e.disque_etranger for e in ecarts)

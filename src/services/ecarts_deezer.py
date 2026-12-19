@@ -54,6 +54,7 @@ from src.utils.corrections_fiches import (
     isrcs_refuses,
     memoriser_deezer_refuse,
 )
+from src.utils.duree_youtube import segment_de_dj_mix
 from src.utils.logger import etape_de_flux, get_logger
 from src.utils.seuils_durees import AUTRE_VERSION_S, MEME_ENREGISTREMENT_S, MEME_FICHIER_S
 from src.utils.spotify_identity import meme_enregistrement_pour
@@ -639,6 +640,43 @@ def _motif_preuve(piste: PisteDeezer, track: Track, preuve: str) -> str:
     }[preuve]
 
 
+#: Une piste d'au moins une demi-heure, aussi longue que la moitié des autres
+#: réunies : le mix CONTINU du disque (*Late Night Tales: Bonobo*, 4 497 s).
+DUREE_MIX_CONTINU = 30 * 60
+#: « Flicker (Mixed) », « If You (Mixed, Club Mix) » ; pas « (Mixed by X) ».
+_PISTE_MIXEE = re.compile(r"[\(\[]\s*mixed\s*[\)\],]", re.IGNORECASE)
+
+
+def piste_du_mix_continu(album: AlbumDeezer) -> PisteDeezer | None:
+    """PUR. La piste qui est le mix ENTIER du disque, ou None."""
+    if len(album.pistes) < 5:
+        return None
+    longue = max(album.pistes, key=lambda p: p.duration or 0)
+    duree = longue.duration or 0
+    reste = sum(p.duration or 0 for p in album.pistes) - duree
+    return longue if duree >= DUREE_MIX_CONTINU and duree * 2 >= reste else None
+
+
+def est_un_mix_de_dj(album: AlbumDeezer) -> bool:
+    """PUR. Le disque est le MIX d'un DJ : des morceaux DÉJÀ PARUS, enchaînés ou
+    choisis par l'artiste — pas des originaux faits pour son disque, la raison
+    pour laquelle un disque garde toutes ses pistes (décision utilisateur
+    2026-12-19). Reconnu à ce que Deezer en dit : « (DJ Mix) » au titre, la
+    moitié des pistes « (Mixed) », ou la piste du mix continu.
+
+    Ni la part des pistes d'autres artistes (*Echelon* de Vald, *Got Purp?* de
+    Big Boi, *Chardons Bleus* : des originaux), ni le type « DJ-mix » de
+    MusicBrainz, qui couvre des mixtapes de rap (*L'Esquisse* de Keny Arkana,
+    *Flashback* de Swift Guad). Simulé sur les 4 395 disques Deezer de nos
+    artistes : aucun n'est touché."""
+    if segment_de_dj_mix(None, album.title):
+        return True
+    mixees = sum(1 for p in album.pistes if _PISTE_MIXEE.search(p.title))
+    if album.pistes and mixees * 2 >= len(album.pistes):
+        return True
+    return piste_du_mix_continu(album) is not None
+
+
 def classer(
     albums: list[AlbumDeezer],
     base: list[Track],
@@ -733,7 +771,11 @@ def classer(
             and not (not est_a_nous and cles_du_disque & cles_invite_seulement)
         )
         inconnues: list[tuple[PisteDeezer, Track | None, bool, str | None]] = []
+        mix_de_dj = est_un_mix_de_dj(album)
+        mix_continu = piste_du_mix_continu(album) if mix_de_dj else None
         for p in album.pistes:
+            if p is mix_continu:
+                continue
             if p.id in editions_connues and p.id not in deezer_ids:
                 continue
             # « Album Version » est parfois porté hors du titre principal : le
@@ -756,10 +798,12 @@ def classer(
                 and (existing is None or (album.id, existing.id) not in liens_connus)
             ):
                 continue
+
+            # Le mix d'un DJ n'apporte que SES morceaux : signé par lui, il ne
+            # vaut pas présence (décision utilisateur 2026-12-19).
             present = (
-                est_a_nous
-                or connu
-                or (compilation and p.artist_id == notre_id)
+                ((est_a_nous or connu) and not mix_de_dj)
+                or ((compilation or mix_de_dj) and p.artist_id == notre_id)
                 or notre_id in {cid for cid, _ in p.contributors}
             )
             motif_version = (
@@ -1087,6 +1131,16 @@ def etrangers_du_premier_passage(
     return etrangers
 
 
+def _pistes_a_lui(album: AlbumDeezer) -> list[PisteDeezer]:
+    """PUR. Les pistes qui disent si le disque est connu : toutes, sauf sur le
+    mix d'un DJ, où celles des autres ne sont pas proposées — comptées, elles
+    feraient passer pour « connu » un mix dont la base n'a rien."""
+    if not est_un_mix_de_dj(album):
+        return album.pistes
+    continu = piste_du_mix_continu(album)
+    return [p for p in album.pistes if p is not continu and p.artist_id == album.artist_id]
+
+
 def marquer_disques_etrangers(
     albums: list[AlbumDeezer], ecarts: list[Ecart], preuves: PreuvesProfil | None = None
 ) -> None:
@@ -1109,7 +1163,9 @@ def marquer_disques_etrangers(
     KSG « Lil Demon ») et 5 vrais, laissés à l'humain."""
     absentes = {(e.album.id, e.piste.id) for e in ecarts if e.nature in ("absent", "album_absent")}
     inconnus = {
-        a.id for a in albums if a.pistes and all((a.id, p.id) in absentes for p in a.pistes)
+        a.id
+        for a in albums
+        if (siennes := _pistes_a_lui(a)) and all((a.id, p.id) in absentes for p in siennes)
     }
     # Le genre d'une compilation (bande originale : « Films/Jeux vidéo ») ne
     # dit rien de l'artiste.
@@ -1299,7 +1355,7 @@ async def detecter_async(
             album = AlbumDeezer.depuis(fiche, pistes)
             bilan.albums_lus += 1
             bilan.pistes_lues += len(album.pistes)
-            if album.artist_id != deezer_id:
+            if album.artist_id != deezer_id or est_un_mix_de_dj(album):
                 await _lire_contributeurs(client, http, bilan, album, titres_connus)
             albums.append(album)
         if not should_stop() and not lecture.tombee:

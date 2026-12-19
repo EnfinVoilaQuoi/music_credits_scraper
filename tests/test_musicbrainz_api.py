@@ -676,3 +676,53 @@ class TestParutionsParCodeBarres:
         assert api.parutions_par_code_barres("859733291991") == []
         assert api.parutions_par_code_barres("LC 0979") == []
         assert file == []
+
+
+class TestArtisteSansGenius:
+    """Les lectures des parutions hors plateformes (2026-12-19) : l'artiste par
+    le LIEN de son profil donné à la main, puis ses parutions."""
+
+    @staticmethod
+    def _api(monkeypatch, reponses):
+        import src.api.musicbrainz_api as mb
+
+        api = mb.MusicBrainzAPI()
+        appels = []
+
+        def get(chemin, params):
+            appels.append((chemin, dict(params)))
+            rendu = reponses.pop(0)
+            if isinstance(rendu, Exception):
+                raise rendu
+            return rendu
+
+        monkeypatch.setattr(api, "_get", get)
+        return api, appels
+
+    def test_le_lien_designe_un_seul_artiste(self, monkeypatch):
+        lie = {"relations": [{"artist": {"id": "4150ce83", "name": "Redbong"}}]}
+        api, appels = self._api(monkeypatch, [lie])
+        assert api.artiste_par_lien("https://www.discogs.com/artist/442813") == "4150ce83"
+        assert appels[0][1]["resource"] == "https://www.discogs.com/artist/442813"
+
+    def test_deux_artistes_lies_ne_designent_personne(self, monkeypatch):
+        deux = {"relations": [{"artist": {"id": "a"}}, {"artist": {"id": "b"}}]}
+        api, _ = self._api(monkeypatch, [deux])
+        assert api.artiste_par_lien("https://open.spotify.com/artist/x") is None
+
+    def test_une_adresse_inconnue_n_est_pas_une_panne(self, monkeypatch):
+        import requests
+
+        erreur = requests.HTTPError(response=type("R", (), {"status_code": 404})())
+        api, _ = self._api(monkeypatch, [erreur])
+        assert api.artiste_par_lien("https://open.spotify.com/artist/x") is None
+
+    def test_les_parutions_par_pages_de_25(self, monkeypatch):
+        page = lambda n: {
+            "releases": [{"id": str(i)} for i in range(n)],
+            "release-count": 30,
+        }  # noqa: E731
+        api, appels = self._api(monkeypatch, [page(25), page(5)])
+        assert len(api.parutions_de_l_artiste("4150ce83")) == 30
+        assert [p["offset"] for _, p in appels] == [0, 25]
+        assert "recordings" in appels[0][1]["inc"]

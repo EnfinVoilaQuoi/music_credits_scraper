@@ -71,6 +71,8 @@ class _Deezer:
 
 @pytest.fixture(autouse=True)
 def _sans_effets(monkeypatch):
+    # Les parutions hors plateformes ont leurs propres tests (aucun réseau ici).
+    monkeypatch.setattr(disco, "clients_hors_plateformes", lambda artist: (None, None))
     monkeypatch.setattr(
         "src.utils.database_backup.get_backup_manager",
         lambda: SimpleNamespace(create_backup=lambda tag: None),
@@ -90,7 +92,10 @@ def _runtime(dm, genius=None, deezer=None, deleted=None):
         data_manager=dm,
         genius_api=genius or _Genius(),
         data_enricher=SimpleNamespace(deezer_client=deezer or _Deezer(), http=None),
-        deleted=deleted or SimpleNamespace(load_deleted_deezer_ids=lambda nom: set()),
+        deleted=deleted
+        or SimpleNamespace(
+            load_deleted_deezer_ids=lambda nom: set(), load_deleted_titres=lambda nom: set()
+        ),
         disabled=None,
     )
 
@@ -278,9 +283,22 @@ class TestHistoriqueDesSupprimes:
         assert deleted.remove_deleted("X", 12)
         assert deleted.load_deleted_deezer_ids("X") == {345}
 
-    def test_sans_aucune_cle_rien_n_est_note(self, deleted):
-        assert not deleted.add_deleted("X", None, "Rien")
+    def test_sans_aucun_id_la_fiche_est_notee_par_son_titre(self, deleted):
+        """Une fiche hors plateformes (MusicBrainz, Discogs) n'a aucun ID : son
+        titre la retient (2026-12-19)."""
+        assert deleted.add_deleted("X", None, "Coup de grisou")
+        assert deleted.load_deleted_titres("X") == {"coup de grisou"}
         assert deleted.load_deleted_deezer_ids("X") == set()
+        assert deleted.load_deleted_ids("X") == set()
+
+    def test_ni_id_ni_titre_rien_n_est_note(self, deleted):
+        assert not deleted.add_deleted("X", None, "  ")
+        assert deleted.load_deleted_titres("X") == set()
+
+    def test_une_fiche_a_id_n_est_pas_un_titre_supprime(self, deleted):
+        deleted.add_deleted("X", None, "Un mek", deezer_id=12)
+        deleted.add_deleted("X", 5, "Korky")
+        assert deleted.load_deleted_titres("X") == set()
 
 
 PROFIL = 2108
@@ -388,3 +406,90 @@ class TestPreuvesDuPremierPassage:
         a = _ajouter(rt)
         disco.run(rt, a, OPTIONS, Hooks())
         assert disco.preuves_du_premier_passage(rt, a) is None
+
+
+HORS = json.loads(
+    (
+        Path(__file__).parent / "fixtures" / "cassettes" / "parutions_hors_plateformes.json"
+    ).read_text(encoding="utf-8")
+)
+
+
+class _MusicBrainz:
+    def __init__(self):
+        self.liens = []
+
+    def artiste_par_lien(self, url):
+        self.liens.append(url)
+        return "4150ce83" if url.endswith("/442813") else None
+
+    def parutions_de_l_artiste(self, mbid):
+        assert mbid == "4150ce83"
+        return HORS["musicbrainz"]["redbong"]
+
+
+class _Discogs:
+    def parutions_principales(self, artist_id):
+        assert artist_id == 442813
+        return HORS["discogs"]["redbong"]
+
+
+class TestHorsPlateformes:
+    """La discographie d'un artiste sans Genius ajoute ce que les plateformes
+    n'ont pas (décision utilisateur 2026-12-19) : Redbong, 43 fiches Deezer,
+    puis *Coup De Grisou* et *Coup De Grisou Remix* (CD seulement)."""
+
+    @pytest.fixture
+    def redbong(self, data_manager, monkeypatch):
+        mb = _MusicBrainz()
+        monkeypatch.setattr(disco, "clients_hors_plateformes", lambda artist: (mb, _Discogs()))
+        rt = _runtime(data_manager)
+        return rt, _ajouter(rt, discogs_id=442813), mb
+
+    def test_les_disques_absents_des_plateformes_sont_crees(self, data_manager, redbong):
+        rt, a, mb = redbong
+        bilan = disco.run(rt, a, OPTIONS, Hooks())
+        assert bilan.complete, bilan.motif
+        fiches = data_manager.get_artist_tracks(a.id)
+        assert len(fiches) == 43 + 26
+        assert mb.liens == ["https://www.discogs.com/artist/442813"]
+        grisou = [t for t in fiches if t.album and t.album.lower() == "coup de grisou"]
+        assert len(grisou) == 13
+        lost = next(t for t in grisou if t.title == "Lost My Way")
+        assert lost.duration == 799 and str(lost.release_date).startswith("2006")
+        assert all(t.genius_id is None and t.deezer_id is None for t in grisou)
+
+    def test_un_remix_nait_relie_a_son_original(self, data_manager, redbong):
+        rt, a, _ = redbong
+        disco.run(rt, a, OPTIONS, Hooks())
+        fiches = data_manager.get_artist_tracks(a.id)
+        remix = next(t for t in fiches if t.title == "Striptease (Rmx By DJ O'Legg)")
+        assert remix.album == "Coup De Grisou Remix"
+        assert [(r["type"], r["title"]) for r in remix.relationships] == [
+            ("remix_of", "Striptease")
+        ]
+
+    def test_un_second_passage_ne_cree_rien(self, data_manager, redbong):
+        rt, a, _ = redbong
+        disco.run(rt, a, OPTIONS, Hooks())
+        a = data_manager.get_artist_by_name("Redbong")
+        bilan = disco.run(rt, a, OPTIONS, Hooks())
+        assert bilan.nouveaux == 0
+        assert len(data_manager.get_artist_tracks(a.id)) == 69
+
+    def test_une_fiche_supprimee_ne_revient_pas_par_son_titre(
+        self, data_manager, deleted, monkeypatch
+    ):
+        monkeypatch.setattr(
+            disco, "clients_hors_plateformes", lambda artist: (_MusicBrainz(), _Discogs())
+        )
+        rt = _runtime(data_manager, deleted=deleted)
+        a = _ajouter(rt, discogs_id=442813)
+        disco.run(rt, a, OPTIONS, Hooks())
+        lost = next(t for t in data_manager.get_artist_tracks(a.id) if t.title == "Lost My Way")
+        data_manager.delete_track(lost.id)
+        deleted.add_deleted("Redbong", None, lost.title)
+        a = data_manager.get_artist_by_name("Redbong")
+        disco.run(rt, a, OPTIONS, Hooks())
+        titres = {t.title for t in data_manager.get_artist_tracks(a.id)}
+        assert "Lost My Way" not in titres and "Lost My Way (Rmx By B R OAD WAY)" in titres

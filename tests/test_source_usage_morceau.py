@@ -185,10 +185,10 @@ _RACINE = Path(__file__).resolve().parents[1]
 _HORS_MORCEAU = {
     "src/api/backpackerz_api.py": 5,  # photos d'artiste
     "src/api/deezer_api.py": 6,  # recherche/fiche d'album, d'artiste, catalogue
-    "src/api/discogs_api.py": 5,  # recherche d'artiste, disque, formations ×2, parutions
+    "src/api/discogs_api.py": 6,  # recherche d'artiste, disque, formations ×2, parutions ×2
     "src/api/genius_api.py": 4,  # recherche d'artiste, album, crédits d'album, artiste par adresse
     "src/api/itunes_api.py": 2,  # lookup par LOT, lookup par code-barres
-    "src/api/musicbrainz_api.py": 3,  # recherche et lookup d'artiste, parution par code-barres
+    "src/api/musicbrainz_api.py": 5,  # recherche et lookup d'artiste, code-barres, lien, parutions
     "src/api/reccobeats_api.py": 1,  # ISRC par LOT
     "src/services/parutions_musicbrainz.py": 1,  # code-barres d'une fiche album Deezer
     "src/scrapers/bpi_scraper.py": 4,  # annuaire, artiste, fenêtres, corpus

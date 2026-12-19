@@ -1,0 +1,2733 @@
+{
+ "musicbrainz": {
+  "redbong": [
+   {
+    "id": "047bba75-7a39-4afb-9851-88319a402fc2",
+    "title": "La France qui se lève tard (et qui t'emmerde...)",
+    "date": "2007-11-12",
+    "status": "Official",
+    "barcode": "3700426903387",
+    "release-group": {
+     "id": "c3b34aae-6928-459d-a669-e4a836a05091",
+     "title": "La France qui se lève tard (et qui t'emmerde...)",
+     "primary-type": "Album",
+     "secondary-types": [],
+     "first-release-date": "2007-11-12"
+    },
+    "artist-credit": [
+     {
+      "name": "Redbong",
+      "artist": {
+       "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+       "name": "Redbong"
+      }
+     }
+    ],
+    "media": [
+     {
+      "position": 1,
+      "format": "CD",
+      "tracks": [
+       {
+        "position": 1,
+        "number": "1",
+        "title": "9h30",
+        "length": 132200,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "74894932-0370-4ba1-b6eb-1c0b8de81bac",
+         "title": "9h30",
+         "length": 132200,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 2,
+        "number": "2",
+        "title": "Bug",
+        "length": 222146,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "b3e9e10e-b85f-4c95-ac71-fab6c46b6725",
+         "title": "Bug",
+         "length": 222146,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 3,
+        "number": "3",
+        "title": "Monde de merde",
+        "length": 373733,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "be5d73e4-1bab-4d15-b39b-dd097f21a21d",
+         "title": "Monde de merde",
+         "length": 373733,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 4,
+        "number": "4",
+        "title": "2Sectivore",
+        "length": 366680,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "5ac70302-26e3-4607-8838-eef248b756a8",
+         "title": "2Sectivore",
+         "length": 366680,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 5,
+        "number": "5",
+        "title": "13h04",
+        "length": 25866,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "a0c74dfe-bad5-43f3-bc76-6146e7c58e4e",
+         "title": "13h04",
+         "length": 25866,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 6,
+        "number": "6",
+        "title": "Le Joueur de flûte (feat. High Tone)",
+        "length": 313600,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "b100d954-e22f-4705-bb33-16a15e72ab7f",
+         "title": "Le Joueur de flûte (feat. High Tone)",
+         "length": 313600,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 7,
+        "number": "7",
+        "title": "Plaies boyz",
+        "length": 397160,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "a288cbfe-c983-4714-9e6c-4ab72f69992e",
+         "title": "Plaies boyz",
+         "length": 397160,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 8,
+        "number": "8",
+        "title": "Pars en spirale (feat. Marcel Belluci, Agent 202 & DJ Drop)",
+        "length": 265586,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "2132e6cb-4c6a-49f3-a0f2-a6a9691a64da",
+         "title": "Pars en spirale (feat. Marcel Belluci, Agent 202 & DJ Drop)",
+         "length": 265586,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 9,
+        "number": "9",
+        "title": "15h25",
+        "length": 19186,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "cc86b470-10f6-4005-8d19-92a9c5c8ab3d",
+         "title": "15h25",
+         "length": 19186,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 10,
+        "number": "10",
+        "title": "Intolérance zéro",
+        "length": 342173,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "9d73f78e-deed-43a6-8fdb-2e980b090c6f",
+         "title": "Intolérance zéro",
+         "length": 342173,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 11,
+        "number": "11",
+        "title": "Concessions intimes",
+        "length": 357533,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "6ad6797b-76c9-4485-aac4-76790b8387b6",
+         "title": "Concessions intimes",
+         "length": 357533,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 12,
+        "number": "12",
+        "title": "16h36",
+        "length": 24893,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "d08f79a5-c239-461d-be31-fd290f193cb4",
+         "title": "16h36",
+         "length": 24893,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 13,
+        "number": "13",
+        "title": "K'd'la gueule",
+        "length": 215880,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "4b98fbd7-0607-4c1b-b20f-ce187e62bc90",
+         "title": "K'd'la gueule",
+         "length": 215880,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 14,
+        "number": "14",
+        "title": "L'Œuf et la Poule",
+        "length": 454080,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "82017d19-0e10-4e7e-8bfc-4750062aae6e",
+         "title": "L'Œuf et la Poule",
+         "length": 454080,
+         "isrcs": []
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "4b7842bb-231d-465d-87a5-fa0370ebb7b4",
+    "title": "Divisés (pour mieux régner)",
+    "date": "2009-10",
+    "status": "Official",
+    "barcode": "3700426909990",
+    "release-group": {
+     "id": "a3c0e766-0608-4273-9a21-adde0b94f1bd",
+     "title": "Divisés (pour mieux régner)",
+     "primary-type": "Album",
+     "secondary-types": [],
+     "first-release-date": "2009-10"
+    },
+    "artist-credit": [
+     {
+      "name": "Redbong",
+      "artist": {
+       "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+       "name": "Redbong"
+      }
+     }
+    ],
+    "media": [
+     {
+      "position": 1,
+      "format": "CD",
+      "tracks": [
+       {
+        "position": 1,
+        "number": "1",
+        "title": "Divisés...",
+        "length": 50373,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "7531d63e-3533-44fd-96a0-47e292a5583b",
+         "title": "Divisés...",
+         "length": 50373,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 2,
+        "number": "2",
+        "title": "Hip hop Poulidor",
+        "length": 227480,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "8e836f6e-67b3-49f9-aabd-8dd944027c95",
+         "title": "Hip hop Poulidor",
+         "length": 227480,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 3,
+        "number": "3",
+        "title": "Comme un lundi (de merde)",
+        "length": 217933,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "93e9a793-cb5a-45f6-9463-ddf6271b8c73",
+         "title": "Comme un lundi (de merde)",
+         "length": 217933,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 4,
+        "number": "4",
+        "title": "Comme un lundi (de biz)",
+        "length": 95373,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "198547b7-dcda-483d-a349-ad2be9c8c560",
+         "title": "Comme un lundi (de biz)",
+         "length": 95373,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 5,
+        "number": "5",
+        "title": "Comme un lundi (de garde av')",
+        "length": 283026,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "e1a9ee00-8635-401c-bdf0-fe29c50e8a6f",
+         "title": "Comme un lundi (de garde av')",
+         "length": 283026,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 6,
+        "number": "6",
+        "title": "Contre",
+        "length": 333933,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "f76eab01-a36a-4537-b1c8-c98dea0104c3",
+         "title": "Contre",
+         "length": 333933,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 7,
+        "number": "7",
+        "title": "Roadtrip",
+        "length": 259146,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "9e6deb45-5918-469d-830d-815e31913739",
+         "title": "Roadtrip",
+         "length": 259146,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 8,
+        "number": "8",
+        "title": "Pass All Access",
+        "length": 18640,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "f9b625dc-003c-4d0c-8c38-6eb124447246",
+         "title": "Pass All Access",
+         "length": 18640,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 9,
+        "number": "9",
+        "title": "Rupture",
+        "length": 283613,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "6cb03883-636e-4298-89da-179b10205d77",
+         "title": "Rupture",
+         "length": 283613,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 10,
+        "number": "10",
+        "title": "La Teigne",
+        "length": 269093,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "04b21cd8-f622-4ce2-a739-7199f26de47f",
+         "title": "La Teigne",
+         "length": 269093,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 11,
+        "number": "11",
+        "title": "J'aime pas",
+        "length": 267373,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "f881ad0f-b2cc-4dc1-82b9-4c8bc1bb2f44",
+         "title": "J'aime pas",
+         "length": 267373,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 12,
+        "number": "12",
+        "title": "Le Split",
+        "length": 130240,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "1e0041e3-29fb-45c1-9e04-1005d0076772",
+         "title": "Le Split",
+         "length": 130240,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 13,
+        "number": "13",
+        "title": "Paranoia",
+        "length": 115133,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "041a6399-708a-4aa2-8487-4f9330142249",
+         "title": "Paranoia",
+         "length": 115133,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 14,
+        "number": "14",
+        "title": "Madeleine White et Machoire",
+        "length": 366533,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "a91c4447-39e2-48e6-be04-0f30f5d7d976",
+         "title": "Madeleine White et Machoire",
+         "length": 366533,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 15,
+        "number": "15",
+        "title": "Flash infos",
+        "length": 111013,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "cae057bf-0005-42e0-bfbc-8015ec29a9d5",
+         "title": "Flash infos",
+         "length": 111013,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 16,
+        "number": "16",
+        "title": "Service contentieux",
+        "length": 417533,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "c8d9492a-ea27-4c77-88fa-de3b6a5fc291",
+         "title": "Service contentieux",
+         "length": 417533,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 17,
+        "number": "17",
+        "title": "Twist",
+        "length": 62186,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "bfd8f77b-f49b-411f-9811-1821f3b0220c",
+         "title": "Twist",
+         "length": 62186,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 18,
+        "number": "18",
+        "title": "... pour mieux régner",
+        "length": 144413,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "4a1fdd64-765f-434d-9b9a-78b1d9909ddb",
+         "title": "... pour mieux régner",
+         "length": 144413,
+         "isrcs": []
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "8fe203bd-d9da-4386-a892-0edd9aec373b",
+    "title": "La Crise sur le gâteau",
+    "date": "2014-06-07",
+    "status": "Official",
+    "barcode": null,
+    "release-group": {
+     "id": "5bb498e6-4ba2-43a0-ad86-d214ae8a14d1",
+     "title": "La Crise sur le gâteau",
+     "primary-type": "Album",
+     "secondary-types": [],
+     "first-release-date": "2014-06-07"
+    },
+    "artist-credit": [
+     {
+      "name": "Redbong",
+      "artist": {
+       "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+       "name": "Redbong"
+      }
+     }
+    ],
+    "media": [
+     {
+      "position": 1,
+      "format": "Digital Media",
+      "tracks": [
+       {
+        "position": 1,
+        "number": "1",
+        "title": "Rapping Dead",
+        "length": 281000,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "b8af5724-4bf8-4b76-beb7-a98b2c491e76",
+         "title": "Rapping Dead",
+         "length": 281000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 2,
+        "number": "2",
+        "title": "Picsou",
+        "length": 195000,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "2c0f769f-9904-4fe1-9598-a7bd93e23fad",
+         "title": "Picsou",
+         "length": 195000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 3,
+        "number": "3",
+        "title": "Gratos",
+        "length": 223000,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         },
+         {
+          "name": "DJ O’Legg",
+          "artist": {
+           "id": "148fefc3-0ed0-49dd-bd90-4a4d86adf0fd",
+           "name": "DJ O’Legg"
+          }
+         }
+        ],
+        "recording": {
+         "id": "f1fc82fc-2f07-4ccf-a81d-2f3a22319ceb",
+         "title": "Gratos",
+         "length": 223000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 4,
+        "number": "4",
+        "title": "Fatcap",
+        "length": 224000,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         },
+         {
+          "name": "Thioum'C",
+          "artist": {
+           "id": "6279b063-15d4-448b-bb02-f506004a6e45",
+           "name": "Thioum'C"
+          }
+         },
+         {
+          "name": "Tremoloboy",
+          "artist": {
+           "id": "54f623e2-2490-4ac2-a6dc-24c28f97037f",
+           "name": "Tremoloboy"
+          }
+         }
+        ],
+        "recording": {
+         "id": "683daacf-105f-491d-a510-c53b584079ea",
+         "title": "Fatcap",
+         "length": 224000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 5,
+        "number": "5",
+        "title": "Nauséabondes",
+        "length": 228000,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "79a0d66b-211d-4063-a3c5-f6af7fcf3c48",
+         "title": "Nauséabondes",
+         "length": 228000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 6,
+        "number": "6",
+        "title": "Pas de thème",
+        "length": 191000,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "2702eb29-7675-48a0-b289-c5654f0f463c",
+         "title": "Pas de thème",
+         "length": 191000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 7,
+        "number": "7",
+        "title": "Flipper",
+        "length": 239000,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "bd5a107f-9532-4651-a735-339b3b40ebd5",
+         "title": "Flipper",
+         "length": 239000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 8,
+        "number": "8",
+        "title": "Sondages",
+        "length": 238000,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "4fb1b078-ef90-444b-a51a-7f2f7fa70589",
+         "title": "Sondages",
+         "length": 238000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 9,
+        "number": "9",
+        "title": "Rap Game of Thrones",
+        "length": 282000,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         },
+         {
+          "name": "Romstick",
+          "artist": {
+           "id": "d2fbc3e2-bc44-4016-b976-49de3bf62802",
+           "name": "Romstick"
+          }
+         },
+         {
+          "name": "Mans",
+          "artist": {
+           "id": "d9b1e323-0891-400e-b29b-7ffe1627dfa6",
+           "name": "aka M.A.N.S"
+          }
+         },
+         {
+          "name": "Piloophaz",
+          "artist": {
+           "id": "50da6b2b-bc1e-41e5-b155-28eea1c581fa",
+           "name": "Piloophaz"
+          }
+         }
+        ],
+        "recording": {
+         "id": "b58f097d-66a9-4261-a304-1d7e64653d1f",
+         "title": "Rap Game of Thrones",
+         "length": 282000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 10,
+        "number": "10",
+        "title": "Stylé",
+        "length": 256000,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         },
+         {
+          "name": "Requiem",
+          "artist": {
+           "id": "d3dabfeb-32eb-4c18-b61b-c2bbdbc669ab",
+           "name": "Requiem"
+          }
+         },
+         {
+          "name": "DJ O’Legg",
+          "artist": {
+           "id": "148fefc3-0ed0-49dd-bd90-4a4d86adf0fd",
+           "name": "DJ O’Legg"
+          }
+         }
+        ],
+        "recording": {
+         "id": "ea98a73b-d34c-436d-be62-bc80763760b0",
+         "title": "Stylé",
+         "length": 256000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 11,
+        "number": "11",
+        "title": "Le Bûcher des vanités",
+        "length": 215000,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         },
+         {
+          "name": "Tremoloboy",
+          "artist": {
+           "id": "54f623e2-2490-4ac2-a6dc-24c28f97037f",
+           "name": "Tremoloboy"
+          }
+         }
+        ],
+        "recording": {
+         "id": "3cda6d8b-b8b7-49ea-ab5a-67e8a83926a3",
+         "title": "Le Bûcher des vanités",
+         "length": 215000,
+         "isrcs": []
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "eba6eb1e-c24d-4c1b-b58e-72ceeb631037",
+    "title": "Coup de grisou",
+    "date": "2006-02-20",
+    "status": "Official",
+    "barcode": "3700077651897",
+    "release-group": {
+     "id": "582c07de-6f35-3ab9-939b-7f438a0ab1fe",
+     "title": "Coup de grisou",
+     "primary-type": "Album",
+     "secondary-types": [],
+     "first-release-date": "2006-02-20"
+    },
+    "artist-credit": [
+     {
+      "name": "Redbong",
+      "artist": {
+       "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+       "name": "Redbong"
+      }
+     }
+    ],
+    "media": [
+     {
+      "position": 1,
+      "format": "CD",
+      "tracks": [
+       {
+        "position": 1,
+        "number": "1",
+        "title": "On pisse sur ton piston",
+        "length": 312613,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "cb983c7d-a7bd-4466-83fc-984260f4b5ff",
+         "title": "On pisse sur ton piston",
+         "length": 312613,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 2,
+        "number": "2",
+        "title": "L'Éveil",
+        "length": 200053,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "0aa3c901-9bf4-4e2d-8ed2-fc79dc71a9ed",
+         "title": "L'Éveil",
+         "length": 200053,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 3,
+        "number": "3",
+        "title": "Striptease",
+        "length": 265813,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "4696e04c-79cf-49a7-9e43-73fd64afe821",
+         "title": "Striptease",
+         "length": 265813,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 4,
+        "number": "4",
+        "title": "Rumeurs (feat. Alif Sound System)",
+        "length": 314173,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "c8bc0517-b05c-442c-ab99-ac1e793d09de",
+         "title": "Rumeurs (feat. Alif Sound System)",
+         "length": 314173,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 5,
+        "number": "5",
+        "title": "Intro Pr Daniel",
+        "length": 78653,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "7ef048db-1f86-44b9-b06c-41ad1b1e69ff",
+         "title": "Intro Pr Daniel",
+         "length": 78653,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 6,
+        "number": "6",
+        "title": "1sectivore",
+        "length": 340293,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "6b0430a4-90e7-4014-a357-9da1963cc4f7",
+         "title": "1sectivore",
+         "length": 340293,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 7,
+        "number": "7",
+        "title": "Bombe Hash",
+        "length": 308560,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "d563f3dc-1add-4152-bf75-f3c3aeebd139",
+         "title": "Bombe Hash",
+         "length": 308560,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 8,
+        "number": "8",
+        "title": "28 ans plus tard (feat. Piloophaz & Dj O'Legg)",
+        "length": 528000,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "579da367-23b1-476c-a271-393f99502dd3",
+         "title": "28 ans plus tard (feat. Piloophaz & Dj O'Legg)",
+         "length": 528000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 9,
+        "number": "9",
+        "title": "Double jeu, double risque",
+        "length": 366280,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "485bb8b7-eac0-4f22-b4e4-d42c8edde3c1",
+         "title": "Double jeu, double risque",
+         "length": 366280,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 10,
+        "number": "10",
+        "title": "Sarkophage",
+        "length": 242226,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "df4f29ae-a400-455e-99aa-36599551fcad",
+         "title": "Sarkophage",
+         "length": 242226,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 11,
+        "number": "11",
+        "title": "Outro Pr Daniel",
+        "length": 90786,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "9f297096-721a-49bd-8593-26f9960cad13",
+         "title": "Outro Pr Daniel",
+         "length": 90786,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 12,
+        "number": "12",
+        "title": "Lost My Way",
+        "length": 799320,
+        "artist-credit": [
+         {
+          "name": "Redbong",
+          "artist": {
+           "id": "4150ce83-e1fc-44b2-b54e-8392214dca0a",
+           "name": "Redbong"
+          }
+         }
+        ],
+        "recording": {
+         "id": "65091d8a-2a60-46b8-a02b-2c09e15b878a",
+         "title": "Lost My Way",
+         "length": 799320,
+         "isrcs": []
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "karlit": [
+   {
+    "id": "65f87ea2-591c-425c-8843-010cb24a6fde",
+    "title": "Karkool Krew",
+    "date": null,
+    "status": "Official",
+    "barcode": null,
+    "release-group": {
+     "id": "4d4b7d87-24c5-44ad-951f-f941c9e66386",
+     "title": "Karkool Krew",
+     "primary-type": "Album",
+     "secondary-types": [],
+     "first-release-date": ""
+    },
+    "artist-credit": [
+     {
+      "name": "Karlit & Kabok",
+      "artist": {
+       "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+       "name": "Karlit & Kabok"
+      }
+     }
+    ],
+    "media": [
+     {
+      "position": 1,
+      "format": "CD",
+      "tracks": [
+       {
+        "position": 1,
+        "number": "1",
+        "title": "Intro",
+        "length": 168000,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "a3b8881e-4764-47af-bbff-2fe803d58343",
+         "title": "Intro",
+         "length": 168000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 2,
+        "number": "2",
+        "title": "Moustafette",
+        "length": 198000,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "a2770d27-b0ec-4c85-9ddf-853d872b8157",
+         "title": "Moustafette",
+         "length": 198000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 3,
+        "number": "3",
+        "title": "Tiens voilà mon dub",
+        "length": 294000,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "33fb59b7-6151-4725-887a-16cc3a240a42",
+         "title": "Tiens voilà mon dub",
+         "length": 294000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 4,
+        "number": "4",
+        "title": "Gang Bang intro",
+        "length": 57000,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "ef8af716-bff7-42ed-8dd3-11a7386e6a35",
+         "title": "Gang Bang intro",
+         "length": 57000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 5,
+        "number": "5",
+        "title": "Gang Bang",
+        "length": 160000,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "7aae3f4f-9a30-4325-b03f-25916f2b381d",
+         "title": "Gang Bang",
+         "length": 160000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 6,
+        "number": "6",
+        "title": "Interlude",
+        "length": 84000,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "0efd96ff-ba6c-49ae-bc2d-124007c582ad",
+         "title": "Interlude",
+         "length": 84000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 7,
+        "number": "7",
+        "title": "On est pas marrants",
+        "length": 231000,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "7e2057fd-637a-4932-8ef4-4ca73018ace3",
+         "title": "On est pas marrants",
+         "length": 231000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 8,
+        "number": "8",
+        "title": "Il s'en battait de l'aven",
+        "length": 254000,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "fb2ac2a3-8a74-432d-9b66-745a2a9763f4",
+         "title": "Il s'en battait de l'aven",
+         "length": 254000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 9,
+        "number": "9",
+        "title": "Kisoymort",
+        "length": 231000,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "360a1754-3d8f-4fa6-a442-16279c40502e",
+         "title": "Kisoymort",
+         "length": 231000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 10,
+        "number": "10",
+        "title": "J'ai pas d'sous!",
+        "length": 203000,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "bb5545fb-c7df-4675-a4df-d35e506f551a",
+         "title": "J'ai pas d'sous!",
+         "length": 203000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 11,
+        "number": "11",
+        "title": "Ca y est c'est le week end",
+        "length": 216000,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "1b4f33e6-b655-47aa-8022-41ba7786a394",
+         "title": "Ca y est c'est le week end",
+         "length": 216000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 12,
+        "number": "12",
+        "title": "La Moustafette (remix)",
+        "length": 207000,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "d37b10bf-25bf-4d20-a50a-033980f0c8f0",
+         "title": "La Moustafette (remix)",
+         "length": 207000,
+         "isrcs": []
+        }
+       },
+       {
+        "position": 13,
+        "number": "13",
+        "title": "Welsonlépel",
+        "length": 363000,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "54227c10-2a73-46a0-88b8-81bf4a80b4f5",
+         "title": "Welsonlépel",
+         "length": 363000,
+         "isrcs": []
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "c3f88909-a08a-46a7-999c-1a9b33d488c8",
+    "title": "Musik d'ascenseur pour kages d'eskalier",
+    "date": "2008-04-14",
+    "status": "Official",
+    "barcode": "3700426904186",
+    "release-group": {
+     "id": "13970912-54f2-4df9-bc39-6c622b836667",
+     "title": "Musik d'ascenseur pour kages d'eskalier",
+     "primary-type": "Album",
+     "secondary-types": [],
+     "first-release-date": "2008-04-14"
+    },
+    "artist-credit": [
+     {
+      "name": "Karlit & Kabok",
+      "artist": {
+       "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+       "name": "Karlit & Kabok"
+      }
+     }
+    ],
+    "media": [
+     {
+      "position": 1,
+      "format": "CD",
+      "tracks": [
+       {
+        "position": 1,
+        "number": "1",
+        "title": "Karlit & Kabok",
+        "length": 241560,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "4ff94999-0cbc-48d1-94d6-488167cacdaf",
+         "title": "Karlit & Kabok",
+         "length": 241560,
+         "isrcs": [
+          "FR92U0700510"
+         ]
+        }
+       },
+       {
+        "position": 2,
+        "number": "2",
+        "title": "La Moustafette",
+        "length": 197213,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "91a88c3a-579f-415b-9c5a-acb9c0f5c1e3",
+         "title": "La Moustafette",
+         "length": 197213,
+         "isrcs": [
+          "FR92U0700520"
+         ]
+        }
+       },
+       {
+        "position": 3,
+        "number": "3",
+        "title": "J'ai pas d'sous",
+        "length": 197600,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "29b6a0d8-0766-42ff-a5e3-f1a8f8897690",
+         "title": "J'ai pas d'sous",
+         "length": 197600,
+         "isrcs": [
+          "FR92U0700530"
+         ]
+        }
+       },
+       {
+        "position": 4,
+        "number": "4",
+        "title": "Geng Beng",
+        "length": 184120,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "affca7f5-eab6-4810-81e5-fb0fae46d59c",
+         "title": "Geng Beng",
+         "length": 184120,
+         "isrcs": [
+          "FR92U0700540"
+         ]
+        }
+       },
+       {
+        "position": 5,
+        "number": "5",
+        "title": "Week End",
+        "length": 186533,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "0c3977a1-41df-4718-a04c-cad0f698795c",
+         "title": "Week End",
+         "length": 186533,
+         "isrcs": [
+          "FR92U0700550"
+         ]
+        }
+       },
+       {
+        "position": 6,
+        "number": "6",
+        "title": "... c'est pas d'la karotte",
+        "length": 107920,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "d582c567-8a27-4323-8be3-9e3b1df4a890",
+         "title": "... c'est pas d'la karotte",
+         "length": 107920,
+         "isrcs": [
+          "FR92U0700560"
+         ]
+        }
+       },
+       {
+        "position": 7,
+        "number": "7",
+        "title": "On est pas marrant",
+        "length": 231186,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "dec23ca9-e04d-4590-862a-139e8553a113",
+         "title": "On est pas marrant",
+         "length": 231186,
+         "isrcs": [
+          "FR92U0700570"
+         ]
+        }
+       },
+       {
+        "position": 8,
+        "number": "8",
+        "title": "Rien à attendre",
+        "length": 253920,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "dbb319d7-208a-42e4-85ad-9e4f0b0d1267",
+         "title": "Rien à attendre",
+         "length": 253920,
+         "isrcs": [
+          "FR92U0700580"
+         ]
+        }
+       },
+       {
+        "position": 9,
+        "number": "9",
+        "title": "Cé ma fam",
+        "length": 243533,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "4569564b-fe5b-41ca-9f95-2d6cb84be688",
+         "title": "Cé ma fam",
+         "length": 243533,
+         "isrcs": [
+          "FR92U0700590"
+         ]
+        }
+       },
+       {
+        "position": 10,
+        "number": "10",
+        "title": "Korky",
+        "length": 252706,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "381f324b-3ae5-4c98-a927-74c0d7da5080",
+         "title": "Korky",
+         "length": 252706,
+         "isrcs": [
+          "FR92U0700600"
+         ]
+        }
+       },
+       {
+        "position": 11,
+        "number": "11",
+        "title": "Party",
+        "length": 141773,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "37ebba9b-8829-45db-a9b3-a28e28605b5a",
+         "title": "Party",
+         "length": 141773,
+         "isrcs": [
+          "FR92U0700610"
+         ]
+        }
+       },
+       {
+        "position": 12,
+        "number": "12",
+        "title": "Un mek...",
+        "length": 867706,
+        "artist-credit": [
+         {
+          "name": "Karlit & Kabok",
+          "artist": {
+           "id": "cf640d18-14bb-4f39-b5e3-e54cad4e48ea",
+           "name": "Karlit & Kabok"
+          }
+         }
+        ],
+        "recording": {
+         "id": "418f47e9-c291-4dad-9c15-90065517dec0",
+         "title": "Un mek...",
+         "length": 867706,
+         "isrcs": [
+          "FR92U0700620"
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "discogs": {
+  "redbong": [
+   {
+    "id": 2992517,
+    "title": "Coup De Grisou",
+    "year": 2004,
+    "released": "2004",
+    "formats": [
+     {
+      "name": "CD",
+      "descriptions": [
+       "Album"
+      ]
+     }
+    ],
+    "artists": [
+     {
+      "id": 442813,
+      "name": "RedBong"
+     }
+    ],
+    "tracklist": [
+     {
+      "position": "1",
+      "type_": "track",
+      "title": "On Pisse Sur Ton Piston",
+      "duration": "5:11",
+      "artists": []
+     },
+     {
+      "position": "2",
+      "type_": "track",
+      "title": "L'Eveil",
+      "duration": "3:19",
+      "artists": []
+     },
+     {
+      "position": "3",
+      "type_": "track",
+      "title": "Striptease",
+      "duration": "4:24",
+      "artists": []
+     },
+     {
+      "position": "4",
+      "type_": "track",
+      "title": "Rumeurs",
+      "duration": "5:13",
+      "artists": []
+     },
+     {
+      "position": "5",
+      "type_": "track",
+      "title": "Intro Pr Daniel",
+      "duration": "1:16",
+      "artists": []
+     },
+     {
+      "position": "6",
+      "type_": "track",
+      "title": "1sectivore",
+      "duration": "5:39",
+      "artists": []
+     },
+     {
+      "position": "7",
+      "type_": "track",
+      "title": "Bombe Hash",
+      "duration": "5:07",
+      "artists": []
+     },
+     {
+      "position": "8",
+      "type_": "track",
+      "title": "28 Ans Plus Tard",
+      "duration": "8:47",
+      "artists": []
+     },
+     {
+      "position": "9",
+      "type_": "track",
+      "title": "Double Jeu, Double Risque",
+      "duration": "6:05",
+      "artists": []
+     },
+     {
+      "position": "10",
+      "type_": "track",
+      "title": "Sarkophage",
+      "duration": "4:00",
+      "artists": []
+     },
+     {
+      "position": "11",
+      "type_": "track",
+      "title": "Outro Pr Daniel",
+      "duration": "1:29",
+      "artists": []
+     },
+     {
+      "position": "12.1",
+      "type_": "track",
+      "title": "Lost My Way",
+      "duration": "6:37",
+      "artists": []
+     },
+     {
+      "position": "12.2",
+      "type_": "track",
+      "title": "Défoncé(s)",
+      "duration": "2:39",
+      "artists": []
+     }
+    ]
+   },
+   {
+    "id": 954705,
+    "title": "Coup De Grisou Remix",
+    "year": 2007,
+    "released": "2007",
+    "formats": [
+     {
+      "name": "CD",
+      "descriptions": [
+       "Album"
+      ]
+     }
+    ],
+    "artists": [
+     {
+      "id": 442813,
+      "name": "RedBong"
+     }
+    ],
+    "tracklist": [
+     {
+      "position": "1",
+      "type_": "track",
+      "title": "On Pisse Sur Ton Piston (Rmx By Akufen)",
+      "duration": "4:15",
+      "artists": [
+       {
+        "id": 442813,
+        "name": "RedBong"
+       }
+      ]
+     },
+     {
+      "position": "2",
+      "type_": "track",
+      "title": "L'Éveil (Rmx By Prohom)",
+      "duration": "3:43",
+      "artists": [
+       {
+        "id": 442813,
+        "name": "RedBong"
+       }
+      ]
+     },
+     {
+      "position": "3",
+      "type_": "track",
+      "title": "Striptease (Rmx By DJ O'Legg)",
+      "duration": "4:13",
+      "artists": [
+       {
+        "id": 442813,
+        "name": "RedBong"
+       }
+      ]
+     },
+     {
+      "position": "4",
+      "type_": "track",
+      "title": "Rumeurs (Rmx By Propel)",
+      "duration": "5:37",
+      "artists": [
+       {
+        "id": 442813,
+        "name": "RedBong"
+       }
+      ]
+     },
+     {
+      "position": "5",
+      "type_": "track",
+      "title": "1sectivore (Rmx By Kronic)",
+      "duration": "5:16",
+      "artists": [
+       {
+        "id": 442813,
+        "name": "RedBong"
+       }
+      ]
+     },
+     {
+      "position": "6",
+      "type_": "track",
+      "title": "Bombe Hash Intro",
+      "duration": "0:43",
+      "artists": [
+       {
+        "id": 809477,
+        "name": "Jean-René Coquelin"
+       }
+      ]
+     },
+     {
+      "position": "7",
+      "type_": "track",
+      "title": "Bombe Hash (Rmx By E.M.T)",
+      "duration": "7:01",
+      "artists": [
+       {
+        "id": 442813,
+        "name": "RedBong"
+       }
+      ]
+     },
+     {
+      "position": "8",
+      "type_": "track",
+      "title": "28 Ans Plus Tard (Rmx By Uzul & Antropik)",
+      "duration": "6:12",
+      "artists": [
+       {
+        "id": 442813,
+        "name": "RedBong"
+       }
+      ]
+     },
+     {
+      "position": "9",
+      "type_": "track",
+      "title": "Double Jeu, Double Risque (Rmx By Tendub)",
+      "duration": "4:21",
+      "artists": [
+       {
+        "id": 442813,
+        "name": "RedBong"
+       }
+      ]
+     },
+     {
+      "position": "10",
+      "type_": "track",
+      "title": "Sarkophage (Rmx By Mr Hiii)",
+      "duration": "4:22",
+      "artists": [
+       {
+        "id": 442813,
+        "name": "RedBong"
+       }
+      ]
+     },
+     {
+      "position": "11",
+      "type_": "track",
+      "title": "Lost My Way (Rmx By B R OAD WAY)",
+      "duration": "6:51",
+      "artists": [
+       {
+        "id": 442813,
+        "name": "RedBong"
+       }
+      ]
+     },
+     {
+      "position": "12",
+      "type_": "track",
+      "title": "Défoncé(s) (Skyzominus Rmx)",
+      "duration": "5:39",
+      "artists": [
+       {
+        "id": 442813,
+        "name": "RedBong"
+       }
+      ]
+     },
+     {
+      "position": "13",
+      "type_": "track",
+      "title": "Sortir De Striptease",
+      "duration": "5:24",
+      "artists": [
+       {
+        "id": 442813,
+        "name": "RedBong"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": 1215501,
+    "title": "La France Qui Se Lève Tard (Et Qui T'Emmerde...)",
+    "year": 2007,
+    "released": "2007",
+    "formats": [
+     {
+      "name": "CD",
+      "descriptions": [
+       "Album"
+      ]
+     }
+    ],
+    "artists": [
+     {
+      "id": 442813,
+      "name": "RedBong"
+     }
+    ],
+    "tracklist": [
+     {
+      "position": "1",
+      "type_": "track",
+      "title": "9h30",
+      "duration": "2:12",
+      "artists": []
+     },
+     {
+      "position": "2",
+      "type_": "track",
+      "title": "Bug",
+      "duration": "3:40",
+      "artists": []
+     },
+     {
+      "position": "3",
+      "type_": "track",
+      "title": "Monde De Merde",
+      "duration": "6:11",
+      "artists": []
+     },
+     {
+      "position": "4",
+      "type_": "track",
+      "title": "2sectivore",
+      "duration": "6:04",
+      "artists": []
+     },
+     {
+      "position": "5",
+      "type_": "track",
+      "title": "13h04",
+      "duration": "0:25",
+      "artists": []
+     },
+     {
+      "position": "6",
+      "type_": "track",
+      "title": "Le Joueur De Flûte",
+      "duration": "5:11",
+      "artists": []
+     },
+     {
+      "position": "7",
+      "type_": "track",
+      "title": "Plaies Boyz",
+      "duration": "6:35",
+      "artists": []
+     },
+     {
+      "position": "8",
+      "type_": "track",
+      "title": "Pars En Spirale",
+      "duration": "4:23",
+      "artists": []
+     },
+     {
+      "position": "9",
+      "type_": "track",
+      "title": "15h25",
+      "duration": "0:19",
+      "artists": []
+     },
+     {
+      "position": "10",
+      "type_": "track",
+      "title": "Intolérance Zéro",
+      "duration": "5:40",
+      "artists": []
+     },
+     {
+      "position": "11",
+      "type_": "track",
+      "title": "Concessions Intimes",
+      "duration": "5:55",
+      "artists": []
+     },
+     {
+      "position": "12",
+      "type_": "track",
+      "title": "16h36",
+      "duration": "0:24",
+      "artists": []
+     },
+     {
+      "position": "13",
+      "type_": "track",
+      "title": "K'D'La Gueule",
+      "duration": "3:33",
+      "artists": []
+     },
+     {
+      "position": "14",
+      "type_": "track",
+      "title": "L'Oeuf Et La Poule",
+      "duration": "7:34",
+      "artists": []
+     }
+    ]
+   },
+   {
+    "id": 2992524,
+    "title": "Divisés [Pour Mieux Régner]",
+    "year": 2009,
+    "released": "2009-10-19",
+    "formats": [
+     {
+      "name": "CD",
+      "descriptions": [
+       "Album"
+      ]
+     }
+    ],
+    "artists": [
+     {
+      "id": 442813,
+      "name": "RedBong"
+     }
+    ],
+    "tracklist": [
+     {
+      "position": "1",
+      "type_": "track",
+      "title": "Divisés...",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "2",
+      "type_": "track",
+      "title": "Hip-Hop Poulidor",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "3",
+      "type_": "track",
+      "title": "Comme Un Lundi (De Merde)",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "4",
+      "type_": "track",
+      "title": "Comme Un Lundi (De Biz)",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "5",
+      "type_": "track",
+      "title": "Comme Un Lundi (De Garde-Av')",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "6",
+      "type_": "track",
+      "title": "Contre",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "7",
+      "type_": "track",
+      "title": "Road Trip",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "8",
+      "type_": "track",
+      "title": "Pass All Access",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "9",
+      "type_": "track",
+      "title": "Rupture",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "10",
+      "type_": "track",
+      "title": "La Teigne",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "11",
+      "type_": "track",
+      "title": "J'Aime Pas",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "12",
+      "type_": "track",
+      "title": "Le Split",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "13",
+      "type_": "track",
+      "title": "Paranoïa",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "14",
+      "type_": "track",
+      "title": "Madeleine White & Machoire",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "15",
+      "type_": "track",
+      "title": "Flash Infos",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "16",
+      "type_": "track",
+      "title": "Service Contentieux",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "17",
+      "type_": "track",
+      "title": "Twist",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "18",
+      "type_": "track",
+      "title": "... Pour Mieux Régner",
+      "duration": "",
+      "artists": []
+     }
+    ]
+   },
+   {
+    "id": 8777920,
+    "title": "La Crise Sur Le Gateau",
+    "year": 2014,
+    "released": "2014-06-07",
+    "formats": [
+     {
+      "name": "CD",
+      "descriptions": [
+       "Album"
+      ]
+     }
+    ],
+    "artists": [
+     {
+      "id": 442813,
+      "name": "RedBong"
+     }
+    ],
+    "tracklist": [
+     {
+      "position": "1",
+      "type_": "track",
+      "title": "Rapping Dead",
+      "duration": "4:41",
+      "artists": []
+     },
+     {
+      "position": "2",
+      "type_": "track",
+      "title": "Picsou",
+      "duration": "3:15",
+      "artists": []
+     },
+     {
+      "position": "3",
+      "type_": "track",
+      "title": "Redbong - Gratos",
+      "duration": "3:43",
+      "artists": []
+     },
+     {
+      "position": "4",
+      "type_": "track",
+      "title": "Redbong - Fatcap",
+      "duration": "3:44",
+      "artists": []
+     },
+     {
+      "position": "5",
+      "type_": "track",
+      "title": "Nauséabondes",
+      "duration": "3:48",
+      "artists": []
+     },
+     {
+      "position": "6",
+      "type_": "track",
+      "title": "Pas De Thème\t",
+      "duration": "3:11",
+      "artists": []
+     },
+     {
+      "position": "7",
+      "type_": "track",
+      "title": "Flipper",
+      "duration": "3:59",
+      "artists": []
+     },
+     {
+      "position": "8",
+      "type_": "track",
+      "title": "Sondages",
+      "duration": "3:58",
+      "artists": []
+     },
+     {
+      "position": "9",
+      "type_": "track",
+      "title": "Redbong - Rap Game Of Thrones",
+      "duration": "4:42",
+      "artists": []
+     },
+     {
+      "position": "10",
+      "type_": "track",
+      "title": "Redbong - Stylé",
+      "duration": "4:16",
+      "artists": []
+     },
+     {
+      "position": "11",
+      "type_": "track",
+      "title": "Redbong - Le Bûcher Des Vanités",
+      "duration": "3:35",
+      "artists": []
+     }
+    ]
+   }
+  ],
+  "karlit": [
+   {
+    "id": 2984656,
+    "title": "Musik D'Ascenseur Pour Kages D'Eskalier",
+    "year": 2008,
+    "released": "2008",
+    "formats": [
+     {
+      "name": "CD",
+      "descriptions": [
+       "Album",
+       "Promo",
+       "Enhanced"
+      ]
+     }
+    ],
+    "artists": [
+     {
+      "id": 1030931,
+      "name": "Karlit & Kabok"
+     }
+    ],
+    "tracklist": [
+     {
+      "position": "1",
+      "type_": "track",
+      "title": "Karlit & Kabok",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "2",
+      "type_": "track",
+      "title": "La Moustafette",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "3",
+      "type_": "track",
+      "title": "J'Ai Pas D'Sous",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "4",
+      "type_": "track",
+      "title": "Geng Beng",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "5",
+      "type_": "track",
+      "title": "Week End",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "6",
+      "type_": "track",
+      "title": "...C'Est Pas D'La Karotte",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "7",
+      "type_": "track",
+      "title": "On Est Pas Marrant",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "8",
+      "type_": "track",
+      "title": "Rien A Attendre",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "9",
+      "type_": "track",
+      "title": "CéMaFam",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "10",
+      "type_": "track",
+      "title": "Korky",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "11",
+      "type_": "track",
+      "title": "Party",
+      "duration": "",
+      "artists": []
+     },
+     {
+      "position": "12",
+      "type_": "track",
+      "title": "UnMek...",
+      "duration": "",
+      "artists": []
+     }
+    ]
+   }
+  ]
+ }
+}

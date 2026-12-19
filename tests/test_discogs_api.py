@@ -775,3 +775,52 @@ class TestTitresDesParutions:
 
         c = self._client(client, erreur=requests.ConnectionError("hors ligne"))
         assert c.titres_des_parutions(442813) is None
+
+
+class TestParutionsPrincipales:
+    """Le détail des parutions où l'artiste est principal : l'édition principale
+    d'un master, jamais une apparition (2026-12-19)."""
+
+    class _Objet:
+        def __init__(self, data):
+            self.data = data
+            self.rafraichi = False
+
+        def refresh(self):
+            self.rafraichi = True
+
+    def _client(self, client, listing, details):
+        lus = []
+
+        def release(rid):
+            lus.append(rid)
+            return TestParutionsPrincipales._Objet(details[rid])
+
+        client.client = type(
+            "C",
+            (),
+            {
+                "artist": staticmethod(lambda aid: type("A", (), {"releases": listing})()),
+                "release": staticmethod(release),
+            },
+        )()
+        client._check_rate_limit = lambda: None
+        return client, lus
+
+    def test_master_par_son_edition_principale(self, client):
+        Obj = self._Objet
+        listing = [
+            Obj({"id": 10, "type": "master", "main_release": 101, "role": "Main"}),
+            Obj({"id": 20, "type": "release", "role": "Main"}),
+            Obj({"id": 30, "type": "release", "role": "TrackAppearance"}),
+        ]
+        details = {101: {"id": 101, "title": "Coup De Grisou"}, 20: {"id": 20, "title": "Remix"}}
+        c, lus = self._client(client, listing, details)
+        assert [d["title"] for d in c.parutions_principales(442813)] == ["Coup De Grisou", "Remix"]
+        assert lus == [101, 20]
+
+    def test_au_plus_la_limite(self, client):
+        Obj = self._Objet
+        listing = [Obj({"id": i, "type": "release", "role": "Main"}) for i in range(1, 6)]
+        c, lus = self._client(client, listing, {i: {"id": i} for i in range(1, 6)})
+        assert len(c.parutions_principales(1, limite=2)) == 2 and lus == [1, 2]

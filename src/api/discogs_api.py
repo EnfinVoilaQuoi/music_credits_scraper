@@ -579,6 +579,47 @@ class DiscogsClient:
             obs.ok()
             return titres
 
+    def parutions_principales(self, artist_id: int, *, limite: int = 80) -> list[dict] | None:
+        """Les parutions où l'artiste est PRINCIPAL, en JSON brut de l'API
+        (`/releases/{id}` : titre, année, formats, tracklist avec durées et
+        artistes de piste) ; pour un master, son édition principale. Au plus
+        `limite` lectures (60 req/min). `None` si la liste est illisible."""
+        with source_usage.observe(
+            _SOURCE, label=f"parutions {artist_id}", voie="parutions", hors_morceau=True
+        ) as obs:
+            try:
+                with source_usage.attempt(_SOURCE, detail="artist releases"):
+                    ids = []
+                    for r in self.client.artist(int(artist_id)).releases:
+                        d = r.data
+                        if d.get("role") != "Main":
+                            continue
+                        rid = d.get("main_release") if d.get("type") == "master" else d.get("id")
+                        if rid and rid not in ids:
+                            ids.append(int(rid))
+                    out = []
+                    for rid in ids[:limite]:
+                        self._check_rate_limit()
+                        disque = self.client.release(rid)
+                        disque.refresh()
+                        out.append(dict(disque.data))
+            except HTTPError as e:
+                obs.note_status(e.status_code or 0)
+                logger.warning(f"Discogs : parutions de {artist_id} illisibles ({e})")
+                return None
+            except (DiscogsAPIError, requests.RequestException) as e:
+                obs.fail(IssueKind.UNREACHABLE, f"parutions {artist_id} : {e}")
+                logger.warning(f"Discogs : parutions de {artist_id} illisibles ({e})")
+                return None
+            except (AttributeError, TypeError, ValueError) as e:
+                obs.parse_error(f"parutions {artist_id} : {e}")
+                logger.warning(f"Discogs : parutions de {artist_id} inexploitables ({e})")
+                return None
+            if len(ids) > limite:
+                logger.info(f"Discogs : {len(ids)} parutions de {artist_id}, {limite} lues")
+            obs.ok()
+            return out
+
     def lire_disque(self, release_id: int) -> dict | None:
         """Ce qu'il faut pour juger l'identité d'un disque : ses artistes et,
         piste par piste, le titre et les artistes crédités (compilations).

@@ -641,5 +641,56 @@ class MusicBrainzAPI:
                 obs.absent("code-barres inconnu")
             return out
 
+    def artiste_par_lien(self, url: str) -> str | None:
+        """Le MBID de l'artiste que MusicBrainz relie à cette adresse (profil
+        Discogs ou Spotify donné à la main) ; None si aucun ou plusieurs. La
+        preuve d'identité d'un artiste sans page Genius, jamais par son nom
+        (Redbong : la recherche ne le sortait pas, son lien Discogs si)."""
+        with source_usage.observe(
+            _SOURCE, label=f"lien {url}", voie="artiste par lien", hors_morceau=True
+        ) as obs:
+            try:
+                data = self._get("/url", {"resource": url, "inc": "artist-rels"})
+            except requests.HTTPError as e:
+                if e.response is not None and e.response.status_code == 404:
+                    obs.absent("adresse inconnue de MusicBrainz", repondu=True)
+                    return None
+                raise
+            ids = {
+                (rel.get("artist") or {}).get("id")
+                for rel in data.get("relations") or []
+                if (rel.get("artist") or {}).get("id")
+            }
+            if len(ids) != 1:
+                obs.absent(f"{len(ids)} artiste(s) lié(s)", repondu=True)
+                return None
+            obs.ok()
+            return ids.pop()
+
+    def parutions_de_l_artiste(self, mbid: str, *, pages_max: int = 20) -> list[dict]:
+        """Les parutions (JSON brut) où l'artiste est crédité, pistes, ISRC et
+        release-group compris, par pages de 25 (la limite d'un `browse` avec
+        les enregistrements)."""
+        out: list[dict] = []
+        with source_usage.observe(
+            _SOURCE, label=f"parutions {mbid}", voie="parutions d'artiste", hors_morceau=True
+        ) as obs:
+            for page in range(pages_max):
+                data = self._get(
+                    "/release",
+                    {
+                        "artist": mbid,
+                        "inc": "recordings+isrcs+release-groups+artist-credits",
+                        "limit": 25,
+                        "offset": page * 25,
+                    },
+                )
+                lot = data.get("releases") or []
+                out.extend(lot)
+                if not lot or len(out) >= int(data.get("release-count") or 0):
+                    break
+            obs.ok()
+        return out
+
     def close(self) -> None:
         self.session.close()

@@ -54,12 +54,14 @@ class TestMemorisation:
         assert entree["title"] == "Bande organisée"
         assert entree["deleted_at"]
 
-    def test_sans_genius_id_rien_n_est_memorise(self, manager):
-        """Sans identifiant stable, mémoriser la suppression n'aurait aucun effet
-        au ré-import : autant le dire par un False franc."""
-        assert manager.add_deleted("Jul", None, "Sans id") is False
-        assert manager.add_deleted("Jul", 0, "Id zéro") is False
+    def test_sans_aucun_id_la_suppression_est_memorisee_par_le_titre(self, manager):
+        """Une fiche hors plateformes (MusicBrainz, Discogs) n'a aucun ID : son
+        titre est la seule clé que relit la discographie (2026-12-19). Jamais un
+        `genius_id` pour autant."""
+        assert manager.add_deleted("Jul", None, "Sans id") is True
+        assert manager.add_deleted("Jul", 0, "Id zéro") is True
         assert manager.load_deleted_ids("Jul") == set()
+        assert manager.load_deleted_titres("Jul") == {"sans id", "id zero"}
 
     def test_plusieurs_morceaux(self, manager):
         manager.add_deleted("Jul", 111, "A")

@@ -16,6 +16,13 @@ from src.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
+def _cle_titre(titre: str) -> str:
+    """Clé d'une fiche sans aucun ID (parution hors plateformes, 2026-12-19)."""
+    from src.utils.title_matching import normalize_title
+
+    return f"titre:{normalize_title(titre)}"
+
+
 def _cle_deezer(deezer_id) -> str:
     """Clé d'une entrée sans `genius_id` : jamais lue comme un `genius_id` (non entière)."""
     return f"deezer:{int(deezer_id)}"
@@ -54,6 +61,8 @@ class DeletedTracksManager:
                     out[str(gid)] = e
                 elif e.get("deezer_id") is not None:
                     out[_cle_deezer(e["deezer_id"])] = e
+                elif e.get("title"):
+                    out[_cle_titre(e["title"])] = e
             return out
         except (OSError, json.JSONDecodeError, TypeError) as e:
             logger.error(f"Erreur lecture morceaux supprimés pour {artist_name}: {e}")
@@ -85,9 +94,10 @@ class DeletedTracksManager:
         """Ajoute un morceau à l'historique des supprimés. Clé : son `genius_id`,
         sinon sa piste Deezer — la discographie d'un artiste sans page Genius
         vient de Deezer et recréerait sinon la fiche supprimée (2026-11-08).
-        No-op sans l'un ni l'autre."""
-        if not genius_id and not deezer_id:
-            logger.debug(f"Suppression non mémorisée (ni genius_id ni deezer_id): {title}")
+        Sans l'un ni l'autre, son TITRE : une fiche hors plateformes (MusicBrainz,
+        Discogs, 2026-12-19) n'a pas d'ID. No-op sans titre non plus."""
+        if not genius_id and not deezer_id and not (title or "").strip():
+            logger.debug("Suppression non mémorisée (ni ID ni titre)")
             return False
         entries = self._read(artist_name, pour_ecrire=True)
         if entries is None:
@@ -95,10 +105,20 @@ class DeletedTracksManager:
         entree = {"genius_id": genius_id or None, "title": title, "deleted_at": str(datetime.now())}
         if deezer_id:
             entree["deezer_id"] = int(deezer_id)
-        entries[str(genius_id) if genius_id else _cle_deezer(deezer_id)] = entree
+        if genius_id:
+            cle_entree = str(genius_id)
+        elif deezer_id:
+            cle_entree = _cle_deezer(deezer_id)
+        else:
+            cle_entree = _cle_titre(title)
+        entries[cle_entree] = entree
         ok = self._write(artist_name, entries)
         if ok:
-            cle = f"genius_id={genius_id}" if genius_id else f"deezer_id={deezer_id}"
+            cle = (
+                f"genius_id={genius_id}"
+                if genius_id
+                else f"deezer_id={deezer_id}" if deezer_id else "par son titre"
+            )
             logger.info(f"🗂️ Mémorisé comme supprimé pour {artist_name}: {title} ({cle})")
         return ok
 
@@ -112,6 +132,17 @@ class DeletedTracksManager:
             except (TypeError, ValueError):
                 pass
         return out
+
+    def load_deleted_titres(self, artist_name: str) -> set[str]:
+        """Titres normalisés des fiches supprimées SANS aucun ID (parutions hors
+        plateformes) : `parutions_hors_plateformes` ne les recrée pas."""
+        from src.utils.title_matching import normalize_title
+
+        return {
+            normalize_title(e["title"])
+            for e in self._read(artist_name).values()
+            if not e.get("genius_id") and e.get("deezer_id") is None and e.get("title")
+        }
 
     def load_deleted_ids(self, artist_name: str) -> set[int]:
         """Set des genius_id supprimés (int)."""

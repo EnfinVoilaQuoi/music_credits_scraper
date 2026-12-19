@@ -980,6 +980,8 @@ def _run_par_deezer(
     )
     for ligne in comptes:
         logger.info(f"   {ligne}")
+    if not hooks.should_stop():
+        _hors_plateformes(runtime, artist, options, hooks, bilan)
     if hooks.should_stop() and bilan.complete:
         bilan.interrompu("arrêt demandé pendant la création")
     crees = [t for t in dm.get_artist_tracks(artist.id) if t.id not in avant]
@@ -1024,6 +1026,48 @@ def _remplacer_les_pages_mortes(runtime, artist, mortes, hooks, bilan) -> None:
     if faits:
         bilan.pages_recreees += faits
         artist.tracks = runtime.data_manager.get_artist_tracks(artist.id)
+
+
+def clients_hors_plateformes(artist: Artist) -> tuple:
+    """(MusicBrainz, Discogs) pour les parutions hors plateformes : MusicBrainz
+    s'il y a un profil Discogs ou Spotify à lui faire relier, Discogs s'il y a
+    son ID. Remplaçable dans les tests (aucun réseau)."""
+    musicbrainz = discogs = None
+    if artist.discogs_id or artist.spotify_id:
+        from src.api.musicbrainz_api import MusicBrainzAPI
+
+        musicbrainz = MusicBrainzAPI()
+    if artist.discogs_id:
+        from src.api.discogs_api import DiscogsClient, token_discogs
+
+        discogs = DiscogsClient(token_discogs())
+    return musicbrainz, discogs
+
+
+def _hors_plateformes(
+    runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks, bilan: BilanDisco
+) -> None:
+    """Les parutions que les plateformes n'ont pas (MusicBrainz, Discogs) :
+    `parutions_hors_plateformes`, après la voie Deezer."""
+    from src.services import parutions_hors_plateformes
+
+    musicbrainz, discogs = clients_hors_plateformes(artist)
+    if musicbrainz is None and discogs is None:
+        return
+    supprimes = (
+        runtime.deleted.load_deleted_titres(artist.name) if options.respect_deleted else set()
+    )
+    hors = parutions_hors_plateformes.completer(
+        runtime.data_manager,
+        artist,
+        musicbrainz=musicbrainz,
+        discogs=discogs,
+        titres_supprimes=supprimes,
+        should_stop=hooks.should_stop,
+    )
+    bilan.recuperes += len(hors.crees)
+    bilan.supprimes_ignores += hors.supprimees
+    bilan.erreurs.extend(hors.erreurs)
 
 
 def preuves_du_premier_passage(runtime: Runtime, artist: Artist):

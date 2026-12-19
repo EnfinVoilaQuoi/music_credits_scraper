@@ -175,6 +175,49 @@ class TestCandidatSeulSansPreuve:
         assert asyncio.run(di.resoudre_async(client, None, dm, artist)) == 9
 
 
+class TestContributeursDesPistes:
+    """Suikon Blaz AD, 2026-12-19 : seul profil au nom exact, un single, aucun
+    disque en commun ; mais nos fiches Deezer le créditent en CONTRIBUTEUR."""
+
+    @staticmethod
+    def _fiches(n):
+        out = []
+        for i in range(n):
+            t = Track(title=f"Feat {i}")
+            t.album = f"Disque d'un autre {i}"
+            t.deezer_id = 100 + i
+            out.append(t)
+        return out
+
+    @staticmethod
+    def _piste(principal, *contributeurs):
+        return {
+            "artist": {"id": principal},
+            "contributors": [{"id": c} for c in (principal, *contributeurs)],
+        }
+
+    def test_seul_credite_par_la_majorite_des_pistes_accepte(self):
+        pistes = {100: self._piste(5, 8910768), 101: self._piste(6, 8910768), 102: self._piste(7)}
+        client = _Client([_hit(8910768, "Suikon Blaz AD")], {8910768: []}, pistes)
+        dm = _DM([], self._fiches(3))
+        artist = _artist(name="Suikon Blaz AD")
+        assert asyncio.run(di.resoudre_async(client, None, dm, artist)) == 8910768
+
+    def test_seul_credite_par_une_minorite_va_a_l_humain(self):
+        pistes = {100: self._piste(5, 12053950), 101: self._piste(6), 102: self._piste(7)}
+        client = _Client([_hit(12053950, "Paco")], {12053950: []}, pistes)
+        dm = _DM([], self._fiches(3))
+        with pytest.raises(di.ArtisteDeezerAmbigu):
+            asyncio.run(di.resoudre_async(client, None, dm, _artist(name="Paco")))
+        assert dm.ecrit is None
+
+    def test_les_contributeurs_departagent_deux_candidats(self):
+        pistes = {100: self._piste(5, 2), 101: self._piste(6, 2, 3)}
+        client = _Client([_hit(2, "Isha"), _hit(3, "Isha")], {2: [], 3: []}, pistes)
+        dm = _DM([], self._fiches(2))
+        assert asyncio.run(di.resoudre_async(client, None, dm, _artist())) == 2
+
+
 class TestProfilRefuse:
     """« Pas sur Deezer » (2026-11-14) : The Graduates (392414, groupe pop-rock),
     La Confrérie, les profils VIDES de Delusional Thomas, Cool Connexion et Larry

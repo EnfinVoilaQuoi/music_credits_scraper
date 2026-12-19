@@ -18,6 +18,7 @@ from sqlalchemy import text
 from src.models import Artist, Track
 from src.models.track import Credit, CreditRole
 from src.services import audit as au
+from src.services import heritage_perime
 from src.services.versions import heriter_versions
 from src.utils.version_heritage import ABSENT_DE_L_ORIGINAL, credits_herites_perimes
 
@@ -254,14 +255,14 @@ def test_le_script_a_blanc_n_ecrit_pas_puis_applique(data_manager, monkeypatch, 
     avant = _credits(data_manager, v.id)
 
     script = _script()
-    assert [t["id"] for t, _, _ in script.a_retirer(data_manager.db_path)] == [v.id]
+    assert [t["id"] for t, _, _ in heritage_perime.a_retirer(data_manager.db_path)] == [v.id]
     assert script.main(["--base", str(data_manager.db_path)]) == 0
     assert "Just Blaze (Producer) : absent de l'original" in capsys.readouterr().out
     assert _credits(data_manager, v.id) == avant
 
     assert script.main(["--base", str(data_manager.db_path), "--apply"]) == 0
     assert _credits(data_manager, v.id) == {("Kanye West", "Producer", "heritage")}
-    assert script.a_retirer(data_manager.db_path) == []
+    assert heritage_perime.a_retirer(data_manager.db_path) == []
 
 
 def test_l_etape_credits_sans_rien_a_lire_recalcule_l_heritage(data_manager):

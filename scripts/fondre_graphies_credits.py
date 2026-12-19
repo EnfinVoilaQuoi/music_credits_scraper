@@ -36,6 +36,7 @@ def main(argv=None) -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     import src.utils.data_manager as module_dm
+    from src.services import heritage_perime
     from src.utils.database_backup import DatabaseBackupManager, get_backup_manager
     from src.utils.logger import configurer_journaux
 
@@ -68,6 +69,8 @@ def main(argv=None) -> int:
         return 1
     print(f"💾 Backup : {backup}")
     print(f"✅ {dm.fondre_graphies_credits(a_fondre)} ligne(s) fondue(s)")
+    n = heritage_perime.retirer_heritages_perimes(dm)
+    print(f"✅ héritage recalculé : {n} crédit(s) hérité(s) sans source retiré(s)")
     return 0
 
 

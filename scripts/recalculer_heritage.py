@@ -19,20 +19,7 @@ pas touchée : rien ne dit d'où viennent ses crédits.
 
 import argparse
 import sys
-from contextlib import closing
 from pathlib import Path
-
-
-def a_retirer(db_path) -> list[tuple]:
-    """`(fiche, socle, périmés)` des fiches à crédits hérités sans source."""
-    from src.services import audit
-
-    with closing(audit._connexion(db_path)) as c:
-        return [
-            (t, socle, perimes)
-            for t, socle, _, perimes in audit.heritages_perimes(c, audit._pistes(c, None))
-            if socle is not None and perimes
-        ]
 
 
 def rapport(fiches) -> list[str]:
@@ -53,6 +40,7 @@ def main(argv=None) -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     import src.utils.data_manager as module_dm
+    from src.services import heritage_perime
     from src.utils.database_backup import DatabaseBackupManager, get_backup_manager
     from src.utils.logger import configurer_journaux
 
@@ -62,7 +50,7 @@ def main(argv=None) -> int:
     dm = module_dm.DataManager()
     print(f"Base : {dm.db_path}")
 
-    fiches = a_retirer(dm.db_path)
+    fiches = heritage_perime.a_retirer(dm.db_path)
     print("\n".join(rapport(fiches)))
     if not args.apply or not fiches:
         if fiches:
@@ -80,10 +68,7 @@ def main(argv=None) -> int:
         print("❌ Backup impossible — abandon (règle projet : jamais d'écriture sans backup).")
         return 1
     print(f"💾 Backup : {backup}")
-    retires = sum(
-        dm.retirer_credits_herites(t["id"], [(nom, role) for nom, role, _ in perimes])
-        for t, _, perimes in fiches
-    )
+    retires = heritage_perime.retirer(dm, fiches)
     print(f"✅ {retires} ligne(s) de crédit hérité retirée(s), sœurs comprises")
     return 0
 

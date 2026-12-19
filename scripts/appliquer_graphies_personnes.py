@@ -83,6 +83,10 @@ def main(argv=None) -> int:
         return 1
     print(f"💾 Backup : {backup}")
     dm.fondre_graphies_credits(changes)
+    from src.services import heritage_perime
+
+    n = heritage_perime.retirer_heritages_perimes(dm)
+    print(f"✅ héritage recalculé : {n} crédit(s) hérité(s) sans source retiré(s)")
     reste = dm.fiches_aux_graphies_decidees()
     print(f"✅ Appliqué ; reste {len(reste)} fiche(s) à changer")
     return 0 if not reste else 2

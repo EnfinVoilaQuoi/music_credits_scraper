@@ -278,3 +278,25 @@ class TestOriginalDesigneParGenius:
             rels=[{"type": "version_of", "url": "https://genius.com/r"}],
         )
         assert socle_designe(medley, [role_model, medley]) is None
+
+
+class TestOriginalSansMotsDeLiaison:
+    """« & » s'efface à la normalisation, « et » / « and » non : une version
+    cherche son original sans eux, à défaut du titre exact (Redbong, simulé
+    le 2026-12-19 sur toute la base : 8 originaux trouvés, aucun perdu)."""
+
+    def test_et_contre_esperluette(self):
+        base = [Track(title="Madeleine White & machoire"), Track(title="Contre")]
+        assert vh.socle_parmi("Madeleine White et Mâchoire (Live)", base) is base[0]
+        assert vh.socle_parmi("Snakes and Ladders (Demo)", [Track(title="Snakes & Ladders")])
+
+    def test_le_titre_exact_passe_avant(self):
+        """Deux graphies chez le même artiste : le titre exact tranche, sans
+        quoi les deux seraient candidats et l'original serait perdu."""
+        exact, autre = Track(title="Amour et jalousie"), Track(title="Amour jalousie")
+        assert vh.socle_parmi("Amour et jalousie (Instrumental)", [exact, autre]) is exact
+
+    def test_instru_abrege_est_une_version(self):
+        base = [Track(title="Madeleine White & machoire")]
+        assert vh.socle_parmi("Madeleine White et Mâchoire (instru) (Live)", base) is base[0]
+        assert vh.socle_parmi("Mon instru va craquer", [Track(title="Mon va craquer")]) is None

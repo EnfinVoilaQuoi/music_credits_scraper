@@ -349,6 +349,26 @@ def _titre_du_remix(titre: str) -> str | None:
 _HORAIRE = re.compile(r"^\d{1,2}h\d{2} - ")
 
 
+#: Mots de liaison que la normalisation garde, alors qu'elle efface « & » :
+#: « Madeleine White et Mâchoire » est « Madeleine White & machoire »
+#: (Redbong, 2026-12-19). Pour la recherche de l'ORIGINAL seulement :
+#: `normalize_title` est une clé d'index, il ne change pas.
+_LIAISONS = frozenset({"et", "and"})
+
+
+def cle_sans_liaisons(titre: str | None) -> str:
+    """PUR. Le titre normalisé sans ses mots de liaison (« et », « and ») :
+    la clé de REPLI sous laquelle une version cherche son original, quand le
+    titre exact ne trouve rien (« Amour et jalousie » et « Amour jalousie » chez
+    un même artiste restent deux candidats distincts au titre exact). Inchangée
+    si rien d'autre ne resterait."""
+    from src.utils.title_matching import normalize_title
+
+    mots = normalize_title(titre or "").split()
+    reste = [m for m in mots if m not in _LIAISONS]
+    return " ".join(reste or mots)
+
+
 class IndexSocles:
     """Les fiches d'un artiste rangées par titre normalisé, calculé UNE fois :
     `socle_parmi` sur toute une discographie comparait chaque version à chaque
@@ -359,11 +379,14 @@ class IndexSocles:
         from src.utils.title_matching import normalize_title
 
         self.par_cle: dict[str, list] = {}
+        #: Repli : les mêmes, sans leurs mots de liaison (`cle_sans_liaisons`).
+        self.sans_liaisons: dict[str, list] = {}
         #: Les titres à HORAIRE (« 06h16 - Des histoires à raconter »), sans lui.
         self.sans_horaire: dict[str, list] = {}
         self.nues: set[int] = set()
         for t in fiches:
             self.par_cle.setdefault(normalize_title(t.title or ""), []).append(t)
+            self.sans_liaisons.setdefault(cle_sans_liaisons(t.title), []).append(t)
             if m := _HORAIRE.match(t.title or ""):
                 reste = normalize_title(t.title[m.end() :])
                 self.sans_horaire.setdefault(reste, []).append(t)
@@ -450,7 +473,9 @@ def socle_parmi(titre: str | None, fiches, index: IndexSocles | None = None) -> 
     if remix:
         # L'instrumental d'un remix a le beat du REMIX : son modèle est la fiche
         # du remix, jamais l'original (décision utilisateur 2026-09-27).
-        candidats = index.par_cle.get(normalize_title(remix), [])
+        candidats = index.par_cle.get(normalize_title(remix), []) or index.sans_liaisons.get(
+            cle_sans_liaisons(remix), []
+        )
         return candidats[0] if len(candidats) == 1 else None
     socle = parse_variant(titre).socle
     if titre_generique(socle):
@@ -462,6 +487,10 @@ def socle_parmi(titre: str | None, fiches, index: IndexSocles | None = None) -> 
     candidats = [t for t in index.par_cle.get(cle, []) if id(t) in index.nues]
     if not candidats:
         candidats = [t for t in index.sans_horaire.get(cle, []) if id(t) in index.nues]
+    if not candidats:
+        candidats = [
+            t for t in index.sans_liaisons.get(cle_sans_liaisons(socle), []) if id(t) in index.nues
+        ]
     if len(candidats) > 1:
         candidats = [t for t in candidats if not t.secondary_role]
     return candidats[0] if len(candidats) == 1 else None

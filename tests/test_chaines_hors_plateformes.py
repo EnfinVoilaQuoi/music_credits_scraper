@@ -174,7 +174,9 @@ class TestCompleter:
             pass
 
     def test_cree_relie_et_dit_les_invites_non_credites(self):
-        dm = self._DM([Track(id=1, title="Contre")])
+        dm = self._DM(
+            [Track(id=1, title="Contre"), Track(id=2, title="Madeleine White & machoire")]
+        )
         artiste = N(name="Redbong", id=7)
         bilan = c.completer(
             dm, artiste, lire_videos=lambda ch: VIDEOS, chaines=[CASSETTE["channel_id"]]
@@ -182,6 +184,8 @@ class TestCompleter:
         assert len(bilan.crees) == 10
         contre = next(t for t in dm.ecrits if t.title == "Contre (Live)")
         assert [r["title"] for r in contre.relationships] == ["Contre"]
+        madeleine = next(t for t in dm.ecrits if t.title.startswith("Madeleine"))
+        assert [r["title"] for r in madeleine.relationships] == ["Madeleine White & machoire"]
         assert len(dm.videos) == 10
         assert any("Karlik & Kabok" in x for x in bilan.invites_non_credites)
 

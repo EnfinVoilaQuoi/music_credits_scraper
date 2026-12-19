@@ -14,8 +14,12 @@ plus faible :
   ① les `albums.deezer_album_id` déjà en base (posés par le typage d'album)
     que le candidat a dans sa discographie ;
   ② les titres d'albums normalisés en commun ;
-  ③ l'artiste principal des morceaux qui ont un `tracks.deezer_id` (rare :
-    Isha en a 1 sur 250).
+  ③ les morceaux qui ont un `tracks.deezer_id` et dont la fiche Deezer
+    crédite le candidat, en artiste principal ou parmi ses CONTRIBUTEURS
+    (2026-12-19 : Suikon Blaz AD, invité sur la plupart de ses fiches, n'en
+    était le principal sur aucune). Un candidat SEUL qui n'a que ce vote doit
+    être crédité par la majorité des pistes lues : un homonyme peut l'être sur
+    une piste (deux autres « Paco » contributeurs de nos fiches).
 
 Le verdict est mémorisé dans `artists.deezer_id` (e30) ; une ambiguïté n'écrit
 rien et remonte `ArtisteDeezerAmbigu` avec les candidats, pour que la CLI
@@ -47,6 +51,9 @@ class CandidatDeezer:
     #: Votes : ids d'albums communs ×3 (le signal le plus sûr), titres communs,
     #: morceaux dont la fiche Deezer le crédite.
     recouvrement: int = 0
+    #: Le vote ③ seul : pistes qui le créditent, sur combien de lues.
+    pistes: int = 0
+    pistes_lues: int = 0
     detail: str = ""
 
 
@@ -104,15 +111,31 @@ def compter_recouvrement(
     candidat: CandidatDeezer,
     albums_base: set[str],
     album_ids_base: set[int],
-    artistes_des_pistes: list[int],
+    artistes_des_pistes: list[set[int]],
 ) -> CandidatDeezer:
-    """Pose `recouvrement` et `detail` sur le candidat (fonction pure sur ses champs)."""
+    """Pose `recouvrement` et `detail` sur le candidat (fonction pure sur ses champs).
+
+    `artistes_des_pistes` : pour chaque piste lue, les ID qu'elle crédite
+    (principal et contributeurs)."""
     ids = len(candidat.album_ids & album_ids_base)
     titres = len(candidat.albums & albums_base)
-    pistes = sum(1 for a in artistes_des_pistes if a == candidat.id)
+    pistes = sum(1 for a in artistes_des_pistes if candidat.id in a)
     candidat.recouvrement = 3 * ids + titres + pistes
-    candidat.detail = f"{ids} id(s) d'album, {titres} titre(s) d'album, {pistes} piste(s)"
+    candidat.pistes, candidat.pistes_lues = pistes, len(artistes_des_pistes)
+    candidat.detail = (
+        f"{ids} id(s) d'album, {titres} titre(s) d'album, "
+        f"{pistes} piste(s) sur {len(artistes_des_pistes)}"
+    )
     return candidat
+
+
+def preuve_suffisante_seul(candidat: CandidatDeezer) -> bool:
+    """Un candidat SEUL au nom exact, la base ayant de quoi comparer : il lui
+    faut un disque en commun, ou être crédité par la MAJORITÉ des pistes lues
+    (une seule piste d'un homonyme ne prouve rien)."""
+    if candidat.recouvrement > candidat.pistes:
+        return True
+    return candidat.pistes > 0 and 2 * candidat.pistes > candidat.pistes_lues
 
 
 def departager(candidats: list[CandidatDeezer]) -> CandidatDeezer | None:
@@ -170,7 +193,7 @@ async def resoudre_async(client, http, dm, artist, *, force_id: int | None = Non
     for t in tracks:
         if t.album:
             albums_base.add(cle_album(t.album))
-    artistes_des_pistes: list[int] = []
+    artistes_des_pistes: list[set[int]] = []
     # Un candidat SEUL se juge aussi dès que la base a de quoi comparer : seul
     # au nom exact ne prouve rien (The Graduates, 392414 : un groupe pop-rock,
     # 47 fiches d'homonyme créées le 2026-11-13). Une base sans album ni
@@ -179,9 +202,13 @@ async def resoudre_async(client, http, dm, artist, *, force_id: int | None = Non
     if len(candidats) > 1 or a_comparer:
         for t in [t for t in tracks if t.deezer_id][:_MAX_PISTES_VOTE]:
             fiche = await client.get_track_async(http, int(t.deezer_id))
-            aid = ((fiche or {}).get("artist") or {}).get("id")
+            if not fiche:
+                continue
+            credites = {int(c["id"]) for c in fiche.get("contributors") or [] if c.get("id")}
+            aid = (fiche.get("artist") or {}).get("id")
             if aid:
-                artistes_des_pistes.append(int(aid))
+                credites.add(int(aid))
+            artistes_des_pistes.append(credites)
         for c in candidats:
             for al in await client.get_artist_albums_async(http, c.id):
                 if al.get("id"):
@@ -191,8 +218,8 @@ async def resoudre_async(client, http, dm, artist, *, force_id: int | None = Non
             compter_recouvrement(c, albums_base, album_ids_base, artistes_des_pistes)
 
     elu = departager(candidats)
-    if elu is not None and a_comparer and elu.recouvrement == 0:
-        elu = None  # seul au nom, sans rien en commun avec la base : l'humain
+    if elu is not None and a_comparer and len(candidats) == 1 and not preuve_suffisante_seul(elu):
+        elu = None  # seul au nom, sans preuve suffisante dans la base : l'humain
     if elu is None:
         logger.warning(
             f"Deezer : « {artist.name} » ambigu — "

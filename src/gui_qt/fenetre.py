@@ -78,7 +78,8 @@ FLUX = (
 
 #: Cases du filtre : (attribut de `Filtre`, libellé, inversée). None = séparateur.
 #: « Titres uniques » est l'INVERSE de `version_alt` : cochée, elle RETIRE les
-#: versions dérivées (décision utilisateur 2026-11-21).
+#: versions dérivées (décision utilisateur 2026-11-21). « Titres studio » ne retire
+#: que les lives et les versions instrumentales d'un morceau en base (2026-12-19).
 _CASES_FILTRE = (
     ("principal", "Titres principaux", False),
     ("feat", "Invités", False),
@@ -88,6 +89,7 @@ _CASES_FILTRE = (
     ("inedit", "Inédit", False),
     ("instrumental", "Instrumental", False),
     ("version_alt", "Titres uniques", True),
+    ("hors_studio", "Titres studio", True),
     ("desactives", "Désactivés", False),
 )
 

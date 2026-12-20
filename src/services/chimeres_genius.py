@@ -14,9 +14,12 @@ Partagé par `scripts/repair_chimeres_genius.py` (fiche au MAUVAIS genius_id) et
 from __future__ import annotations
 
 
-def reposer_page(dm, genius, track_id: int, artiste_genius_id, chanson: dict) -> str:
-    """Pose `chanson` (réponse `GET /songs/{id}`) sur la fiche. Rend un statut."""
-    relation = genius._verify_artist_credit(chanson["id"], artiste_genius_id)
+def reposer_page(
+    dm, genius, track_id: int, artiste_genius_id, chanson: dict, *, relation=None
+) -> str:
+    """Pose `chanson` (réponse `GET /songs/{id}`) sur la fiche. Rend un statut.
+    `relation` : celle que l'appelant a déjà établie, sinon lue au détail."""
+    relation = relation or genius._verify_artist_credit(chanson["id"], artiste_genius_id)
     if relation is None:
         return "SAUTÉ : l'artiste n'est pas crédité au détail de la page"
     kind, role = relation

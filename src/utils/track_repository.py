@@ -915,6 +915,23 @@ class TrackRepository:
                     )
                 )
 
+                from src.utils.artist_repository import ALIAS_LETTRES_MIN
+
+                alias_courts = tuple(
+                    sorted(
+                        ligne.related_name
+                        for ligne in conn.execute(
+                            text(
+                                "SELECT DISTINCT related_name FROM artist_relations "
+                                "WHERE artist_id = :artiste AND kind = 'alias' "
+                                "AND status = 'confirmed' AND related_name IS NOT NULL"
+                            ),
+                            {"artiste": artist_id},
+                        )
+                        if sum(c.isalnum() for c in ligne.related_name) < ALIAS_LETTRES_MIN
+                    )
+                )
+
                 # e23 : IDs Spotify de tout l'artiste, même motif. C'est ce qui
                 # RANIME `Track.spotify_ids` — écrit et testé de longue date,
                 # mais jamais peuplé faute de table (le sélecteur « (N versions) »
@@ -952,6 +969,7 @@ class TrackRepository:
                         track.credits = credits_by_track.get(row["id"], [])
                         track.signatures_disque = signatures_by_track.get(row["id"], [])
                         track.formations_artiste = formations_artiste
+                        track.alias_courts = alias_courts
 
                         result.append(track)
 

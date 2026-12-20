@@ -56,6 +56,8 @@ class Filtre:
     inedit: bool = True
     instrumental: bool = True
     version_alt: bool = True
+    #: Lives et versions instrumentales d'un morceau en base (`utils.titres_studio`).
+    hors_studio: bool = True
     desactives: bool = True
     #: Recherche Ctrl+F (titre, album, artiste, crédits).
     texte: str = ""
@@ -89,6 +91,7 @@ class Filtre:
                 self.inedit,
                 self.instrumental,
                 self.version_alt,
+                self.hors_studio,
                 self.desactives,
             )
         )
@@ -103,6 +106,8 @@ def garde(ligne: LigneMorceau, filtre: Filtre) -> bool:
     if ligne.instrumental and not filtre.instrumental:
         return False
     if ligne.version_alt and not filtre.version_alt:
+        return False
+    if ligne.hors_studio and not filtre.hors_studio:
         return False
     if ligne.desactive and not filtre.desactives:
         return False

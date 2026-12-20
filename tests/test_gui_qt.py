@@ -377,6 +377,16 @@ def test_titres_uniques_retire_les_versions(qtbot, fenetre):
     assert fenetre.proxy.filtre.version_alt is True
 
 
+def test_titres_studio_retire_les_lives(qtbot, fenetre):
+    _charger(qtbot, fenetre)
+    a = fenetre._actions_filtre["hors_studio"]
+    assert a.text() == "Titres studio" and not a.isChecked()
+    a.setChecked(True)
+    assert fenetre.proxy.filtre.hors_studio is False
+    a.setChecked(False)
+    assert fenetre.proxy.filtre.hors_studio is True
+
+
 def test_portee_memorisee(fenetre):
     from src.gui_qt.fenetre import FenetrePrincipale
 

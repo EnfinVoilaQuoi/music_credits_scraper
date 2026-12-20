@@ -240,3 +240,34 @@ class TestResume:
             "Erreurs : images",
         ):
             assert attendu in txt
+
+
+def test_la_page_refaite_reprend_la_fiche_de_la_page_morte(data_manager):
+    """2026-12-20, IAM « La fin de leur monde » : la page de la fiche ne répond
+    plus, la liste en rend une autre au même titre. Le constat vient AVANT les
+    lots : une seule fiche, à la nouvelle page, pas deux."""
+    from src.models import Artist
+
+    artiste = Artist(name="Akhenaton", genius_id=5)
+    artiste.id = data_manager.save_artist(artiste)
+    for gid, titre in ((442580, "La fin de leur monde"), (7, "Vivante hors liste")):
+        fiche = _t(titre, gid=gid)
+        fiche.artist = artiste
+        data_manager.save_track(fiche)
+    artiste.tracks = data_manager.get_artist_tracks(artiste.id)
+    ids = {t.title: t.id for t in artiste.tracks}
+    neuve = _t("La fin de leur monde", gid=95944)
+    neuve.artist = artiste
+    rt = _runtime(data_manager, [neuve])
+    demandees = []
+    rt.genius_api.page_repond = lambda gid, tid=None: demandees.append(gid) or gid == 7
+    bilan = disco.run(
+        rt, artiste, disco.OptionsDisco(download_images=False, tracklists=False), Hooks()
+    )
+    fiches = {t.title: (t.id, t.genius_id) for t in data_manager.get_artist_tracks(artiste.id)}
+    assert sorted(demandees) == [7, 442580] and len(bilan.pages_recreees) == 1
+    assert fiches == {
+        "La fin de leur monde": (ids["La fin de leur monde"], 95944),
+        "Vivante hors liste": (ids["Vivante hors liste"], 7),
+    }
+    assert data_manager.pages_genius_supprimees() == set()

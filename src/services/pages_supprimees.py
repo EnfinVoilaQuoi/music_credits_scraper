@@ -25,7 +25,14 @@ Trois règles, sur le modèle des pages vides (`services.pages_vides`) :
     éditions et les identifiants de plateforme ; ce qui venait de l'ancienne
     page — crédits Genius, paroles Genius, anecdote — est à relire) et la fiche
     est réactivée. Plusieurs fiches, ou un titre seulement proche : on ne
-    devine pas, la page crée sa fiche comme avant et la paire est journalisée.
+    devine pas, la page crée sa fiche comme avant et la paire est journalisée ;
+  · dès qu'une page est CONSTATÉE supprimée (étape crédits, ou discographie :
+    fiche absente de la liste Genius dont le détail ne répond plus), sa
+    REMPLAÇANTE se cherche par l'API, chez l'artiste, ses formations et les
+    artistes de la fiche (`chercher_remplacantes`, 2026-12-19 : IAM « La fin de
+    leur monde », page d'Akhenaton refaite au nom du groupe). Une seule page au
+    même titre, plus un second indice (disque, ou durée à ± 2 s) : rattachée.
+    Sinon, le panneau 📄.
 """
 
 from __future__ import annotations
@@ -79,9 +86,10 @@ def identifiants_de_plateforme(track) -> list[str]:
     return [nom for nom, valeur in ids if valeur]
 
 
-def a_desactiver(tracks, desactives, supprimees, a_la_main=()) -> list:
+def a_desactiver(tracks, desactives, supprimees, a_la_main=(), candidates=()) -> list:
     """PUR. Les pages constatées supprimées, sans identifiant de plateforme, ni
-    déjà désactivées, ni réactivées à la main."""
+    déjà désactivées, ni réactivées à la main, ni en attente d'une page
+    remplaçante au panneau (`candidates` : désactivée, elle n'y serait plus)."""
     return [
         t
         for t in tracks
@@ -89,6 +97,7 @@ def a_desactiver(tracks, desactives, supprimees, a_la_main=()) -> list:
         and t.id in supprimees
         and t.id not in desactives
         and t.id not in a_la_main
+        and t.id not in candidates
         and not identifiants_de_plateforme(t)
     ]
 
@@ -132,6 +141,7 @@ def desactiver_pages_supprimees(runtime, artist, tracks) -> int:
         disabled.load_disabled_tracks(artist.name),
         pages_constatees(runtime),
         disabled.load_reactivees_a_la_main(artist.name),
+        set(runtime.data_manager.pages_candidates()),
     )
     if not pages:
         return 0
@@ -367,3 +377,250 @@ def rattacher_pages_recreees(runtime, artist, nouveaux, existants) -> list[str]:
             disabled.reactiver(artist.name, set(reactivees) & par_regle)
         constater(runtime, (), reactivees)
     return faits
+
+
+# ── La REMPLAÇANTE cherchée par l'API (2026-12-19) ───────────────────────────
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """Une page Genius qui remplace peut-être la page supprimée d'une fiche."""
+
+    genius_id: int
+    artiste: str
+    titre: str
+    album: str = ""
+    #: L'artiste de la fiche est-il sur la page (`relation_a_la_page`) ? Sinon elle
+    #: ne peut pas lui être rattachée.
+    credite: bool = True
+
+    def en_cle(self) -> str:
+        libelles = (x.replace("|", "/") for x in (self.artiste, self.titre, self.album))
+        return "|".join((str(self.genius_id), *libelles, "oui" if self.credite else "non"))
+
+    @classmethod
+    def de_cle(cls, suite: str) -> Candidate:
+        gid, artiste, titre, album, credite = suite.split("|")
+        return cls(int(gid), artiste, titre, album, credite == "oui")
+
+    @property
+    def adresse(self) -> str:
+        return f"https://genius.com/songs/{self.genius_id}"
+
+
+@dataclass
+class Remplacements:
+    rattachees: list[str] = field(default_factory=list)
+    a_trancher: int = 0
+
+
+def noms_a_chercher(artist, track) -> list[str]:
+    """PUR. Chez qui Genius a pu refaire la page : l'artiste, l'interprète
+    principal et les invités de la fiche, les formations de l'artiste."""
+    from src.utils.title_matching import normalize_name
+
+    noms = [artist.name, track.primary_artist_name or "", *track.featured_artists_list]
+    uniques: dict[str, str] = {}
+    for nom in (*noms, *track.formations_artiste):
+        if cle := normalize_name(nom):
+            uniques.setdefault(cle, nom)
+    return list(uniques.values())
+
+
+def second_indice(page: Candidate, track, disques, durees_de_la_page) -> str | None:
+    """PUR. Ce qui confirme, en plus du titre, que la page est la même chanson :
+    un disque de la fiche, ou la durée d'une autre fiche de cette page à ± 2 s
+    (Genius ne donne pas de durée). Un titre générique exige le disque."""
+    from src.utils.version_descriptors import meme_disque, titre_generique
+
+    if page.album and any(d and meme_disque(page.album, d) for d in disques):
+        return f"même disque « {page.album} »"
+    if titre_generique(page.titre) or not track.duration:
+        return None
+    if any(abs(d - track.duration) <= 2 for d in durees_de_la_page):
+        return f"même durée ({track.duration} s)"
+    return None
+
+
+def _pages_trouvees(api, noms: list[str], track, exclues: set[int]) -> dict[int, dict]:
+    """Les pages au même titre, cherchées au titre seul puis avec chaque nom."""
+    trouvees: dict[int, dict] = {}
+    for requete in (track.title, *(f"{track.title} {nom}" for nom in noms)):
+        for hit in api.search_songs(requete):
+            if int(hit["id"]) not in exclues and meme_titre(hit["title"], track.title):
+                trouvees[int(hit["id"])] = hit
+    return trouvees
+
+
+def _jumelle_en_base(track, tracks) -> bool:
+    """Une autre fiche de l'artiste a déjà ce titre avec sa propre page : la
+    remplaçante est peut-être celle-là (panneau ♊), on n'en rattache pas une autre."""
+    return any(
+        t.id != track.id
+        and t.genius_id
+        and t.genius_id != track.genius_id
+        and meme_titre(t.title, track.title)
+        for t in tracks
+    )
+
+
+def _desactivees_a_la_main(disabled, artist_name: str) -> set[int]:
+    if disabled is None:
+        return set()
+    par_regle = desactivees_au_motif(disabled.load_motifs(artist_name))
+    return set(disabled.load_disabled_tracks(artist_name)) - par_regle
+
+
+def relation_a_la_page(dm, api, artist, genius_id: int, detail: dict):
+    """Le lien de l'artiste à la page, dont `detail` reçoit la fiche : son crédit,
+    sinon la page de son GROUPE — un groupe EST ses membres, crédités un par un ou
+    non (décision utilisateur 2026-12-20 : Shurik'n sur « La fin de leur monde »
+    d'IAM). Un collectif exige toujours le crédit."""
+    from src.utils.title_matching import normalize_name
+
+    relation = api._verify_artist_credit(genius_id, artist.genius_id, detail)
+    if relation or not detail.get("song"):
+        return relation
+    principal = detail["song"].get("primary_artist") or {}
+    for groupe in dm.get_artist_relations(artist.id):
+        if groupe.kind != "member_of" or groupe.formation != "groupe":
+            continue
+        if groupe.genius_id and principal.get("id"):
+            meme = int(groupe.genius_id) == int(principal["id"])
+        else:
+            meme = normalize_name(groupe.related_name) == normalize_name(
+                principal.get("name") or ""
+            )
+        if meme:
+            return ("feat", None)
+    return None
+
+
+def rattacher_remplacante(dm, api, disabled, artist, track, genius_id: int) -> bool:
+    """Pose la page sur la fiche (refusé si l'artiste n'y est pas,
+    `relation_a_la_page`), lève le constat et réactive la fiche que la règle avait désactivée."""
+    from types import SimpleNamespace
+
+    from src.services.chimeres_genius import reposer_page
+
+    detail: dict = {}
+    relation = relation_a_la_page(dm, api, artist, genius_id, detail)
+    chanson = detail.get("song")
+    if not chanson or not relation:
+        return False
+    statut = reposer_page(dm, api, track.id, artist.genius_id, chanson, relation=relation)
+    if not statut.startswith("corrigé"):
+        return False
+    # La fiche en mémoire suit : sauvée avec l'ancienne page, elle en recréerait une.
+    track.genius_id, track.genius_url = chanson["id"], chanson.get("url")
+    if disabled is not None and track.id in desactivees_au_motif(disabled.load_motifs(artist.name)):
+        disabled.reactiver(artist.name, {track.id})
+    constater(SimpleNamespace(data_manager=dm), (), [track.id])
+    return True
+
+
+def chercher_remplacantes(runtime, artist, ids, should_stop=lambda: False) -> Remplacements:
+    """Cherche la page remplaçante des fiches `ids`, dont la page vient d'être
+    constatée supprimée. L'appelant RECHARGE la discographie si une page a été
+    rattachée."""
+    from src.api.genius_api import QuotaGeniusAtteint
+    from src.utils.corrections_fiches import genius_ids_absorbes
+    from src.utils.title_matching import normalize_name
+
+    bilan, ids = Remplacements(), set(ids)
+    dm, api = runtime.data_manager, runtime.genius_api
+    if not ids or api is None or not artist.genius_id:
+        return bilan
+    # Les fiches de l'artiste seul (la discographie réunie porte aussi celles de
+    # ses groupes, traitées chez eux). Désactivée à la main : hors jeu.
+    tracks = dm.get_artist_tracks(artist.id)
+    a_la_main = _desactivees_a_la_main(runtime.disabled, artist.name)
+    exclues = {int(t.genius_id) for t in tracks if t.genius_id}
+    exclues |= genius_ids_absorbes(artist.name) | set(runtime.deleted.load_deleted_ids(artist.name))
+    for track in tracks:
+        if track.id not in ids or track.id in a_la_main or not track.genius_id:
+            continue
+        if should_stop():
+            break
+        try:
+            noms = noms_a_chercher(artist, track)
+            trouvees = _pages_trouvees(api, noms, track, exclues)
+        except QuotaGeniusAtteint:
+            logger.warning("Pages remplaçantes : quota Genius atteint, recherche arrêtée")
+            break
+        pages, admis = [], {normalize_name(n) for n in noms}
+        for gid, hit in trouvees.items():
+            detail: dict = {}
+            relation = relation_a_la_page(dm, api, artist, gid, detail)
+            nom = hit["primary_artist"].get("name") or ""
+            # Sans détail, la page trouvée est morte elle aussi. Le crédit se lit
+            # par ID : Genius range « UNCLE [V11] » de Kanye West sous « Ye ».
+            if detail.get("song") and (relation or normalize_name(nom) in admis):
+                album = (detail["song"].get("album") or {}).get("name") or ""
+                pages.append(Candidate(gid, nom, hit["title"], album, bool(relation)))
+        if not pages:
+            continue
+        if len(pages) == 1 and pages[0].credite and not _jumelle_en_base(track, tracks):
+            page, ancienne = pages[0], track.genius_id
+            disques = [track.album, *(r["title"] for r in dm.get_track_releases(track.id))]
+            indice = second_indice(page, track, disques, dm.durees_de_la_page(page.genius_id))
+            if indice and rattacher_remplacante(
+                dm, api, runtime.disabled, artist, track, page.genius_id
+            ):
+                exclues.add(page.genius_id)
+                bilan.rattachees.append(f"{page.titre} → {track.title}")
+                logger.info(
+                    f"🔗 Page Genius remplaçante « {page.titre} » de {page.artiste} "
+                    f"(#{page.genius_id}) rattachée à « {track.title} » (#{track.id}), "
+                    f"page #{ancienne} supprimée : {indice}"
+                )
+                continue
+        _proposer(runtime, track, pages)
+        bilan.a_trancher += 1
+    return bilan
+
+
+def _proposer(runtime, track, pages: list[Candidate]) -> None:
+    """Garde les pages candidates pour le panneau 📄 (`revue.page_remplacante`)."""
+    from src.observability.repository import PREFIXE_PAGE_CANDIDATE
+    from src.services import runtime as module_runtime
+
+    for page in pages:
+        module_runtime.constater_absences(
+            runtime, PREFIXE_PAGE_CANDIDATE + page.en_cle(), [(track.id, datetime.now())]
+        )
+    logger.info(
+        f"📄 « {track.title} » (#{track.id}), page Genius supprimée : "
+        f"{len(pages)} page(s) remplaçante(s) possible(s), au panneau"
+    )
+
+
+def constater_les_absentes(runtime, artist, tracks, listees: set[int], should_stop) -> list[int]:
+    """Fin de discographie : les fiches de l'artiste dont la page n'est plus dans
+    sa liste Genius, sans constat récent. Le DÉTAIL tranche (`page_repond`) : une
+    page hors liste est souvent vivante (tracklist d'un album, rôle secondaire).
+    Constate et rend celles qui ne répondent plus."""
+    hors_liste = [
+        t
+        for t in tracks
+        if t.genius_id
+        and int(t.genius_id) not in listees
+        and not (t.artist and t.artist.id and t.artist.id != artist.id)
+    ]
+    if runtime.genius_api is None or not listees or not hors_liste:
+        return []
+    deja = pages_constatees(runtime)
+    desactives: set[int] = set()
+    if runtime.disabled is not None:
+        desactives = set(runtime.disabled.load_disabled_tracks(artist.name))
+    mortes = []
+    for t in hors_liste:
+        if t.id in deja or t.id in desactives:
+            continue
+        if should_stop():
+            break
+        if runtime.genius_api.page_repond(t.genius_id, t.id) is False:
+            mortes.append(t.id)
+    if mortes:
+        constater(runtime, mortes, ())
+    return mortes

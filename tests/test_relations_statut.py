@@ -152,6 +152,26 @@ class TestArbitrer:
         )
         assert data_manager.noms_de_lartiste(a.id, "Eminem") == {"Eminem", "Slim Shady", "MNM"}
 
+    def test_l_interprete_sous_un_alias_court_est_l_artiste(self, data_manager):
+        """« Ye » est Kanye West (2026-12-20) : par égalité, et confirmé seulement."""
+        from src.models import Track
+        from src.utils.participation import Participation, participation
+
+        a = _artiste(data_manager, "Kanye West")
+        data_manager.record_artist_relations(a.id, [_rel("Ye")])
+        data_manager.propose_artist_relations(a.id, [_rel("KW")])
+        for titre, interprete in (("BULLY", "Ye"), ("Autre", "Ye Ali"), ("Proposé", "KW")):
+            t = Track(title=titre, artist=a, primary_artist_name=interprete)
+            t.is_featuring, t.secondary_role = True, "Writer"
+            data_manager.save_track(t)
+        noms = data_manager.noms_de_lartiste(a.id, a.name)
+        vus = {t.title: participation(t, noms) for t in data_manager.get_artist_tracks(a.id)}
+        assert vus == {
+            "BULLY": Participation.PRINCIPAL,
+            "Autre": Participation.SECONDAIRE,
+            "Proposé": Participation.SECONDAIRE,
+        }
+
     def test_nature_connue_ignores_non_confirmed(self, data_manager):
         a = _artiste(data_manager, "Swing")
         data_manager.propose_artist_relations(

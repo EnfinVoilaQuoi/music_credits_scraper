@@ -209,7 +209,7 @@ class TestDesactivation:
 
     def test_en_fin_de_cycle_avec_son_motif(self, manager, constats):
         constats.poses[1] = datetime.now()
-        rt = type("Rt", (), {"disabled": manager})()
+        rt = type("Rt", (), {"disabled": manager, "data_manager": _DM()})()
         assert pages_supprimees.desactiver_pages_supprimees(rt, _A, [_fiche(1), _fiche(2)]) == 1
         assert manager.load_disabled_tracks("Logic") == {1}
         motif = manager.load_motifs("Logic")[1]
@@ -217,7 +217,7 @@ class TestDesactivation:
 
     def test_une_page_reactivee_a_la_main_ne_l_est_plus(self, manager, constats):
         constats.poses[1] = datetime.now()
-        rt = type("Rt", (), {"disabled": manager})()
+        rt = type("Rt", (), {"disabled": manager, "data_manager": _DM()})()
         pages_supprimees.desactiver_pages_supprimees(rt, _A, [_fiche(1)])
         manager.save_disabled_tracks("Logic", set())  # réactivée dans l'IHM
         assert pages_supprimees.desactiver_pages_supprimees(rt, _A, [_fiche(1)]) == 0
@@ -274,6 +274,9 @@ class TestMemePageQuiRevient:
 class _DM:
     def __init__(self):
         self.rattachees = []
+
+    def pages_candidates(self):
+        return {}
 
     def rattacher_page_genius(self, track_id, **kw):
         self.rattachees.append((track_id, kw["genius_id"]))
@@ -479,3 +482,192 @@ class TestCiblesDesRattachements:
             cas, None, ctx, lire_identite=lambda _s: {"duration": 332, "artists": ["NTM"]}
         )
         assert arb.action == "kworb_sommer"
+
+
+class _ApiRecherche:
+    """`pages` : {id: (interprète, titre, album, artiste crédité ?)} ; l'album
+    « MORTE » dit une page que la recherche rend encore sans détail."""
+
+    def __init__(self, pages, repondent=()):
+        self.pages, self.repondent, self.requetes = pages, set(repondent), []
+
+    def search_songs(self, requete, limit=10):
+        self.requetes.append(requete)
+        return [
+            {"id": i, "title": p[1], "url": f"u{i}", "primary_artist": {"name": p[0]}}
+            for i, p in self.pages.items()
+        ]
+
+    def _verify_artist_credit(self, gid, artiste_id, detail_out=None):
+        _, _, album, credite = self.pages[gid]
+        if album == "MORTE":
+            return None
+        if detail_out is not None:
+            detail_out["song"] = {"id": gid, "url": f"u{gid}", "album": {"name": album}}
+            detail_out["song"]["primary_artist"] = {"name": self.pages[gid][0]}
+        return ("feat", None) if credite else None
+
+    def page_repond(self, genius_id, track_id=None):
+        return genius_id in self.repondent
+
+    def precision_de_la_date(self, song):
+        return "2006-03-14"
+
+    def _extract_album_from_song(self, song):
+        return song["album"]["name"]
+
+
+class _DMRecherche(_DM):
+    def __init__(self, tracks, durees=()):
+        super().__init__()
+        self.tracks, self.durees, self.relations = tracks, list(durees), []
+
+    def get_artist_tracks(self, artist_id):
+        return self.tracks
+
+    def get_track_releases(self, track_id):
+        return []
+
+    def get_artist_relations(self, artist_id):
+        return self.relations
+
+    def durees_de_la_page(self, genius_id):
+        return self.durees
+
+
+class TestRemplacante:
+    """2026-12-19, IAM « La fin de leur monde » : la page d'Akhenaton supprimée,
+    refaite au nom du groupe."""
+
+    def _chercher(self, manager, api, *fiches, durees=(), relations=()):
+        artiste = Artist(name="Akhenaton", genius_id=5)
+        artiste.id = 1
+        dm = _DMRecherche(list(fiches), durees)
+        dm.relations = list(relations)
+        deleted = type("D", (), {"load_deleted_ids": lambda self, nom: {77}})()
+        champs = {"disabled": manager, "data_manager": dm, "genius_api": api, "deleted": deleted}
+        rt = type("Rt", (), champs)()
+        return dm, pages_supprimees.chercher_remplacantes(rt, artiste, {1})
+
+    def _fin(self, **kw):
+        kw = {"album": "Soldats de fortune", "formations_artiste": ("IAM",), **kw}
+        return _fiche(1, "La fin de leur monde", **kw)
+
+    def test_la_page_du_groupe_au_meme_disque_est_rattachee(self, manager, constats):
+        manager.desactiver("Akhenaton", {1}, MOTIF_PAGE_SUPPRIMEE, ORIGINE_REGLE)
+        constats.poses[1] = datetime.now()
+        api = _ApiRecherche({95944: ("IAM", "La fin de leur monde", "Soldats de Fortune", True)})
+        fiche = self._fin()
+        dm, bilan = self._chercher(manager, api, fiche)
+        assert dm.rattachees == [(1, 95944)] and len(bilan.rattachees) == 1
+        assert fiche.genius_id == 95944 and not constats.poses
+        assert manager.load_disabled_tracks("Akhenaton") == set()
+        assert any("IAM" in r for r in api.requetes)
+
+    def test_la_duree_d_une_autre_fiche_de_la_page_confirme(self, manager, constats):
+        api = _ApiRecherche({9: ("IAM", "La fin de leur monde", "Best of", True)})
+        dm, _ = self._chercher(manager, api, self._fin(duration=608), durees=[607])
+        assert dm.rattachees == [(1, 9)]
+        dm, bilan = self._chercher(manager, api, self._fin(duration=608), durees=[500])
+        assert dm.rattachees == [] and bilan.a_trancher == 1
+
+    @pytest.mark.parametrize(
+        "pages",
+        [
+            {9: ("IAM", "La fin de leur monde", "", True)},  # aucun second indice
+            {9: ("IAM", "La fin de leur monde", "Soldats de fortune", False)},  # non crédité
+            {
+                8: ("IAM", "La fin de leur monde", "Soldats de fortune", True),
+                9: ("Akhenaton", "La fin de leur monde", "Soldats de fortune", True),
+            },
+        ],
+    )
+    def test_le_doute_va_au_panneau(self, manager, constats, pages):
+        from src.observability.repository import PREFIXE_PAGE_CANDIDATE
+        from src.services import revue
+        from src.services.revue_actions import actions_pour
+
+        fiche = self._fin()
+        dm, bilan = self._chercher(manager, _ApiRecherche(pages), fiche)
+        assert dm.rattachees == [] and bilan.a_trancher == 1
+        ctx = revue.contexte([fiche])
+        ctx.pages_candidates = {
+            1: {cle.removeprefix(PREFIXE_PAGE_CANDIDATE) for cle, _, _ in constats.appels}
+        }
+        detecteur = [d for d in revue.DETECTEURS if d.code == "page_remplacante"]
+        (cas,) = revue.detecter(ctx, detecteurs=detecteur, detecteurs_artiste=())
+        assert "IAM" in cas.motif
+        assert [a.code for a in actions_pour(cas)] == [
+            f"rattacher_page_{i}" for i, p in pages.items() if p[3]
+        ]
+
+    @pytest.mark.parametrize(
+        "page",
+        [
+            ("Autre Artiste", "La fin de leur monde", "Soldats de fortune", False),
+            ("IAM", "La fin de leur monde (Remix)", "Soldats de fortune", True),
+            ("IAM", "La fin de leur monde", "MORTE", True),
+        ],
+    )
+    def test_ce_qui_n_est_pas_une_remplacante(self, manager, constats, page):
+        dm, bilan = self._chercher(manager, _ApiRecherche({9: page}), self._fin())
+        assert dm.rattachees == [] and bilan.a_trancher == 0
+
+    def test_une_page_supprimee_a_la_main_ou_une_jumelle_en_base(self, manager, constats):
+        page = ("IAM", "La fin de leur monde", "Soldats de fortune", True)
+        dm, bilan = self._chercher(manager, _ApiRecherche({77: page}), self._fin())
+        assert dm.rattachees == [] and bilan.a_trancher == 0
+        jumelle = _fiche(2, "La fin de leur monde")
+        dm, bilan = self._chercher(manager, _ApiRecherche({9: page}), self._fin(), jumelle)
+        assert dm.rattachees == [] and bilan.a_trancher == 1
+
+    def test_un_artiste_renomme_par_genius_se_reconnait_a_son_credit(self, manager, constats):
+        """Kanye West « UNCLE [V11] » : la page vivante est au nom de « Ye »."""
+        api = _ApiRecherche({9: ("Ye", "La fin de leur monde", "Soldats de fortune", True)})
+        assert self._chercher(manager, api, self._fin())[0].rattachees == [(1, 9)]
+
+    @pytest.mark.parametrize(("nature", "attendu"), [("groupe", [(1, 9)]), ("collectif", [])])
+    def test_la_page_du_groupe_vaut_pour_le_membre_non_credite(
+        self, manager, constats, nature, attendu
+    ):
+        """Shurik'n n'est pas crédité sur « La fin de leur monde » d'IAM : il EST IAM."""
+        from types import SimpleNamespace
+
+        iam = SimpleNamespace(
+            kind="member_of", formation=nature, related_name="IAM", genius_id=1770
+        )
+        api = _ApiRecherche({9: ("IAM", "La fin de leur monde", "Soldats de fortune", False)})
+        dm, _ = self._chercher(manager, api, self._fin(), relations=[iam])
+        assert dm.rattachees == attendu
+
+    def test_un_generique_exige_le_disque(self):
+        page = pages_supprimees.Candidate(9, "IAM", "Intro", "Autre")
+        fiche = _fiche(1, "Intro", duration=60)
+        assert pages_supprimees.second_indice(page, fiche, ["Disque"], [60]) is None
+
+    def test_une_fiche_en_attente_au_panneau_n_est_pas_desactivee(self):
+        t = _fiche(1)
+        assert pages_supprimees.a_desactiver([t], set(), {1}) == [t]
+        assert pages_supprimees.a_desactiver([t], set(), {1}, candidates={1}) == []
+
+    def test_la_page_hors_liste_qui_ne_repond_plus_est_constatee(self, manager, constats):
+        api = _ApiRecherche({}, repondent={1002})
+        rt = type("Rt", (), {"disabled": manager, "data_manager": None, "genius_api": api})()
+        fiches = [_fiche(1), _fiche(2), _fiche(3)]
+        mortes = pages_supprimees.constater_les_absentes(rt, _A, fiches, {1003}, lambda: False)
+        assert mortes == [1] and set(constats.poses) == {1}
+
+
+def test_la_base_garde_les_pages_candidates(data_manager):
+    from src.observability.repository import PREFIXE_PAGE_CANDIDATE, SourceUsageRepository
+
+    artiste = Artist(name="Logic")
+    artiste.id = data_manager.save_artist(artiste)
+    tid = data_manager.save_track(Track(title="Summer '99", artist=artiste))
+    page = pages_supprimees.Candidate(9, "Logic", "Summer '99", "A|B")
+    SourceUsageRepository(data_manager.engine).constater_absences(
+        PREFIXE_PAGE_CANDIDATE + page.en_cle(), [(tid, datetime.now())]
+    )
+    (suite,) = data_manager.pages_candidates()[tid]
+    assert pages_supprimees.Candidate.de_cle(suite).album == "A/B"
+    assert data_manager.durees_de_la_page(12) == []

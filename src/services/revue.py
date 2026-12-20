@@ -229,6 +229,9 @@ class Contexte:
     #: panneau (désactivées par la règle), autre côté d'une paire « page
     #: recréée ? » de `ctx.fusions` (`pages_supprimees.paires_au_panneau`).
     pages_supprimees: dict = field(default_factory=dict)
+    #: `{track_id: {suite de clé}}` : pages Genius qui remplacent peut-être la
+    #: page supprimée de la fiche (`pages_supprimees.Candidate`).
+    pages_candidates: dict = field(default_factory=dict)
     #: Fiches rangées sur un disque dont la liste Deezer ne les contient pas,
     #: leur piste Deezer sur un autre disque (`appartenance_disque.a_decider`),
     #: lues par `charger_contexte` : le détecteur reste pur.
@@ -2128,6 +2131,38 @@ def meme_enregistrement(track, ctx):
             "titre_autre": autre.title,
             "paroles": paire["paroles"],
             "empreinte": empreinte,
+        },
+    )
+
+
+def page_remplacante(track, ctx):
+    """La page Genius de la fiche est supprimée et la recherche a trouvé une ou
+    plusieurs pages au même titre, sans pouvoir trancher : plusieurs candidates,
+    aucun second indice (disque, durée), ou l'artiste n'y est pas crédité
+    (`pages_supprimees.chercher_remplacantes`, 2026-12-19)."""
+    suites = ctx.pages_candidates.get(track.id)
+    if not suites:
+        return None
+    from src.services.pages_supprimees import Candidate
+
+    prises = ctx.memo("pages_genius", lambda: {t.genius_id for t in ctx.disco if t.genius_id})
+    pages = sorted((Candidate.de_cle(s) for s in suites), key=lambda p: p.genius_id)
+    pages = [p for p in pages if p.genius_id not in prises]
+    if not pages:
+        return None
+    return (
+        f"sa page Genius #{track.genius_id} est supprimée ; la remplaçante ? "
+        + " ; ".join(
+            f"« {p.titre} » de {p.artiste}"
+            + (f" ({p.album})" if p.album else "")
+            + f" {p.adresse}"
+            + ("" if p.credite else " — l'artiste n'y est pas crédité")
+            for p in pages
+        ),
+        {
+            # Les seules que l'action peut rattacher.
+            "pages": [[p.genius_id, p.artiste] for p in pages if p.credite],
+            "empreinte": "p" + ",".join(str(p.genius_id) for p in pages),
         },
     )
 
@@ -4160,6 +4195,12 @@ DETECTEURS: tuple[Detecteur, ...] = (
         meme_enregistrement,
     ),
     Detecteur(
+        "page_remplacante",
+        "Page Genius supprimée : sa remplaçante ?",
+        "📄",
+        page_remplacante,
+    ),
+    Detecteur(
         "hors_du_disque",
         "Fiche absente de la liste Deezer de son disque",
         "💿",
@@ -4721,6 +4762,7 @@ def charger_contexte(data_manager, artiste) -> Contexte:
     ctx.isrc_editions = data_manager.get_artist_edition_isrcs(artiste.id)
     ctx.fusions = data_manager.fusions_a_decider([t.id for t in tracks if t.id])
     _paires_pages_recreees(ctx, data_manager, artiste)
+    ctx.pages_candidates = data_manager.pages_candidates()
     ctx.hors_disque = data_manager.hors_du_disque_a_decider([t.id for t in tracks if t.id])
     refs = _references_bigrammes(ctx)
     textes = {

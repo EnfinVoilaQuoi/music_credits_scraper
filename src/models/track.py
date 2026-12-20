@@ -830,6 +830,10 @@ class Track:
     # chargement : `participation` y lit qu'un disque cosigné avec l'une d'elles est
     # celui du collectif, même pour un appelant qui ne les lui passe pas (2026-11-10).
     formations_artiste: tuple = field(default=(), repr=False)
+    #: Alias CONFIRMÉS de l'artiste trop courts pour être un nom de recherche
+    #: (« Ye » de Kanye West, « Em » d'Eminem : `ALIAS_LETTRES_MIN`), posés au
+    #: chargement : ils ne valent que par ÉGALITÉ avec l'interprète de la fiche.
+    alias_courts: tuple = field(default=(), repr=False)
     # Durées des ÉDITIONS de la fiche (`track_editions`), posées par les lecteurs
     # qui les jugent (`ecarts_deezer.discographie_de_classement`, le contexte du
     # panneau) ; jamais en base sous cette forme.

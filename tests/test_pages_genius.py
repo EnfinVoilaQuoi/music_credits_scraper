@@ -20,6 +20,8 @@ class TestPageNonMorceau:
             ("Flocky Flocky ft. Travis Scott (Türkçe Çeviri)", "traduction"),
             ("I Still Love H.E.R. (English Translation)", "traduction"),
             ("HVME - Goosebumps (Deutsche Übersetzung)", "traduction"),
+            ("Ms. Jackson Türkçe Çeviri", "traduction"),
+            ("Civilisè (Traduzione Italiana)", "traduction"),
             ("A7 [Livret]", "livret"),
             ("Futur 2.0 [Livret]", "livret"),
         ],

@@ -2815,8 +2815,11 @@ def est_page_de_traduction(titre: str | None, adresse: str | None) -> bool:
     """PUR. La page Genius d'une TRADUCTION (la relation `translation_of` n'est
     sur aucune fiche, mesuré le 2026-11-06) : ni « Lost in Translation », ni une
     version chantée (« (english version) » de MC Solaar, « (French Version) »)."""
+    from src.utils.pages_genius import titre_de_traduction
+
     return bool(
-        _TRADUCTION_DANS_LE_TITRE_RE.search(titre or "")
+        titre_de_traduction(titre)
+        or _TRADUCTION_DANS_LE_TITRE_RE.search(titre or "")
         or _TRADUCTION_DANS_L_ADRESSE_RE.search(adresse or "")
     )
 

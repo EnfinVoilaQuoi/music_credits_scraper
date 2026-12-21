@@ -1464,3 +1464,20 @@ def test_l_isrc_d_un_autre_artiste_n_est_pas_deja_en_base(data_manager):
     )
     assert set(contexte_deezer(data_manager, paco)[0]) == {"FRPIW2000190"}
     assert set(contexte_deezer(data_manager, duo)[0]) == {"BEP011900001"}
+
+
+def test_un_geste_qui_ignore_la_fiche_du_cas_est_sans_fiche():
+    """Un correcteur dont le paramètre s'appelle `_track` n'attend aucune fiche :
+    hors de `_SANS_FICHE`, un cas sans fiche désignée échoue (« fiche
+    introuvable »). `deezer_rattacher_prise` y manquait (2026-12-21 : Outkast
+    *Big Boi & Dre Present…*, « Steve Berman (skit) », « LAST BREATH »)."""
+    import inspect
+
+    #: Ses cas portent toujours leur fiche, qu'il relit lui-même.
+    avec_fiche = {"retirer_video_recherche"}
+    ignorent = {
+        action
+        for action, geste in revue_auto._CORRECTEURS_DE_REGLE.items()
+        if "_track" in inspect.signature(geste).parameters
+    }
+    assert ignorent - avec_fiche <= revue_auto._SANS_FICHE

@@ -141,6 +141,7 @@ _SANS_FICHE = frozenset(
         "deezer_rattacher_edition",
         "deezer_rattacher_generique",
         "deezer_rattacher_version",
+        "deezer_rattacher_prise",
         "deezer_edition",
         "confirmer_lien",
         "confirmer_formation",

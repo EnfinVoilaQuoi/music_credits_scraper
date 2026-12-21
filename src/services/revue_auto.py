@@ -835,6 +835,7 @@ def _deezer_rattacher_fiche(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict
         fiche_du_disque_aux_mots_pres,
         fiche_du_disque_d_un_autre_principal,
         fiche_du_meme_disque,
+        fiche_generique_du_disque,
         fiche_sans_duree_du_disque,
         fiches_de_l_isrc,
     )
@@ -853,6 +854,7 @@ def _deezer_rattacher_fiche(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict
         or fiche_sans_duree_du_disque(piste, disque, cibles_des_rattachements(ctx))
         or fiche_de_la_place_restante(piste, album, ctx)
         or fiche_du_disque_aux_mots_pres(piste, disque, disco)
+        or fiche_generique_du_disque(piste, disque, disco)
     )
     if fiche is None:
         # L'autre édition du disque vient de donner sa page à la fiche, dans la

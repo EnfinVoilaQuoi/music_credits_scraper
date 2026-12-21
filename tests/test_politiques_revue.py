@@ -2416,3 +2416,43 @@ def test_le_generique_d_un_autre_disque_n_est_pas_une_version(duree, action):
     )
     ctx = SimpleNamespace(disco=[fiche], desactivees=[], pistes_deezer_absentes=[])
     assert pol._generique_d_un_disque_propre(cas, ctx, {1}).action == action
+
+
+class TestGeneriqueAuNomDuDisque:
+    """Busta Flex, 2026-12-21 : Genius nomme « Intro Moonrock » l'« Intro » de
+    *Moonrock* ; la créer aurait fait un doublon."""
+
+    @pytest.mark.parametrize(
+        "titre, album, disque, duree",
+        [
+            ("Intro Moonrock", "Moonrock", "Moonrock", 177),
+            (
+                "Intro Sexe, Violence, Rap & Flooze",
+                "Sexe, violence, rap & flooze",
+                "Sexe, Violence, Rap Et Flooze",
+                None,
+            ),
+            ("Intro (2020)", "Cha-O-Ha", "Cha O Ha", None),
+        ],
+    )
+    def test_la_page_du_disque_est_la_piste(self, titre, album, disque, duree):
+        t = _fiche_du_disque(1, titre, duree, album)
+        t.release_date = datetime(2020, 11, 13)
+        p = {"title": "Intro", "duration": 176}
+        assert pol.fiche_generique_du_disque(p, disque, [t]) is t
+
+    @pytest.mark.parametrize(
+        "titre, album, duree, deezer_id",
+        [
+            ("Outro Moonrock", "Moonrock", None, None),  # une autre place
+            ("Intro Moonrock", "Moonrock, Vol. 2", None, None),  # un autre tome
+            ("Intro Moonrock", "Moonrock", 90, None),  # une autre durée
+            ("Intro Moonrock", "Moonrock", None, 5),  # a déjà sa page
+            ("Intro + Bonus", "Moonrock", None, None),  # plus que l'intro
+            ("Le déluge (Intro)", "Moonrock", None, None),  # un autre nom
+        ],
+    )
+    def test_sinon_l_humain(self, titre, album, duree, deezer_id):
+        t = _fiche_du_disque(1, titre, duree, album, deezer_id)
+        p = {"title": "Intro", "duration": 176}
+        assert pol.fiche_generique_du_disque(p, "Moonrock", [t]) is None

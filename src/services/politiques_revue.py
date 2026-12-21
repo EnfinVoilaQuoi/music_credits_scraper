@@ -2819,6 +2819,50 @@ def fiche_du_disque_aux_mots_pres(piste: dict, disque: str | None, fiches) -> ob
     return candidates[0] if len(candidates) == 1 else None
 
 
+#: Les mots qui disent la PLACE d'un générique, lui-même sans nom.
+_PLACES = frozenset({"intro", "introduction", "outro", "interlude", "prelude", "skit"})
+
+
+def _generiques_du_disque(piste: dict, disque: str | None, fiches) -> list:
+    """PUR. Les fiches SANS page Deezer du même disque (même tome) à la place de
+    la piste générique nue : « Intro Moonrock », « Outro + Bonus » pour
+    « Intro », « Outro »."""
+    from src.utils.version_descriptors import meme_disque, memes_parties_de_disque
+
+    places = _mots_du_titre(piste.get("title")) & _PLACES
+    if not places or _mots_propres(piste.get("title")) or not disque:
+        return []
+    return [
+        t
+        for t in fiches
+        if not t.deezer_id
+        and meme_disque(t.album, disque)
+        and memes_parties_de_disque(t.album, disque)
+        and places <= _mots_du_titre(t.title)
+    ]
+
+
+def fiche_generique_du_disque(piste: dict, disque: str | None, fiches) -> object | None:
+    """PUR. La page Genius qu'est le générique d'un disque quand elle y ajoute le
+    nom du disque sans parenthèses (« Intro Moonrock », « Outro Sexe, Violence,
+    Rap & Flooze » de Busta Flex, 2026-12-21) : seule à cette place, sans page
+    Deezer, à la durée de la piste ou sans durée. Rien d'autre dans son titre que
+    l'année de sa sortie (« Intro (2020) »)."""
+    from src.utils.duree_youtube import trop_courte_pour_les_paroles
+
+    duree = piste.get("duration")
+    candidates = _generiques_du_disque(piste, disque, fiches)
+    if len(candidates) != 1 or not duree:
+        return None
+    t = candidates[0]
+    reste = _mots_propres(t.title) - _mots_du_titre(disque) - _mots_du_titre(t.album)
+    if reste - {str(t.release_date)[:4]} or "bonus" in _mots_du_titre(t.title):
+        return None
+    if t.duration:
+        return t if abs(int(t.duration) - int(duree)) <= ECART_FICHIER_S else None
+    return None if trop_courte_pour_les_paroles(duree, t.lyrics.text) else t
+
+
 def _une_fiche_ressemble(titre: str, duree, disque: str, fiches) -> bool:
     """PUR. Une fiche pourrait être cette piste : mêmes mots dans la même version
     (mots du disque compris) ; mêmes mots à la même durée, quand une version a
@@ -2925,6 +2969,8 @@ def _rattacher_a_la_fiche_du_disque(cas, ctx) -> Arbitrage | None:
             # 2026-12-03 : « Hip Hop Fat » / « Hip Hop Fat 2.0 »).
             return None
         fiche = fiche_du_meme_disque(piste, album.get("title"), ctx.disco)
+        if fiche is None:
+            fiche = fiche_generique_du_disque(piste, album.get("title"), ctx.disco)
         if fiche is None or fiche.deezer_id:
             return None
         return Arbitrage(
@@ -2949,6 +2995,9 @@ def _rattacher_a_la_fiche_du_disque(cas, ctx) -> Arbitrage | None:
     if fiche is None:
         fiche = fiche_du_disque_aux_mots_pres(piste, album.get("title"), ctx.disco)
         preuve = "même disque, même durée, mêmes mots"
+    if fiche is None:
+        fiche = fiche_generique_du_disque(piste, album.get("title"), ctx.disco)
+        preuve = "générique de ce disque"
     if fiche is None:
         return None
     return Arbitrage(
@@ -3603,8 +3652,9 @@ def _generique_d_un_disque_propre(cas, ctx, ids_artiste: set) -> Arbitrage | Non
     geste, fiche = generique_du_disque_le_plus_ancien(
         piste, album, ctx.disco, ctx.pistes_deezer_absentes
     )
-    if geste == "creer" and _fiches_au_titre_du_disque(
-        piste, album.get("title"), [*ctx.disco, *ctx.desactivees]
+    if geste == "creer" and any(
+        meme_place(piste, album.get("title"), [*ctx.disco, *ctx.desactivees])
+        for meme_place in (_fiches_au_titre_du_disque, _generiques_du_disque)
     ):
         # Le disque a déjà son « Intro », à une autre durée (*Stankonia* : 70 s et,
         # sur l'édition « clean », 54 s) ou sur une page désactivée : l'humain

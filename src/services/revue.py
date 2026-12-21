@@ -274,6 +274,10 @@ class Contexte:
     #: par `charger_contexte` (`fiches_creees_par_regle`) : le détecteur
     #: `creee_sans_trace` reste pur.
     creees_par_regle: dict = field(default_factory=dict)
+    #: Fiches désactivées, quel qu'en soit le motif : elles ne produisent aucun
+    #: cas, mais une règle ne recrée pas ce qu'elles portent (l'« Intro » parlée
+    #: de *Cha-O-Ha*, écartée « Non-Music » ; 2026-12-21).
+    desactivees: list = field(default_factory=list)
     #: Index calculés UNE fois par ouverture (un détecteur qui compare chaque
     #: fiche à toute la discographie coûtait des minutes chez Kanye).
     _memo: dict = field(default_factory=dict, repr=False)
@@ -1686,6 +1690,31 @@ def fiches_creees_par_regle(corrections, tracks) -> dict[int, dict]:
     return creees
 
 
+#: Autres fiches d'un disque, à page Genius ET ID Spotify, qui le prouvent.
+FICHES_QUI_PROUVENT_UN_DISQUE = 2
+
+
+def _sur_un_disque_prouve(track, ctx) -> bool:
+    """La fiche créée a une place sur une parution dont au moins
+    `FICHES_QUI_PROUVENT_UN_DISQUE` autres fiches de l'artiste ont une page Genius
+    et un ID Spotify : le disque est bien le sien, la piste aussi — son absence
+    de Spotify n'est que l'échec de la recherche (la fiche s'appelle « X (Version
+    <disque>) », Spotify sert « X ») : rien à décider (2026-12-21). Un disque
+    dont AUCUNE piste n'a de trace ailleurs (Outkast *Live at Lollapalooza*,
+    20 fiches) reste au panneau."""
+    positions = ctx.positions or {}
+    disques = {p["release_id"] for p in positions.get(track.id, ())}
+    if not disques:
+        return False
+    prouvees: dict = {}
+    for t in ctx.disco:
+        if t.id == track.id or not (t.genius_id and t.spotify_id):
+            continue
+        for rid in {p["release_id"] for p in positions.get(t.id, ())} & disques:
+            prouvees[rid] = prouvees.get(rid, 0) + 1
+    return any(n >= FICHES_QUI_PROUVENT_UN_DISQUE for n in prouvees.values())
+
+
 def creee_sans_trace(track, ctx=None):
     """Fiche CRÉÉE par une règle (règle C, DA1, A1, Kworb…) qui, une fois son
     étape identité passée, n'a ni ID Spotify ni vidéo : rien d'autre que la
@@ -1700,6 +1729,8 @@ def creee_sans_trace(track, ctx=None):
     origine = ctx.creees_par_regle[track.id]
     cree, verifie = _horodatage(origine.get("le")), _horodatage(track.spotify_id_checked_at)
     if cree is None or verifie is None or verifie < cree:
+        return None
+    if _sur_un_disque_prouve(track, ctx):
         return None
     return (
         f"fiche créée par règle ({origine.get('detecteur')}) le {cree:%Y-%m-%d}, "
@@ -4760,6 +4791,8 @@ def charger_contexte(data_manager, artiste) -> Contexte:
         data_manager.get_artist_observations(artiste.id),
         data_manager.get_artist_relations(artiste.id, status="proposed"),
     )
+    actives = {t.id for t in tracks}
+    ctx.desactivees = [t for t in artiste.tracks or [] if t.id not in actives]
     ctx.soeurs = data_manager.divergences_identite_soeurs(artiste.id)
     ctx.positions = data_manager.get_artist_positions(artiste.id)
     ctx.isrc_editions = data_manager.get_artist_edition_isrcs(artiste.id)

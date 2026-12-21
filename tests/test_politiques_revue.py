@@ -1028,7 +1028,9 @@ class TestRegleA1:
         assert self._prise_du_disque("Flashback", titre="Come A***n") is None
         for deja in ("Come Again 2.0", "Come Again (2024)", "Come Again (Interlude)"):
             autre = _t(deja, 2, duration=299, album="Flashback")
-            assert self._prise_du_disque("Flashback", disco=[autre]) is None, deja
+            # Rattachée à elle depuis le 2026-12-21, jamais créée.
+            arb = self._prise_du_disque("Flashback", disco=[autre])
+            assert arb.action == "deezer_rattacher_prise", deja
         # Un autre disque, ou un autre morceau du disque à la même durée : rien.
         for titre, disque in (("Come Again 2.0", "Autre disque"), ("Maux croisés", "Flashback")):
             autre = _t(titre, 2, duration=299, album=disque)
@@ -1910,10 +1912,6 @@ def test_liens_a_revoir_delies_a_la_simulation(titre, piste, durees, editions):
             },
             (198,),
         ),
-        # Kanye « Plentiful » : la métadonnée Deezer est fausse, la lecture va
-        # au bout (verdict humain 2026-10-29) — 7 s, sous le seuil d'un retrait,
-        # même devant trois catalogues.
-        ("Plentiful", {"deezer": 181, "spotify_web": 188, "youtube": 189, "apple_music": 188}, ()),
     ],
 )
 def test_durees_deezer_laissees_a_l_humain_a_la_simulation(titre, durees, editions):
@@ -1924,6 +1922,33 @@ def test_durees_deezer_laissees_a_l_humain_a_la_simulation(titre, durees, editio
     t.durees_editions = editions
     cas = _cas("duree_deezer", t, {"deezer_id": 5})
     assert pol.arbitrage_liens_deezer(cas, t, None) is None
+
+
+def _lien_deezer(durees, titre="Titre"):
+    t = _t(titre, durations_observees=durees)
+    return pol.arbitrage_liens_deezer(_cas("duree_deezer", t, {"deezer_id": 5}), t, None)
+
+
+class TestLienDeezerAGarder:
+    """2026-12-21 : 55 des 74 cas `duree_deezer` / `deezer_link_review` ne
+    désignaient aucune autre version."""
+
+    def test_deux_fichiers_du_meme_enregistrement(self):
+        """Kanye « Plentiful » (verdict humain 2026-10-29 : la lecture va au
+        bout), Kendrick « Numb Numb Juice »."""
+        durees = {"deezer": 181, "spotify_web": 188, "youtube": 189, "apple_music": 188}
+        assert _lien_deezer(durees, "Plentiful").action == "normal"
+        assert _lien_deezer({"deezer": 116, "spotify_web": 107, "youtube": 108}).action == "normal"
+
+    def test_au_dela_de_dix_secondes_l_humain(self):
+        """Furax « Hommage » : 240 s contre 251-252 s."""
+        assert _lien_deezer({"deezer": 240, "spotify_web": 251, "youtube": 252}) is None
+
+    def test_une_recherche_par_titre_ne_dement_pas_un_identifiant(self):
+        """Médine, trois « … - Acoustic » à la même 208 s de YouTube Music."""
+        assert _lien_deezer({"deezer": 287, "ytmusic": 208}).action == "normal"
+        # Un catalogue lu par un ID la soutient : l'humain.
+        assert _lien_deezer({"deezer": 287, "ytmusic": 208, "youtube": 208}) is None
 
 
 class TestIdSpotifyVersion:

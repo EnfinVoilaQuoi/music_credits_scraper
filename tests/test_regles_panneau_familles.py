@@ -143,7 +143,14 @@ class TestAutrePageDeezer:
         )
         arb = pol.arbitrage_deezer(cas, t, _ctx(t), {}, set())
         assert arb.action == "deezer_appliquer" and "ÉDITION" in arb.sens
+        # Une seule voix : l'autre page, à 10 s au plus, est quand même une
+        # édition (décision utilisateur 2026-10-19, codée le 2026-12-21)…
         t.durations_observees = {"deezer": 172, "spotify_web": 172}
+        arb = pol.arbitrage_deezer(cas, t, _ctx(t), {}, set())
+        assert arb.action == "deezer_rattacher_edition"
+        # … sauf si la fiche n'a pas de page Deezer (Eminem *Infinite EP*, 2026 :
+        # un remix au titre nu), ou au-delà.
+        t.deezer_id = None
         assert pol.arbitrage_deezer(cas, t, _ctx(t), {}, set()) is None
 
     def test_sans_catalogue_qui_confirme_la_page_de_la_fiche(self):

@@ -41,6 +41,7 @@ from src.services.revue import (
     Revue,
     analyser,
     charger_contexte,
+    cibles_des_rattachements,
 )
 from src.utils.logger import etape_de_flux, get_logger
 
@@ -815,6 +816,7 @@ def _deezer_rattacher_fiche(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict
     `_deezer_rattacher_isrc`, la fiche désignée par le disque."""
     from src.services.politiques_revue import (
         fiche_de_la_place_restante,
+        fiche_du_disque_d_un_autre_principal,
         fiche_du_meme_disque,
         fiche_sans_duree_du_disque,
     )
@@ -825,8 +827,12 @@ def _deezer_rattacher_fiche(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict
     ctx = charger_contexte(dm, artiste)
     disco = ctx.disco
     fiche = (
+        fiche_du_disque_d_un_autre_principal(piste, disque, disco)
+        if preuve.get("matched_by") == "title_autre_principal"
+        else None
+    ) or (
         fiche_du_meme_disque(piste, disque, disco)
-        or fiche_sans_duree_du_disque(piste, disque, disco)
+        or fiche_sans_duree_du_disque(piste, disque, cibles_des_rattachements(ctx))
         or fiche_de_la_place_restante(piste, album, ctx)
     )
     if fiche is None:
@@ -883,6 +889,22 @@ def _deezer_rattacher_version(dm, _track, cas: Cas, *, artiste) -> tuple[str, di
     if fiche is None:
         raise LookupError("la fiche de la version n'est plus identifiable")
     return _rattacher_a(dm, artiste, preuve, fiche, "version_portee")
+
+
+def _deezer_rattacher_prise(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
+    """Rattache une seconde page Deezer à la fiche que son disque porte déjà
+    (`politiques_revue.fiche_de_la_prise`)."""
+    from src.services.politiques_revue import fiche_de_la_prise
+
+    preuve = cas.preuves["ecart"]
+    fiche = fiche_de_la_prise(
+        preuve.get("piste") or {},
+        (preuve.get("album") or {}).get("title"),
+        charger_contexte(dm, artiste).disco,
+    )
+    if fiche is None:
+        raise LookupError("la fiche de la prise n'est plus identifiable")
+    return _rattacher_a(dm, artiste, preuve, fiche, "prise_portee")
 
 
 def _rattacher_a(dm, artiste, preuve: dict, fiche, matched_by: str) -> tuple[str, dict]:
@@ -1107,6 +1129,7 @@ _CORRECTEURS_DE_REGLE = {
     "deezer_rattacher_edition": _deezer_rattacher_edition,
     "deezer_rattacher_generique": _deezer_rattacher_generique,
     "deezer_rattacher_version": _deezer_rattacher_version,
+    "deezer_rattacher_prise": _deezer_rattacher_prise,
     "deezer_edition": _deezer_edition,
     "retirer_songbpm": _corriger_songbpm,
     "retirer_champs_songbpm": _corriger_champs_songbpm,

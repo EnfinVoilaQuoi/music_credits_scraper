@@ -67,8 +67,10 @@ from src.utils.version_descriptors import (
     edition_de_diffusion,
     est_un_remix,
     graphies_equivalentes,
+    meme_disque,
     meme_prise_de_version,
     meme_titre_normalise,
+    memes_parties_de_disque,
     mention_editoriale,
     porte_une_version,
     socle_normalise,
@@ -469,9 +471,7 @@ def _match_existing(
             t
             for ts in by_title.values()
             for t in ts
-            if t.album
-            and cle_album(t.album) == cle_album(album)
-            and normalize_title(titre_sans_son_disque(t.title, t.album)) == title_key
+            if t.album and _generique_du_disque(t, title_key, album)
         ]
         candidats = du_disque or candidats
     if not candidats and by_compact:
@@ -532,10 +532,17 @@ def _match_existing(
         candidats = du_disque or candidats
     generique = bool(set(title_key.split()) & MOTS_DE_MEME_MORCEAU)
     if generique and album is not None:
-        meme_disque = [t for t in candidats if t.album and cle_album(t.album) == cle_album(album)]
-        if not meme_disque:
+        siens = [
+            t
+            for t in candidats
+            if t.album
+            and (
+                cle_album(t.album) == cle_album(album) or _generique_du_disque(t, title_key, album)
+            )
+        ]
+        if not siens:
             return candidats[0], "title_generique"
-        candidats = meme_disque
+        candidats = siens
     if piste.duration is not None:
         datees = [t for t in candidats if t.duration is not None]
         a_duree = [t for t in datees if abs(int(piste.duration) - int(t.duration)) <= 2]
@@ -554,6 +561,25 @@ def _match_existing(
         # deux au hasard renseignerait la mauvaise fiche — à confirmer.
         return candidats[0], "title_ambigu"
     return candidats[0], "title"
+
+
+def _generique_du_disque(track: Track, title_key: str, album: str) -> bool:
+    """La fiche au titre générique est celle de CE disque : même clé d'album et
+    le nom du disque en suffixe, ou ce nom ABRÉGÉ (« Intro (Speakerboxxx) » sur
+    *Speakerboxxx/The Love Below*, « Intro (on est là là volume 2) » sur *On est
+    là là, Vol. 2* ; 2026-12-21). Jamais un autre tome."""
+    if cle_album(track.album) == cle_album(album):
+        return normalize_title(titre_sans_son_disque(track.title, track.album)) == title_key
+    if not (meme_disque(track.album, album) and memes_parties_de_disque(track.album, album)):
+        return False
+    m = _GROUPE_FINAL_DU_TITRE.match(track.title or "")
+    if not m or normalize_title(m[1]) != title_key:
+        return False
+    return meme_disque(m[2], album) and memes_parties_de_disque(m[2], album)
+
+
+#: « Intro (Got Purp? Vol. 2) » : le titre, puis son dernier groupe.
+_GROUPE_FINAL_DU_TITRE = re.compile(r"^(.+?)\s*[\(\[]([^()\[\]]+)[\)\]]\s*$")
 
 
 def _invite_d_un_autre(track: Track, piste: PisteDeezer, notre_id: int | None) -> bool:
@@ -707,6 +733,14 @@ def classer(
                 and not edition_generique
                 else None
             )
+            if motif_version is not None and titre_generique(p.title):
+                # L'« Intro » d'un AUTRE disque n'est pas l'original dont celle-ci
+                # serait une version (Busta Flex, La Smala, Outkast : 21 génériques
+                # rangés « version », donc hors des règles des génériques ;
+                # 2026-12-21) : une piste absente de la base.
+                if present:
+                    inconnues.append((p, None, False, None))
+                continue
             if motif_version is not None:
                 # Règle 1 (2026-11-22) : un autre enregistrement au même titre
                 # est une VERSION de la fiche, pas son édition.

@@ -104,7 +104,9 @@ class Dependances:
     figer: Callable[[Path, str], tuple[Path, str]] = gardes.figer_le_code
     retirer: Callable[[Path, Path], str | None] = gardes.retirer_le_code_fige
     hors_du_fige: Callable[[Path], list[str]] = gardes.modifications_hors_du_fige
-    controler: Callable[[Path, list[str] | None], str | None] = gardes.controler_verdicts
+    controler: Callable[[Path, list[str] | None, Callable[[], bool]], str | None] = (
+        gardes.controler_verdicts
+    )
     anti_veille: Callable[[bool], None] = gardes.anti_veille
     navigateur: Callable[[], str | None] = gardes.avertissement_navigateur
     python: str = field(default_factory=lambda: sys.executable)
@@ -136,6 +138,8 @@ class Superviseur:
         #: (bandeau de rattrapage de la GUI : « Plus tard »).
         self.retenue = False
         self.message = ""
+        #: Vrai = lâcher le contrôle des verdicts en cours (l'hôte : on ferme).
+        self.interrompre: Callable[[], bool] = lambda: False
         self._veille_bloquee = False
 
     # ── cycle de vie ──
@@ -367,8 +371,13 @@ class Superviseur:
         qui = "toute la base" if noms is None else ", ".join(noms[:3]) + ("…" * (len(noms) > 3))
         self.message = f"contrôle des verdicts ({qui})…"
         self._battre()
-        refus = self.dep.controler(self.code, noms)
-        self.message = ""
+        try:
+            refus = self.dep.controler(self.code, noms, self.interrompre)
+        except gardes.ControleInterrompu:
+            self._noter("Contrôle des verdicts interrompu : on ferme")
+            return False
+        finally:
+            self.message = ""
         if refus:
             return self._refuser(refus, 4)
         if noms is None:

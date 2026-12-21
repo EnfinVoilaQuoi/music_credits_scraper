@@ -823,7 +823,15 @@ class FenetrePrincipale(QMainWindow):
                 d.relire()
 
         self.file.terminee.connect(apres)
-        d.destroyed.connect(lambda: self.file.terminee.disconnect(apres))
+        file = self.file
+
+        def oublier() -> None:
+            # À la fermeture de l'app, la file peut être détruite avant cette fenêtre :
+            # une exception ici tuait l'app (2026-12-22).
+            if not sip.isdeleted(file):
+                file.terminee.disconnect(apres)
+
+        d.destroyed.connect(oublier)
         d.show()
 
     # ── santé des sources ────────────────────────────────────────────────────
@@ -1237,6 +1245,9 @@ class FenetrePrincipale(QMainWindow):
             if r != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
+        if not self._fermeture_prete and self._file_a_fermer():
+            event.ignore()
+            return
         self.reglages.setValue("fenetre/geometrie", self.saveGeometry())
         self.reglages.setValue("fenetre/etat", self.saveState())
         self.vue.sauver(self.reglages)
@@ -1278,17 +1289,29 @@ class FenetrePrincipale(QMainWindow):
         self._attendre_la_fermeture(mode)
         return True
 
-    def _attendre_la_fermeture(self, mode: Fermeture) -> None:
+    def _file_a_fermer(self) -> bool:
+        """Aucun run, mais une session ouverte (code figé, contrôle des verdicts) :
+        la fermeture attend qu'elle soit rangée. Sans cela, l'app sortait au bout de
+        8 s en laissant le contrôle tourner et le code figé en place (2026-12-22)."""
+        hote = self.file.hote
+        if hote is None or hote.fini.is_set() or hote.sup.session is None:
+            return False
+        if self._attente_fermeture is None:
+            hote.fermer(Fermeture.APRES_COURANTE)
+            self._attendre_la_fermeture(None)
+        return True
+
+    def _attendre_la_fermeture(self, mode: Fermeture | None) -> None:
         """Une petite fenêtre reste jusqu'à la fin des runs (et de la fin de run),
         puis l'app se ferme. La fenêtre principale se cache."""
         d = QDialog(None)
         d.setWindowTitle("théRAPie — fermeture")
         couche = QVBoxLayout(d)
-        quoi = (
-            "Arrêt propre demandé (entre deux morceaux)…"
-            if mode is Fermeture.MAINTENANT
-            else "La tâche en cours va au bout, puis la fin de run…"
-        )
+        quoi = {
+            None: "La file se range (quelques secondes)…",
+            Fermeture.MAINTENANT: "Arrêt propre demandé (entre deux morceaux)…",
+            Fermeture.APRES_COURANTE: "La tâche en cours va au bout, puis la fin de run…",
+        }[mode]
         texte = QLabel(f"{quoi}\nL'app se fermera ensuite.")
         couche.addWidget(texte)
         if mode is Fermeture.APRES_COURANTE:

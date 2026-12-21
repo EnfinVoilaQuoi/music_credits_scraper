@@ -3,7 +3,9 @@ par des demandes ; file retenue ; refus levé."""
 
 from __future__ import annotations
 
+import sys
 import threading
+import time
 
 import pytest
 
@@ -113,3 +115,41 @@ def test_un_refus_de_verdicts_se_retente(monde, stockage):
     _attendre(lambda: any(p.cmd[3] == "fin-de-run" for p in monde.procs))
     monde.proc("fin-de-run").returncode = 0
     assert hote.fini.wait(5)
+
+
+def test_fermer_pendant_le_controle_des_verdicts_le_lache(monde, stockage):
+    from src.taches import gardes
+
+    hote = _hote(monde, stockage)
+    dedans = threading.Event()
+
+    def controler(code, noms, interrompre):
+        dedans.set()
+        _attendre(interrompre)
+        raise gardes.ControleInterrompu
+
+    hote.sup.dep.controler = controler
+    t = ajouter(stockage, "streams", "X", "--fiches", "1")
+    hote.demarrer()
+    assert dedans.wait(5)
+    hote.fermer(Fermeture.APRES_COURANTE)
+    assert hote.fini.wait(5)
+    assert hote.sup.session is None and not monde.procs
+    assert stockage.tache(t.id).etat is Etat.EN_ATTENTE  # reste en file
+
+
+def test_un_controle_interrompu_est_tue(tmp_path):
+    from src.taches import gardes
+
+    temoin = tmp_path / "fini.txt"
+    code = f"import time; time.sleep(20); open({str(temoin)!r}, 'w')"
+    debut = time.monotonic()
+    with pytest.raises(gardes.ControleInterrompu):
+        gardes.lancer_interruptible(
+            [sys.executable, "-c", code], cwd=tmp_path, interrompre=lambda: True
+        )
+    assert time.monotonic() - debut < 15 and not temoin.exists()
+    fini = gardes.lancer_interruptible(
+        [sys.executable, "-c", "print('ok')"], cwd=tmp_path, interrompre=lambda: False
+    )
+    assert fini.returncode == 0 and fini.stdout.strip() == "ok"

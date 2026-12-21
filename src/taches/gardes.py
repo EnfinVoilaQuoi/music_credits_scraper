@@ -22,6 +22,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 
@@ -308,23 +309,47 @@ def fiches_a_rematerialiser(sortie: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+class ControleInterrompu(Exception):
+    """On ferme pendant le contrôle : il est tué, rien n'est jugé."""
+
+
+def lancer_interruptible(
+    cmd: Sequence[str], *, cwd: Path, interrompre: Callable[[], bool]
+) -> subprocess.CompletedProcess:
+    """`subprocess.run` qui se laisse interrompre : `interrompre()` vrai, l'arbre
+    du processus est tué (le python.exe du venv n'est que le lanceur)."""
+    with tempfile.TemporaryFile() as sortie:
+        proc = subprocess.Popen(list(cmd), cwd=cwd, stdout=sortie, stderr=subprocess.DEVNULL)
+        while True:
+            try:
+                code = proc.wait(timeout=0.2)
+                break
+            except subprocess.TimeoutExpired:
+                if interrompre():
+                    tuer_arbre(proc.pid)
+                    proc.wait()
+                    raise ControleInterrompu from None
+        sortie.seek(0)
+        texte = sortie.read().decode("utf-8", errors="replace")
+    return subprocess.CompletedProcess(list(cmd), code, stdout=texte)
+
+
 def controler_verdicts(
     code: Path,
     artistes: Sequence[str] | None = None,
-    lancer: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+    interrompre: Callable[[], bool] = lambda: False,
+    lancer: Callable[..., subprocess.CompletedProcess] = lancer_interruptible,
 ) -> str | None:
     """Raison de ne rien lancer, ou None : `rematerialiser.py` à blanc, avec le
     code des runs, ne doit rien changer. Un contrôle illisible refuse aussi.
     `artistes` : leurs seules fiches, celles que l'audit de fin de run jugera
-    (quelques secondes au lieu de 8 à 10 min) ; None = toute la base."""
+    (quelques secondes au lieu de 8 à 10 min) ; None = toute la base.
+    `interrompre` : demandé en route, le contrôle est tué (`ControleInterrompu`)."""
     choix = [x for nom in artistes or () for x in ("--artiste", nom)]
     fini = lancer(
         [sys.executable, "scripts/rematerialiser.py", *choix],
         cwd=code,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
+        interrompre=interrompre,
     )
     n = fiches_a_rematerialiser(fini.stdout)
     if n is None:

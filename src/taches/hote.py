@@ -42,6 +42,8 @@ class Hote:
         self._verrou = Verrou(superviseur.stockage.chemin)
         self._demandes: queue.SimpleQueue[Callable[[Superviseur], None]] = queue.SimpleQueue()
         self._reveil = threading.Event()
+        self._on_ferme = threading.Event()
+        superviseur.interrompre = self._on_ferme.is_set
         #: Posé quand la boucle est sortie (fermeture aboutie ou erreur).
         self.fini = threading.Event()
         self.erreur: BaseException | None = None
@@ -73,6 +75,7 @@ class Hote:
         self._reveil.set()
 
     def fermer(self, mode: Fermeture) -> None:
+        self._on_ferme.set()  # lu pendant un contrôle, avant que la boucle ne tourne
         self.demander(lambda sup: sup.fermer(mode))
 
     def retenir(self, oui: bool) -> None:

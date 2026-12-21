@@ -152,7 +152,7 @@ class Execution:
         return self.args[0] if self.args else ""
 
 
-def artiste_de(tache: Tache) -> str | None:
+def artiste_de(tache: Tache | Execution) -> str | None:
     """Le nom d'artiste d'une commande `src.cli` (« credits X … », « certifs
     search X »), None pour une tâche sans artiste (fin de run, MàJ certifs)."""
     args = list(tache.args)

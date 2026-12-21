@@ -166,7 +166,7 @@ def _dep(**kw) -> Dependances:
     base = {
         "lancer": _lancer_python_c(),
         "processus": lambda: [],
-        "controler": lambda code, noms: None,
+        "controler": lambda *_: None,
         "anti_veille": lambda actif: None,
         "navigateur": lambda: None,
     }
@@ -565,11 +565,11 @@ class TestVerdictsAJour:
 
     def test_rien_a_rematerialiser_le_lot_part(self, tmp_path):
         sortie = "0 fiche(s) changent : {}\n(à blanc — relancer avec --apply pour écrire)\n"
-        assert gardes.controler_verdicts(tmp_path, None, self._lancer(sortie)) is None
+        assert gardes.controler_verdicts(tmp_path, None, lancer=self._lancer(sortie)) is None
 
     def test_des_fiches_a_rematerialiser_refusent_le_lot(self, tmp_path):
         sortie = "8 fiche(s) changent : {'lyrics_synced': 8, 'lyrics_synced_source': 8}\n"
-        raison = gardes.controler_verdicts(tmp_path, None, self._lancer(sortie))
+        raison = gardes.controler_verdicts(tmp_path, None, lancer=self._lancer(sortie))
         assert raison.startswith("8 fiche(s) changent") and "--apply" in raison
 
     def test_les_seuls_artistes_du_lot(self, tmp_path):
@@ -579,11 +579,13 @@ class TestVerdictsAJour:
             vus.append(cmd[1:])
             return subprocess.CompletedProcess(cmd, 0, stdout="0 fiche(s) changent : {}\n")
 
-        assert gardes.controler_verdicts(tmp_path, ["A2H", "Sniper"], lancer) is None
+        assert gardes.controler_verdicts(tmp_path, ["A2H", "Sniper"], lancer=lancer) is None
         assert vus == [["scripts/rematerialiser.py", "--artiste", "A2H", "--artiste", "Sniper"]]
 
     def test_un_controle_qui_n_a_pas_eu_lieu_refuse(self, tmp_path):
-        raison = gardes.controler_verdicts(tmp_path, None, self._lancer("Traceback…", code=1))
+        raison = gardes.controler_verdicts(
+            tmp_path, None, lancer=self._lancer("Traceback…", code=1)
+        )
         assert raison and "impossible" in raison
 
     def test_lecture_de_la_sortie(self):
@@ -592,8 +594,6 @@ class TestVerdictsAJour:
 
     def test_des_verdicts_en_retard_refusent_le_lot(self, tmp_path, monkeypatch):
         lances = []
-        dep = _dep(
-            controler=lambda code, noms: "3 fiche(s) changent", lancer=_lancer_python_c(lances)
-        )
+        dep = _dep(controler=lambda *_: "3 fiche(s) changent", lancer=_lancer_python_c(lances))
         code, journal, _ = _lot(tmp_path, ["print('a')"], dep=dep, monkeypatch=monkeypatch)
         assert code == 4 and not lances and "3 fiche(s) changent" in journal

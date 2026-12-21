@@ -22,8 +22,8 @@ from pathlib import Path
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from sqlalchemy.exc import SQLAlchemyError
 
-from src.taches import client
-from src.taches.modele import ACTIFS, Etat, Origine, Tache
+from src.taches import client, estimation
+from src.taches.modele import ACTIFS, Etat, Execution, Origine, Tache
 from src.taches.ordonnanceur import ordre_de_file
 from src.taches.stockage import Stockage, TacheInconnue, chemin_par_defaut, etat_superviseur
 from src.utils.logger import get_logger
@@ -110,6 +110,8 @@ class FileTaches(QObject):
         self.rattrapage = rattrapage or Rattrapage(0, ())
         self.horloge = horloge
         self.taches: list[Tache] = []
+        self._historique: list[Execution] | None = None  # relu après chaque run
+        self._prevues: dict[int, float | None] = {}
         self._suivies: dict[int, str | None] = {}  # id → étape (None : en attente)
         self._minuterie = QTimer(self)
         self._minuterie.timeout.connect(self.relire)
@@ -165,6 +167,16 @@ class FileTaches(QObject):
     def sections(self) -> dict[str, list[Tache]]:
         return ordre_d_affichage(self.taches, self.horloge())
 
+    def duree_prevue(self, t: Tache) -> float | None:
+        """La durée que l'historique annonce, pour une tâche qui n'est pas finie."""
+        if t.finie:
+            return None
+        if self._historique is None:
+            self._historique = self.stockage.executions()
+        if t.id not in self._prevues:
+            self._prevues[t.id] = estimation.duree_prevue(t, self._historique)
+        return self._prevues[t.id]
+
     def actives(self) -> list[Tache]:
         return [t for t in self.taches if t.etat in ACTIFS]
 
@@ -187,6 +199,8 @@ class FileTaches(QObject):
                 vues[t.id] = t.etape if t.etat in ACTIFS else None
             elif t.id in vues:
                 del vues[t.id]
+                self._historique = None
+                self._prevues.clear()
                 if t.etat is not Etat.ANNULEE:
                     self.terminee.emit(t)
         self.changee.emit()

@@ -64,7 +64,7 @@ class Monde:
             figer=lambda racine, nom: (racine, "abcdef1234567890"),
             retirer=lambda racine, dossier: None,
             hors_du_fige=lambda racine: [],
-            controler=lambda code, noms: self.refus_verdicts,
+            controler=lambda code, noms, _: self.refus_verdicts,
             anti_veille=self.veille.append,
             navigateur=lambda: None,
             python="python",
@@ -172,7 +172,7 @@ class TestGardes:
 
     def test_les_verdicts_ne_se_controlent_qu_avant_un_ecrivain(self, monde, stockage, sup):
         controles = []
-        sup.dep.controler = lambda code, noms: controles.append(noms)
+        sup.dep.controler = lambda code, noms, _: controles.append(noms)
         ajouter(stockage, "kworb", "X")
         sup.tour()
         assert controles == []  # une lecture ne déclenche pas le contrôle
@@ -186,7 +186,7 @@ class TestGardes:
     def test_les_verdicts_se_controlent_pour_les_artistes_de_la_file(self, monde, stockage, sup):
         """2026-12-22 : un run de 3 fiches attendait le contrôle de toute la base."""
         controles = []
-        sup.dep.controler = lambda code, noms: controles.append(noms)
+        sup.dep.controler = lambda code, noms, _: controles.append(noms)
         ajouter(stockage, "enrich", "Sniper", "--fiches", "1")
         ajouter(stockage, "enrich", "A2H", "--fiches", "2")
         sup.tour()
@@ -202,7 +202,7 @@ class TestGardes:
 
     def test_un_artiste_ajoute_en_route_est_controle(self, monde, stockage, sup):
         controles = []
-        sup.dep.controler = lambda code, noms: controles.append(noms)
+        sup.dep.controler = lambda code, noms, _: controles.append(noms)
         ajouter(stockage, "enrich", "Sniper", "--fiches", "1")
         sup.tour()
         ajouter(stockage, "enrich", "A2H", "--fiches", "2")

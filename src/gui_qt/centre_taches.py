@@ -33,6 +33,7 @@ from PyQt6.QtWidgets import (
 from src.gui_qt import theme
 from src.gui_qt.file_taches import FileTaches
 from src.gui_qt.theme import TOKENS
+from src.taches.estimation import annonce
 from src.taches.modele import A_REGARDER, ACTIFS, Etat, Tache
 
 #: Libellés des états, pour l'humain.
@@ -69,26 +70,17 @@ def pourcentage(t: Tache) -> int | None:
     return min(100, t.courant * 100 // t.total)
 
 
-def restant(t: Tache, maintenant: datetime) -> float | None:
-    """Secondes restantes ESTIMÉES pour l'étape en cours, au rythme observé
-    depuis le début du run ; None tant qu'on ne peut rien dire."""
-    pct = pourcentage(t)
-    if t.etat not in ACTIFS or not pct or pct >= 100 or t.debut is None:
-        return None
-    ecoule = (maintenant - t.debut).total_seconds()
-    return ecoule * (100 - pct) / pct
-
-
-def resume_tache(t: Tache, maintenant: datetime) -> str:
+def resume_tache(t: Tache, maintenant: datetime, prevue: float | None = None) -> str:
+    """`prevue` : la durée que l'historique annonce (`taches.estimation`)."""
     morceaux = [f"#{t.id} {t.titre}", LIBELLES.get(t.etat, t.etat.value)]
     pct = pourcentage(t)
     if t.etat in ACTIFS and pct is not None:
         morceaux.append(f"{pct} %")
     if t.debut is not None:
         morceaux.append(duree(((t.fin or maintenant) - t.debut).total_seconds()))
-    r = restant(t, maintenant)
-    if r is not None:
-        morceaux.append(f"reste ~{duree(r)}")
+    duree_dite = annonce(t, prevue, maintenant)
+    if duree_dite:
+        morceaux.append(duree_dite)
     if t.pas_avant is not None and t.etat is Etat.EN_ATTENTE and t.pas_avant > maintenant:
         morceaux.append(f"pas avant {t.pas_avant:%d/%m %H:%M}")
     return " · ".join(morceaux)
@@ -303,7 +295,7 @@ class CentreTaches(QDialog):
         self._afficher_courante()
 
     def _ecrire_ligne(self, item: QTreeWidgetItem, t: Tache, maintenant: datetime) -> None:
-        texte = resume_tache(t, maintenant)
+        texte = resume_tache(t, maintenant, self.file.duree_prevue(t))
         if item.text(0) != texte:
             item.setText(0, texte)
         a_regarder = t.etat in A_REGARDER

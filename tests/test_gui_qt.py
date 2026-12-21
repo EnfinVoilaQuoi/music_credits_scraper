@@ -764,7 +764,7 @@ class _FauxHote:
 
         self.fini = threading.Event()
         self.fermetures = []
-        self.sup = SimpleNamespace(retenue=False, refus=None, message="")
+        self.sup = SimpleNamespace(retenue=False, refus=None, message="", session=None)
 
     def fermer(self, mode) -> None:
         self.fermetures.append(mode)
@@ -911,3 +911,36 @@ def test_maj_des_certifs_mise_en_file(qtbot, fenetre, monkeypatch):
     ]
     assert "mis en file" in d.etat.text()
     assert not fenetre.taches.occupe  # rien ne tourne dans l'app
+
+
+def test_fermer_sans_run_attend_que_la_session_soit_rangee(qtbot, fenetre):
+    """2026-12-22 : fermée pendant le contrôle des verdicts, l'app sortait en le
+    laissant tourner, code figé en place."""
+    from src.taches.superviseur import Fermeture
+
+    hote = _FauxHote()
+    hote.sup.session = "20261222_003050"
+    fenetre.file.hote = hote
+    fenetre.show()
+    fenetre.close()
+    assert hote.fermetures == [Fermeture.APRES_COURANTE]
+    assert fenetre._attente_fermeture.isVisible() and not fenetre._fermeture_prete
+    hote.sup.session = None
+    hote.fini.set()
+    qtbot.waitUntil(lambda: fenetre._fermeture_prete, timeout=3000)
+
+
+def test_la_file_detruite_avant_la_fenetre_des_certifs(qtbot, fenetre, monkeypatch):
+    """2026-12-22 : l'app plantait en quittant (« FileTaches has been deleted »)."""
+    from PyQt6 import sip
+
+    from src.gui_qt import certifs
+
+    monkeypatch.setattr(certifs, "_etats_reels", lambda: [])
+    fenetre._ouvrir_certifs()
+    d = fenetre.findChild(certifs.FenetreCertifs)
+    stockage = fenetre.file.stockage
+    fenetre.file.fermer_minuterie()
+    sip.delete(fenetre.file)
+    sip.delete(d)  # une exception ici fait échouer le test (pytest-qt)
+    fenetre.file = FileTaches(stockage, None)  # pour la fermeture de la fixture

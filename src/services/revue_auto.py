@@ -174,15 +174,30 @@ def cas_surs(revue: Revue) -> list[Cas]:
 
 
 def contexte_deezer(dm, artiste) -> tuple[dict, set]:
-    """`({ISRC: titre} de toute la base, ID Deezer de l'artiste et de ses
-    formations)` — ce que la politique des écarts Deezer consulte."""
-    from sqlalchemy import text
+    """`({ISRC: titre} des fiches de l'artiste, de ses formations et de ses
+    membres, ID Deezer de l'artiste et de ses formations)` — ce que la politique
+    des écarts Deezer consulte.
 
+    Pas les fiches des AUTRES artistes : une fiche est (artiste, page), chaque
+    crédité a la sienne. Lus sur toute la base, ils rendaient « rattacher » une
+    piste qu'aucune fiche à portée ne pouvait recevoir : les disques en duo de
+    Swift Guad et Paco échouaient chez Paco à chaque run (2026-12-21, 40 cas)."""
+    from sqlalchemy import bindparam, text
+
+    portee = {artiste.id} | {t.artist.id for t in artiste.tracks or [] if t.artist}
+    portee |= {
+        r.related_artist_id
+        for r in dm.get_artist_relations(artiste.id)
+        if r.kind == "has_member" and r.related_artist_id
+    }
     with dm.engine.connect() as conn:
         isrcs = {
             str(i).upper(): t
             for i, t in conn.execute(
-                text("SELECT isrc, title FROM tracks WHERE isrc IS NOT NULL")
+                text(
+                    "SELECT isrc, title FROM tracks WHERE isrc IS NOT NULL AND artist_id IN :portee"
+                ).bindparams(bindparam("portee", expanding=True)),
+                {"portee": sorted(p for p in portee if p)},
             ).all()
         }
     ids = {artiste.deezer_id} | {

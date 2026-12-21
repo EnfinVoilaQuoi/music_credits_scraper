@@ -1428,3 +1428,39 @@ def test_credits_api_d_une_page_a_relire_ne_sont_pas_tranches(data_manager, arti
         revue_auto.corriger(data_manager, artiste, seulement=frozenset({"credits_api"})).appliquees
         == []
     )
+
+
+def test_l_isrc_d_un_autre_artiste_n_est_pas_deja_en_base(data_manager):
+    """*Avant Goût*, *Balafrés* : disques en duo de Swift Guad et Paco. La fiche de
+    Swift Guad ne peut recevoir la participation de Paco, qui a la sienne ; lue
+    sur toute la base, elle faisait échouer « rattacher » à chaque run (2026-12-21,
+    40 cas). Les fiches des membres d'une formation, elles, comptent (*OSO*)."""
+    from src.models import Artist, ArtistRelation, Track
+    from src.services.revue_auto import contexte_deezer
+
+    def artiste(nom, isrc=None):
+        a = Artist(name=nom)
+        a.id = data_manager.save_artist(a)
+        if isrc:
+            data_manager.save_track(Track(title=f"De {nom}", artist=a, isrc=isrc))
+        a.tracks = data_manager.get_artist_tracks(a.id)
+        return a
+
+    artiste("Swift Guad", "FRPIW1700010")
+    membre = artiste("Caballero", "BEP011900001")
+    paco = artiste("Paco", "FRPIW2000190")
+    duo = artiste("Caballero & JeanJass")
+    data_manager.record_artist_relations(
+        duo.id,
+        [
+            ArtistRelation(
+                related_name=membre.name,
+                kind="has_member",
+                source="musicbrainz",
+                status="confirmed",
+                related_artist_id=membre.id,
+            )
+        ],
+    )
+    assert set(contexte_deezer(data_manager, paco)[0]) == {"FRPIW2000190"}
+    assert set(contexte_deezer(data_manager, duo)[0]) == {"BEP011900001"}

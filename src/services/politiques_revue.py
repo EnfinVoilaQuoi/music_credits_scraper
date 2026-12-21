@@ -2751,6 +2751,11 @@ _MOTS_DE_PLACE = frozenset(
         "cappella",
         "acapella",
         "accapella",
+        "chopped",
+        "screwed",
+        "crewed",
+        "slowed",
+        "sped",
     ]
 )
 
@@ -2889,6 +2894,43 @@ def _une_fiche_ressemble(titre: str, duree, disque: str, fiches) -> bool:
     return False
 
 
+def _remix_a_confondre(piste: dict, album: dict, fiches) -> bool:
+    """PUR. Le remix (C&S, version…) du disque d'un tiers pourrait être une fiche
+    connue. Les erreurs passées ne sont pas des créations — aucune des fiches de
+    remix nées chez un tiers n'a été défaite — mais l'ID d'un remix posé sur la
+    page d'un AUTRE (« In Common », « Alors on danse », « Versace ») : le doute
+    est donc sur le remix, pas sur la participation (décision utilisateur
+    2026-12-22, qui rouvre celle du 2026-10-31).
+
+    À confondre : une compilation (« Various Artists » : ses apparitions vont à
+    l'humain, 2026-12-09) ; un autre remix du même morceau, sauf deux remixeurs
+    NOMMÉS différents à plus de 2 s ; l'original à la même durée, sauf un
+    remixeur nommé (une mention de support, sinon)."""
+    from src.services.ecarts_deezer import ID_VARIOUS_ARTISTS
+    from src.utils.version_descriptors import socle_normalise
+    from src.utils.version_heritage import famille_de
+
+    if album.get("artist_id") == ID_VARIOUS_ARTISTS:
+        return True
+    titre, duree = piste.get("title") or "", piste.get("duration")
+    if not duree:
+        return True
+    nomme, socle = famille_de(titre) == "remix_named", socle_normalise(titre)
+    for t in fiches:
+        if socle_normalise(t.title) != socle:
+            continue
+        fam = famille_de(t.title)
+        meme_duree = not t.duration or abs(int(t.duration) - int(duree)) <= ECART_FICHIER_S
+        if fam in (None, "edition", "montage"):
+            if t.duration and meme_duree and not nomme:
+                return True
+        elif fam not in FAMILLES_JAMAIS_MENTION_DE_SUPPORT:
+            deux_remixeurs = nomme and fam == "remix_named"
+            if not deux_remixeurs or meme_duree:
+                return True
+    return False
+
+
 def _piste_nommee_sans_fiche(cas, ctx, ids_artiste: set) -> Arbitrage | None:
     """La piste NOMMÉE qu'aucune fiche ne porte, au titre que la prudence de
     `titre_d_original` écartait (« Papa Doc (Interlude) », « Damiani # Mozart
@@ -2898,7 +2940,8 @@ def _piste_nommee_sans_fiche(cas, ctx, ids_artiste: set) -> Arbitrage | None:
       · sur le disque d'un tiers, si Deezer crédite l'artiste par SON
         identifiant, sans crédits de complaisance : une piste sans version, un
         instrumental ou une a cappella (règle C : *Curio : The Instrumentals*
-        d'AllttA chez 20Syl) ; un remix ou un C&S reste à DA1.
+        d'AllttA chez 20Syl), un remix qu'aucune fiche ne fait confondre
+        (`_remix_a_confondre`).
     Jamais un titre générique nu, un titre joint (« A / B »), un ISRC de la base,
     ni une édition de diffusion ; une fiche qui ressemble va à l'humain
     (`_une_fiche_ressemble`). 2026-12-21."""
@@ -2926,8 +2969,12 @@ def _piste_nommee_sans_fiche(cas, ctx, ids_artiste: set) -> Arbitrage | None:
         return None
     if cas.detecteur == "deezer_apparition":
         fam = famille_de(titre)
-        if fam is not None and fam not in FAMILLES_JAMAIS_MENTION_DE_SUPPORT:
-            return None  # DA1 (2026-10-31) : le remix chez un tiers, l'humain
+        if (
+            fam is not None
+            and fam not in FAMILLES_JAMAIS_MENTION_DE_SUPPORT
+            and _remix_a_confondre(piste, album, [*ctx.disco, *ctx.desactivees])
+        ):
+            return None
         contributeurs = piste.get("contributors") or []
         if not any(cid in ids_artiste for cid, _ in contributeurs) or credits_de_complaisance(
             titre,

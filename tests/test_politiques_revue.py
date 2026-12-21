@@ -2456,3 +2456,49 @@ class TestGeneriqueAuNomDuDisque:
         t = _fiche_du_disque(1, titre, duree, album, deezer_id)
         p = {"title": "Intro", "duration": 176}
         assert pol.fiche_generique_du_disque(p, "Moonrock", [t]) is None
+
+
+class TestRemixChezUnTiers:
+    """Décision utilisateur 2026-12-22 (rouvre celle du 2026-10-31). Mesuré sur
+    les pages Deezer de 103 remix à page Genius privés de leur ID : 0 doublon."""
+
+    def _juger(self, titre, *fiches, duree=203, disque=9):
+        preuves = {
+            "ecart": {
+                "piste": {
+                    "title": titre,
+                    "duration": duree,
+                    "contributors": [[9, "Alligatorz"], [1, "20Syl"]],
+                },
+                "album": {"title": "Un disque", "artist_id": disque, "artist_name": "Alligatorz"},
+            }
+        }
+        cas = SimpleNamespace(detecteur="deezer_apparition", preuves=preuves)
+        ctx = SimpleNamespace(disco=list(fiches), desactivees=[])
+        return pol._piste_nommee_sans_fiche(cas, ctx, {1})
+
+    def _f(self, titre, duree):
+        return _fiche_du_disque(1, titre, duree, "Autre", 5)
+
+    def test_un_remix_que_rien_ne_fait_confondre_est_cree(self):
+        assert self._juger("Choo Choo (Alligatorz Remix)").action == "deezer_appliquer"
+        assert self._juger("Choo Choo (Alligatorz Remix)", self._f("Choo Choo", 203))
+        assert self._juger("Choo Choo (Remix)", self._f("Choo Choo", 180))
+        autre = self._f("Choo Choo (Kura Remix)", 240)
+        assert self._juger("Choo Choo (Alligatorz Remix)", autre)
+        assert self._juger("Lean (Chopped & $crewed)", self._f("Intro (Chopped & $crewed)", 90))
+
+    @pytest.mark.parametrize(
+        "titre, fiche, duree",
+        [
+            ("Choo Choo (Alligatorz Remix)", "Choo Choo (Remix)", 240),  # le même ?
+            ("Choo Choo (Remix)", "Choo Choo (Kura Remix)", 240),
+            ("Choo Choo (Alligatorz Remix)", "Choo Choo (Kura Remix)", 203),
+            ("Choo Choo (Remix)", "Choo Choo", 203),  # une mention de support ?
+        ],
+    )
+    def test_un_remix_a_confondre_va_a_l_humain(self, titre, fiche, duree):
+        assert self._juger(titre, self._f(fiche, duree)) is None
+
+    def test_une_compilation_va_a_l_humain(self):
+        assert self._juger("Choo Choo (Alligatorz Remix)", disque=5080) is None

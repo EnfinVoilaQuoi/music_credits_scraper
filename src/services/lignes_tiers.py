@@ -27,7 +27,7 @@ from src.models import Artist, Track
 from src.models.track import CreditRole
 from src.utils.corrections_fiches import ids_refuses
 from src.utils.logger import get_logger
-from src.utils.title_matching import normalize_title
+from src.utils.title_matching import normalize_name, normalize_title
 from src.utils.version_descriptors import titres_confondus
 
 logger = get_logger(__name__)
@@ -51,6 +51,16 @@ def interpretes_en_base(track: Track, artistes: list[Artist], proprietaire_id) -
     featuring sur `track` — nom EXACT à la normalisation près."""
     voix = {normalize_title(c.name) for c in track.credits if c.role in ROLES_DE_VOIX and c.name}
     return [a for a in artistes if a.id != proprietaire_id and normalize_title(a.name) in voix]
+
+
+def _principal_de_la_ligne(track: Track, proprietaire: Artist, artiste: Artist) -> str | None:
+    """PUR. L'interprète principal de la ligne donnée à `artiste` : celui de la
+    fiche, le propriétaire quand elle n'en nomme pas ; None si c'est `artiste`
+    lui-même. La fiche d'un tiers (« Bio parade » de Lomepal, créée chez
+    Caballero) donnait sinon Caballero pour principal chez Keroué (2026-12-21 :
+    6 lignes de la base)."""
+    principal = track.primary_artist_name or proprietaire.name
+    return None if normalize_name(principal) == normalize_name(artiste.name) else principal
 
 
 def donner_aux_interpretes(dm, track: Track, proprietaire: Artist) -> list[str]:
@@ -81,8 +91,8 @@ def donner_aux_interpretes(dm, track: Track, proprietaire: Artist) -> list[str]:
         if track.spotify_id and track.spotify_id not in ids_refuses(ligne):
             ligne.spotify_id = track.spotify_id
             ligne.add_spotify_id(track.spotify_id, source="ligne_tiers")
-        ligne.is_featuring = True
-        ligne.primary_artist_name = proprietaire.name
+        ligne.primary_artist_name = _principal_de_la_ligne(track, proprietaire, artiste)
+        ligne.is_featuring = ligne.primary_artist_name is not None
         ligne.credits = copy.deepcopy(track.credits)
         ligne.streams = copy.deepcopy(track.streams)
         ligne.relationships = copy.deepcopy(track.relationships or [])
@@ -104,16 +114,17 @@ def donner_aux_interpretes(dm, track: Track, proprietaire: Artist) -> list[str]:
 def retirer_lignes_donnees(dm, track: Track, proprietaire: Artist) -> list[str]:
     """L'inverse de `donner_aux_interpretes`, quand la fiche est défaite : les lignes
     sans page qu'elle a données à ses interprètes, au même ID Deezer, créditées à
-    son propriétaire. Rend un compte rendu par ligne retirée."""
+    son interprète principal. Rend un compte rendu par ligne retirée."""
     if track.genius_id or not track.deezer_id:
         return []
     faits = []
     for artiste in interpretes_en_base(track, dm.artistes_de_la_base(), proprietaire.id):
+        principal = _principal_de_la_ligne(track, proprietaire, artiste)
         for ligne in dm.get_artist_tracks(artiste.id):
             if (
                 not ligne.genius_id
-                and ligne.is_featuring
-                and ligne.primary_artist_name == proprietaire.name
+                and ligne.is_featuring == (principal is not None)
+                and ligne.primary_artist_name == principal
                 and str(ligne.deezer_id or "") == str(track.deezer_id)
             ):
                 dm.delete_track(ligne.id)

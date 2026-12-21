@@ -4499,6 +4499,7 @@ def ids_spotify_encore_partages(tracks) -> set[str]:
 #: Écarts Deezer qui disent « cette piste n'est sur aucune fiche ».
 _CODES_DEEZER_PISTE_ORPHELINE = (
     "deezer_absent",
+    "deezer_album_absent",
     "deezer_version",
     "deezer_apparition",
     "deezer_link_candidate",
@@ -4551,13 +4552,17 @@ def _cas_des_signalements(
     tracks=None,
     editions_deezer: frozenset = frozenset(),
     decisions_kworb: dict | None = None,
+    disques_deezer_refuses: frozenset = frozenset(),
 ) -> list[Cas]:
     """Un signalement dont la fiche a disparu depuis le run (fusion,
     suppression) n'a plus d'objet ; avec `tracks`, ceux que l'état présent
     dément non plus (`_signalement_resolu`). `editions_deezer` = pages Deezer
     notées en édition d'une fiche (`track_editions`) ; `decisions_kworb` =
     décisions Kworb de l'artiste (`KworbLinksManager.load`), qui règlent les
-    signalements Kworb décidés depuis le run (`update_kworb.signalement_resolu`)."""
+    signalements Kworb décidés depuis le run (`update_kworb.signalement_resolu`) ;
+    `disques_deezer_refuses` = les disques refusés à la main, dont plus aucune
+    piste n'est proposée (*DS2 - Track by Track Commentary*, refusé le
+    2026-12-21, tenait encore 30 cas au panneau jusqu'au prochain run)."""
     from src.utils.update_kworb import CODES_DECIDABLES, signalement_resolu
 
     partages = None
@@ -4568,6 +4573,11 @@ def _cas_des_signalements(
 
     def vivant(s) -> bool:
         if s["track_id"] is not None and s["track_id"] not in ids_disco:
+            return False
+        if (
+            s["detecteur"].startswith("deezer_")
+            and (s["preuves"] or {}).get("album_deezer") in disques_deezer_refuses
+        ):
             return False
         if partages is not None and s["detecteur"] in _CODES_ID_PARTAGE:
             return (s["preuves"] or {}).get("spotify_id") in partages
@@ -4833,6 +4843,8 @@ def analyser(data_manager, artiste, ctx: Contexte | None = None) -> Revue:
     """Détecteurs hors ligne + signalements des runs, moins ce que
     l'utilisateur a déjà tranché, et sans les pages désactivées. Lectures
     seules, aucune écriture."""
+    from src.utils.corrections_fiches import disques_refuses
+
     tracks = fiches_actives(artiste)
     ctx = ctx or charger_contexte(data_manager, artiste)
     cas = detecter(ctx)
@@ -4842,6 +4854,7 @@ def analyser(data_manager, artiste, ctx: Contexte | None = None) -> Revue:
         tracks,
         data_manager.get_artist_edition_deezer_ids(artiste.id),
         _decisions_kworb(artiste),
+        frozenset(disques_refuses(artiste.name)),
     )
     cas = _marquer_les_fiches_decidees(data_manager, artiste, cas)
     cas.sort(key=lambda c: (-c.impact, c.detecteur, c.morceau))

@@ -426,14 +426,14 @@ def test_deezer_fiche_absente_creee_puis_retablie(data_manager, artiste, monkeyp
         data_manager,
         artiste,
         ed.PisteDeezer(id=9, title="Inédit", duration=200, isrc="FRX1"),
-        ed.PisteDeezer(id=10, title="Inédit (Remix)", duration=230, isrc="FRX2"),
+        ed.PisteDeezer(id=10, title="Interlude", duration=230, isrc="FRX2"),
     )
     _charger(data_manager, artiste)
 
     bilan = revue_auto.corriger(data_manager, artiste)
     assert len(bilan.appliquees) == 1, bilan
     fiches = _charger(data_manager, artiste)
-    assert "Inédit" in fiches and "Inédit (Remix)" not in fiches  # une version : l'humain
+    assert "Inédit" in fiches and "Interlude" not in fiches  # un générique : l'humain
 
     (correction,) = data_manager.corrections_revue(artiste.id)
     assert correction["action"] == "regle:deezer_appliquer"
@@ -441,6 +441,29 @@ def test_deezer_fiche_absente_creee_puis_retablie(data_manager, artiste, monkeyp
     assert "Inédit" not in _charger(data_manager, artiste)
     # Défaite : la règle ne la recrée pas.
     assert revue_auto.corriger(data_manager, artiste).appliquees == []
+
+
+def test_deux_editions_rejoignent_la_meme_fiche_en_une_passe(data_manager, artiste, monkeypatch):
+    """La Fouine, « Aller retour (Intro) » sur *Aller Retour* et sa Digital
+    Deluxe (2026-12-21) : la première rattachée, la seconde suit par l'ISRC."""
+    from src.services import ecarts_deezer as ed
+
+    monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
+    page = Track(title="Bois d’Arcy", artist=artiste, duration=201)
+    page.album, page.genius_id = "Hourvari", 26378
+    data_manager.save_track(page)
+    titre = "Bois d'Arcy - Adaptation du titre San Francisco"
+    _ecarts_deezer(
+        data_manager,
+        artiste,
+        *(ed.PisteDeezer(id=i, title=titre, duration=200, isrc="FRX1") for i in (9, 10)),
+    )
+    _charger(data_manager, artiste)
+
+    bilan = revue_auto.corriger(data_manager, artiste)
+
+    assert len(bilan.appliquees) == 2 and not bilan.echecs, bilan
+    assert list(_charger(data_manager, artiste)) == ["Bois d’Arcy"]
 
 
 def test_son_disque_cree_aussi_la_piste_d_un_autre(data_manager, artiste, monkeypatch):
@@ -1464,3 +1487,20 @@ def test_l_isrc_d_un_autre_artiste_n_est_pas_deja_en_base(data_manager):
     )
     assert set(contexte_deezer(data_manager, paco)[0]) == {"FRPIW2000190"}
     assert set(contexte_deezer(data_manager, duo)[0]) == {"BEP011900001"}
+
+
+def test_un_geste_qui_ignore_la_fiche_du_cas_est_sans_fiche():
+    """Un correcteur dont le paramètre s'appelle `_track` n'attend aucune fiche :
+    hors de `_SANS_FICHE`, un cas sans fiche désignée échoue (« fiche
+    introuvable »). `deezer_rattacher_prise` y manquait (2026-12-21 : Outkast
+    *Big Boi & Dre Present…*, « Steve Berman (skit) », « LAST BREATH »)."""
+    import inspect
+
+    #: Ses cas portent toujours leur fiche, qu'il relit lui-même.
+    avec_fiche = {"retirer_video_recherche"}
+    ignorent = {
+        action
+        for action, geste in revue_auto._CORRECTEURS_DE_REGLE.items()
+        if "_track" in inspect.signature(geste).parameters
+    }
+    assert ignorent - avec_fiche <= revue_auto._SANS_FICHE

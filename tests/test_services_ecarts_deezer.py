@@ -680,6 +680,17 @@ class TestCreerLignes:
         assert e.titre_a_creer == "Cash-misère (Version Flashback)"
         assert ed.Ecart("version", album, piste, socle=socle).titre_a_creer == "Cash-misère"
 
+    def test_le_generique_d_un_autre_disque_porte_le_nom_du_sien(self):
+        """Busta Flex, 2026-12-21 : l'« Intro » de *Moonrock* n'est ni une version
+        ni une prise de celle de *Busta Flex*."""
+        socle = Track(title="Intro", artist=Artist(name="Busta Flex"))
+        socle.album = "Busta Flex"
+        piste = ed.PisteDeezer(id=9, title="Intro", duration=176, isrc="FR8GV1842420")
+        e = ed.Ecart("version", _album(7, "Moonrock (Réédition)", [piste]), piste, socle=socle)
+        e.motifs.append("autre enregistrement : ISRC, 176 s contre deezer 75 s")
+        assert e.titre_a_creer == "Intro (Moonrock)"
+        assert not ed._ligne(Artist(name="Busta Flex"), e, []).relationships
+
     def test_une_ligne_complete_depuis_deezer(self, data_manager):
         artist = self._artiste(data_manager)
         # Son profil Deezer : le disque est le SIEN (`own`), donc un de ses

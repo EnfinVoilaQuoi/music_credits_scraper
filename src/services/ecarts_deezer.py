@@ -304,16 +304,33 @@ class Ecart:
         return self.piste.title
 
     @property
+    def generique_d_un_autre_disque(self) -> bool:
+        """L'« Intro » de *Moonrock*, que le classement dit « version » de celle
+        de *Busta Flex*, seule fiche à ce titre : deux plages, sans lien entre
+        elles (2026-12-21)."""
+        return (
+            self.nature == "version"
+            and self.socle is not None
+            and titre_generique(self.piste.title)
+            and not meme_disque(self.socle.album, self.album.title)
+        )
+
+    @property
     def titre_a_creer(self) -> str:
         """Le titre de la fiche que l'écart créerait : celui de la piste, sauf
         pour la VERSION au titre nu d'un disque live ou acoustique, complété
         (« Come Again » → « Come Again (Live) », décision utilisateur
-        2026-11-26) — sous le titre nu, elle aurait celui de son original."""
+        2026-11-26) — sous le titre nu, elle aurait celui de son original. Le
+        générique d'un autre disque porte le nom du sien, comme chez Genius
+        (« Intro (Moonrock) »)."""
         from src.utils.deezer_identity import album_live
         from src.utils.version_descriptors import titre_de_la_prise_du_disque
 
         if self.nature != "version" or self.socle is None:
             return self.piste.title
+        if self.generique_d_un_autre_disque and not album_live({"album": {"id": self.album.id}}):
+            disque = re.sub(r"\s*[\(\[].*$", "", self.album.title or "").strip()
+            return f"{self.piste.title} ({disque})" if disque else self.piste.title
         complete = titre_de_la_prise_du_disque(
             self.piste.title,
             self.album.title,
@@ -1356,7 +1373,7 @@ def _ligne(artist, e: Ecart, contributeurs: list[tuple[int, str]]) -> Track:
     if a.label:
         credits.append(Credit(name=a.label, role=CreditRole.LABEL, source="deezer"))
     track.credits = credits
-    if e.socle is not None:
+    if e.socle is not None and not e.generique_d_un_autre_disque:
         track.relationships = [
             {
                 "type": "remix_of" if est_un_remix(p.title) else "version_of",

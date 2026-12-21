@@ -1200,6 +1200,7 @@ def _fiche_id(tid, artist_id, genius_id, **ids):
         "deezer_id": None,
         "isrc": None,
         "apple_music_id": None,
+        "primary_artist_name": None,
         **ids,
     }
 
@@ -1231,6 +1232,19 @@ class TestIdsPartagesEntreArtistes:
         (cas,) = au.ids_partages_entre_artistes(pistes)
         assert (cas.famille, cas.nature) == ("soeur_non_reliee", au.DECISION)
         assert "soeur_non_reliee" in au.FAMILLES_DECISION
+
+    def test_la_piste_d_un_autre_sur_son_disque_n_est_pas_a_relier(self):
+        """« Echelon Music » de Suikon Blaz AD sur le disque de Vald : la page ne
+        crédite pas Vald (0 / 15 au détail Genius, 2026-12-21)."""
+        page = _fiche_id(53811, 2, 3484579, isrc="X")
+        autre = _fiche_id(46897, 1, None, isrc="X", primary_artist_name="Suikon Blaz AD")
+        cas = au.ids_partages_entre_artistes([page, autre])
+        assert [c.nature for c in cas] == [au.INFORMATION]
+        assert au.sans_informations_justes(cas) == []
+        # Au nom de l'artiste, ou sous un autre titre : à décider.
+        for champs in ({"primary_artist_name": "A1"}, {"title": "Supa Bad"}):
+            (cas,) = au.ids_partages_entre_artistes([page, {**autre, **champs}])
+            assert cas.nature == au.DECISION
 
     @pytest.mark.parametrize(
         "pistes",

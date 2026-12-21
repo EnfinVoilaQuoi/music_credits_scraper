@@ -1,5 +1,5 @@
 """Politiques d'arbitrage automatique « À trancher » — PROPOSÉES, non branchées
-(`src/services/politiques_revue.py`, 2026-10-19). Chaque test fixe un sens
+(`src/services/pol.py`, 2026-10-19). Chaque test fixe un sens
 mesuré au passage à blanc, ou une garde trouvée en le relisant."""
 
 from types import SimpleNamespace
@@ -2291,3 +2291,101 @@ class TestSongbpmTitreContenu:
         page = {"title": b.title, "artist": "A2H", "duration": "3:25"}
         juge = revue._juge_songbpm()
         assert juge.choisir_resultat([page], a.title, "A2H", duree_fiche=duree) is None
+
+
+# ── 2026-12-21 (2) : pistes nommées des disques, aux mots près ─────────────
+
+
+def _fiche_du_disque(id, titre, duree, album, deezer_id=None):
+    t = Track(title=titre, artist=Artist(name="X"), duration=duree)
+    t.id, t.album, t.deezer_id = id, album, deezer_id
+    return t
+
+
+class TestFicheDuDisqueAuxMotsPres:
+    @pytest.mark.parametrize(
+        "piste, fiche, disque",
+        [
+            ('The Warm Up - "Ladies"', "Ladies", "The Warm Up"),
+            ("Morning w/ Swooping Duck", "Morning", "Stillness In Wonderland"),
+            ("Qui Suis-Je + Interlude", "Qui suis-je ?", "Qui suis-je ?"),
+            ("Aller retour (Intro)", "Intro (Aller-Retour)", "Aller-Retour"),
+            ("Interlude: Amhrán na Scadán", "Interlude: Ahmrán na Scadán", "Fine Art"),
+            ("4x22 (Freestyle)", "4×22 (Freestyle)", "Cauchemar"),
+        ],
+    )
+    def test_la_fiche_du_disque_a_les_memes_mots(self, piste, fiche, disque):
+        t = _fiche_du_disque(1, fiche, 200, disque)
+        p = {"title": piste, "duration": 201}
+        assert pol.fiche_du_disque_aux_mots_pres(p, disque, [t]) is t
+
+    @pytest.mark.parametrize(
+        "piste, fiche, duree, deezer_id",
+        [
+            ('The Warm Up - "Ladies"', "Can I Live?", 201, None),  # autres mots
+            ("Bois d'Arcy - Adaptation", "Bois d’Arcy", 230, None),  # autre durée
+            ("Bois d'Arcy - Adaptation", "Bois d’Arcy", 201, 7),  # a déjà sa page
+            ("Mi-figue mi-résine (Instrumental)", "Mi-fugue mi-résine", 201, None),  # version
+            ("Interlude", "Interlude 1", 201, None),  # rien ne nomme la plage
+        ],
+    )
+    def test_sinon_l_humain(self, piste, fiche, duree, deezer_id):
+        t = _fiche_du_disque(1, fiche, duree, "D", deezer_id)
+        p = {"title": piste, "duration": 201}
+        assert pol.fiche_du_disque_aux_mots_pres(p, "D", [t]) is None
+
+    def test_deux_fiches_possibles_l_humain(self):
+        fiches = [_fiche_du_disque(i, "Morning", 200, "D") for i in (1, 2)]
+        p = {"title": "Morning w/ Swooping Duck", "duration": 200}
+        assert pol.fiche_du_disque_aux_mots_pres(p, "D", fiches) is None
+
+
+class TestPisteNommeeSansFiche:
+    def _juger(
+        self, titre, fiches=(), *, detecteur="deezer_absent", signe=1, credites=(), duree=60
+    ):
+        cas = SimpleNamespace(
+            detecteur=detecteur,
+            preuves={
+                "ecart": {
+                    "piste": {
+                        "title": titre,
+                        "duration": duree,
+                        "contributors": [[i, f"N{i}"] for i in credites],
+                    },
+                    "album": {"title": "D", "artist_id": signe, "artist_name": "Y"},
+                }
+            },
+        )
+        ctx = SimpleNamespace(disco=list(fiches), desactivees=[])
+        return pol._piste_nommee_sans_fiche(cas, ctx, {1})
+
+    @pytest.mark.parametrize("titre", ["Papa Doc (Interlude)", "Damiani # Mozart Skit"])
+    def test_un_disque_de_l_artiste_recupere_ses_pistes_nommees(self, titre):
+        assert self._juger(titre).action == "deezer_appliquer"
+
+    @pytest.mark.parametrize(
+        "titre",
+        [
+            "Interlude",
+            "Interlude 2",
+            "€ ( 2017 )",
+            "About Rotation - Commentary",
+            "Shake (Radio Edit)",
+        ],
+    )
+    def test_ni_generique_ni_annee_ni_commentaire_ni_edition(self, titre):
+        assert self._juger(titre) is None
+
+    def test_la_version_creditee_chez_un_tiers(self):
+        socle = _fiche_du_disque(1, "Bury", 178, "Curio", 5)
+        dit = dict(detecteur="deezer_apparition", signe=9, duree=181)
+        assert self._juger("Bury - Instrumental", [socle], credites=(9, 1), **dit)
+        assert self._juger("Bury - Instrumental", [socle], credites=(9,), **dit) is None
+
+    def test_une_fiche_qui_ressemble_va_a_l_humain(self):
+        meme = _fiche_du_disque(1, "Atmosphère suspecte", 60, "Autre", 5)
+        assert self._juger("Atmosphère Suspecte Rmx", [meme]) is None
+        assert self._juger("Atmosphère Suspecte (Instrumental)", [meme]) is not None
+        place_libre = _fiche_du_disque(2, "Sans rapport", 61, "D")
+        assert self._juger("Papa Doc (Interlude)", [place_libre]) is None

@@ -22,6 +22,7 @@ import functools
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 from src.services import revue
 
@@ -2708,6 +2709,194 @@ def _generique_de_son_disque(cas, track, ctx) -> Arbitrage | None:
     )
 
 
+#: Mots d'un titre de piste qui ne nomment pas le morceau : la place dans le
+#: disque, la mention de support, l'invité, la version (jugée par sa famille).
+_MOTS_DE_PLACE = frozenset(
+    [
+        "intro",
+        "outro",
+        "interlude",
+        "interude",
+        "skit",
+        "medley",
+        "bonus",
+        "track",
+        "prelude",
+        "freestyle",
+        "feat",
+        "ft",
+        "with",
+        "the",
+        "and",
+        "et",
+        "de",
+        "la",
+        "le",
+        "les",
+        "version",
+        "live",
+        "remix",
+        "rmx",
+        "edit",
+        "mix",
+        "instrumental",
+        "instrumentale",
+        "remaster",
+        "remastered",
+        "remasterise",
+        "acoustic",
+        "acoustique",
+        "cappella",
+        "acapella",
+        "accapella",
+    ]
+)
+
+
+def _mots_du_titre(titre: str | None) -> set[str]:
+    """PUR. Les mots d'un titre, sans casse, accents ni élision d'une lettre."""
+    from src.utils.title_matching import normalize_title
+
+    texte = (titre or "").replace("×", "x")
+    texte = re.sub(r"\((?:feat|ft|with)\b[^()]*\)", " ", texte, flags=re.IGNORECASE)
+    # Mot par mot : `normalize_title` colle un numéro à ce qui le précède.
+    mots = {re.sub(r"[^\w$]+", "", normalize_title(m)) for m in re.split(r"[\s'’/(),-]+", texte)}
+    return {m for m in mots if len(m) > 1}
+
+
+def _mots_propres(titre: str | None) -> set[str]:
+    """PUR. Les mots qui NOMMENT le morceau, sans la place ni la version."""
+    return _mots_du_titre(titre) - _MOTS_DE_PLACE
+
+
+def _titres_aux_mots_pres(titre: str, autre: str, disque: str) -> bool:
+    """PUR. Deux titres d'un même disque se disent la même plage : les mots qui
+    nomment le morceau — sans la place (« Intro ») ni le nom du disque — sont
+    tous dans l'autre titre (« Bois d'Arcy - Adaptation du titre San Francisco »
+    / « Bois d'Arcy », « The Warm Up - "Ladies" » / « Ladies »), ou s'écrivent à
+    une coquille près (« Amhrán » / « Ahmrán »). Rien d'autre que le nom du
+    disque et la place : les mots entiers doivent être les mêmes (« Aller retour
+    (Intro) » / « Intro (Aller-Retour) »). Même version des deux côtés."""
+    from src.utils.version_heritage import famille_de
+
+    if famille_de(titre) != famille_de(autre):
+        return False
+    a, b = _mots_propres(titre), _mots_propres(autre)
+    if a and a == b:
+        return True
+    pa, pb = a - _mots_du_titre(disque), b - _mots_du_titre(disque)
+    if not pa or not pb:
+        return False
+    if pa <= pb or pb <= pa:
+        return True
+    ta, tb = " ".join(sorted(pa)), " ".join(sorted(pb))
+    return min(len(ta), len(tb)) >= 6 and SequenceMatcher(None, ta, tb).ratio() >= 0.85
+
+
+def fiche_du_disque_aux_mots_pres(piste: dict, disque: str | None, fiches) -> object | None:
+    """PUR. La fiche UNIQUE du même disque, SANS page Deezer, à la durée de la
+    piste (± 2 s), dont le titre a les mêmes mots (`_titres_aux_mots_pres`) :
+    Deezer y ajoute une mention que le titre de base ne lit pas (2026-12-21 :
+    J. Cole « The Warm Up - "Knock Knock" », Little Simz « Morning w/ Swooping
+    Duck », Sefyu « Qui Suis-Je + Interlude »). Deux fiches possibles, ou une
+    fiche qui a déjà sa page Deezer : l'humain."""
+    from src.utils.version_descriptors import meme_disque
+
+    titre, duree = piste.get("title"), piste.get("duration")
+    if not titre or not duree or not disque:
+        return None
+    candidates = [
+        t
+        for t in fiches
+        if not t.deezer_id
+        and t.duration
+        and abs(int(t.duration) - int(duree)) <= ECART_FICHIER_S
+        and meme_disque(t.album, disque)
+        and _titres_aux_mots_pres(titre, t.title, disque)
+    ]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _une_fiche_ressemble(titre: str, duree, disque: str, fiches) -> bool:
+    """PUR. Une fiche pourrait être cette piste : mêmes mots dans la même version
+    (mots du disque compris) ; mêmes mots à la même durée, quand une version a
+    d'ordinaire la sienne (« Atmosphère suspecte Rmx », 58 s, et la fiche
+    « Atmosphère suspecte », 58 s) ; ou fiche du disque sans page Deezer, à sa
+    durée, ou sans durée ni titre qui la nomme. Créer ferait alors peut-être un
+    doublon : l'humain."""
+    from src.utils.version_descriptors import meme_disque
+    from src.utils.version_heritage import famille_de
+
+    duree_du_socle = famille_de(titre) in FAMILLES_JAMAIS_MENTION_DE_SUPPORT
+    for t in fiches:
+        meme_duree = bool(
+            t.duration and duree and abs(int(t.duration) - int(duree)) <= ECART_FICHIER_S
+        )
+        if _titres_aux_mots_pres(titre, t.title, ""):
+            return True
+        if meme_duree and not duree_du_socle and _mots_propres(titre) == _mots_propres(t.title):
+            return True
+        if t.deezer_id or not meme_disque(t.album, disque):
+            continue
+        if meme_duree or (not t.duration and not _mots_propres(t.title)):
+            return True
+    return False
+
+
+def _piste_nommee_sans_fiche(cas, ctx, ids_artiste: set) -> Arbitrage | None:
+    """La piste NOMMÉE qu'aucune fiche ne porte, au titre que la prudence de
+    `titre_d_original` écartait (« Papa Doc (Interlude) », « Damiani # Mozart
+    Skit », « C ma Flex Tape (Instrumental) ») : la fiche se crée,
+      · sur un disque PROPRE : un disque de l'artiste récupère TOUTES ses pistes
+        (principe fondateur) ;
+      · sur le disque d'un tiers, si Deezer crédite l'artiste par SON
+        identifiant, sans crédits de complaisance (DA2 étendue aux versions :
+        *Curio : The Instrumentals* d'AllttA chez 20Syl).
+    Jamais un titre générique nu, un titre joint (« A / B »), un ISRC de la base,
+    ni une édition de diffusion ; une fiche qui ressemble va à l'humain
+    (`_une_fiche_ressemble`). 2026-12-21."""
+    from src.utils.contenants import parties_du_titre
+    from src.utils.version_descriptors import titre_sans_edition
+    from src.utils.version_heritage import famille_de
+
+    if ctx is None or cas.detecteur not in (
+        "deezer_absent",
+        "deezer_album_absent",
+        "deezer_apparition",
+    ):
+        return None
+    ecart = (cas.preuves or {}).get("ecart") or {}
+    piste, album = ecart.get("piste") or {}, ecart.get("album") or {}
+    titre, disque = piste.get("title") or "", album.get("title") or ""
+    noms = _mots_propres(titre)
+    # « € ( 2017 ) » : une année ne nomme rien ; « … - Commentary » : l'artiste
+    # commente son disque, ce n'est pas un morceau (décision à l'utilisateur).
+    if all(m.isdigit() for m in noms) or "commentary" in noms or parties_du_titre(titre):
+        return None
+    if titre_sans_edition(titre) is not None or famille_de(titre) in ("edition", "montage"):
+        return None
+    if _une_fiche_ressemble(titre, piste.get("duration"), disque, [*ctx.disco, *ctx.desactivees]):
+        return None
+    if cas.detecteur == "deezer_apparition":
+        contributeurs = piste.get("contributors") or []
+        if not any(cid in ids_artiste for cid, _ in contributeurs) or credits_de_complaisance(
+            titre,
+            [nom for _, nom in contributeurs],
+            piste.get("artist_name") or album.get("artist_name"),
+        ):
+            return None
+        sens = f"créditée à l'artiste sur le disque de {album.get('artist_name')}"
+    elif album.get("artist_id") in ids_artiste:
+        sens = "d'un disque de l'artiste"
+    else:
+        return None
+    return Arbitrage(
+        f"piste nommée {sens}, qu'aucune fiche ne porte : créer la fiche",
+        "deezer_appliquer",
+        f"« {titre} » {piste.get('duration')} s de « {disque} »",
+    )
+
+
 def _rattacher_a_la_fiche_du_disque(cas, ctx) -> Arbitrage | None:
     """La piste « absente » est celle d'une fiche existante de son disque
     (`fiche_du_meme_disque`) : rattacher, pas créer.
@@ -2751,6 +2940,9 @@ def _rattacher_a_la_fiche_du_disque(cas, ctx) -> Arbitrage | None:
     if fiche is None:
         fiche = fiche_de_la_place_restante(piste, album, ctx)
         preuve = "place restante du disque"
+    if fiche is None:
+        fiche = fiche_du_disque_aux_mots_pres(piste, album.get("title"), ctx.disco)
+        preuve = "même disque, même durée, mêmes mots"
     if fiche is None:
         return None
     return Arbitrage(
@@ -3186,7 +3378,9 @@ def arbitrage_deezer(
         if cas.detecteur == "deezer_link_candidate":
             return None
         if not titre_d_original_a_la_mention_pres(titre_piste):
-            return None
+            if str(piste.get("isrc") or "").upper() in isrcs_connus:
+                return None
+            return _piste_nommee_sans_fiche(cas, ctx, ids_artiste)
         # R5 (décision utilisateur 2026-11-13) : une mention de support (« Bonus
         # Track », bande originale, feat.) ne rend pas le titre ambigu — pour
         # CRÉER seulement, et si aucune fiche n'a ce titre de base ni cet ISRC

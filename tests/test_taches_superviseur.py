@@ -39,6 +39,7 @@ class Monde:
         self.dt = datetime(2026, 12, 18, 22, 0, 0)
         self.procs: list[FauxProc] = []
         self.autres: list[tuple[int, str]] = []
+        self.lanceurs: set[int] = set()
         self.tues: list[int] = []
         self.activite = 1000.0
         self.refus_verdicts: str | None = None
@@ -56,6 +57,7 @@ class Monde:
             horloge=lambda: self.t,
             maintenant=lambda: self.dt,
             processus=lambda: list(self.autres),
+            lanceurs=lambda pid: set(self.lanceurs),
             tuer=lambda pid: self.tues.append(pid) or {pid},
             vivant=lambda pid: False,
             activite=lambda data, journal: self.activite,
@@ -184,6 +186,16 @@ class TestGardes:
     def test_le_superviseur_et_ses_runs_ne_sont_pas_d_autres_ecrivains(self, monde, stockage, sup):
         monde.autres = [(sup.pid, "python -m src.cli taches servir")]
         ajouter(stockage, "credits", "X", "--fiches", "1")
+        sup.tour()
+        assert len(monde.procs) == 1
+
+    def test_le_lanceur_du_venv_n_est_pas_un_autre_ecrivain(self, monde, stockage, sup):
+        """2026-12-22 : l'app attendait son propre `python.exe` de venv, sans fin."""
+        monde.autres = [(3392, "python.exe -m src.gui_qt"), (sup.pid, "python.exe -m src.gui_qt")]
+        ajouter(stockage, "credits", "X", "--fiches", "1")
+        sup.tour()
+        assert monde.procs == []  # une autre app ouverte, elle, fait attendre
+        monde.lanceurs = {3392}
         sup.tour()
         assert len(monde.procs) == 1
 

@@ -1199,7 +1199,7 @@ class FenetrePrincipale(QMainWindow):
 
     def _ouvrir_centre(self) -> None:
         if self._centre is None:
-            self._centre = CentreTaches(self.file, self)
+            self._centre = CentreTaches(self.file, self, self.reglages)
         self._centre.show()
         self._centre.raise_()
 

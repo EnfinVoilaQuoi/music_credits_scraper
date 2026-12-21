@@ -632,7 +632,9 @@ def test_les_boutons_mettent_en_file_et_suivent_le_run(qtbot, fenetre, monkeypat
 
     fenetre._ouvrir_centre()
     textes = fenetre._centre.textes()
-    assert "En attente" in textes and any("Données Tech. — Isha" in t for t in textes)
+    assert any("EN ATTENTE" in t for t in textes) and any(
+        "Données Tech. — Isha" in t for t in textes
+    )
     assert "aucun superviseur" in fenetre._centre.statut.text()
 
     # Le superviseur (simulé) lance le run, qui publie sa progression.
@@ -682,7 +684,7 @@ def test_centre_deplace_annule_et_remet_en_file(qtbot, fenetre, monkeypatch):
     assert [t.id for t in fenetre.file.sections()["attente"]] == [a.id, c.id, b_.id]
     centre.annuler.click()
     assert stockage.tache(c.id).etat is taches_modele.Etat.ANNULEE
-    assert any(t == "Terminées" for t in centre.textes())
+    assert any("TERMINÉES  (1)" in t for t in centre.textes())
     centre.selectionner(c.id)
     assert centre.remettre.isEnabled() and not centre.arreter.isEnabled()
     centre.remettre.click()
@@ -696,6 +698,35 @@ def test_centre_deplace_annule_et_remet_en_file(qtbot, fenetre, monkeypatch):
     centre.selectionner(a.id)
     centre.arreter.click()
     assert stockage.tache(a.id).etat is taches_modele.Etat.ARRET_DEMANDE
+
+
+def test_centre_replie_une_categorie_et_garde_le_separateur(qtbot, fenetre, tmp_path):
+    from src.gui_qt.centre_taches import CentreTaches
+
+    reglages = QSettings(str(tmp_path / "taches.ini"), QSettings.Format.IniFormat)
+    a = fenetre.file.mettre_en_file(("streams", "A", "--fiches", "1"), "Streams A")
+    centre = CentreTaches(fenetre.file, None, reglages)
+    qtbot.addWidget(centre)
+    centre.show()
+    attente = centre.liste.topLevelItem(1)
+    assert attente.text(0) == "▾  EN ATTENTE  (1)"
+    centre.liste.itemClicked.emit(attente, 0)
+    assert attente.text(0) == "▸  EN ATTENTE  (1)"
+    assert centre.id_courant() == a.id  # la tâche choisie le reste
+    # Une tâche de plus refait la liste : la catégorie reste repliée, le compte suit.
+    fenetre.file.mettre_en_file(("streams", "B", "--fiches", "1"), "Streams B")
+    centre._rafraichir()
+    attente = centre.liste.topLevelItem(1)
+    assert not attente.isExpanded() and attente.text(0) == "▸  EN ATTENTE  (2)"
+    centre.separateur.setSizes([150, 400])
+    centre.separateur.splitterMoved.emit(150, 1)
+    tailles = centre.separateur.sizes()
+    # Retrouvés à la prochaine ouverture.
+    autre = CentreTaches(fenetre.file, None, reglages)
+    qtbot.addWidget(autre)
+    autre.show()
+    assert not autre.liste.topLevelItem(1).isExpanded()
+    assert autre.separateur.sizes() == tailles
 
 
 def test_bandeau_de_rattrapage(qtbot, data_manager, tmp_path, monkeypatch):

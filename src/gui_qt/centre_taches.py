@@ -14,21 +14,25 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, QUrl
-from PyQt6.QtGui import QDesktopServices
+from PyQt6.QtCore import QSettings, Qt, QUrl
+from PyQt6.QtGui import QBrush, QColor, QDesktopServices, QFont
 from PyQt6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QLabel,
-    QListWidget,
-    QListWidgetItem,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QSplitter,
+    QTreeWidget,
+    QTreeWidgetItem,
     QVBoxLayout,
+    QWidget,
 )
 
+from src.gui_qt import theme
 from src.gui_qt.file_taches import FileTaches
+from src.gui_qt.theme import TOKENS
 from src.taches.modele import A_REGARDER, ACTIFS, Etat, Tache
 
 #: Libellés des états, pour l'humain.
@@ -101,20 +105,37 @@ def fin_du_journal(chemin: str | None, n: int = LIGNES_DE_JOURNAL) -> str:
 
 
 _ROLE_ID = Qt.ItemDataRole.UserRole
+_ROLE_CLE = Qt.ItemDataRole.UserRole + 1
 
-_SECTIONS = (
-    ("actives", "En cours", "Aucun run en cours."),
-    ("attente", "En attente", "Rien en attente."),
-    ("planifiees", "Planifiées", "Aucune tâche planifiée."),
-    ("finies", "Terminées", ""),
-)
+#: Les catégories, dans l'ordre d'affichage.
+_TITRES = {
+    "actives": "En cours",
+    "attente": "En attente",
+    "planifiees": "Planifiées",
+    "finies": "Terminées",
+}
+#: Ce que dit une catégorie vide ; sans texte ici, vide, elle n'est pas montrée.
+_VIDES = {
+    "actives": "Aucun run en cours.",
+    "attente": "Rien en attente.",
+    "planifiees": "Aucune tâche planifiée.",
+}
+
+_CLE_REPLIES = "taches/categories_repliees"
+_CLE_SEPARATEUR = "taches/separateur"
 
 
 class CentreTaches(QDialog):
-    def __init__(self, file: FileTaches, parent=None) -> None:
+    def __init__(self, file: FileTaches, parent=None, reglages: QSettings | None = None) -> None:
         super().__init__(parent)
         self.file = file
-        self._lignes: list[tuple[str, int | None]] = []
+        self.reglages = reglages
+        self._structure: list[tuple[str, list[int]]] = []
+        self._items: dict[int, QTreeWidgetItem] = {}
+        self._comptes: dict[str, int] = {}
+        self._courant: int | None = None
+        replies = str(reglages.value(_CLE_REPLIES, "") or "") if reglages is not None else ""
+        self._replies = {c for c in replies.split(",") if c in _TITRES}
         self.setWindowTitle("Liste de tâches")
         self.resize(820, 660)
         self.statut = QLabel()
@@ -134,9 +155,16 @@ class CentreTaches(QDialog):
         for b in (self.b_reessayer, self.b_retenir, self.b_reprendre):
             haut.addWidget(b)
 
-        self.liste = QListWidget()
-        self.liste.setObjectName("liste")
-        self.liste.currentItemChanged.connect(lambda *_: self._afficher_courante())
+        self.liste = QTreeWidget()
+        self.liste.setObjectName("taches")
+        self.liste.setHeaderHidden(True)
+        self.liste.setRootIsDecorated(False)  # la flèche est dans le titre
+        self.liste.setExpandsOnDoubleClick(False)
+        self.liste.setIndentation(18)
+        self.liste.currentItemChanged.connect(lambda item, _: self._choisie(item))
+        self.liste.itemClicked.connect(lambda item, _: self._basculer(item))
+        self.liste.itemExpanded.connect(self._pliage)
+        self.liste.itemCollapsed.connect(self._pliage)
         self.etape = QLabel()
         self.etape.setWordWrap(True)
         self.barre = QProgressBar()
@@ -180,94 +208,146 @@ class CentreTaches(QDialog):
         self.journal = QPlainTextEdit()
         self.journal.setReadOnly(True)
         self.journal.setMaximumBlockCount(5000)
-        couche = QVBoxLayout(self)
-        couche.addLayout(haut)
-        couche.addWidget(self.liste, 2)
-        couche.addLayout(boutons)
-        couche.addWidget(self.barre)
-        couche.addWidget(self.message)
         titre = QLabel("Journal du run")
         titre.setObjectName("discret")
-        couche.addWidget(titre)
-        couche.addWidget(self.journal, 2)
+        bas = QWidget()
+        detail = QVBoxLayout(bas)
+        detail.setContentsMargins(0, 0, 0, 0)
+        detail.addLayout(boutons)
+        detail.addWidget(self.barre)
+        detail.addWidget(self.message)
+        detail.addWidget(titre)
+        detail.addWidget(self.journal, 1)
+        self.separateur = QSplitter(Qt.Orientation.Vertical)
+        self.separateur.addWidget(self.liste)
+        self.separateur.addWidget(bas)
+        self.separateur.setChildrenCollapsible(False)
+        self.separateur.setHandleWidth(12)
+        self.separateur.setSizes([300, 300])
+        if reglages is not None and (etat := reglages.value(_CLE_SEPARATEUR)):
+            self.separateur.restoreState(etat)
+        self.separateur.splitterMoved.connect(lambda *_: self._garder_separateur())
+        couche = QVBoxLayout(self)
+        couche.addLayout(haut)
+        couche.addWidget(self.separateur, 1)
         file.changee.connect(self._rafraichir)
         self._rafraichir()
 
     # ── liste ──
-    def _section(self, titre: str) -> None:
-        item = QListWidgetItem(titre)
-        item.setFlags(Qt.ItemFlag.NoItemFlags)
-        police = item.font()
-        police.setBold(True)
-        item.setFont(police)
-        self.liste.addItem(item)
-
-    def _vide(self, texte: str) -> None:
-        item = QListWidgetItem(f"   {texte}")
-        item.setFlags(Qt.ItemFlag.NoItemFlags)
-        self.liste.addItem(item)
-
     def id_courant(self) -> int | None:
-        item = self.liste.currentItem()
-        return item.data(_ROLE_ID) if item else None
+        """La tâche choisie : cliquer une catégorie ne la fait pas perdre."""
+        return self._courant
+
+    def _choisie(self, item: QTreeWidgetItem | None) -> None:
+        tache_id = item.data(0, _ROLE_ID) if item is not None else None
+        if tache_id is not None:
+            self._courant = tache_id
+            self._afficher_courante()
 
     def selectionner(self, tache_id: int) -> None:
-        for i in range(self.liste.count()):
-            if self.liste.item(i).data(_ROLE_ID) == tache_id:
-                self.liste.setCurrentRow(i)
-                return
+        item = self._items.get(tache_id)
+        if item is not None:
+            item.parent().setExpanded(True)
+            self.liste.setCurrentItem(item)
 
     def textes(self) -> list[str]:
-        return [self.liste.item(i).text() for i in range(self.liste.count())]
+        lignes = []
+        for i in range(self.liste.topLevelItemCount()):
+            section = self.liste.topLevelItem(i)
+            lignes.append(section.text(0))
+            lignes += [section.child(j).text(0) for j in range(section.childCount())]
+        return lignes
+
+    def _titrer(self, item: QTreeWidgetItem) -> None:
+        cle = item.data(0, _ROLE_CLE)
+        fleche = "▾" if item.isExpanded() else "▸"
+        item.setText(0, f"{fleche}  {_TITRES[cle].upper()}  ({self._comptes[cle]})")
+
+    def _basculer(self, item: QTreeWidgetItem) -> None:
+        if item.data(0, _ROLE_CLE) is not None:
+            item.setExpanded(not item.isExpanded())
+
+    def _pliage(self, item: QTreeWidgetItem) -> None:
+        (self._replies.discard if item.isExpanded() else self._replies.add)(item.data(0, _ROLE_CLE))
+        self._titrer(item)
+        self._montrer_courante()
+        if self.reglages is not None:
+            self.reglages.setValue(_CLE_REPLIES, ",".join(sorted(self._replies)))
+
+    def _montrer_courante(self) -> None:
+        """Surligne la tâche choisie, sauf dans une catégorie repliée : Qt déplie
+        la catégorie d'une ligne courante pour la montrer."""
+        item = self._items.get(self._courant)
+        if item is None:
+            return
+        section = item.parent()
+        self.liste.setCurrentItem(item if section.isExpanded() else section)
 
     def _rafraichir(self) -> None:
-        if not self.isVisible() and self._lignes:
+        if not self.isVisible() and self._structure:
             return  # fermée : relue à la prochaine ouverture (`showEvent`)
+        sections = {
+            cle: taches for cle, taches in self.file.sections().items() if taches or _VIDES.get(cle)
+        }
+        self._comptes = {cle: len(taches) for cle, taches in sections.items()}
+        # Relue chaque seconde : les lignes ne sont refaites que si la file change,
+        # sinon le défilement et la sélection sauteraient.
+        structure = [(cle, [t.id for t in sections[cle]]) for cle in _TITRES if cle in sections]
+        if structure != self._structure:
+            self._refaire(structure)
         maintenant = self.file.horloge()
-        lignes: list[tuple[str, int | None, bool]] = []  # (texte, id, à regarder)
-        sections = self.file.sections()
-        for cle, titre, vide in _SECTIONS:
-            taches = sections[cle]
-            if not taches and not vide:
-                continue
-            lignes.append((titre, None, False))
-            if not taches:
-                lignes.append((f"   {vide}", None, False))
+        for taches in sections.values():
             for t in taches:
-                lignes.append((resume_tache(t, maintenant), t.id, t.etat in A_REGARDER))
-        # Relue chaque seconde : la liste n'est refaite que si elle change, sinon
-        # le défilement et la sélection sauteraient.
-        if [(x, i) for x, i, _ in lignes] != self._lignes:
-            self._refaire(lignes)
+                self._ecrire_ligne(self._items[t.id], t, maintenant)
         self._statut()
         self._afficher_courante()
 
-    def _refaire(self, lignes: list[tuple[str, int | None, bool]]) -> None:
-        courant = self.id_courant()
+    def _ecrire_ligne(self, item: QTreeWidgetItem, t: Tache, maintenant: datetime) -> None:
+        texte = resume_tache(t, maintenant)
+        if item.text(0) != texte:
+            item.setText(0, texte)
+        a_regarder = t.etat in A_REGARDER
+        item.setToolTip(0, "À regarder" if a_regarder else "")
+        item.setForeground(0, QBrush(QColor(TOKENS["alerte" if a_regarder else "texte"])))
+
+    def _refaire(self, structure: list[tuple[str, list[int]]]) -> None:
         defilement = self.liste.verticalScrollBar().value()
         self.liste.blockSignals(True)
         self.liste.clear()
-        premier = None
-        for texte, tache_id, a_regarder in lignes:
-            if tache_id is None:
-                if texte.startswith("   "):
-                    self._vide(texte.strip())
-                else:
-                    self._section(texte)
-                continue
-            item = QListWidgetItem(texte)
-            item.setData(_ROLE_ID, tache_id)
-            if a_regarder:
-                item.setToolTip("À regarder")
-            self.liste.addItem(item)
-            premier = premier or item
-            if tache_id == courant:
-                self.liste.setCurrentItem(item)
-        if self.liste.currentItem() is None and premier is not None:
-            self.liste.setCurrentItem(premier)
+        self._items = {}
+        for cle, ids in structure:
+            section = QTreeWidgetItem(self.liste)
+            section.setData(0, _ROLE_CLE, cle)
+            section.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            police = QFont(theme.POLICE_SEMIGRAS)
+            police.setPointSize(9)
+            section.setFont(0, police)
+            section.setForeground(0, QBrush(QColor(TOKENS["texte_discret"])))
+            section.setBackground(0, QBrush(QColor(TOKENS["carte"])))
+            section.setToolTip(0, "Cliquer pour réduire ou afficher")
+            for tache_id in ids:
+                item = QTreeWidgetItem(section)
+                item.setData(0, _ROLE_ID, tache_id)
+                self._items[tache_id] = item
+            if not ids:
+                vide = QTreeWidgetItem(section, [_VIDES[cle]])
+                vide.setFlags(Qt.ItemFlag.NoItemFlags)
+                vide.setForeground(0, QBrush(QColor(TOKENS["texte_discret"])))
+        if self._courant not in self._items:
+            self._courant = next(iter(self._items), None)
+        for i in range(self.liste.topLevelItemCount()):
+            section = self.liste.topLevelItem(i)
+            section.setExpanded(section.data(0, _ROLE_CLE) not in self._replies)
+            self._titrer(section)
+        self._montrer_courante()
         self.liste.blockSignals(False)
+        self.liste.doItemsLayout()
         self.liste.verticalScrollBar().setValue(defilement)
-        self._lignes = [(x, i) for x, i, _ in lignes]
+        self._structure = structure
+
+    def _garder_separateur(self) -> None:
+        if self.reglages is not None:
+            self.reglages.setValue(_CLE_SEPARATEUR, self.separateur.saveState())
 
     def _statut(self) -> None:
         f = self.file
@@ -300,7 +380,7 @@ class CentreTaches(QDialog):
             self.message.setText("")
             self.journal.clear()
             return
-        self.etape.setText(" — ".join(x for x in (t.etape, t.libelle) if x) or " ".join(t.args))
+        self.etape.setText(" — ".join(x for x in (t.etape, t.libelle) if x) or t.titre)
         pct = pourcentage(t)
         self.barre.setVisible(t.etat in ACTIFS)
         self.barre.setRange(0, 0 if pct is None else 100)

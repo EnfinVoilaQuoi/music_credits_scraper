@@ -118,6 +118,13 @@ class TestVerdict:
         )
 
 
+def test_meme_commande_reconnait_le_lanceur_du_venv():
+    app = ["C:/venv/Scripts/python.exe", "-m", "src.gui_qt"]
+    assert gardes.meme_commande(app, ["C:/Python313/python.exe", "-m", "src.gui_qt"])
+    assert not gardes.meme_commande(["powershell.exe", "-m", "src.gui_qt"], app)
+    assert not gardes.meme_commande(["python.exe", "-m", "src.cli", "disco", "X"], app)
+
+
 def test_autres_ecrivains():
     vus = [
         (1, "python -m src.cli credits Booba"),

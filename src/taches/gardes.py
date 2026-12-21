@@ -152,6 +152,29 @@ def autres_ecrivains(processus: Iterable[tuple[int, str]], exclus: set[int]) -> 
     ]
 
 
+def lanceurs(pid: int) -> set[int]:
+    """Les PID des LANCEURS de ce processus : sous Windows, le `python.exe` d'un venv
+    ouvre le vrai Python avec la même commande et l'attend. Sans eux, l'app lancée
+    depuis un terminal se prenait elle-même pour un autre écrivain (2026-12-22)."""
+    vus: set[int] = set()
+    try:
+        p = psutil.Process(pid)
+        commande = p.cmdline()
+        while (parent := p.parent()) is not None and parent.pid not in vus:
+            if not meme_commande(parent.cmdline(), commande):
+                break
+            vus.add(parent.pid)
+            p = parent
+    except psutil.Error:
+        pass
+    return vus
+
+
+def meme_commande(parent: Sequence[str], enfant: Sequence[str]) -> bool:
+    """PUR. Deux Python aux mêmes arguments : le parent n'est que le lanceur."""
+    return est_python(parent) and est_python(enfant) and list(parent[1:]) == list(enfant[1:])
+
+
 def processus_python() -> list[tuple[int, str]]:
     vus = []
     for p in psutil.process_iter(["pid", "cmdline"]):

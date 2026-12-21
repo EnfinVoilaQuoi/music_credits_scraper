@@ -97,6 +97,7 @@ class Dependances:
     horloge: Callable[[], float] = time.time
     maintenant: Callable[[], datetime] = datetime.now
     processus: Callable[[], list[tuple[int, str]]] = gardes.processus_python
+    lanceurs: Callable[[int], set[int]] = gardes.lanceurs
     tuer: Callable[[int], set[int]] = gardes.tuer_arbre
     vivant: Callable[[int | None], bool] = gardes.vivant
     activite: Callable[[Path, Path], float] | None = None  # (data, journal) → date
@@ -291,7 +292,12 @@ class Superviseur:
         if any(ECRITURE in t.ressources for t in a_lancer):
             autres = gardes.autres_ecrivains(
                 self.dep.processus(),
-                {self.pid, *self.tues, *(s.proc.pid for s in self.suivis.values())},
+                {
+                    self.pid,
+                    *self.dep.lanceurs(self.pid),
+                    *self.tues,
+                    *(s.proc.pid for s in self.suivis.values()),
+                },
             )
             if autres:
                 self.message = f"attend : un autre écrivain tient la base (PID {autres})"

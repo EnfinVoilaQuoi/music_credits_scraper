@@ -155,6 +155,12 @@ def feuille_de_style(t=TOKENS) -> str:
     }}
     QListWidget#liste::item {{ padding: 4px 0; }}
     QListWidget#liste::item:selected {{ background: {t['selection']}; }}
+    /* Liste de tâches : bandeaux de catégorie, runs en texte courant. */
+    QTreeWidget#taches {{ background: transparent; font-size: 11pt; outline: none; }}
+    QTreeWidget#taches::item {{ padding: 4px 6px; }}
+    QTreeWidget#taches::item:selected {{ background: {t['selection']}; }}
+    QSplitter::handle:vertical {{ background: {t['carte']}; margin: 4px 0; border-radius: 2px; }}
+    QSplitter::handle:vertical:hover {{ background: {t['accent']}; }}
     QLabel#titreCarte {{ font-family: "{POLICE_SEMIGRAS}"; font-size: 15pt; }}
     QToolButton#bascule {{ background: {t['onglet_inactif']}; color: {t['texte_doux']}; }}
     QToolButton#bascule:checked {{ background: {t['accent']}; color: {t['texte_sur_accent']}; }}

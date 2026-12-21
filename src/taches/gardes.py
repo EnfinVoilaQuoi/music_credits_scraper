@@ -309,12 +309,17 @@ def fiches_a_rematerialiser(sortie: str) -> int | None:
 
 
 def controler_verdicts(
-    code: Path, lancer: Callable[..., subprocess.CompletedProcess] = subprocess.run
+    code: Path,
+    artistes: Sequence[str] | None = None,
+    lancer: Callable[..., subprocess.CompletedProcess] = subprocess.run,
 ) -> str | None:
     """Raison de ne rien lancer, ou None : `rematerialiser.py` à blanc, avec le
-    code des runs, ne doit rien changer. Un contrôle illisible refuse aussi."""
+    code des runs, ne doit rien changer. Un contrôle illisible refuse aussi.
+    `artistes` : leurs seules fiches, celles que l'audit de fin de run jugera
+    (quelques secondes au lieu de 8 à 10 min) ; None = toute la base."""
+    choix = [x for nom in artistes or () for x in ("--artiste", nom)]
     fini = lancer(
-        [sys.executable, "scripts/rematerialiser.py"],
+        [sys.executable, "scripts/rematerialiser.py", *choix],
         cwd=code,
         capture_output=True,
         text=True,

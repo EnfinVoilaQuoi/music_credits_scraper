@@ -64,7 +64,7 @@ class Monde:
             figer=lambda racine, nom: (racine, "abcdef1234567890"),
             retirer=lambda racine, dossier: None,
             hors_du_fige=lambda racine: [],
-            controler=lambda code: self.refus_verdicts,
+            controler=lambda code, noms: self.refus_verdicts,
             anti_veille=self.veille.append,
             navigateur=lambda: None,
             python="python",
@@ -172,7 +172,7 @@ class TestGardes:
 
     def test_les_verdicts_ne_se_controlent_qu_avant_un_ecrivain(self, monde, stockage, sup):
         controles = []
-        sup.dep.controler = lambda code: controles.append(code)
+        sup.dep.controler = lambda code, noms: controles.append(noms)
         ajouter(stockage, "kworb", "X")
         sup.tour()
         assert controles == []  # une lecture ne déclenche pas le contrôle
@@ -181,7 +181,34 @@ class TestGardes:
         sup.tour()
         monde.proc("credits").returncode = 0
         sup.tour()
-        assert len(controles) == 1  # une fois par session
+        assert controles == [["X"]]  # une fois par artiste et par session
+
+    def test_les_verdicts_se_controlent_pour_les_artistes_de_la_file(self, monde, stockage, sup):
+        """2026-12-22 : un run de 3 fiches attendait le contrôle de toute la base."""
+        controles = []
+        sup.dep.controler = lambda code, noms: controles.append(noms)
+        ajouter(stockage, "enrich", "Sniper", "--fiches", "1")
+        ajouter(stockage, "enrich", "A2H", "--fiches", "2")
+        sup.tour()
+        assert controles == [["A2H", "Sniper"]]  # le lot est jugé AVANT de partir
+        ajouter(stockage, "certifs", "update")  # sans artiste : toute la base, à son tour
+        for proc in list(monde.procs):
+            proc.returncode = 0
+        sup.tour()
+        assert controles == [["A2H", "Sniper"]]
+        monde.procs[-1].returncode = 0
+        sup.tour()
+        assert controles == [["A2H", "Sniper"], None]
+
+    def test_un_artiste_ajoute_en_route_est_controle(self, monde, stockage, sup):
+        controles = []
+        sup.dep.controler = lambda code, noms: controles.append(noms)
+        ajouter(stockage, "enrich", "Sniper", "--fiches", "1")
+        sup.tour()
+        ajouter(stockage, "enrich", "A2H", "--fiches", "2")
+        monde.procs[-1].returncode = 0
+        sup.tour()
+        assert controles == [["Sniper"], ["A2H"]]
 
     def test_le_superviseur_et_ses_runs_ne_sont_pas_d_autres_ecrivains(self, monde, stockage, sup):
         monde.autres = [(sup.pid, "python -m src.cli taches servir")]

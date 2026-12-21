@@ -150,3 +150,16 @@ class Execution:
     def commande(self) -> str:
         """La sous-commande (`cycle`, `credits`…), clé des estimations."""
         return self.args[0] if self.args else ""
+
+
+def artiste_de(tache: Tache) -> str | None:
+    """Le nom d'artiste d'une commande `src.cli` (« credits X … », « certifs
+    search X »), None pour une tâche sans artiste (fin de run, MàJ certifs)."""
+    args = list(tache.args)
+    if args[:1] == ["certifs"]:
+        return args[2] if len(args) > 2 and args[1] in ("search", "apply") else None
+    if args[:2] == ["artiste", "add"]:
+        return args[2] if len(args) > 2 else None
+    if args[:1] in (["fin-de-run"], ["taches"], ["audit"]) or len(args) < 2:
+        return None
+    return args[1]

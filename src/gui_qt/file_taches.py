@@ -82,17 +82,6 @@ def avant_pour(attente: list[Tache], tache_id: int, sens: str) -> tuple[bool, in
     raise ValueError(f"sens inconnu : {sens!r}")
 
 
-def artiste_de(tache: Tache) -> str | None:
-    """Le nom d'artiste d'une commande `src.cli` (« credits X … », « certifs
-    search X »), None pour une tâche sans artiste (fin de run, MàJ certifs)."""
-    args = list(tache.args)
-    if args[:1] == ["certifs"]:
-        return args[2] if len(args) > 2 and args[1] in ("search", "apply") else None
-    if args[:1] in (["fin-de-run"], ["taches"], ["audit"]) or len(args) < 2:
-        return None
-    return args[1]
-
-
 class FileTaches(QObject):
     """`changee()` : la file relue ; `terminee(tache)` : une tâche vue en cours
     vient de finir ; `etape(tache)` : une tâche en cours change d'étape."""

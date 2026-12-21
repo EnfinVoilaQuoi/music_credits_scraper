@@ -57,7 +57,8 @@ la sortie de chaque run à côté. Codes : 0 tout est passé, 1 au moins un run 
 rattrapage est CIBLÉ ; `--artiste-entier` sur la ligne quand c'est voulu).
 
 Verdicts à jour (2026-11-12) : avant le premier run, `scripts/rematerialiser.py` À
-BLANC sur toute la base, avec le code du lot. Si des fiches changeraient, une
+BLANC sur les fiches des artistes du lot (celles que jugera l'audit de fin de
+run ; toute la base si un run n'a pas d'artiste), avec le code du lot. Si des fiches changeraient, une
 règle de verdict a été fusionnée sans être rematérialisée : le lot est REFUSÉ
 (code 4), sinon chaque run qui relit une de ces fiches ferait monter
 `colonne_verdict` (LD2, 2026-11-11 : +16 sur 8 artistes, découverts au fil du

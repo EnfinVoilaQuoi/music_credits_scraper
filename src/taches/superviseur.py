@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import IO, Protocol
 
 from src.taches import gardes, lien_run
-from src.taches.modele import ACTIFS, Etat, Execution, Origine, Tache, issue_du_code
+from src.taches.modele import ACTIFS, Etat, Execution, Origine, Tache, artiste_de, issue_du_code
 from src.taches.ordonnanceur import choisir, ordre_de_file
 from src.taches.ressources import ECRITURE, ressources_de
 from src.taches.stockage import Stockage, battre
@@ -104,7 +104,7 @@ class Dependances:
     figer: Callable[[Path, str], tuple[Path, str]] = gardes.figer_le_code
     retirer: Callable[[Path, Path], str | None] = gardes.retirer_le_code_fige
     hors_du_fige: Callable[[Path], list[str]] = gardes.modifications_hors_du_fige
-    controler: Callable[[Path], str | None] = gardes.controler_verdicts
+    controler: Callable[[Path, list[str] | None], str | None] = gardes.controler_verdicts
     anti_veille: Callable[[bool], None] = gardes.anti_veille
     navigateur: Callable[[], str | None] = gardes.avertissement_navigateur
     python: str = field(default_factory=lambda: sys.executable)
@@ -128,7 +128,8 @@ class Superviseur:
         self.fin_due = False
         self.refus: str | None = None
         self.code_refus = 0  # 2 : code refusé ou impossible à figer ; 4 : verdicts
-        self.verdicts_controles = False
+        self.base_controlee = False
+        self.artistes_controles: set[str] = set()
         self.lances: list[tuple[str, ...]] = []  # de la session, pour le fichier ARRET
         self.fermeture: Fermeture | None = None
         #: File RETENUE : les runs en cours sont suivis, rien de nouveau ne part
@@ -179,7 +180,7 @@ class Superviseur:
         compris — pour l'hôte de la GUI, qui ne s'arrête pas sur un refus."""
         self.refus = None
         self.code_refus = 0
-        self.verdicts_controles = False
+        self._oublier_les_controles()
 
     @property
     def inactif(self) -> bool:
@@ -304,7 +305,9 @@ class Superviseur:
                 a_lancer = [t for t in a_lancer if ECRITURE not in t.ressources]
         if a_lancer and self.session is None and not self._ouvrir_session():
             return
-        if any(ECRITURE in t.ressources for t in a_lancer) and not self._verdicts_a_jour():
+        if any(ECRITURE in t.ressources for t in a_lancer) and not self._verdicts_a_jour(
+            [t for t in a_lancer if ECRITURE in t.ressources]
+        ):
             return
         for tache in a_lancer:
             self._lancer(tache)
@@ -341,20 +344,42 @@ class Superviseur:
         self._noter(f"Pour arrêter : {self.sortie / gardes.FICHIER_ARRET}")
         return True
 
-    def _verdicts_a_jour(self) -> bool:
-        """Avant le PREMIER écrivain d'une session (jamais quand un autre écrivain
-        tient la base : le contrôle, qui écrit puis annule, l'attendrait) :
-        `rematerialiser.py` à blanc ne doit rien changer (règle des lots, code 4)."""
-        if self.verdicts_controles or not self.r.controler_verdicts:
+    def _verdicts_a_jour(self, a_lancer: list[Tache]) -> bool:
+        """Avant un écrivain (jamais quand un autre écrivain tient la base : le
+        contrôle, qui écrit puis annule, l'attendrait) : `rematerialiser.py` à
+        blanc ne doit rien changer (règle des lots, code 4). Seules comptent les
+        fiches que l'audit de fin de run jugera, celles de l'ARTISTE : toute la
+        base (8 à 10 min) faisait attendre un run de 3 fiches (2026-12-22). Les
+        artistes en attente sont contrôlés du même coup, une fois par session :
+        un lot est refusé avant de partir, pas au milieu. Une tâche sans artiste
+        (MàJ des certifs) contrôle toute la base."""
+        if self.base_controlee or not self.r.controler_verdicts:
             return True
-        self.message = "contrôle des verdicts (rematerialiser à blanc)…"
+        noms: list[str] | None = None
+        if all(artiste_de(t) for t in a_lancer):
+            attente = [
+                t for t in self.stockage.lister([Etat.EN_ATTENTE]) if ECRITURE in t.ressources
+            ]
+            tous = {n for t in (*a_lancer, *attente) if (n := artiste_de(t))}
+            noms = sorted(tous - self.artistes_controles)
+            if not {artiste_de(t) for t in a_lancer} - self.artistes_controles:
+                return True
+        qui = "toute la base" if noms is None else ", ".join(noms[:3]) + ("…" * (len(noms) > 3))
+        self.message = f"contrôle des verdicts ({qui})…"
         self._battre()
-        refus = self.dep.controler(self.code)
+        refus = self.dep.controler(self.code, noms)
         self.message = ""
         if refus:
             return self._refuser(refus, 4)
-        self.verdicts_controles = True
+        if noms is None:
+            self.base_controlee = True
+        else:
+            self.artistes_controles.update(noms)
         return True
+
+    def _oublier_les_controles(self) -> None:
+        self.base_controlee = False
+        self.artistes_controles.clear()
 
     def _refuser(self, raison: str, code: int) -> bool:
         self.refus = f"rien n'est lancé : {raison}"
@@ -416,7 +441,7 @@ class Superviseur:
         self._retirer_le_fige()
         self._noter("LOT TERMINÉ")
         self.session = self.sortie = self.code = self.fige = self.commit = None
-        self.verdicts_controles = False
+        self._oublier_les_controles()
 
     def _noter(self, texte: str) -> None:
         ligne = f"=== {self.dep.maintenant():%Y-%m-%d %H:%M:%S} {texte}"

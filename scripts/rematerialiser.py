@@ -20,7 +20,11 @@ from src.utils.logger import configurer_journaux
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="écrit (backup automatique avant)")
-    parser.add_argument("--artiste", help="limiter à cet artiste (nom exact en base)")
+    parser.add_argument(
+        "--artiste",
+        action="append",
+        help="limiter à cet artiste (nom exact en base) ; répétable",
+    )
     args = parser.parse_args()
     configurer_journaux()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -28,11 +32,15 @@ def main() -> int:
     dm = DataManager()
     ids = None
     if args.artiste:
-        artiste = dm.get_artist_by_name(args.artiste)
-        if artiste is None:
-            print(f"❌ Artiste inconnu : {args.artiste}")
-            return 1
-        ids = [t.id for t in dm.get_artist_tracks(artiste.id)]
+        ids = []
+        for nom in args.artiste:
+            artiste = dm.get_artist_by_name(nom)
+            if artiste is None:
+                # Un artiste pas encore en base n'a rien à recalculer ; une faute de
+                # frappe se voit. Le contrôle des lots lit le compte, qui reste dit.
+                print(f"⚠ Artiste inconnu : {nom}")
+                continue
+            ids += [t.id for t in dm.get_artist_tracks(artiste.id)]
 
     changements = dm.rematerialiser(ids)
     par_colonne = collections.Counter(c for d in changements.values() for c in d)

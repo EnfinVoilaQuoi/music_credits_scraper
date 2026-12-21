@@ -47,7 +47,7 @@ from src.gui_qt.centre_taches import LIBELLES, CentreTaches
 from src.gui_qt.dialogues import DialogueAjout
 from src.gui_qt.fenetres_windows import colorer_barre_titre
 from src.gui_qt.fiche import FenetreFiche, VueFiche
-from src.gui_qt.file_taches import FileTaches, artiste_de
+from src.gui_qt.file_taches import FileTaches
 from src.gui_qt.formations import FenetreFormations
 from src.gui_qt.modele import ModeleMorceaux, ProxyMorceaux
 from src.gui_qt.pont import Taches, en_fond
@@ -64,7 +64,7 @@ from src.presentation.artistes import ResumeArtiste, suggestions
 from src.presentation.filtres import Filtre
 from src.presentation.pied import Portee
 from src.presentation.runs import PorteeFlux
-from src.taches.modele import A_REGARDER
+from src.taches.modele import A_REGARDER, artiste_de
 from src.taches.superviseur import Fermeture
 from src.utils.logger import get_logger
 

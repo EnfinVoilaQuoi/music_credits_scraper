@@ -1275,6 +1275,19 @@ def _est_l_artiste(artist, deezer_id: int | None, nom: str) -> bool:
     return meme_id or names_match_as_words(nom, artist.name)
 
 
+def relation_d_une_apparition(artist, album: AlbumDeezer, piste: PisteDeezer):
+    """PUR. `(is_featuring, primary_artist_name)` d'une piste hors des disques de
+    l'artiste : invité de celui qui signe le disque. « Various Artists » n'est
+    l'interprète de rien : sur une compilation, celui de la PISTE, et l'artiste
+    lui-même quand c'est lui (« Booba Le Duc », 24 fiches le 2026-12-21, dont 20
+    morceaux à lui rangés en featuring, hors de ses totaux)."""
+    if album.artist_id != ID_VARIOUS_ARTISTS:
+        return True, album.artist_name or None
+    if piste.artist_name and _est_l_artiste(artist, piste.artist_id, piste.artist_name):
+        return False, None
+    return True, piste.artist_name or None
+
+
 def _ligne(artist, e: Ecart, contributeurs: list[tuple[int, str]]) -> Track:
     """La ligne de morceau d'un écart, renseignée par Deezer."""
     a, p = e.album, e.piste
@@ -1312,8 +1325,7 @@ def _ligne(artist, e: Ecart, contributeurs: list[tuple[int, str]]) -> Track:
         )
     )
     if est_apparition:
-        track.is_featuring = True
-        track.primary_artist_name = a.artist_name or None
+        track.is_featuring, track.primary_artist_name = relation_d_une_apparition(artist, a, p)
     elif p.artist_name and not _est_l_artiste(artist, p.artist_id, p.artist_name):
         # La piste d'un AUTRE sur un disque de l'artiste (règle fondatrice : il
         # garde toutes ses pistes) : cet autre en est le principal, comme une

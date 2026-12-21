@@ -443,6 +443,29 @@ def test_deezer_fiche_absente_creee_puis_retablie(data_manager, artiste, monkeyp
     assert revue_auto.corriger(data_manager, artiste).appliquees == []
 
 
+def test_deux_editions_rejoignent_la_meme_fiche_en_une_passe(data_manager, artiste, monkeypatch):
+    """La Fouine, « Aller retour (Intro) » sur *Aller Retour* et sa Digital
+    Deluxe (2026-12-21) : la première rattachée, la seconde suit par l'ISRC."""
+    from src.services import ecarts_deezer as ed
+
+    monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
+    page = Track(title="Bois d’Arcy", artist=artiste, duration=201)
+    page.album, page.genius_id = "Hourvari", 26378
+    data_manager.save_track(page)
+    titre = "Bois d'Arcy - Adaptation du titre San Francisco"
+    _ecarts_deezer(
+        data_manager,
+        artiste,
+        *(ed.PisteDeezer(id=i, title=titre, duration=200, isrc="FRX1") for i in (9, 10)),
+    )
+    _charger(data_manager, artiste)
+
+    bilan = revue_auto.corriger(data_manager, artiste)
+
+    assert len(bilan.appliquees) == 2 and not bilan.echecs, bilan
+    assert list(_charger(data_manager, artiste)) == ["Bois d’Arcy"]
+
+
 def test_son_disque_cree_aussi_la_piste_d_un_autre(data_manager, artiste, monkeypatch):
     """Règle fondatrice (rappel utilisateur 2026-12-03) : un disque de l'artiste
     récupère TOUTES ses pistes, même celles que Deezer crédite au seul Garry

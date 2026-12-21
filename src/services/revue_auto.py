@@ -836,6 +836,7 @@ def _deezer_rattacher_fiche(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict
         fiche_du_disque_d_un_autre_principal,
         fiche_du_meme_disque,
         fiche_sans_duree_du_disque,
+        fiches_de_l_isrc,
     )
 
     preuve = cas.preuves["ecart"]
@@ -853,6 +854,12 @@ def _deezer_rattacher_fiche(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict
         or fiche_de_la_place_restante(piste, album, ctx)
         or fiche_du_disque_aux_mots_pres(piste, disque, disco)
     )
+    if fiche is None:
+        # L'autre édition du disque vient de donner sa page à la fiche, dans la
+        # même passe (La Fouine, *Aller Retour* et sa Digital Deluxe) : l'ISRC
+        # qu'elle lui a apporté la désigne.
+        memes = fiches_de_l_isrc(str(piste.get("isrc") or "").upper(), disco)
+        fiche = memes[0] if len(memes) == 1 else None
     if fiche is None:
         raise LookupError("la fiche du disque n'est plus identifiable")
     return _rattacher_a(dm, artiste, preuve, fiche, "meme_disque")

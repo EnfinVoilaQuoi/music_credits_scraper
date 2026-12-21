@@ -7520,16 +7520,19 @@ class TrackRepository:
         exclues = self._videos_exclues(conn, track_id, aid)
         total = total_ytm(propres, self._compteurs_ytm(conn, track_id), exclues)
         if total is not None:
-            maintenant = datetime.now()
+            # La date du RELEVÉ, pas celle du calcul : un recalcul ne relit rien.
+            # À l'heure du calcul, un simple alignement des sœurs datait du jour
+            # 11 240 fiches relevées des jours plus tôt (2026-12-21).
+            releve = self._date_du_releve_ytm(conn, track_id, propres, exclues) or datetime.now()
             conn.execute(
                 update(tracks)
                 .where(tracks.c.id == track_id)
-                .values(ytm_streams=total, ytm_streams_updated=maintenant)
+                .values(ytm_streams=total, ytm_streams_updated=releve)
             )
             self._upsert_observations(
                 conn,
                 track_id,
-                [Observation("ytm_streams", total, "ytmusic", seen_at=maintenant)],
+                [Observation("ytm_streams", total, "ytmusic", seen_at=releve)],
             )
             return total
         conn.execute(update(tracks).where(tracks.c.id == track_id).values(ytm_streams=None))
@@ -7538,6 +7541,26 @@ class TrackRepository:
             {"t": track_id},
         )
         return None
+
+    def _date_du_releve_ytm(self, conn, track_id: int, propres, exclues) -> datetime | None:
+        """La lecture la plus récente parmi les faits du total : vues des vidéos
+        comptées et compteurs du run (`record_ytm_compteurs`). None : aucune
+        n'est datée."""
+        dates = [
+            quand
+            for vid, quand in conn.execute(
+                text("SELECT video_id, views_updated FROM track_videos WHERE track_id = :t"),
+                {"t": track_id},
+            )
+            if propres.get(vid) is not None and vid not in exclues
+        ]
+        dates.append(
+            conn.execute(
+                text("SELECT seen_at FROM observations WHERE track_id = :t AND field = :f"),
+                {"t": track_id, "f": self.CHAMP_COMPTEURS_YTM},
+            ).scalar()
+        )
+        return max((datetime.fromisoformat(str(d)) for d in dates if d), default=None)
 
     def update_track_video_views(
         self, track_id: int, views: int | None, kind: str | None = None

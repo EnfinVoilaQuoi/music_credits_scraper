@@ -31,6 +31,7 @@ from src.utils.deleted_tracks_manager import DeletedTracksManager
         ("Ms. Jackson Türkçe Çeviri", "https://genius.com/Outkast-ms-jackson-turkce-ceviri-lyrics"),
         ("Alien (ft. Ant Clemons & Kid Cudi) Türkçe Çeviri", None),
         ("Civilisè (Traduzione Italiana)", None),
+        ("SHOPPING SPREE/BAL HARBOUR (Translated Into Spanish)", None),
     ],
 )
 def test_reconnues(titre, adresse):
@@ -52,6 +53,8 @@ def test_reconnues(titre, adresse):
         ("English", "https://genius.com/Artiste-english-lyrics"),
         ("Translate", "https://genius.com/Artiste-translate-lyrics"),
         ("Traduction", None),
+        ("Bad Boys de Marseille (Spanish Version)", None),
+        ("Pac-Man (Spanish Special)", None),
         ("Traduzione", None),
         (None, None),
     ],

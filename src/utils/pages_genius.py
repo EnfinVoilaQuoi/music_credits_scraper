@@ -34,12 +34,15 @@ _TRADUCTION = re.compile(
 )
 #: La même mention SANS parenthèses ou la langue derrière : « Ms. Jackson Türkçe
 #: Çeviri », « Civilisè (Traduzione Italiana) » (2026-12-20). La langue est exigée,
-#: en fin de titre : « Traduction » seul peut être un morceau.
+#: en fin de titre : « Traduction » seul peut être un morceau. « (Translated Into
+#: Spanish) » aussi (2026-12-21) ; une « (Spanish Version) » est chantée.
 _TRADUCTION_NOMMEE = re.compile(
     r"(?:\btürkçe çeviri(?:si)?|\bazərbaycanca tərcümə(?:si)?|\bdeutsche übersetzung"
     r"|\btraduzione (?:italiana|in italiano)|\btraducción (?:al español|española)"
     r"|\btradução (?:em português|portuguesa)|\btłumaczenie polskie|\bpolskie tłumaczenie"
-    r"|\bnederlandse vertaling|\bрусский перевод|\bперевод на русский)[)\]]?\s*$",
+    r"|\bnederlandse vertaling|\bрусский перевод|\bперевод на русский"
+    r"|\btranslated (?:in)?to (?:english|french|spanish|german|italian|portuguese|russian"
+    r"|turkish|hindi|arabic|polish|dutch|japanese|korean|chinese))[)\]]?\s*$",
     re.IGNORECASE,
 )
 #: Pages éditoriales rattachées à un album : « A7 [Livret] », « … [Tracklist] ».

@@ -22,6 +22,7 @@ class TestPageNonMorceau:
             ("HVME - Goosebumps (Deutsche Übersetzung)", "traduction"),
             ("Ms. Jackson Türkçe Çeviri", "traduction"),
             ("Civilisè (Traduzione Italiana)", "traduction"),
+            ("SHOPPING SPREE/BAL HARBOUR (Translated Into Spanish)", "traduction"),
             ("A7 [Livret]", "livret"),
             ("Futur 2.0 [Livret]", "livret"),
         ],

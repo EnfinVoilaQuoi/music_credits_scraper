@@ -2031,6 +2031,8 @@ REGLES_DEEZER = frozenset(
         # 2026-12-21 : la prise que son disque porte déjà, à ± 2 s
         # (`fiche_de_la_prise`, Outkast *Big Boi & Dre Present…*).
         ("deezer_version", "deezer_rattacher_prise"),
+        # 2026-12-21 : la « version » d'un générique, reprise d'un disque ancien.
+        ("deezer_version", "deezer_rattacher_generique"),
     }
 )
 
@@ -2850,8 +2852,9 @@ def _piste_nommee_sans_fiche(cas, ctx, ids_artiste: set) -> Arbitrage | None:
       · sur un disque PROPRE : un disque de l'artiste récupère TOUTES ses pistes
         (principe fondateur) ;
       · sur le disque d'un tiers, si Deezer crédite l'artiste par SON
-        identifiant, sans crédits de complaisance (DA2 étendue aux versions :
-        *Curio : The Instrumentals* d'AllttA chez 20Syl).
+        identifiant, sans crédits de complaisance : une piste sans version, un
+        instrumental ou une a cappella (règle C : *Curio : The Instrumentals*
+        d'AllttA chez 20Syl) ; un remix ou un C&S reste à DA1.
     Jamais un titre générique nu, un titre joint (« A / B »), un ISRC de la base,
     ni une édition de diffusion ; une fiche qui ressemble va à l'humain
     (`_une_fiche_ressemble`). 2026-12-21."""
@@ -2878,6 +2881,9 @@ def _piste_nommee_sans_fiche(cas, ctx, ids_artiste: set) -> Arbitrage | None:
     if _une_fiche_ressemble(titre, piste.get("duration"), disque, [*ctx.disco, *ctx.desactivees]):
         return None
     if cas.detecteur == "deezer_apparition":
+        fam = famille_de(titre)
+        if fam is not None and fam not in FAMILLES_JAMAIS_MENTION_DE_SUPPORT:
+            return None  # DA1 (2026-10-31) : le remix chez un tiers, l'humain
         contributeurs = piste.get("contributors") or []
         if not any(cid in ids_artiste for cid, _ in contributeurs) or credits_de_complaisance(
             titre,
@@ -3579,8 +3585,16 @@ def generique_du_disque_le_plus_ancien(piste: dict, album: dict, fiches, absente
 
 def _generique_d_un_disque_propre(cas, ctx, ids_artiste: set) -> Arbitrage | None:
     """Règle C (2) : `generique_du_disque_le_plus_ancien`, pour une piste
-    « absente » d'un disque propre au titre générique."""
-    if cas.detecteur not in ("deezer_absent", "deezer_album_absent") or ctx is None:
+    « absente » d'un disque propre au titre générique.
+
+    Dite « version » aussi (2026-12-21) : le classement compare l'« Intro » de
+    *Flex Ta Tape* à celle de *Busta Flex*, seule fiche à ce titre — ce sont
+    deux plages, chacune à son disque."""
+    if ctx is None or cas.detecteur not in (
+        "deezer_absent",
+        "deezer_album_absent",
+        "deezer_version",
+    ):
         return None
     ecart = (cas.preuves or {}).get("ecart") or {}
     piste, album = ecart.get("piste") or {}, ecart.get("album") or {}

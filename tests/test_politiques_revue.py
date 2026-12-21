@@ -2,6 +2,7 @@
 (`src/services/pol.py`, 2026-10-19). Chaque test fixe un sens
 mesuré au passage à blanc, ou une garde trouvée en le relisant."""
 
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -2389,3 +2390,29 @@ class TestPisteNommeeSansFiche:
         assert self._juger("Atmosphère Suspecte (Instrumental)", [meme]) is not None
         place_libre = _fiche_du_disque(2, "Sans rapport", 61, "D")
         assert self._juger("Papa Doc (Interlude)", [place_libre]) is None
+
+
+@pytest.mark.parametrize(
+    "duree, action", [(138, "deezer_appliquer"), (75, "deezer_rattacher_generique")]
+)
+def test_le_generique_d_un_autre_disque_n_est_pas_une_version(duree, action):
+    """« Intro » de *Flex Ta Tape* (138 s), dite « version » de celle de *Busta
+    Flex* (75 s) : une autre plage ; à la même durée, c'est la même."""
+    fiche = _fiche_du_disque(1, "Intro", 75, "Busta Flex", 5)
+    fiche.release_date = datetime(1998, 1, 1)
+    cas = SimpleNamespace(
+        detecteur="deezer_version",
+        preuves={
+            "ecart": {
+                "piste": {"title": "Intro", "duration": duree},
+                "album": {
+                    "title": "Flex Ta Tape",
+                    "artist_id": 1,
+                    "record_type": "album",
+                    "release_date": "2019-01-25",
+                },
+            }
+        },
+    )
+    ctx = SimpleNamespace(disco=[fiche], desactivees=[], pistes_deezer_absentes=[])
+    assert pol._generique_d_un_disque_propre(cas, ctx, {1}).action == action

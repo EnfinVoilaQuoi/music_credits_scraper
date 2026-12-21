@@ -194,7 +194,6 @@ scripts/*
 !scripts/rematerialiser.py
 !scripts/combler_isrc.py
 !scripts/realigner_soeurs.py
-!scripts/relier_soeurs_sans_page.py
 !scripts/constater_videos_mortes.py
 !scripts/corriger_tetes_de_paroles.py
 !scripts/corriger_artiste_des_versions.py

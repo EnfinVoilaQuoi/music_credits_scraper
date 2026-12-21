@@ -32,6 +32,19 @@ _TRADUCTION = re.compile(
     r"Traducción|Traduzione|Tłumaczenie|Vertaling|Перевод|Переклад|翻訳|번역|ترجمة)\)\s*$",
     re.IGNORECASE,
 )
+#: La même mention SANS parenthèses ou la langue derrière : « Ms. Jackson Türkçe
+#: Çeviri », « Civilisè (Traduzione Italiana) » (2026-12-20). La langue est exigée,
+#: en fin de titre : « Traduction » seul peut être un morceau. « (Translated Into
+#: Spanish) » aussi (2026-12-21) ; une « (Spanish Version) » est chantée.
+_TRADUCTION_NOMMEE = re.compile(
+    r"(?:\btürkçe çeviri(?:si)?|\bazərbaycanca tərcümə(?:si)?|\bdeutsche übersetzung"
+    r"|\btraduzione (?:italiana|in italiano)|\btraducción (?:al español|española)"
+    r"|\btradução (?:em português|portuguesa)|\btłumaczenie polskie|\bpolskie tłumaczenie"
+    r"|\bnederlandse vertaling|\bрусский перевод|\bперевод на русский"
+    r"|\btranslated (?:in)?to (?:english|french|spanish|german|italian|portuguese|russian"
+    r"|turkish|hindi|arabic|polish|dutch|japanese|korean|chinese))[)\]]?\s*$",
+    re.IGNORECASE,
+)
 #: Pages éditoriales rattachées à un album : « A7 [Livret] », « … [Tracklist] ».
 _LIVRET = re.compile(
     r"\[(?:Livret|Booklet|Liner Notes|Tracklist(?: \+ Album Art)?|Credits)\]\s*$",
@@ -75,12 +88,19 @@ _ALBUM_NON_MUSIQUE = re.compile(
 _ROLES = {"cover_of": "Cover", "remix_of": "Remix"}
 
 
+def titre_de_traduction(titre: str | None) -> bool:
+    """PUR. Le titre finit par une mention de traduction qui nomme sa langue,
+    dans la langue d'arrivée. Lu à l'import et par le détecteur des pages déjà
+    en base (`revue.est_page_de_traduction`)."""
+    return bool(_TRADUCTION_NOMMEE.search(titre or ""))
+
+
 def page_non_morceau(titre: str | None, album: str | None = None) -> str | None:
     """« traduction » / « livret » / « non-musique » si la page Genius n'est
     pas un morceau. `album` (le disque Genius, s'il est connu) ne sert qu'à la
     non-musique — il n'est connu qu'après la fiche détail."""
     titre = titre or ""
-    if _TRADUCTION.search(titre):
+    if _TRADUCTION.search(titre) or titre_de_traduction(titre):
         return "traduction"
     if _LIVRET.search(titre):
         return "livret"

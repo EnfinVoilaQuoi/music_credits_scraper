@@ -188,6 +188,25 @@ class TestInvariants:
         audit = au.auditer(data_manager, ["Isha"], revue=False)
         assert len([c for c in audit.cas if c.famille == "isrc_edition_autre_fiche"]) == 1
 
+    def test_la_meme_page_deezer_chez_un_autre_artiste_n_est_pas_un_defaut(
+        self, data_manager, isha
+    ):
+        """« Mélomane » de Swift Guad et Paco (2026-12-21) : la même page Deezer
+        chez les deux ; sous un autre titre, c'est une page mal placée."""
+        _, t = isha
+        swing = Artist(name="Swing")
+        swing.id = data_manager.save_artist(swing)
+        autre = Track(title="Durag", artist=swing)
+        autre.isrc, autre.deezer_id = "FRPIW1700160", 462508682
+        autre.id = data_manager.save_track(autre)
+        data_manager.record_track_edition(
+            t.id, "Mixtape", source="deezer", deezer_id=462508682, isrc="FRPIW1700160"
+        )
+        famille = "isrc_edition_autre_fiche"
+        assert not _familles(au.auditer(data_manager, revue=False)).get(famille)
+        _sql(data_manager, "UPDATE tracks SET title = 'Ailleurs' WHERE id = :t", t=autre.id)
+        assert _familles(au.auditer(data_manager, revue=False)).get(famille)
+
     def test_edition_a_l_isrc_de_sa_fiche_n_est_pas_un_defaut(self, data_manager, isha):
         """« ICE CUBE & MACK 10 » d'Aketo (2026-11-27) : sa page d'album en édition
         porte l'ISRC de la fiche, que la ligne de l'invité (sans page Genius,
@@ -1200,6 +1219,7 @@ def _fiche_id(tid, artist_id, genius_id, **ids):
         "deezer_id": None,
         "isrc": None,
         "apple_music_id": None,
+        "primary_artist_name": None,
         **ids,
     }
 
@@ -1231,6 +1251,19 @@ class TestIdsPartagesEntreArtistes:
         (cas,) = au.ids_partages_entre_artistes(pistes)
         assert (cas.famille, cas.nature) == ("soeur_non_reliee", au.DECISION)
         assert "soeur_non_reliee" in au.FAMILLES_DECISION
+
+    def test_la_piste_d_un_autre_sur_son_disque_n_est_pas_a_relier(self):
+        """« Echelon Music » de Suikon Blaz AD sur le disque de Vald : la page ne
+        crédite pas Vald (0 / 15 au détail Genius, 2026-12-21)."""
+        page = _fiche_id(53811, 2, 3484579, isrc="X")
+        autre = _fiche_id(46897, 1, None, isrc="X", primary_artist_name="Suikon Blaz AD")
+        cas = au.ids_partages_entre_artistes([page, autre])
+        assert [c.nature for c in cas] == [au.INFORMATION]
+        assert au.sans_informations_justes(cas) == []
+        # Au nom de l'artiste, ou sous un autre titre : à décider.
+        for champs in ({"primary_artist_name": "A1"}, {"title": "Supa Bad"}):
+            (cas,) = au.ids_partages_entre_artistes([page, {**autre, **champs}])
+            assert cas.nature == au.DECISION
 
     @pytest.mark.parametrize(
         "pistes",

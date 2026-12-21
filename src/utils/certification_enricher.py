@@ -23,8 +23,10 @@ from src.utils.version_descriptors import (
     meme_version_certifiee,
     porte_une_version,
     socle_normalise,
+    sous_titres,
     titre_generique,
     titre_sans_son_disque,
+    titre_sans_sous_titre,
     titres_equivalents,
 )
 
@@ -283,6 +285,43 @@ def certif_du_generique(titre, album, sortie, certif: dict) -> bool:
         and cle(nu) == cle(certif.get("title"))
         and meme_sortie_declaree(certif.get("release_date"), sortie)
     )
+
+
+def certif_au_titre_nu(track: Track, nom: str, certif: dict, tracks) -> bool:
+    """PUR. L'organisme certifie le titre NU d'une fiche à sous-titre libre
+    (SNEP « TA MEUF » / « Ta meuf (la caille) » de Faf Larage, décision
+    utilisateur 2026-12-21), sans invité à nommer. Quatre preuves ensemble :
+    l'artiste seul interprète et seul crédité, la sortie déclarée à ± 7 j, un
+    titre qui n'est pas une version, et aucune AUTRE fiche au titre nu. Simulé
+    sur toute la base : 21 fiches à la bonne date, celle-ci seule passe (« Solo
+    (Reprise) », les mixes d'« Elevators » et les remix tombent)."""
+    nu = titre_sans_sous_titre(track.title)
+    if not nu or len(sous_titres(track.title)) != 1 or porte_une_version(track.title):
+        return False
+    if track.is_featuring or cle(track.primary_artist_name or nom) != cle(nom):
+        return False
+    return (
+        certif.get("category") != "album"
+        and cle(certif.get("artist_name")) == cle(nom)
+        and cle(certif.get("title")) == cle(nu)
+        and meme_sortie_declaree(certif.get("release_date"), track.release_date)
+        and not any(t is not track and titres_equivalents(t.title, nu) for t in tracks)
+    )
+
+
+def _certifs_au_titre_nu(matcher, cherche, track: Track, nom: str, tracks, deja) -> list[dict]:
+    """Les certifs qu'admet `certif_au_titre_nu`, que le pré-filtre du matcher
+    ne voit pas."""
+    if len(sous_titres(track.title)) != 1:
+        return []
+    vus = {_cle_de_match(m) for m in deja}
+    return [
+        m
+        for m in matcher.get_track_certifications(
+            cherche, _normalize_title(track.title), juge=certif_du_morceau
+        )
+        if _cle_de_match(m) not in vus and certif_au_titre_nu(track, nom, m, tracks)
+    ]
 
 
 def _certifs_du_generique(matcher, cherche, extra, track: Track, deja) -> list[dict]:
@@ -653,6 +692,9 @@ def apply_certifications(
                 ]
             if cherche:
                 matches += _certifs_du_generique(matcher, cherche, extra, track, matches)
+                matches += _certifs_au_titre_nu(
+                    matcher, cherche, track, artist.name, tracks, matches
+                )
             matches = [
                 m
                 for m in matches

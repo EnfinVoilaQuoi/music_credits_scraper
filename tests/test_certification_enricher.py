@@ -719,3 +719,42 @@ class TestGeneriqueDeSonDisque:
         snep = _match(title="INTRO", artist_name="NINHO", release_date="2021-12-03")
         self._poser([t], snep)
         assert t.certs.entries == []
+
+
+class TestCertifAuTitreNu:
+    """SNEP « TA MEUF » sur « Ta meuf (la caille) » (décision utilisateur
+    2026-12-21) : simulé sur toute la base, une seule fiche touchée."""
+
+    CERTIF = {
+        "title": "TA MEUF",
+        "artist_name": "FAF LARAGE",
+        "certification": "Or",
+        "release_date": "2007-02-18",
+    }
+
+    def _poser(self, titre="Ta meuf (la caille)", date="2007-02-12", autres=(), **certif):
+        faf = Artist(name="Faf Larage")
+        t = Track(title=titre, artist=faf, release_date=date)
+        fiches = [t, *(Track(title=x, artist=faf) for x in autres)]
+        m = _MatcherAuJuge([("Faf Larage", _match(**{**self.CERTIF, **certif}))])
+        apply_certifications(faf, fiches, m)
+        return [e["title"] for e in t.certs.entries]
+
+    def test_le_single_au_titre_nu_se_pose(self):
+        assert self._poser() == ["TA MEUF"]
+
+    def test_une_seule_preuve_manquante_suffit_a_refuser(self):
+        assert self._poser(date="2008-02-12") == []  # autre sortie
+        assert self._poser(titre="Ta meuf (Remix)") == []  # une version
+        assert self._poser(artist_name="FAF LARAGE & IAM") == []  # crédit partagé
+        assert self._poser(category="album") == []
+
+    def test_une_autre_fiche_au_titre_nu_garde_la_certif(self):
+        assert self._poser(autres=("Ta meuf",)) == []
+
+    def test_l_interprete_est_un_autre(self):
+        faf = Artist(name="Faf Larage")
+        t = Track(title="Ta meuf (la caille)", artist=faf, release_date="2007-02-12")
+        t.primary_artist_name = "Solo"
+        apply_certifications(faf, [t], _MatcherAuJuge([("Faf Larage", _match(**self.CERTIF))]))
+        assert t.certs.entries == []

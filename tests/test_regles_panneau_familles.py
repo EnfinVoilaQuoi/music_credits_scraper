@@ -6,6 +6,8 @@ une. Aucune base, aucun réseau : des fiches et des contextes en mémoire."""
 
 from datetime import datetime
 
+import pytest
+
 from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.services import politiques_revue as pol
@@ -143,7 +145,14 @@ class TestAutrePageDeezer:
         )
         arb = pol.arbitrage_deezer(cas, t, _ctx(t), {}, set())
         assert arb.action == "deezer_appliquer" and "ÉDITION" in arb.sens
+        # Une seule voix : l'autre page, à 10 s au plus, est quand même une
+        # édition (décision utilisateur 2026-10-19, codée le 2026-12-21)…
         t.durations_observees = {"deezer": 172, "spotify_web": 172}
+        arb = pol.arbitrage_deezer(cas, t, _ctx(t), {}, set())
+        assert arb.action == "deezer_rattacher_edition"
+        # … sauf si la fiche n'a pas de page Deezer (Eminem *Infinite EP*, 2026 :
+        # un remix au titre nu), ou au-delà.
+        t.deezer_id = None
         assert pol.arbitrage_deezer(cas, t, _ctx(t), {}, set()) is None
 
     def test_sans_catalogue_qui_confirme_la_page_de_la_fiche(self):
@@ -764,10 +773,11 @@ class TestApparitionCrediteeParDeezer:
         arb = self._juger("600K", [[self.PLK, "PLK"]], isrcs={"FRX762622179": "600K"})
         assert arb is None or arb.action != "deezer_appliquer"
 
-    def test_une_version_hors_disque_de_versions_reste_a_l_humain(self):
-        """Une version sur un disque d'un tiers qui n'est pas un disque de
-        versions (ni socle connu) : DA2 ne crée pas de version."""
-        assert self._juger("Tarkov (Chopped & $crewed)", [[self.PLK, "PLK"]]) is None
+    def test_une_version_hors_disque_de_versions_est_creee(self):
+        """Décision utilisateur 2026-12-22 : créditée par Deezer à l'artiste, et
+        qu'aucune fiche ne fait confondre (`_remix_a_confondre`)."""
+        arb = self._juger("Tarkov (Chopped & $crewed)", [[self.PLK, "PLK"]])
+        assert arb.action == "deezer_appliquer"
 
 
 class TestDisqueDeVersionsDUnTiers:
@@ -790,15 +800,19 @@ class TestDisqueDeVersionsDUnTiers:
         arb = self._juger("Freeze Raël (Chopped & $crewed)")
         assert arb.action == "deezer_appliquer" and "Freeze Raël" in arb.raison
 
-    def test_sans_socle_connu_reste_a_l_humain(self):
-        assert self._juger("Freeze Raël (Chopped & $crewed)", socle=None) is None
-        assert self._juger("Freeze Raël (Chopped & $crewed)", socle=999) is None
-
-    def test_un_disque_qui_n_est_pas_une_version_reste_a_l_humain(self):
-        assert self._juger("Freeze Raël (Chopped & $crewed)", album="Ocho Vol. 2") is None
-
-    def test_une_autre_famille_que_le_disque_reste_a_l_humain(self):
-        assert self._juger("Freeze Raël (Remix)") is None
+    @pytest.mark.parametrize(
+        "titre, dit",
+        [
+            ("Freeze Raël (Chopped & $crewed)", {"socle": None}),
+            ("Freeze Raël (Chopped & $crewed)", {"album": "Ocho Vol. 2"}),
+            ("Freeze Raël (Remix)", {}),
+        ],
+    )
+    def test_hors_du_disque_de_versions_la_version_creditee_est_creee(self, titre, dit):
+        """DA1 ne la voit pas ; la règle des pistes nommées, si (décision
+        utilisateur 2026-12-22)."""
+        arb = self._juger(titre, **dit)
+        assert arb.action == "deezer_appliquer" and "piste nommée" in arb.sens
 
     def test_un_instrumental_devient_une_fiche(self):
         """Règle C : DV1 levée."""

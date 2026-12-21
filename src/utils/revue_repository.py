@@ -261,6 +261,28 @@ class RevueRepository:
         repo = SourceUsageRepository(self.engine)
         return set(repo.absences_recentes([ABSENCE_PAGE_GENIUS], depuis))
 
+    def pages_candidates(self) -> dict[int, set[str]]:
+        """`{fiche: {suite de clé}}` : les pages Genius qui remplacent peut-être
+        sa page supprimée (`pages_supprimees.Candidate`), dans le délai."""
+        from datetime import datetime, timedelta
+
+        from src.config import settings
+        from src.observability.repository import PREFIXE_PAGE_CANDIDATE, SourceUsageRepository
+
+        depuis = datetime.now() - timedelta(days=settings.delai_absence_jours)
+        return SourceUsageRepository(self.engine).suites_de_cle(PREFIXE_PAGE_CANDIDATE, depuis)
+
+    def durees_de_la_page(self, genius_id: int) -> list[int]:
+        """Les durées des fiches, tous artistes, qui portent cette page Genius."""
+        from sqlalchemy import text
+
+        with self.engine.connect() as conn:
+            lignes = conn.execute(
+                text("SELECT duration FROM tracks WHERE genius_id = :g AND duration > 0"),
+                {"g": genius_id},
+            )
+            return [int(r[0]) for r in lignes]
+
     def fusions_a_decider(self, ids_fiches) -> dict[int, dict]:
         """`{fiche: {"autre", "paroles", "ecart"}}` : les paires de ces fiches que
         les données disent le même enregistrement sous deux pages (lecture seule,

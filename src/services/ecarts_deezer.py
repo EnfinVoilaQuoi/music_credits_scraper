@@ -67,8 +67,10 @@ from src.utils.version_descriptors import (
     edition_de_diffusion,
     est_un_remix,
     graphies_equivalentes,
+    meme_disque,
     meme_prise_de_version,
     meme_titre_normalise,
+    memes_parties_de_disque,
     mention_editoriale,
     porte_une_version,
     socle_normalise,
@@ -302,16 +304,33 @@ class Ecart:
         return self.piste.title
 
     @property
+    def generique_d_un_autre_disque(self) -> bool:
+        """L'« Intro » de *Moonrock*, que le classement dit « version » de celle
+        de *Busta Flex*, seule fiche à ce titre : deux plages, sans lien entre
+        elles (2026-12-21)."""
+        return (
+            self.nature == "version"
+            and self.socle is not None
+            and titre_generique(self.piste.title)
+            and not meme_disque(self.socle.album, self.album.title)
+        )
+
+    @property
     def titre_a_creer(self) -> str:
         """Le titre de la fiche que l'écart créerait : celui de la piste, sauf
         pour la VERSION au titre nu d'un disque live ou acoustique, complété
         (« Come Again » → « Come Again (Live) », décision utilisateur
-        2026-11-26) — sous le titre nu, elle aurait celui de son original."""
+        2026-11-26) — sous le titre nu, elle aurait celui de son original. Le
+        générique d'un autre disque porte le nom du sien, comme chez Genius
+        (« Intro (Moonrock) »)."""
         from src.utils.deezer_identity import album_live
         from src.utils.version_descriptors import titre_de_la_prise_du_disque
 
         if self.nature != "version" or self.socle is None:
             return self.piste.title
+        if self.generique_d_un_autre_disque and not album_live({"album": {"id": self.album.id}}):
+            disque = re.sub(r"\s*[\(\[].*$", "", self.album.title or "").strip()
+            return f"{self.piste.title} ({disque})" if disque else self.piste.title
         complete = titre_de_la_prise_du_disque(
             self.piste.title,
             self.album.title,
@@ -469,9 +488,7 @@ def _match_existing(
             t
             for ts in by_title.values()
             for t in ts
-            if t.album
-            and cle_album(t.album) == cle_album(album)
-            and normalize_title(titre_sans_son_disque(t.title, t.album)) == title_key
+            if t.album and _generique_du_disque(t, title_key, album)
         ]
         candidats = du_disque or candidats
     if not candidats and by_compact:
@@ -532,10 +549,17 @@ def _match_existing(
         candidats = du_disque or candidats
     generique = bool(set(title_key.split()) & MOTS_DE_MEME_MORCEAU)
     if generique and album is not None:
-        meme_disque = [t for t in candidats if t.album and cle_album(t.album) == cle_album(album)]
-        if not meme_disque:
+        siens = [
+            t
+            for t in candidats
+            if t.album
+            and (
+                cle_album(t.album) == cle_album(album) or _generique_du_disque(t, title_key, album)
+            )
+        ]
+        if not siens:
             return candidats[0], "title_generique"
-        candidats = meme_disque
+        candidats = siens
     if piste.duration is not None:
         datees = [t for t in candidats if t.duration is not None]
         a_duree = [t for t in datees if abs(int(piste.duration) - int(t.duration)) <= 2]
@@ -554,6 +578,25 @@ def _match_existing(
         # deux au hasard renseignerait la mauvaise fiche — à confirmer.
         return candidats[0], "title_ambigu"
     return candidats[0], "title"
+
+
+def _generique_du_disque(track: Track, title_key: str, album: str) -> bool:
+    """La fiche au titre générique est celle de CE disque : même clé d'album et
+    le nom du disque en suffixe, ou ce nom ABRÉGÉ (« Intro (Speakerboxxx) » sur
+    *Speakerboxxx/The Love Below*, « Intro (on est là là volume 2) » sur *On est
+    là là, Vol. 2* ; 2026-12-21). Jamais un autre tome."""
+    if cle_album(track.album) == cle_album(album):
+        return normalize_title(titre_sans_son_disque(track.title, track.album)) == title_key
+    if not (meme_disque(track.album, album) and memes_parties_de_disque(track.album, album)):
+        return False
+    m = _GROUPE_FINAL_DU_TITRE.match(track.title or "")
+    if not m or normalize_title(m[1]) != title_key:
+        return False
+    return meme_disque(m[2], album) and memes_parties_de_disque(m[2], album)
+
+
+#: « Intro (Got Purp? Vol. 2) » : le titre, puis son dernier groupe.
+_GROUPE_FINAL_DU_TITRE = re.compile(r"^(.+?)\s*[\(\[]([^()\[\]]+)[\)\]]\s*$")
 
 
 def _invite_d_un_autre(track: Track, piste: PisteDeezer, notre_id: int | None) -> bool:
@@ -707,6 +750,14 @@ def classer(
                 and not edition_generique
                 else None
             )
+            if motif_version is not None and titre_generique(p.title):
+                # L'« Intro » d'un AUTRE disque n'est pas l'original dont celle-ci
+                # serait une version (Busta Flex, La Smala, Outkast : 21 génériques
+                # rangés « version », donc hors des règles des génériques ;
+                # 2026-12-21) : une piste absente de la base.
+                if present:
+                    inconnues.append((p, None, False, None))
+                continue
             if motif_version is not None:
                 # Règle 1 (2026-11-22) : un autre enregistrement au même titre
                 # est une VERSION de la fiche, pas son édition.
@@ -1241,6 +1292,19 @@ def _est_l_artiste(artist, deezer_id: int | None, nom: str) -> bool:
     return meme_id or names_match_as_words(nom, artist.name)
 
 
+def relation_d_une_apparition(artist, album: AlbumDeezer, piste: PisteDeezer):
+    """PUR. `(is_featuring, primary_artist_name)` d'une piste hors des disques de
+    l'artiste : invité de celui qui signe le disque. « Various Artists » n'est
+    l'interprète de rien : sur une compilation, celui de la PISTE, et l'artiste
+    lui-même quand c'est lui (« Booba Le Duc », 24 fiches le 2026-12-21, dont 20
+    morceaux à lui rangés en featuring, hors de ses totaux)."""
+    if album.artist_id != ID_VARIOUS_ARTISTS:
+        return True, album.artist_name or None
+    if piste.artist_name and _est_l_artiste(artist, piste.artist_id, piste.artist_name):
+        return False, None
+    return True, piste.artist_name or None
+
+
 def _ligne(artist, e: Ecart, contributeurs: list[tuple[int, str]]) -> Track:
     """La ligne de morceau d'un écart, renseignée par Deezer."""
     a, p = e.album, e.piste
@@ -1278,8 +1342,7 @@ def _ligne(artist, e: Ecart, contributeurs: list[tuple[int, str]]) -> Track:
         )
     )
     if est_apparition:
-        track.is_featuring = True
-        track.primary_artist_name = a.artist_name or None
+        track.is_featuring, track.primary_artist_name = relation_d_une_apparition(artist, a, p)
     elif p.artist_name and not _est_l_artiste(artist, p.artist_id, p.artist_name):
         # La piste d'un AUTRE sur un disque de l'artiste (règle fondatrice : il
         # garde toutes ses pistes) : cet autre en est le principal, comme une
@@ -1310,7 +1373,7 @@ def _ligne(artist, e: Ecart, contributeurs: list[tuple[int, str]]) -> Track:
     if a.label:
         credits.append(Credit(name=a.label, role=CreditRole.LABEL, source="deezer"))
     track.credits = credits
-    if e.socle is not None:
+    if e.socle is not None and not e.generique_d_un_autre_disque:
         track.relationships = [
             {
                 "type": "remix_of" if est_un_remix(p.title) else "version_of",

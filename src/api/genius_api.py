@@ -999,7 +999,20 @@ class GeniusAPI:
             if not (data or {}).get("song"):
                 obs.absent(f"morceau #{genius_id} sans détail")
                 return False
-            return True
+            return not self.page_doublon(data["song"])
+
+    @staticmethod
+    def page_doublon(song: dict) -> bool:
+        """PUR. Une page que Genius a retirée comme DOUBLON sans la supprimer :
+        rendue à un « Deleted Artist », « dup » ajouté au titre (Kanye West
+        « UNCLE [V11] dup », 2026-12-19). Les deux signes : le compte d'un
+        interprète peut être supprimé sans que son morceau le soit."""
+        interprete = (song.get("primary_artist") or {}).get("name") or ""
+        titre = song.get("title") or ""
+        return bool(
+            re.match(r"deleted artist\b", interprete, re.IGNORECASE)
+            and re.search(r"\bdup$", titre.strip(), re.IGNORECASE)
+        )
 
     def apply_song_metadata(self, track: "Track") -> bool:
         """

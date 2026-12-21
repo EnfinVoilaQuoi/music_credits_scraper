@@ -1019,3 +1019,14 @@ class TestPasseFeatsDeLEnrichissement:
         soldes.clear()
         self._passe(_track(is_featuring=True))  # détail à lire : rien de soldé
         assert soldes == []
+
+
+def test_une_page_retiree_comme_doublon_ne_repond_plus():
+    """Genius garde parfois un doublon au lieu de le supprimer (2026-12-19)."""
+
+    def page(titre, nom):
+        return GeniusAPI.page_doublon({"title": titre, "primary_artist": {"name": nom}})
+
+    assert page("UNCLE [V11] dup", "Deleted Artist 2")
+    assert not page("UNCLE [V11]", "Deleted Artist 2")  # compte supprimé, morceau gardé
+    assert not page("Wap Dup", "Ye")

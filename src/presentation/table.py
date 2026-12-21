@@ -20,6 +20,7 @@ from src.utils.contenants import contenants_par_contenu
 from src.utils.dates import completer
 from src.utils.pages_genius import titre_affiche
 from src.utils.participation import Participation, a_produit, est_version_alt, participation
+from src.utils.titres_studio import titres_hors_studio
 from src.utils.track_validation import (
     Constat,
     Contexte,
@@ -126,6 +127,8 @@ class LigneMorceau:
     texte_recherche: str = ""
     #: Les fiches (medleys) qui contiennent celle-ci (`utils.contenants`).
     contenu_dans: tuple = ()
+    #: Live, ou version instrumentale d'un morceau en base (`utils.titres_studio`).
+    hors_studio: bool = False
 
     @property
     def cochable(self) -> bool:
@@ -289,8 +292,10 @@ def construire_lignes(
     homonymes = Counter((t.title or "").casefold() for t in tracks)
     contenants = contenants_par_contenu(tracks)
     lignes = [construire_ligne(t, ctx, noms, formations, homonymes) for t in tracks]
+    hors_studio = titres_hors_studio(tracks)
     for ligne in lignes:
         ligne.contenu_dans = tuple(contenants.get(ligne.id, ()))
+        ligne.hors_studio = id(ligne.track) in hors_studio
     return lignes
 
 

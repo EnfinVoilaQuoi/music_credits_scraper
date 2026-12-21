@@ -89,14 +89,13 @@ CONTRAT: dict[str, dict[str, list[str] | None]] = {
     },
     # Synchro de la liste de publications (studio, `publications/`, 2026-11-16).
     "src.utils.cert_runs": {"derniers_runs": []},
+    # Heatmap de l'Analyse : ni live ni version instrumentale d'un morceau en base.
+    "src.utils.titres_studio": {"titres_hors_studio": ["tracks"]},
     "src.utils.version_descriptors": {
         "cle_titre": ["titre"],
         "meme_disque": ["a", "b"],
         "meme_enregistrement": ["a", "b"],
         "meme_titre_normalise": ["a", "b"],
-        # Heatmap de l'Analyse : discographie sans live ni instrumental.
-        "prise_live": ["titre"],
-        "rendition_instrumentale": ["titre"],
     },
 }
 

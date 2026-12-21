@@ -687,6 +687,7 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
         roles_connus=roles_connus,
         include_prods=options.include_prods,
     )
+    listees = {int(t.genius_id) for t in liste or () if t.genius_id}
     if not liste:
         bilan.interrompu("aucun morceau trouvé")
         logger.warning("Aucun morceau trouvé")
@@ -703,6 +704,13 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     absorbes = genius_ids_absorbes(artist.name) | editions_absorbees(dm, artist)
     if absorbes:
         liste = [t for t in liste if t.genius_id not in absorbes]
+
+    # AVANT les lots : une page neuve reprend la fiche dont la page vient d'être
+    # constatée morte (`rattacher_pages_recreees`) au lieu d'en créer une seconde.
+    # Une liste partielle (plafond, sans featurings) ne prouve aucune absence.
+    pages_mortes = []
+    if options.max_songs is None and options.include_features:
+        pages_mortes = _constater_les_pages_mortes(runtime, artist, existants, listees, hooks)
 
     au_fil = LotsAuFil(lambda lot: _traiter_lot(runtime, artist, lot, options, hooks, bilan))
     connus = known_genius_ids or set()
@@ -807,6 +815,8 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
         from src.services.pages_supprimees import reactiver_pages_revenues
 
         bilan.pages_reactivees += reactiver_pages_revenues(runtime, artist, artist.tracks)
+    if pages_mortes:
+        _remplacer_les_pages_mortes(runtime, artist, pages_mortes, hooks, bilan)
     # Les éditions vues par ce run rejoignent leur projet (e67).
     regrouper_projets(dm, artist)
     bilan.total_en_base = len(artist.tracks)
@@ -818,6 +828,34 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
         f"{bilan.sauves} sauvegardés, {bilan.doublons_evites} doublons évités"
     )
     return bilan
+
+
+def _constater_les_pages_mortes(runtime, artist, tracks, listees, hooks) -> list[int]:
+    """Les fiches dont la page a disparu de Genius. Une panne ne coûte pas l'étape."""
+    from src.services.pages_supprimees import constater_les_absentes
+
+    try:
+        return constater_les_absentes(runtime, artist, tracks, listees, hooks.should_stop)
+    except Exception:
+        logger.exception("Constat des pages Genius disparues échoué")
+        return []
+
+
+def _remplacer_les_pages_mortes(runtime, artist, mortes, hooks, bilan) -> None:
+    """La remplaçante des pages mortes que la liste de l'artiste n'a pas rendue
+    (`pages_supprimees.chercher_remplacantes`). Une panne ne coûte pas l'étape."""
+    from src.services.pages_supprimees import chercher_remplacantes, pages_constatees
+
+    try:
+        restantes = pages_constatees(runtime) & set(mortes)  # rattachée : constat levé
+        faits = chercher_remplacantes(runtime, artist, restantes, hooks.should_stop).rattachees
+    except Exception:
+        logger.exception("Recherche des pages Genius remplaçantes échouée")
+        bilan.erreurs.append("pages remplaçantes")
+        return
+    if faits:
+        bilan.pages_recreees += faits
+        artist.tracks = runtime.data_manager.get_artist_tracks(artist.id)
 
 
 def fusionner_doublons_inedits(dm, artist, tracks) -> list[str]:

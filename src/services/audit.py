@@ -425,6 +425,8 @@ def ids_partages_entre_artistes(pistes, lus_ensemble=()) -> list[Cas]:
       souvent la même piste vue par la plateforme chez l'invité, une ligne sœur
       que rien n'a reliée (« Gangsta Shit » d'Isha, sans page, à l'ISRC de la
       page d'Aketo) — une DÉCISION (`soeur_non_reliee`) : relier ou fusionner.
+      Sauf la piste d'un autre sur le disque de l'artiste
+      (`_pistes_d_un_autre_sur_son_disque`) : juste, rien à relier.
     Deux fiches SANS page de deux artistes au même ID ne sont pas un cas : la
     piste vue chez chaque artiste crédité (18 groupes le 2026-11-09, tous des
     collaborations sans page Genius)."""
@@ -481,6 +483,8 @@ def ids_partages_entre_artistes(pistes, lus_ensemble=()) -> list[Cas]:
                 if sans_page and len(pages) <= 1
                 else ("id_partage_artistes", ERREUR)
             )
+            if famille == "soeur_non_reliee" and _pistes_d_un_autre_sur_son_disque(fiches):
+                nature = INFORMATION
             cas.append(
                 Cas(
                     famille,
@@ -496,6 +500,25 @@ def ids_partages_entre_artistes(pistes, lus_ensemble=()) -> list[Cas]:
                 )
             )
     return cas
+
+
+def _pistes_d_un_autre_sur_son_disque(fiches) -> bool:
+    """PUR. Chaque fiche sans page du groupe est la piste d'un AUTRE interprète
+    posée sur un disque de l'artiste, au titre même de la page (« Echelon Music »
+    de Suikon Blaz AD chez Vald) : la page ne crédite pas l'artiste, il n'y a
+    rien à relier. Mesuré le 2026-12-21 au détail Genius : 0 page sur 15 ne
+    crédite l'artiste. Une fiche sans principal ou au nom de l'artiste, ou un
+    autre titre, reste à décider."""
+    from src.utils.participation import _est_l_artiste
+
+    pages = [t for t in fiches if t["genius_id"]]
+    return all(
+        t["primary_artist_name"]
+        and not _est_l_artiste(t["primary_artist_name"], (t["artiste"],))
+        and any(meme_titre_normalise(t["title"], p["title"]) for p in pages)
+        for t in fiches
+        if not t["genius_id"]
+    )
 
 
 def lrc(par) -> list[Cas]:
@@ -1952,17 +1975,23 @@ def isrc_d_une_autre_fiche(c, pistes) -> list[Cas]:
     Une édition à l'ISRC de SA fiche ne désigne pas un autre enregistrement :
     qu'une autre ligne porte aussi cet ISRC (la ligne d'un invité, sans page
     Genius, donc sans sœur reconnue) relève de `id_partage` (2026-11-27 :
-    « ICE CUBE & MACK 10 » d'Aketo et sa ligne chez Akhenaton)."""
+    « ICE CUBE & MACK 10 » d'Aketo et sa ligne chez Akhenaton).
+
+    La même page Deezer, au même titre, chez un AUTRE artiste est le même
+    enregistrement vu de deux artistes, pas une page mal placée (« Mélomane »
+    et « En fin de compte » de Swift Guad et Paco, 2026-12-21)."""
     tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     if "track_editions" not in tables:
         return []
     par_isrc = collections.defaultdict(list)
     isrc_de = {}
     for r in c.execute(
-        "SELECT id, title, genius_id, isrc FROM tracks WHERE isrc IS NOT NULL AND isrc != ''"
+        "SELECT id, title, genius_id, isrc, artist_id, deezer_id FROM tracks "
+        "WHERE isrc IS NOT NULL AND isrc != ''"
     ):
         par_isrc[r["isrc"].strip().upper()].append(r)
         isrc_de[r["id"]] = r["isrc"].strip().upper()
+    artiste_de = dict(c.execute("SELECT id, artist_id FROM tracks").fetchall())
     fiches = {t["id"]: t for t in pistes}
     cas = []
     for e in c.execute(
@@ -1977,6 +2006,12 @@ def isrc_d_une_autre_fiche(c, pistes) -> list[Cas]:
             for t in par_isrc.get(e["isrc"].strip().upper(), [])
             if t["id"] != f["id"]
             and not (f["genius_id"] and t["genius_id"] and f["genius_id"] == t["genius_id"])
+            and not (
+                e["deezer_id"]
+                and str(t["deezer_id"]) == str(e["deezer_id"])
+                and t["artist_id"] != artiste_de.get(f["id"])
+                and meme_titre_normalise(t["title"], f["title"])
+            )
         ]
         if autres:
             cas.append(
@@ -3297,6 +3332,7 @@ MEMES_SUJETS: dict[str, frozenset[str]] = {
 #: et décisions restent ; les fonctions des familles gardent leur verdict
 #: (tests, `--detail`), seul l'assemblage les écarte.
 INFORMATIONS_JUSTES = {
+    "soeur_non_reliee": "piste d'un autre sur son disque ; sa page ne crédite pas l'artiste",
     "fiche_sans_participation": "morceau d'un autre, déjà hors des totaux",
     "revue:sans_info": "page vide avec un signe de vie (la fin de cycle désactive les autres)",
     "meme_enregistrement": "version non nommée ; la fusion est au panneau ♊",

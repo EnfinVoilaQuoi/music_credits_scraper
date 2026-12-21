@@ -224,6 +224,7 @@ _JUBILE_RE = re.compile(r"years?|anniversary|\d+(?:st|nd|rd|th)")
 _VOCABULAIRE = RENDITION_WORDS | frozenset(REMIX_WORDS) | DIFFUSION_FORTS
 
 _REMIX_RE = re.compile(r"\b(" + "|".join(REMIX_WORDS) + r")\b(?![\s\-]*tapes?\b)", re.IGNORECASE)
+_REMIX_DE_RE = re.compile(r"\b(?:remix|rmx)\s+(?:de|par|by)\s+(\S.*)$", re.IGNORECASE)
 _GROUPE_FINAL_RE = re.compile(r"\s*[\(\[]([^()\[\]]*)[\)\]]\s*$")
 _TIRET_RE = re.compile(r"\s+[-–—]\s+")
 _CITATION_RE = re.compile(r"[\"“”]([^\"“”]*)[\"“”]|(?<!\w)'([^']*)'(?!\w)")
@@ -416,6 +417,30 @@ def _sans_fermantes_en_trop(titre: str) -> str:
     return titre
 
 
+def _couper_au_tiret(titre: str) -> list[str]:
+    """Le titre coupé à son premier ` - ` HORS d'un groupe fermé : celui de
+    « ATLiens (Bad Boy Remix - Instrumental) » appartient à la parenthèse, le
+    couper donnait le socle « ATLiens (Bad Boy » (2026-12-19). Une parenthèse
+    jamais refermée ne protège rien."""
+    for m in _TIRET_RE.finditer(titre):
+        avant, apres = titre[: m.start()], titre[m.end() :]
+        if not any(avant.count(o) > avant.count(f) and f in apres for o, f in ("()", "[]")):
+            return [avant, apres]
+    return [titre]
+
+
+def _sans_edition_au_tiret(contenu: str) -> list[str]:
+    """Le contenu d'un groupe, son ÉDITION de diffusion finale à part :
+    « Chab Remix - Radio Edit » → `[« Chab Remix », « Radio Edit »]`, comme les
+    deux groupes « (Chab Remix) (Radio Edit) ». Entier si la fin n'est pas une
+    édition ou si le début ne porte aucune version."""
+    parts = _TIRET_RE.split(contenu)
+    debut = " - ".join(parts[:-1])
+    if len(parts) > 1 and est_edition_de_diffusion(parts[-1]) and _porte_vocabulaire(debut):
+        return [debut, parts[-1]]
+    return [contenu]
+
+
 def _detacher_descripteur(titre: str) -> tuple[str, list[str]]:
     """Sépare le titre de ses descripteurs candidats, dans l'ordre d'apparition.
 
@@ -431,7 +456,7 @@ def _detacher_descripteur(titre: str) -> tuple[str, list[str]]:
     vocabulaire ; sinon il reste dans le titre.
     """
     groupes: list[str] = []
-    parts = _TIRET_RE.split(titre, maxsplit=1)
+    parts = _couper_au_tiret(titre)
     if len(parts) == 2 and _porte_vocabulaire(parts[1]):
         titre, queue = parts[0], parts[1]
         groupes.append(queue)
@@ -472,7 +497,7 @@ def _detacher_descripteur(titre: str) -> tuple[str, list[str]]:
         if not avant:
             break
         titre = avant
-        groupes.insert(0, contenu)
+        groupes[0:0] = _sans_edition_au_tiret(contenu)
     # Dernier mot nu : « 5G Remix », « Décadent instrumental ». Pas « live »
     # (« Long Live » est un titre) ni les mots d'édition.
     m = re.search(
@@ -499,7 +524,11 @@ def _remixeur(descripteur: str) -> str | None:
     while mots and mots[-1].lower() in ("x", "&", "and", "et"):
         mots.pop()
     nom = " ".join(mots).strip(" -–—,;:")
-    return nom or None
+    if nom:
+        return nom
+    # « Remix de B.O.S.S », « Remix by Chi » : le nom suit le mot (2026-12-19).
+    m = _REMIX_DE_RE.search(descripteur)
+    return (m[1].strip(" -–—,;:") or None) if m else None
 
 
 def est_edition_de_diffusion(descripteur: str) -> bool:
@@ -510,6 +539,11 @@ def est_edition_de_diffusion(descripteur: str) -> bool:
     # « Original Mix » : le mix NON remixé, le même enregistrement que le titre nu.
     if mots and set(mots) == {"original", "mix"}:
         return True
+    # « Full Mix » aussi, seul ou en édition (« Full Mix - Clean », OutKast
+    # « Git Up, Git Out », 2026-12-19) — jamais « Full Album », un disque entier.
+    if {"full", "mix"} <= set(mots):
+        reste = [t for t in mots if t not in ("full", "mix")]
+        return all(t in DIFFUSION_FORTS or t in _DIFFUSION_COMPAGNONS for t in reste)
     if not mots or not any(t in DIFFUSION_FORTS for t in mots):
         return False
     jubile = bool(_REMASTERS & set(mots))
@@ -962,7 +996,12 @@ def meme_famille(a: Variant, b: Variant, *, compter_qualificatifs: bool = True) 
         da, db = normalize_title(a.descriptor or ""), normalize_title(b.descriptor or "")
         if da and _sans_espaces(da) == _sans_espaces(db):
             return True
-        return bool(_familles_de_rendition(a) & _familles_de_rendition(b))
+        communes = _familles_de_rendition(a) & _familles_de_rendition(b)
+        # L'instrumental d'un CONCERT n'est pas celui du studio (Kanye West
+        # « Bonnie & Clyde (Live In Vegas Instrumental) » / « (Instrumental - BTB
+        # Version) », 2026-12-20).
+        en_concert = ["live" in _tokens(v.descriptor or "") for v in (a, b)]
+        return bool(communes) and not (communes == {"instrumental"} and any(en_concert))
     return True
 
 
@@ -1148,7 +1187,14 @@ def cle_de_socle(titre: str | None) -> str:
     k = cle_titre(titre)
     if not k.socle:
         return ""
-    return f"{k.socle}|{','.join(str(n) for n in sorted(k.parties))}"
+    # Un nombre final NU (« Le chill 2 », « SP 98 ») reste au socle : le redire en
+    # partie séparait « SP 98 » de « SP98 » (2026-12-19).
+    parties = set(k.parties)
+    final = re.search(r"\s(\d{1,3})$", _principal(titre or ""))
+    annoncees = {m.group(1) for m in _PARTIE_DU_MORCEAU.finditer(titre or "")}
+    if final and final.group(1) not in annoncees:
+        parties.discard(int(final.group(1)))
+    return f"{k.socle}|{','.join(str(n) for n in sorted(parties))}"
 
 
 def premiere_partie(titres: Sequence[str]) -> int | None:
@@ -1219,6 +1265,17 @@ def _en_chiffres(norme: str) -> str:
     return re.sub(r"\s+(?=\d)", "", mots)
 
 
+#: Élision devant une CONSONNE : une graphie parlée du mot entier (« d'chez » =
+#: « de chez », « j'déboule » = « je déboule »). Devant une voyelle, c'est le
+#: français. Ni « l' » (le / la), ni « t' » (te / tu), ni « s' » (se / ce).
+_ELISION_PARLEE = re.compile(r"\b(d|j|m|n|c|qu)[’'`´]\s?(?=[bcdfgjklmnpqrstvwxz])", re.IGNORECASE)
+
+
+def elisions_developpees(titre: str) -> str:
+    """PUR. « C'est arrivé près d'chez toi » → « … près de chez toi »."""
+    return _ELISION_PARLEE.sub(lambda m: f"{m.group(1)}e ", titre)
+
+
 def _graphies_equivalentes(a: CleTitre, b: CleTitre) -> bool:
     """Deux graphies du même titre que les plateformes écrivent autrement
     (2026-10-15, Deezer / Apple à la même place d'un même code-barres) :
@@ -1230,7 +1287,12 @@ def _graphies_equivalentes(a: CleTitre, b: CleTitre) -> bool:
       · un nombre en lettres face au même en chiffres (2026-10-19, Flynt
         « Un pour la plume » / Deezer « 1 pour la plume », même ISRC) —
         corpus : 2 paires basculent, toutes justes (« … 3 Milliards » /
-        « … trois milliards »)."""
+        « … trois milliards ») ;
+      · une élision parlée face au mot entier (2026-12-19, NTM « … d'chez toi »
+        / « … de chez toi »), version et partie toujours jugées."""
+    da, db = elisions_developpees(a.titre), elisions_developpees(b.titre)
+    if (da, db) != (a.titre, b.titre) and meme_enregistrement(cle_titre(da), cle_titre(db)):
+        return True
     if any(c.isdigit() for c in a.norme + b.norme) and _en_chiffres(a.norme) == _en_chiffres(
         b.norme
     ):
@@ -2237,6 +2299,34 @@ def rendition_instrumentale(titre: str | None) -> bool:
     (« Boulbi (Instrumental) »)."""
     v = cle_titre(titre).variant
     return v.kind == Kind.RENDITION and "instrumental" in normalize_title(v.descriptor or "")
+
+
+def version_instrumentale(titre: str | None) -> bool:
+    """PUR. Le descripteur de version dit « instrumental », remix compris
+    (« X (Remix) [Instrumental] », que `rendition_instrumentale` range en remix)."""
+    return "instrumental" in normalize_title(cle_titre(titre).variant.descriptor or "")
+
+
+_MOT_CONCERT = re.compile(r"\bconcerts?\b", re.IGNORECASE)
+_LIVE_FINAL_NU = re.compile(r"^(.*\S)\s+live$", re.IGNORECASE)
+
+
+def prise_de_concert(titre: str | None) -> bool:
+    """PUR. `prise_live`, ou un groupe entre parenthèses ou crochets qui dit
+    « concert » (« Rap God (Concert Version) ») — jamais le mot nu (« Imagine ce
+    son en concert »). Pour COMPTER les titres studio : les juges d'identité
+    gardent `prise_live` (décision utilisateur 2026-12-19)."""
+    return prise_live(titre) or any(
+        _MOT_CONCERT.search(m[1]) for m in _GROUPE.finditer(titre or "")
+    )
+
+
+def titre_sans_live_final(titre: str | None) -> str | None:
+    """PUR. Le titre sans son « LIVE » final NU (« YOUVOI LIVE » → « YOUVOI »),
+    None s'il n'en a pas. Le mot seul ne prouve rien (« Better Way to Live ») :
+    l'appelant exige que ce qui reste soit un morceau connu."""
+    m = _LIVE_FINAL_NU.match((titre or "").strip())
+    return m[1] if m else None
 
 
 def meme_prise_de_version(a: str | None, b: str | None) -> bool:

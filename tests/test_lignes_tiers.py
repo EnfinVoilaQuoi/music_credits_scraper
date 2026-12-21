@@ -8,7 +8,12 @@ import pytest
 
 from src.models import Artist, ArtistRelation, Track
 from src.models.track import Credit, CreditRole
-from src.services.lignes_tiers import donner_aux_interpretes, interpretes_en_base, rattraper
+from src.services.lignes_tiers import (
+    donner_aux_interpretes,
+    interpretes_en_base,
+    rattraper,
+    retirer_lignes_donnees,
+)
 
 
 def _artiste(dm, nom):
@@ -47,6 +52,21 @@ def test_l_invite_recoit_sa_ligne(data_manager):
     assert ligne.is_featuring and ligne.primary_artist_name == "Booba"
     assert (ligne.deezer_id, ligne.isrc) == (2763402631, "FRPZ12345678")
     assert any(c.name == "SDM" for c in ligne.credits)
+
+
+@pytest.mark.parametrize("principal, attendu", [("Lomepal", "Lomepal"), ("SDM", None)])
+def test_la_ligne_garde_le_principal_de_la_fiche(data_manager, principal, attendu):
+    """« Bio parade » de Lomepal, chez Caballero puis Keroué (2026-12-21)."""
+    booba, sdm = _artiste(data_manager, "Booba"), _artiste(data_manager, "SDM")
+    remix = _remix(data_manager, booba, CreditRole.FEATURED)
+    remix.primary_artist_name, remix.is_featuring = principal, True
+
+    donner_aux_interpretes(data_manager, remix, booba)
+
+    (ligne,) = data_manager.get_artist_tracks(sdm.id)
+    assert ligne.primary_artist_name == attendu and ligne.is_featuring == bool(attendu)
+    assert retirer_lignes_donnees(data_manager, remix, booba)
+    assert not data_manager.get_artist_tracks(sdm.id)
 
 
 def test_rien_quand_il_a_deja_la_ligne(data_manager):

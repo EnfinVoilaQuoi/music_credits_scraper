@@ -977,6 +977,24 @@ class TestSignalementsDesRuns:
         }
         assert revue._cas_des_signalements([s], {1, 2}) == []
 
+    def test_piste_d_un_disque_refuse_ou_deja_en_base_ignoree(self):
+        """2026-12-21 : *DS2 - Track by Track Commentary*, refusé, et *Sula
+        Bassana*, dont les fiches venaient d'être créées, restaient au panneau."""
+        s = {
+            "detecteur": "deezer_album_absent",
+            "track_id": None,
+            "morceau": "M",
+            "motif": "",
+            "impact": 0,
+            "preuves": {"piste_deezer": 9, "album_deezer": 500},
+            "cle": "k",
+        }
+        rien = [_t("Autre", 1)]
+        assert len(revue._cas_des_signalements([s], {1}, rien)) == 1
+        refus = frozenset({500})
+        assert revue._cas_des_signalements([s], {1}, rien, disques_deezer_refuses=refus) == []
+        assert revue._cas_des_signalements([s], {1}, [_t("M", 1, deezer_id=9)]) == []
+
     def test_id_partage_qui_ne_l_est_plus_ignore(self):
         """A2H 2026-10-12 : « L'histoire est simple » restait « ID porté aussi
         par « L'histoire est simple » » après la fusion des deux fiches."""
@@ -1113,6 +1131,7 @@ def test_fenetre_se_construit(racine_tk):
         divergences_identite_soeurs=lambda _id: [],
         get_artist_positions=lambda _id: {},
         fusions_a_decider=lambda _ids: {},
+        pages_candidates=lambda: {},
         pages_genius_supprimees=set,
         hors_du_disque_a_decider=lambda _ids: {},
         paroles_d_autres_artistes=lambda _aid, _textes: {},

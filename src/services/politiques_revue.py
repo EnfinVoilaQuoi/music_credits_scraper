@@ -22,6 +22,7 @@ import functools
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 from src.services import revue
 
@@ -331,9 +332,42 @@ def _familles_qui_confirment(durees: dict, servie) -> set:
     }
 
 
+def _autre_id_du_meme_enregistrement(cas, track, lire: Callable) -> Arbitrage | None:
+    """La fiche a DÉJÀ un ID, un autre est proposé (2026-12-21) : Spotify sert
+    sous les deux le même titre, descripteur de version compris, à ± 2 s
+    (`spotify_web`, lue par l'ID de la fiche), par l'artiste attendu — la même
+    prise sur une autre parution (12 lives de NTM, en coffret et en album), dont
+    Spotify affiche le même compteur : rien à changer. Sinon, l'humain."""
+    from src.utils.spotify_identity import artiste_homonyme, noms_attendus
+    from src.utils.title_matching import names_match_as_words
+    from src.utils.version_descriptors import meme_titre_normalise
+
+    identite = lire(cas.preuves.get("spotify_id_propose"))
+    sienne = _durees(track).get("spotify_web")
+    duree = (identite or {}).get("duration")
+    if not (duree and sienne) or abs(int(duree) - int(sienne)) > ECART_FICHIER_S:
+        return None
+    servi = identite.get("name") or ""
+    if titre_generique(track.title) or not (
+        meme_titre_normalise(servi, track.title)
+        or _meme_original_a_la_mention_pres(track.title, servi)
+    ):
+        return None
+    artistes = [a for a in identite.get("artists") or [] if a]
+    if artiste_homonyme(track, identite) or not any(
+        names_match_as_words(n, a) for n in noms_attendus(track) for a in artistes
+    ):
+        return None
+    return Arbitrage(
+        "autre ID du même enregistrement : ✓ Normal",
+        "normal",
+        f"Spotify sert « {servi} » ({duree} s) ; l'ID de la fiche {track.spotify_id} : {sienne} s",
+    )
+
+
 def politique_id_propose(lire: Callable, gate: Callable) -> Callable:
-    """Une fiche SANS ID (une fiche à un AUTRE ID n'est jamais tranchée : autre
-    édition ou ID faux, l'humain). `lire(sid)` rend l'identité de la page embed
+    """Une fiche SANS ID (à un AUTRE ID, seul le même enregistrement prouvé est
+    tranché : `_autre_id_du_meme_enregistrement`). `lire(sid)` rend l'identité de la page embed
     (None : jamais lue, non jugé) ; `gate(track, sid)` est le gate d'identité
     STRICT (artiste, durée, version, titre). Refusé par le gate : refuser
     l'ID, sauf si deux catalogues confirment la durée de l'ID et que le refus
@@ -344,8 +378,10 @@ def politique_id_propose(lire: Callable, gate: Callable) -> Callable:
     def juger(cas, track, _ctx):
         from src.utils.spotify_identity import artiste_homonyme
 
-        if track is None or track.spotify_id:
+        if track is None:
             return None
+        if track.spotify_id:
+            return _autre_id_du_meme_enregistrement(cas, track, lire)
         sid = cas.preuves.get("spotify_id_propose")
         identite = lire(sid)
         if identite is None:
@@ -775,6 +811,69 @@ def _lrc_cale_sur_les_catalogues(track, ctx) -> str | None:
     return f"audio LRCLIB {audio} s = " + ", ".join(f"{s} {d} s" for s, d in sorted(accord.items()))
 
 
+#: Part maximale (des deux sens) de paires de mots communes sous laquelle un
+#: LRC « douteux » n'est pas celui du morceau, et part à partir de laquelle il
+#: l'est si son audio est celui de la fiche. Mesuré le 2026-12-21 sur les 53 LRC
+#: douteux de la base : les pages de 3 000 mots (freestyles collectifs) et les
+#: remix d'un autre morceau tombent entre 2 et 23 %, les LRC de la même prise
+#: entre 30 et 60 % (transcriptions différentes) — les mots seuls les
+#: confondaient tous entre 40 et 60 %.
+LRC_ETRANGER_PAIRES_MAX = 0.25
+LRC_MEME_PRISE_MIN = 0.3
+#: Écart (s) entre l'audio du LRC et une durée lue par ID au-delà duquel ce
+#: n'est pas le même enregistrement.
+LRC_AUDIO_ECART_S = 5
+
+
+def _audio_du_lrc(track, ctx) -> int | None:
+    """La durée de l'audio sur lequel la source du LRC de la colonne l'a calé."""
+    from src.utils.lrc_garde import audios_des_lrc
+
+    source = {"lrclib": "lrclib", "youtube music": "ytmusic"}.get(
+        (track.lyrics.synced_source or "").casefold()
+    )
+    if ctx is None or source is None:
+        return None
+    return audios_des_lrc(ctx.obs.get(track.id, [])).get(source)
+
+
+def _lrc_par_ses_paires(track, ctx) -> Arbitrage | None:
+    """Un LRC douteux jugé sur ses PAIRES de mots et sur son audio
+    (2026-12-21) :
+      · moins de `LRC_ETRANGER_PAIRES_MAX` des deux côtés, et aucun catalogue lu
+        par ID n'a la durée de son audio : le LRC d'un autre morceau, retiré
+        (« Hip Hop » d'Eminem 12 %, « Monde Libre Cypher » 12 %) ;
+      · `LRC_MEME_PRISE_MIN` au moins, et deux catalogues lus par ID ont la durée
+        de son audio à `ECART_FICHIER_S` près : le bon, gardé (Fababy
+        « Laissez-les », Logic « Caterpillar (Remix) »).
+    Entre les deux, ou sans audio connu : l'humain."""
+    from src.utils.concordance_paroles import paroles_de_reference, recouvrement_bigrammes
+
+    ref = paroles_de_reference(track.lyrics.text, track.lyrics.source)
+    part, audio = recouvrement_bigrammes(ref, track.lyrics.synced), _audio_du_lrc(track, ctx)
+    if part is None or not audio:
+        return None
+    lues = {s: int(d) for s, d in _durees(track).items() if s in _CATALOGUES_PAR_ID and d}
+    if part <= LRC_ETRANGER_PAIRES_MAX and not any(
+        abs(d - audio) <= LRC_AUDIO_ECART_S for d in lues.values()
+    ):
+        return Arbitrage(
+            "LRC d'un autre morceau : le retirer",
+            "retirer_lrc",
+            f"{part:.0%} de paires de mots communes avec les paroles Genius ; audio du LRC "
+            f"{audio} s, fiche {track.duration or '?'} s",
+        )
+    accord = {s: d for s, d in lues.items() if abs(d - audio) <= ECART_FICHIER_S}
+    if part >= LRC_MEME_PRISE_MIN and len({famille(s) for s in accord}) >= 2:
+        return Arbitrage(
+            "LRC calé sur l'audio de la fiche : ✓ Normal",
+            "normal",
+            f"{part:.0%} de paires communes ; audio {audio} s = "
+            + ", ".join(f"{s} {d} s" for s, d in sorted(accord.items())),
+        )
+    return None
+
+
 def politique_lrc(cas, track, ctx):
     """LRC douteux : celui d'une AUTRE fiche (≥ 90 % de ses paires de mots,
     quelle que soit la part des siennes) se retire ; un LRC minuté au-delà de
@@ -838,7 +937,8 @@ def politique_lrc(cas, track, ctx):
         cale = _lrc_cale_sur_les_catalogues(track, ctx)
         if cale:
             return Arbitrage("LRC calé sur l'audio de la fiche : ✓ Normal", "normal", cale)
-    return None
+    # Un LRC qui colle à une AUTRE fiche garde ses propres témoins (ci-dessus).
+    return None if autre is not None else _lrc_par_ses_paires(track, ctx)
 
 
 #: Écart toléré entre la fin du LRC d'une fiche que rien ne publie et celle du
@@ -1216,7 +1316,9 @@ def politique_alias(cas, _track, ctx):
             or _formation_mb_et_discogs(rel, sources, ctx)
         )
     if kind == "has_member":
-        return _formation_mb_et_discogs(rel, sources, ctx)
+        return _formation_mb_et_discogs(rel, sources, ctx) or _membre_d_une_formation(
+            rel, sources, ctx
+        )
     if kind != "alias":
         return None
     if {"discogs", "musicbrainz"} <= sources:
@@ -1321,6 +1423,59 @@ def _formation_mb_et_discogs(rel, sources: set, ctx=None) -> Arbitrage | None:
         "confirmer_formation",
         f"MusicBrainz ET Discogs ; Genius : {verdict.motif}",
     )
+
+
+def _bonne_formation(ctx, creditees: Callable) -> bool:
+    """La page MusicBrainz lue est bien celle de NOTRE formation, pas d'un
+    homonyme (Swing : « Eric Kwok », le duo hongkongais) : un membre est déjà
+    confirmé, ou un membre proposé par MusicBrainz est crédité par Genius sur
+    `FICHES_MIN_LIEN` fiches."""
+    t = ctx.temoins_liens
+    if t is not None and (t.membres or t.a_des_membres):
+        return True
+    return any(
+        len(creditees(r.related_name)) >= FICHES_MIN_LIEN
+        for r in ctx.relations_proposees
+        if r.kind == "has_member" and "musicbrainz" in (r.source or "")
+    )
+
+
+def _membre_d_une_formation(rel, sources: set, ctx) -> Arbitrage | None:
+    """Un MEMBRE proposé à une formation (2026-12-21). Le lien `has_member` ne
+    réunit rien : il nomme (navigation, noms sûrs des règles de liens) ; aucun
+    morceau, crédit ni compteur n'en dépend.
+      · MusicBrainz le donne (il y nomme l'artiste, « Ademo »), ou les crédits
+        Genius le nomment sur `FICHES_MIN_LIEN` fiches (« Damon Albarn ») :
+        confirmé ;
+      · Discogs seul, et la formation a d'autres membres : le nom civil d'un
+        membre déjà là (« Tarik Andrieu ») ou un musicien de scène : gardé pour
+        info. Seul nom de la formation : l'humain."""
+    from src.utils.title_matching import normalize_name
+
+    def creditees(nom: str) -> list[str]:
+        cle = normalize_name(nom)
+        return [
+            t.title
+            for t in ctx.disco
+            if any(normalize_name(c.name) == cle for c in t.credits or [])
+        ]
+
+    fiches = creditees(rel.related_name)
+    if "musicbrainz" in sources and _bonne_formation(ctx, creditees):
+        return Arbitrage("confirmer le lien de membre", "confirmer_formation", "MusicBrainz")
+    if len(fiches) >= FICHES_MIN_LIEN:
+        return Arbitrage(
+            "confirmer le lien de membre",
+            "confirmer_formation",
+            f"crédité sur {len(fiches)} fiches : {', '.join(fiches[:3])}…",
+        )
+    if _bonne_formation(ctx, creditees):
+        return Arbitrage(
+            "garder pour info, jamais proposé",
+            "taire_lien",
+            "Discogs seul ; les membres de la formation sont déjà nommés",
+        )
+    return None
 
 
 def _formation_prouvee_par_genius(rel, ctx) -> Arbitrage | None:
@@ -1732,8 +1887,31 @@ def arbitrage_temoin_hors_colonne(cas, track, _ctx) -> Arbitrage | None:
 #: Validée par l'utilisateur sur le passage à blanc restreint du 2026-10-20
 #: (46 corrections : 40 poses, 6 refus) — `revue_auto.REGLES_ID_PROPOSE_BRANCHEES`.
 REGLES_ID_PROPOSE = frozenset(
-    {("id_spotify_propose", "poser_id"), ("id_spotify_propose", "refuser_id")}
+    {
+        ("id_spotify_propose", "poser_id"),
+        ("id_spotify_propose", "refuser_id"),
+        # 2026-12-21 : `_autre_id_du_meme_enregistrement`.
+        ("id_spotify_propose", "normal"),
+    }
 )
+
+
+def _meme_original_a_la_mention_pres(titre: str, servi: str | None) -> bool:
+    """PUR. Le titre servi est celui de la fiche plus un CRÉDIT ou une mention
+    de support (« (feat. X) », « - Feat. X », « - Bonus Track »), jamais un mot de
+    version, un montage (« - Radio Mix ») ni un autre sous-titre."""
+    from src.utils.title_matching import strip_featuring
+    from src.utils.version_descriptors import (
+        edition_de_diffusion,
+        meme_titre_normalise,
+        titre_sans_edition,
+    )
+
+    nu = re.sub(r"\s+-\s+(?:with|avec|feat\.?|ft\.?)\s.*$", "", servi or "", flags=re.IGNORECASE)
+    nu = strip_featuring(nu).strip()
+    if re.search(r"\bbonus\b", edition_de_diffusion(nu) or "", re.IGNORECASE):
+        nu = titre_sans_edition(nu) or nu
+    return titre_d_original(nu) and meme_titre_normalise(nu, titre)
 
 
 def arbitrage_id_propose(cas, track, ctx, lire=None, gate=None) -> Arbitrage | None:
@@ -1771,7 +1949,12 @@ def arbitrage_id_propose(cas, track, ctx, lire=None, gate=None) -> Arbitrage | N
         # « Heartless - The Voice Performance » passait le gate (2026-10-20).
         servi = (lire(cas.preuves.get("spotify_id_propose")) or {}).get("name")
         if titre_d_original(track.title):
-            if not titre_d_original(servi):
+            # Un crédit (« We Ball (feat. Young Thug) ») ou une mention de
+            # support (« They Sayin' - Bonus ») n'est pas une version : 25 ID
+            # justes restaient à l'humain (2026-12-21).
+            if not titre_d_original(servi) and not _meme_original_a_la_mention_pres(
+                track.title, servi
+            ):
                 return None
         elif not meme_titre_normalise(servi, track.title):
             return None
@@ -1845,8 +2028,29 @@ REGLES_DEEZER = frozenset(
         ("deezer_album_absent", "deezer_rattacher_generique"),
         # Règle C : la version portée par une fiche sous un autre libellé.
         ("deezer_version", "deezer_rattacher_version"),
+        # 2026-12-21 : la prise que son disque porte déjà, à ± 2 s
+        # (`fiche_de_la_prise`, Outkast *Big Boi & Dre Present…*).
+        ("deezer_version", "deezer_rattacher_prise"),
+        # 2026-12-21 : la « version » d'un générique, reprise d'un disque ancien.
+        ("deezer_version", "deezer_rattacher_generique"),
     }
 )
+
+
+def fiches_de_l_isrc(isrc: str, disco) -> list:
+    """PUR. Les fiches qui portent cet ISRC ; entre des COPIES du même titre
+    (discographie réunie : la ligne de l'artiste et celles de ses formations ou
+    de leurs membres), celle où l'interprète est l'artiste de la ligne, si elle
+    est seule (Tunisiano « Ensemble (Version Avis de tempête) » : la sienne, pas
+    celles d'Aketo et de Sniper ; 2026-12-21)."""
+    from src.utils.version_descriptors import meme_titre_normalise
+
+    fiches = [t for t in disco if t.isrc and str(t.isrc).upper() == isrc]
+    if len(fiches) > 1 and all(meme_titre_normalise(t.title, fiches[0].title) for t in fiches):
+        siennes = [t for t in fiches if not t.is_featuring and not t.secondary_role]
+        if len(siennes) == 1:
+            return siennes
+    return fiches
 
 
 def _rattacher_par_isrc(cas, ctx, isrcs_connus: dict, ids_artiste: set) -> Arbitrage | None:
@@ -1864,7 +2068,7 @@ def _rattacher_par_isrc(cas, ctx, isrcs_connus: dict, ids_artiste: set) -> Arbit
         return None
     piste = cas.preuves["ecart"]["piste"]
     isrc = str(piste.get("isrc")).upper()
-    fiches = [t for t in ctx.disco if t.isrc and str(t.isrc).upper() == isrc]
+    fiches = fiches_de_l_isrc(isrc, ctx.disco)
     if len(fiches) != 1 or not piste.get("duration"):
         return None
     durees = {s: d for s, d in _durees(fiches[0]).items() if famille(s) != famille("deezer")}
@@ -2170,6 +2374,80 @@ def _edition_a_la_duree_de_l_id_spotify(cas, track) -> Arbitrage | None:
     )
 
 
+def _edition_a_dix_secondes(cas, track) -> Arbitrage | None:
+    """Une AUTRE page Deezer au même titre, à plus de 2 s et à
+    `ECART_VERSION_S` au plus de la page de la fiche, que rien n'a tranchée
+    jusqu'ici : la version ré-éditée quasi identique (décision utilisateur
+    2026-10-19), notée en ÉDITION avec SA durée — Mac Miller *Watching Movies*
+    2013 / 2023 (226 et 220 s), Outkast « Player's Ball » du best-of, Swift Guad
+    « Reconnection » (2026-12-21). Une fiche SANS page Deezer reste à l'humain :
+    rien ne dit alors que la piste n'est pas un remix au titre nu (Eminem
+    *Infinite EP*, 2026 : « Infinite » 251 s est le « F.B.T. Remix »)."""
+    from src.utils.corrections_fiches import deezer_refuses
+    from src.utils.version_descriptors import meme_titre_normalise
+
+    if cas.detecteur != "deezer_link_candidate" or track is None or not track.deezer_id:
+        return None
+    ecart = (cas.preuves or {}).get("ecart") or {}
+    piste, sienne = ecart.get("piste") or {}, _durees(track).get("deezer")
+    duree = piste.get("duration")
+    if ecart.get("matched_by") != "title_duration_conflict" or not (duree and sienne):
+        return None
+    if str(track.deezer_id) == str(piste.get("id")) or titre_generique(track.title):
+        return None
+    if abs(int(duree) - int(sienne)) > ECART_VERSION_S:
+        return None
+    if not meme_titre_normalise(piste.get("title"), track.title):
+        return None
+    if int(piste.get("id") or 0) in deezer_refuses(track):
+        return None
+    disque = (ecart.get("album") or {}).get("title")
+    return Arbitrage(
+        f"édition du disque « {disque} », à {ECART_VERSION_S} s au plus : en ÉDITION de "
+        f"« {track.title} »",
+        "deezer_rattacher_edition",
+        f"page {piste.get('id')} {duree} s ; page de la fiche {track.deezer_id} {sienne} s",
+    )
+
+
+def fiche_du_disque_d_un_autre_principal(piste: dict, disque: str | None, disco) -> object | None:
+    """PUR. La fiche UNIQUE du disque de la piste au même titre de base, quand
+    la base la crédite à un autre principal que Deezer : *Project E.T.*, que
+    Genius donne à DJ ESCO et Deezer à Future (6 pistes, 2026-12-21). Le disque
+    prouve ce que l'interprète contredit ; une durée connue doit être à
+    `ECART_VERSION_S` au plus. Jamais un titre générique."""
+    if titre_generique(piste.get("title")):
+        return None
+    memes = _fiches_au_titre_du_disque(piste, disque, disco)
+    duree = piste.get("duration")
+    if len(memes) != 1 or not duree:
+        return None
+    t = memes[0]
+    if t.duration and abs(int(t.duration) - int(duree)) > ECART_VERSION_S:
+        return None
+    return t
+
+
+def _piste_du_disque_d_un_autre_principal(cas, ctx) -> Arbitrage | None:
+    """`fiche_du_disque_d_un_autre_principal` pour une parution à confirmer."""
+    if cas.detecteur != "deezer_link_candidate" or ctx is None:
+        return None
+    ecart = (cas.preuves or {}).get("ecart") or {}
+    if ecart.get("matched_by") != "title_autre_principal":
+        return None
+    piste, album = ecart.get("piste") or {}, ecart.get("album") or {}
+    fiche = fiche_du_disque_d_un_autre_principal(piste, album.get("title"), ctx.disco)
+    if fiche is None:
+        return None
+    return Arbitrage(
+        f"piste de « {fiche.title} » (même disque, crédité à {fiche.primary_artist_name}) : "
+        "rattacher",
+        "deezer_rattacher_fiche",
+        f"« {piste.get('title')} » {piste.get('duration')} s de « {album.get('title')} » ; "
+        f"#{fiche.id} {fiche.duration} s sur « {fiche.album} »",
+    )
+
+
 def _edition_d_une_fiche(cas, ctx, ids_artiste: set) -> Arbitrage | None:
     """La piste Deezer « absente » d'un disque PROPRE est une édition de
     diffusion (« Album Version Edited », « Explicit ») d'une fiche dont Deezer
@@ -2208,6 +2486,26 @@ def _generique_au_nom_du_disque(titre: str | None, disque: str | None, fiche) ->
     return any(meme_titre_normalise(titre, f"{disque} {mot}") for mot in ("Intro", "Outro"))
 
 
+def _generique_de_ce_disque(titre_fiche: str | None, piste: dict, disque: str) -> bool:
+    """PUR. La fiche porte le titre de la piste — générique ou skit — suivi du
+    nom ABRÉGÉ de ce disque, que l'égalité de `titre_sans_son_disque` ne lit pas :
+    « Intro (Speakerboxxx) » sur *Speakerboxxx/The Love Below*, « Intro (Got
+    Purp? Vol. 2) » sur *Big Boi Presents... Got Purp, Volume 2*, « Intro (on est
+    là là volume 2) » sur *On est là là, Vol. 2* (2026-12-21). Jamais un autre
+    tome ; la durée et le disque restent exigés par l'appelant."""
+    from src.utils.version_descriptors import (
+        meme_disque,
+        meme_titre_normalise,
+        memes_parties_de_disque,
+    )
+
+    titre = piste.get("title")
+    m = re.match(r"^(.+?)\s*[\(\[]([^()\[\]]+)[\)\]]\s*$", titre_fiche or "")
+    if not m or not titre_generique(titre) or not meme_titre_normalise(m[1], titre):
+        return False
+    return meme_disque(m[2], disque) and memes_parties_de_disque(m[2], disque)
+
+
 def fiche_du_meme_disque(piste: dict, disque: str | None, fiches) -> object | None:
     """PUR. La fiche UNIQUE de l'artiste qu'est la piste Deezer « absente » :
     du même disque (`meme_disque`), au même titre de base (`titre_de_base` :
@@ -2243,6 +2541,7 @@ def fiche_du_meme_disque(piste: dict, disque: str | None, fiches) -> object | No
                 piste.get("title"),
             )
             or _generique_au_nom_du_disque(piste.get("title"), disque, t)
+            or _generique_de_ce_disque(t.title, piste, disque)
         )
         and t.duration
         and abs(int(t.duration) - int(duree)) <= ECART_FICHIER_S
@@ -2265,7 +2564,15 @@ def _fiches_au_titre_du_disque(piste: dict, disque: str | None, fiches) -> list:
         t
         for t in fiches
         if meme_disque(t.album, disque)
-        and meme_titre_de_base(titre_sans_son_disque(t.title, t.album), piste.get("title"))
+        and (
+            meme_titre_de_base(
+                titre_sans_son_disque(
+                    t.title, t.album, str(t.release_date)[:4] if t.release_date else None
+                ),
+                piste.get("title"),
+            )
+            or _generique_de_ce_disque(t.title, piste, disque)
+        )
     ]
 
 
@@ -2404,6 +2711,289 @@ def _generique_de_son_disque(cas, track, ctx) -> Arbitrage | None:
     )
 
 
+#: Mots d'un titre de piste qui ne nomment pas le morceau : la place dans le
+#: disque, la mention de support, l'invité, la version (jugée par sa famille).
+_MOTS_DE_PLACE = frozenset(
+    [
+        "intro",
+        "outro",
+        "interlude",
+        "interude",
+        "skit",
+        "medley",
+        "bonus",
+        "track",
+        "prelude",
+        "freestyle",
+        "feat",
+        "ft",
+        "with",
+        "the",
+        "and",
+        "et",
+        "de",
+        "la",
+        "le",
+        "les",
+        "version",
+        "live",
+        "remix",
+        "rmx",
+        "edit",
+        "mix",
+        "instrumental",
+        "instrumentale",
+        "remaster",
+        "remastered",
+        "remasterise",
+        "acoustic",
+        "acoustique",
+        "cappella",
+        "acapella",
+        "accapella",
+        "chopped",
+        "screwed",
+        "crewed",
+        "slowed",
+        "sped",
+    ]
+)
+
+
+def _mots_du_titre(titre: str | None) -> set[str]:
+    """PUR. Les mots d'un titre, sans casse, accents ni élision d'une lettre."""
+    from src.utils.title_matching import normalize_title
+
+    texte = (titre or "").replace("×", "x")
+    texte = re.sub(r"\((?:feat|ft|with)\b[^()]*\)", " ", texte, flags=re.IGNORECASE)
+    # Mot par mot : `normalize_title` colle un numéro à ce qui le précède.
+    mots = {re.sub(r"[^\w$]+", "", normalize_title(m)) for m in re.split(r"[\s'’/(),-]+", texte)}
+    return {m for m in mots if len(m) > 1}
+
+
+def _mots_propres(titre: str | None) -> set[str]:
+    """PUR. Les mots qui NOMMENT le morceau, sans la place ni la version."""
+    return _mots_du_titre(titre) - _MOTS_DE_PLACE
+
+
+def _titres_aux_mots_pres(titre: str, autre: str, disque: str) -> bool:
+    """PUR. Deux titres d'un même disque se disent la même plage : les mots qui
+    nomment le morceau — sans la place (« Intro ») ni le nom du disque — sont
+    tous dans l'autre titre (« Bois d'Arcy - Adaptation du titre San Francisco »
+    / « Bois d'Arcy », « The Warm Up - "Ladies" » / « Ladies »), ou s'écrivent à
+    une coquille près (« Amhrán » / « Ahmrán »). Rien d'autre que le nom du
+    disque et la place : les mots entiers doivent être les mêmes (« Aller retour
+    (Intro) » / « Intro (Aller-Retour) »). Même version des deux côtés."""
+    from src.utils.version_heritage import famille_de
+
+    if famille_de(titre) != famille_de(autre):
+        return False
+    a, b = _mots_propres(titre), _mots_propres(autre)
+    if a and a == b:
+        return True
+    pa, pb = a - _mots_du_titre(disque), b - _mots_du_titre(disque)
+    if not pa or not pb:
+        return False
+    if pa <= pb or pb <= pa:
+        return True
+    ta, tb = " ".join(sorted(pa)), " ".join(sorted(pb))
+    return min(len(ta), len(tb)) >= 6 and SequenceMatcher(None, ta, tb).ratio() >= 0.85
+
+
+def fiche_du_disque_aux_mots_pres(piste: dict, disque: str | None, fiches) -> object | None:
+    """PUR. La fiche UNIQUE du même disque, SANS page Deezer, à la durée de la
+    piste (± 2 s), dont le titre a les mêmes mots (`_titres_aux_mots_pres`) :
+    Deezer y ajoute une mention que le titre de base ne lit pas (2026-12-21 :
+    J. Cole « The Warm Up - "Knock Knock" », Little Simz « Morning w/ Swooping
+    Duck », Sefyu « Qui Suis-Je + Interlude »). Deux fiches possibles, ou une
+    fiche qui a déjà sa page Deezer : l'humain."""
+    from src.utils.version_descriptors import meme_disque
+
+    titre, duree = piste.get("title"), piste.get("duration")
+    if not titre or not duree or not disque:
+        return None
+    candidates = [
+        t
+        for t in fiches
+        if not t.deezer_id
+        and t.duration
+        and abs(int(t.duration) - int(duree)) <= ECART_FICHIER_S
+        and meme_disque(t.album, disque)
+        and _titres_aux_mots_pres(titre, t.title, disque)
+    ]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+#: Les mots qui disent la PLACE d'un générique, lui-même sans nom.
+_PLACES = frozenset({"intro", "introduction", "outro", "interlude", "prelude", "skit"})
+
+
+def _generiques_du_disque(piste: dict, disque: str | None, fiches) -> list:
+    """PUR. Les fiches SANS page Deezer du même disque (même tome) à la place de
+    la piste générique nue : « Intro Moonrock », « Outro + Bonus » pour
+    « Intro », « Outro »."""
+    from src.utils.version_descriptors import meme_disque, memes_parties_de_disque
+
+    places = _mots_du_titre(piste.get("title")) & _PLACES
+    if not places or _mots_propres(piste.get("title")) or not disque:
+        return []
+    return [
+        t
+        for t in fiches
+        if not t.deezer_id
+        and meme_disque(t.album, disque)
+        and memes_parties_de_disque(t.album, disque)
+        and places <= _mots_du_titre(t.title)
+    ]
+
+
+def fiche_generique_du_disque(piste: dict, disque: str | None, fiches) -> object | None:
+    """PUR. La page Genius qu'est le générique d'un disque quand elle y ajoute le
+    nom du disque sans parenthèses (« Intro Moonrock », « Outro Sexe, Violence,
+    Rap & Flooze » de Busta Flex, 2026-12-21) : seule à cette place, sans page
+    Deezer, à la durée de la piste ou sans durée. Rien d'autre dans son titre que
+    l'année de sa sortie (« Intro (2020) »)."""
+    from src.utils.duree_youtube import trop_courte_pour_les_paroles
+
+    duree = piste.get("duration")
+    candidates = _generiques_du_disque(piste, disque, fiches)
+    if len(candidates) != 1 or not duree:
+        return None
+    t = candidates[0]
+    reste = _mots_propres(t.title) - _mots_du_titre(disque) - _mots_du_titre(t.album)
+    if reste - {str(t.release_date)[:4]} or "bonus" in _mots_du_titre(t.title):
+        return None
+    if t.duration:
+        return t if abs(int(t.duration) - int(duree)) <= ECART_FICHIER_S else None
+    return None if trop_courte_pour_les_paroles(duree, t.lyrics.text) else t
+
+
+def _une_fiche_ressemble(titre: str, duree, disque: str, fiches) -> bool:
+    """PUR. Une fiche pourrait être cette piste : mêmes mots dans la même version
+    (mots du disque compris) ; mêmes mots à la même durée, quand une version a
+    d'ordinaire la sienne (« Atmosphère suspecte Rmx », 58 s, et la fiche
+    « Atmosphère suspecte », 58 s) ; ou fiche du disque sans page Deezer, à sa
+    durée, ou sans durée ni titre qui la nomme. Créer ferait alors peut-être un
+    doublon : l'humain."""
+    from src.utils.version_descriptors import meme_disque
+    from src.utils.version_heritage import famille_de
+
+    duree_du_socle = famille_de(titre) in FAMILLES_JAMAIS_MENTION_DE_SUPPORT
+    for t in fiches:
+        meme_duree = bool(
+            t.duration and duree and abs(int(t.duration) - int(duree)) <= ECART_FICHIER_S
+        )
+        if _titres_aux_mots_pres(titre, t.title, ""):
+            return True
+        if meme_duree and not duree_du_socle and _mots_propres(titre) == _mots_propres(t.title):
+            return True
+        if t.deezer_id or not meme_disque(t.album, disque):
+            continue
+        if meme_duree or (not t.duration and not _mots_propres(t.title)):
+            return True
+    return False
+
+
+def _remix_a_confondre(piste: dict, album: dict, fiches) -> bool:
+    """PUR. Le remix (C&S, version…) du disque d'un tiers pourrait être une fiche
+    connue. Les erreurs passées ne sont pas des créations — aucune des fiches de
+    remix nées chez un tiers n'a été défaite — mais l'ID d'un remix posé sur la
+    page d'un AUTRE (« In Common », « Alors on danse », « Versace ») : le doute
+    est donc sur le remix, pas sur la participation (décision utilisateur
+    2026-12-22, qui rouvre celle du 2026-10-31).
+
+    À confondre : une compilation (« Various Artists » : ses apparitions vont à
+    l'humain, 2026-12-09) ; un autre remix du même morceau, sauf deux remixeurs
+    NOMMÉS différents à plus de 2 s ; l'original à la même durée, sauf un
+    remixeur nommé (une mention de support, sinon)."""
+    from src.services.ecarts_deezer import ID_VARIOUS_ARTISTS
+    from src.utils.version_descriptors import socle_normalise
+    from src.utils.version_heritage import famille_de
+
+    if album.get("artist_id") == ID_VARIOUS_ARTISTS:
+        return True
+    titre, duree = piste.get("title") or "", piste.get("duration")
+    if not duree:
+        return True
+    nomme, socle = famille_de(titre) == "remix_named", socle_normalise(titre)
+    for t in fiches:
+        if socle_normalise(t.title) != socle:
+            continue
+        fam = famille_de(t.title)
+        meme_duree = not t.duration or abs(int(t.duration) - int(duree)) <= ECART_FICHIER_S
+        if fam in (None, "edition", "montage"):
+            if t.duration and meme_duree and not nomme:
+                return True
+        elif fam not in FAMILLES_JAMAIS_MENTION_DE_SUPPORT:
+            deux_remixeurs = nomme and fam == "remix_named"
+            if not deux_remixeurs or meme_duree:
+                return True
+    return False
+
+
+def _piste_nommee_sans_fiche(cas, ctx, ids_artiste: set) -> Arbitrage | None:
+    """La piste NOMMÉE qu'aucune fiche ne porte, au titre que la prudence de
+    `titre_d_original` écartait (« Papa Doc (Interlude) », « Damiani # Mozart
+    Skit », « C ma Flex Tape (Instrumental) ») : la fiche se crée,
+      · sur un disque PROPRE : un disque de l'artiste récupère TOUTES ses pistes
+        (principe fondateur) ;
+      · sur le disque d'un tiers, si Deezer crédite l'artiste par SON
+        identifiant, sans crédits de complaisance : une piste sans version, un
+        instrumental ou une a cappella (règle C : *Curio : The Instrumentals*
+        d'AllttA chez 20Syl), un remix qu'aucune fiche ne fait confondre
+        (`_remix_a_confondre`).
+    Jamais un titre générique nu, un titre joint (« A / B »), un ISRC de la base,
+    ni une édition de diffusion ; une fiche qui ressemble va à l'humain
+    (`_une_fiche_ressemble`). 2026-12-21."""
+    from src.utils.contenants import parties_du_titre
+    from src.utils.version_descriptors import titre_sans_edition
+    from src.utils.version_heritage import famille_de
+
+    if ctx is None or cas.detecteur not in (
+        "deezer_absent",
+        "deezer_album_absent",
+        "deezer_apparition",
+    ):
+        return None
+    ecart = (cas.preuves or {}).get("ecart") or {}
+    piste, album = ecart.get("piste") or {}, ecart.get("album") or {}
+    titre, disque = piste.get("title") or "", album.get("title") or ""
+    noms = _mots_propres(titre)
+    # « € ( 2017 ) » : une année ne nomme rien ; « … - Commentary » : l'artiste
+    # commente son disque, ce n'est pas un morceau (décision à l'utilisateur).
+    if all(m.isdigit() for m in noms) or "commentary" in noms or parties_du_titre(titre):
+        return None
+    if titre_sans_edition(titre) is not None or famille_de(titre) in ("edition", "montage"):
+        return None
+    if _une_fiche_ressemble(titre, piste.get("duration"), disque, [*ctx.disco, *ctx.desactivees]):
+        return None
+    if cas.detecteur == "deezer_apparition":
+        fam = famille_de(titre)
+        if (
+            fam is not None
+            and fam not in FAMILLES_JAMAIS_MENTION_DE_SUPPORT
+            and _remix_a_confondre(piste, album, [*ctx.disco, *ctx.desactivees])
+        ):
+            return None
+        contributeurs = piste.get("contributors") or []
+        if not any(cid in ids_artiste for cid, _ in contributeurs) or credits_de_complaisance(
+            titre,
+            [nom for _, nom in contributeurs],
+            piste.get("artist_name") or album.get("artist_name"),
+        ):
+            return None
+        sens = f"créditée à l'artiste sur le disque de {album.get('artist_name')}"
+    elif album.get("artist_id") in ids_artiste:
+        sens = "d'un disque de l'artiste"
+    else:
+        return None
+    return Arbitrage(
+        f"piste nommée {sens}, qu'aucune fiche ne porte : créer la fiche",
+        "deezer_appliquer",
+        f"« {titre} » {piste.get('duration')} s de « {disque} »",
+    )
+
+
 def _rattacher_a_la_fiche_du_disque(cas, ctx) -> Arbitrage | None:
     """La piste « absente » est celle d'une fiche existante de son disque
     (`fiche_du_meme_disque`) : rattacher, pas créer.
@@ -2419,13 +3009,15 @@ def _rattacher_a_la_fiche_du_disque(cas, ctx) -> Arbitrage | None:
     ecart = (cas.preuves or {}).get("ecart") or {}
     piste, album = ecart.get("piste") or {}, ecart.get("album") or {}
     if cas.detecteur == "deezer_version":
-        from src.utils.version_descriptors import titre_generique
+        from src.utils.version_descriptors import est_skit
 
-        if not titre_generique(piste.get("title")):
+        if not (titre_generique(piste.get("title")) or est_skit(piste.get("title"))):
             # Un autre titre déjà porté par le disque reste à l'humain (A1,
             # 2026-12-03 : « Hip Hop Fat » / « Hip Hop Fat 2.0 »).
             return None
         fiche = fiche_du_meme_disque(piste, album.get("title"), ctx.disco)
+        if fiche is None:
+            fiche = fiche_generique_du_disque(piste, album.get("title"), ctx.disco)
         if fiche is None or fiche.deezer_id:
             return None
         return Arbitrage(
@@ -2439,11 +3031,20 @@ def _rattacher_a_la_fiche_du_disque(cas, ctx) -> Arbitrage | None:
     fiche = fiche_du_meme_disque(piste, album.get("title"), ctx.disco)
     preuve = "même disque, même durée"
     if fiche is None:
-        fiche = fiche_sans_duree_du_disque(piste, album.get("title"), ctx.disco)
+        # Une page Genius supprimée reste la cible des rattachements.
+        fiche = fiche_sans_duree_du_disque(
+            piste, album.get("title"), revue.cibles_des_rattachements(ctx)
+        )
         preuve = "même disque, fiche sans durée"
     if fiche is None:
         fiche = fiche_de_la_place_restante(piste, album, ctx)
         preuve = "place restante du disque"
+    if fiche is None:
+        fiche = fiche_du_disque_aux_mots_pres(piste, album.get("title"), ctx.disco)
+        preuve = "même disque, même durée, mêmes mots"
+    if fiche is None:
+        fiche = fiche_generique_du_disque(piste, album.get("title"), ctx.disco)
+        preuve = "générique de ce disque"
     if fiche is None:
         return None
     return Arbitrage(
@@ -2527,15 +3128,67 @@ def _autre_enregistrement_d_un_disque_live(
     isrc = str(piste.get("isrc") or "").upper()
     if complet is None or not isrc or isrc in isrcs_connus:
         return None
-    if any(titres_equivalents(t.title, complet) for t in ctx.disco):
-        return None
-    if _deja_sur_le_disque(piste, album.get("title"), ctx.disco):
+    if any(titres_equivalents(t.title, complet) for t in ctx.disco) or _deja_sur_le_disque(
+        piste, album.get("title"), ctx.disco
+    ):
         return None
     return Arbitrage(
         f"prise du disque « {album.get('title')} », autre enregistrement de "
         f"« {socle.title} » : créer « {complet} »",
         "deezer_appliquer",
         f"« {titre} » {piste.get('duration')} s ({isrc}) ; #{socle.id} {socle.duration} s",
+    )
+
+
+def fiche_de_la_prise(piste: dict, disque: str | None, disco) -> object | None:
+    """PUR. La fiche UNIQUE que porte déjà ce disque pour cette prise, à ± 2 s :
+    « X (Version <disque>) » créée depuis une autre page du même disque, ou le
+    morceau sous une autre graphie (`_deja_sur_le_disque`). La seconde page Deezer
+    est la même plage (Outkast « Aquemini » de *Big Boi & Dre Present…*, 282 s,
+    deux ISRC : #52260 ; Swift Guad « Maman pleure pas » = « … (Version 2011) ») :
+    à rattacher, au lieu de rester à l'humain (2026-12-21)."""
+    from src.utils.version_descriptors import (
+        meme_disque,
+        titre_de_la_prise_du_disque,
+        titres_equivalents,
+    )
+
+    titre, duree = piste.get("title"), piste.get("duration")
+    if not titre or not duree or not disque or titre_generique(titre):
+        return None
+    complet = titre_de_la_prise_du_disque(titre, disque, autre_enregistrement=True)
+    candidates = [
+        t
+        for t in disco
+        if t.duration
+        and abs(int(t.duration) - int(duree)) <= ECART_FICHIER_S
+        and meme_disque(t.album, disque)
+        and (
+            (
+                complet
+                and titres_equivalents(t.title, complet)
+                and not titres_equivalents(t.title, titre)
+            )
+            or _deja_sur_le_disque(piste, disque, [t])
+        )
+    ]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _prise_deja_portee(cas, ctx) -> Arbitrage | None:
+    """`fiche_de_la_prise` pour une version Deezer : rattacher, ne pas créer."""
+    if cas.detecteur != "deezer_version" or ctx is None:
+        return None
+    ecart = (cas.preuves or {}).get("ecart") or {}
+    piste, album = ecart.get("piste") or {}, ecart.get("album") or {}
+    fiche = fiche_de_la_prise(piste, album.get("title"), ctx.disco)
+    if fiche is None:
+        return None
+    return Arbitrage(
+        f"prise déjà portée par « {fiche.title} » : rattacher, ne pas créer",
+        "deezer_rattacher_prise",
+        f"« {piste.get('title')} » {piste.get('duration')} s de « {album.get('title')} » ; "
+        f"#{fiche.id} {fiche.duration} s",
     )
 
 
@@ -2754,6 +3407,9 @@ def arbitrage_deezer(
     prise_du_disque = _autre_enregistrement_d_un_disque_live(cas, ctx, isrcs_connus, ids_artiste)
     if prise_du_disque is not None:
         return prise_du_disque
+    portee_par_le_disque = _prise_deja_portee(cas, ctx)
+    if portee_par_le_disque is not None:
+        return portee_par_le_disque
     if _piste_nue_d_un_disque_live(cas):
         return None
     if ((cas.preuves or {}).get("ecart") or {}).get("disque_etranger"):
@@ -2776,6 +3432,9 @@ def arbitrage_deezer(
     du_disque = _rattacher_a_la_fiche_du_disque(cas, ctx)
     if du_disque is not None:
         return du_disque
+    autre_principal = _piste_du_disque_d_un_autre_principal(cas, ctx)
+    if autre_principal is not None:
+        return autre_principal
     du_meme_disque = _edition_du_disque(cas, ctx)
     if du_meme_disque is not None:
         return du_meme_disque
@@ -2821,7 +3480,9 @@ def arbitrage_deezer(
         if cas.detecteur == "deezer_link_candidate":
             return None
         if not titre_d_original_a_la_mention_pres(titre_piste):
-            return None
+            if str(piste.get("isrc") or "").upper() in isrcs_connus:
+                return None
+            return _piste_nommee_sans_fiche(cas, ctx, ids_artiste)
         # R5 (décision utilisateur 2026-11-13) : une mention de support (« Bonus
         # Track », bande originale, feat.) ne rend pas le titre ambigu — pour
         # CRÉER seulement, et si aucune fiche n'a ce titre de base ni cet ISRC
@@ -2838,7 +3499,7 @@ def arbitrage_deezer(
         preuve = ((cas.preuves or {}).get("ecart") or {}).get("matched_by")
         if preuve in ("title_autre_principal", "title_generique", "title_ambigu"):
             return None
-        arbitrage = politique_liens_deezer(cas, track, ctx)
+        arbitrage = politique_liens_deezer(cas, track, ctx) or _edition_a_dix_secondes(cas, track)
     else:
         arbitrage = politique_ecarts_deezer(isrcs_connus, ids_artiste)(cas, track, ctx)
     if aux_mentions_pres and (arbitrage is None or arbitrage.action != "deezer_appliquer"):
@@ -3020,8 +3681,16 @@ def generique_du_disque_le_plus_ancien(piste: dict, album: dict, fiches, absente
 
 def _generique_d_un_disque_propre(cas, ctx, ids_artiste: set) -> Arbitrage | None:
     """Règle C (2) : `generique_du_disque_le_plus_ancien`, pour une piste
-    « absente » d'un disque propre au titre générique."""
-    if cas.detecteur not in ("deezer_absent", "deezer_album_absent") or ctx is None:
+    « absente » d'un disque propre au titre générique.
+
+    Dite « version » aussi (2026-12-21) : le classement compare l'« Intro » de
+    *Flex Ta Tape* à celle de *Busta Flex*, seule fiche à ce titre — ce sont
+    deux plages, chacune à son disque."""
+    if ctx is None or cas.detecteur not in (
+        "deezer_absent",
+        "deezer_album_absent",
+        "deezer_version",
+    ):
         return None
     ecart = (cas.preuves or {}).get("ecart") or {}
     piste, album = ecart.get("piste") or {}, ecart.get("album") or {}
@@ -3030,6 +3699,14 @@ def _generique_d_un_disque_propre(cas, ctx, ids_artiste: set) -> Arbitrage | Non
     geste, fiche = generique_du_disque_le_plus_ancien(
         piste, album, ctx.disco, ctx.pistes_deezer_absentes
     )
+    if geste == "creer" and any(
+        meme_place(piste, album.get("title"), [*ctx.disco, *ctx.desactivees])
+        for meme_place in (_fiches_au_titre_du_disque, _generiques_du_disque)
+    ):
+        # Le disque a déjà son « Intro », à une autre durée (*Stankonia* : 70 s et,
+        # sur l'édition « clean », 54 s) ou sur une page désactivée : l'humain
+        # (2026-12-21).
+        return None
     if geste == "creer":
         return Arbitrage(
             "générique du disque le plus ancien qui le porte : créer la fiche",
@@ -3070,11 +3747,67 @@ REGLES_LIENS_DEEZER = frozenset(
         ("duree_deezer", "delier_deezer"),
         ("deezer_link_review", "delier_deezer"),
         ("deezer_link_review", "normal"),
+        # 2026-12-21 : `_lien_deezer_a_garder`.
+        ("duree_deezer", "normal"),
     }
 )
 
 
+def _lien_deezer_a_garder(track, duree) -> Arbitrage | None:
+    """Un lien Deezer qu'aucune règle ne délie se GARDE (2026-12-21) quand
+    aucune durée contraire ne désigne une autre version :
+      · tous les témoins solides contraires sont à `ECART_VERSION_S` au plus :
+        deux fichiers du même enregistrement (fondu, silence) — le pendant de
+        `EDITION_SPOTIFY_NORMALE`. Mesuré sur toute la base : l'audio du LRC,
+        témoin indépendant, donne raison à Deezer 7 fois sur 15 ;
+      · ou le seul contraire est `ytmusic`, la durée d'une recherche de paroles
+        PAR LE TITRE, que Deezer lu par son ID dément déjà dans le verdict de la
+        colonne (`reconcile.ytm_dementie_par_les_catalogues`) — trois
+        « Enfant du destin … - Acoustic » de Médine à la même 208 s."""
+    if not duree:
+        return None
+    contre = {
+        s: int(d)
+        for s, d in _durees(track).items()
+        if s not in FRAGILES
+        and s not in ("deezer", "legacy", "heritage")
+        and d
+        and abs(int(d) - int(duree)) > ECART_FICHIER_S
+    }
+    if not contre:
+        return None
+    lus = ", ".join(f"{s} {d} s" for s, d in sorted(contre.items()))
+    if set(contre) == {"ytmusic"}:
+        return Arbitrage(
+            "garder le lien : seule une recherche par titre le contredit",
+            "normal",
+            f"Deezer {duree} s, lu par son ID ; contre : {lus}",
+        )
+    if all(abs(d - int(duree)) <= ECART_VERSION_S for d in contre.values()):
+        return Arbitrage(
+            "garder le lien : deux fichiers du même enregistrement",
+            "normal",
+            f"Deezer {duree} s ; {lus}, à {ECART_VERSION_S} s au plus",
+        )
+    return None
+
+
 def arbitrage_liens_deezer(cas, track, ctx) -> Arbitrage | None:
+    """L'arbitrage d'un lien Deezer : délier ou garder sur les preuves
+    (`_arbitrage_du_lien`), sinon garder ce que rien ne donne à une autre
+    version (`_lien_deezer_a_garder`)."""
+    arbitrage = _arbitrage_du_lien(cas, track, ctx)
+    if arbitrage is not None or track is None:
+        return arbitrage
+    if cas.detecteur == "duree_deezer":
+        return _lien_deezer_a_garder(track, _durees(track).get("deezer"))
+    if cas.detecteur == "deezer_link_review":
+        piste = ((cas.preuves or {}).get("ecart") or {}).get("piste") or {}
+        return _lien_deezer_a_garder(track, piste.get("duration"))
+    return None
+
+
+def _arbitrage_du_lien(cas, track, ctx) -> Arbitrage | None:
     """Le démenti ne vient que des OBSERVATIONS d'autres catalogues que Deezer,
     jamais de la colonne de la fiche (souvent la durée Deezer elle-même : le
     piège de « Comfy », où le gate comparait à la colonne)."""
@@ -3490,6 +4223,7 @@ REGLES_ETENDUES = frozenset(
         # 2026-10-31 (LD1, rapport panneau-familles) : LRC LRCLIB calé sur un
         # audio que 2 catalogues lus par ID confirment ; 3 / 22 sur la copie.
         ("lrc_douteux", "normal"),
+        ("lrc_live", "normal"),
         # 2026-10-31 (SP1) : ID Spotify confirmé par Apple ou Deezer lus par
         # leur ID ; 2 / 8 sur la copie (Take 'Em High, Ghetto).
         ("duree_spotify", "normal"),

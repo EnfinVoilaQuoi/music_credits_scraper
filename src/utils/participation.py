@@ -30,7 +30,7 @@ from enum import StrEnum
 
 from src.models.track import _PRODUCER_ROLES, _WRITER_ROLES, CreditRole, Track
 from src.utils.credit_roles import map_role
-from src.utils.title_matching import names_match_as_words
+from src.utils.title_matching import names_match_as_words, normalize_name
 from src.utils.version_descriptors import porte_une_version
 
 
@@ -80,6 +80,20 @@ _RELATIONS_DE_VERSION = {"version_of", "remix_of", "cover_of"}
 
 def _est_l_artiste(nom: str | None, noms) -> bool:
     return bool(nom) and any(names_match_as_words(n, nom) for n in noms if n)
+
+
+def _interprete_sous_un_alias_court(track: Track, noms) -> bool:
+    """L'interprète est l'artiste de la fiche sous un alias trop court pour une
+    recherche (« Ye ») : égalité du nom, jamais les mots entiers. Retirer ces
+    alias de `noms` (2026-11-02, « Em ») rangeait 143 morceaux de Kanye West en
+    production ou en rôle secondaire (2026-12-20)."""
+    principal = normalize_name(track.primary_artist_name or "")
+    return (
+        bool(principal)
+        and principal in {normalize_name(a) for a in track.alias_courts}
+        and track.artist is not None
+        and _est_l_artiste(track.artist.name, noms)
+    )
 
 
 def credits_de_la_fiche(track: Track, noms) -> list:
@@ -235,6 +249,8 @@ def participation(track: Track, noms, formations=()) -> Participation:
     if role.lower() in _ROLES_DE_VERSION:
         return Participation.SECONDAIRE
     if _est_l_artiste(track.primary_artist_name, noms):
+        return Participation.PRINCIPAL
+    if _interprete_sous_un_alias_court(track, noms):
         return Participation.PRINCIPAL
     if track.membre_de_la_formation or _est_l_artiste(track.primary_artist_name, formations):
         return Participation.PRINCIPAL

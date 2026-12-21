@@ -60,6 +60,12 @@ def cle_video_morte(video_id: str) -> str:
     return f"{PREFIXE_VIDEO_MORTE}{video_id}"
 
 
+#: Une page Genius qui REMPLACE peut-être la page supprimée de la fiche, gardée
+#: pour le panneau (`services.pages_supprimees`, 2026-12-19) : la suite de la clé
+#: dit la page (ID, interprète, titre, album).
+PREFIXE_PAGE_CANDIDATE = cle_absence("genius_scrape", "page_candidate:")
+
+
 def _fiches_existantes(conn, ids: Iterable[int]) -> set[int]:
     """Les fiches de `ids` qui existent encore. Les verdicts sont mis en tampon
     (`source_usage._buffer`) et vidés plus tard : une fiche supprimée entre
@@ -375,17 +381,20 @@ class SourceUsageRepository:
     def videos_mortes(self, depuis: datetime) -> dict[int, set[str]]:
         """`{track_id: {video_id}}` que YouTube a répondu ne pas avoir, depuis
         `depuis` (`cle_video_morte`)."""
+        return self.suites_de_cle(PREFIXE_VIDEO_MORTE, depuis)
+
+    def suites_de_cle(self, prefixe: str, depuis: datetime) -> dict[int, set[str]]:
+        """`{track_id: {suite de la clé}}` des constats dont la clé commence par
+        `prefixe`, posés depuis `depuis`."""
         lignes = self._rows(
             "SELECT track_id, source_key FROM source_track_absences "
             "WHERE source_key LIKE :prefixe AND derniere_absence >= :depuis",
-            {"prefixe": f"{PREFIXE_VIDEO_MORTE}%", "depuis": _isoformat(depuis)},
+            {"prefixe": f"{prefixe}%", "depuis": _isoformat(depuis)},
         )
-        mortes: dict[int, set[str]] = {}
+        suites: dict[int, set[str]] = {}
         for r in lignes:
-            mortes.setdefault(r["track_id"], set()).add(
-                r["source_key"].removeprefix(PREFIXE_VIDEO_MORTE)
-            )
-        return mortes
+            suites.setdefault(r["track_id"], set()).add(r["source_key"].removeprefix(prefixe))
+        return suites
 
     def dates_absences(self, cle: str) -> dict[int, str]:
         """`{track_id: derniere_absence}` des constats de clé `cle`, sans délai :

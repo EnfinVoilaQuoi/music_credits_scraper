@@ -92,6 +92,26 @@ def test_sans_exclues_le_recalcul_les_relit_en_base(data_manager):
     assert data_manager.recalculer_vues_ytm(t.id) == 52_583
 
 
+def test_un_recalcul_garde_la_date_du_releve(data_manager):
+    """Aligner les sœurs ne relit pas YouTube : la date reste celle du relevé
+    (2026-12-21 : 11 240 fiches datées du jour par un simple recalcul)."""
+    t = _fiche_en_base(data_manager)
+    with data_manager.engine.begin() as conn:
+        conn.exec_driver_sql(
+            "UPDATE track_videos SET views_updated = CASE video_id "
+            "WHEN 'ZmVqva48lmE' THEN '2026-12-01 10:00:00' ELSE '2026-12-05 10:00:00' END"
+        )
+    data_manager.recalculer_vues_ytm(t.id)
+    with data_manager.engine.connect() as conn:
+        dates = conn.exec_driver_sql(
+            "SELECT t.ytm_streams_updated, o.seen_at FROM tracks t JOIN observations o "
+            "ON o.track_id = t.id AND o.field = 'ytm_streams' WHERE t.id = ?",
+            (t.id,),
+        ).one()
+    # La vidéo de la page, écartée du total, n'en donne pas la date.
+    assert [str(d)[:19] for d in dates] == ["2026-12-01 10:00:00"] * 2
+
+
 def test_valider_le_lien_genius_le_fait_compter_aussitot(data_manager):
     """✔️ dans la fiche : la vidéo passe en `manual`, le total suit sans
     attendre le prochain run YTM."""

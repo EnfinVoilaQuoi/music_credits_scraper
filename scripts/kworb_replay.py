@@ -44,6 +44,9 @@ class _Enregistreur:
     def get_stream_observation_values(self, source):
         return self._dm.get_stream_observation_values(source)
 
+    def projet_d_album(self, artist_id, titre, spotify_album_ids=None):
+        return self._dm.projet_d_album(artist_id, titre, spotify_album_ids)
+
     def record_track_edition(self, track_id, label, **champs):
         return True
 

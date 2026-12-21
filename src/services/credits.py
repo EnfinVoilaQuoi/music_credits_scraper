@@ -674,6 +674,7 @@ def run(
     scraper = None
     n = len(tracks)
     au_fil = SauvegardeAuFil(runtime, artist)
+    pages_mortes: set[int] = set()
     try:
         logger.info(f"Début du scraping combiné de {n} morceaux")
 
@@ -718,6 +719,7 @@ def run(
             # « Page not found » : une RÉPONSE, constat daté ; une page LUE lève
             # le constat d'une page revenue (`pages_supprimees`).
             introuvables = set(bilan.genius.get("introuvables") or ())
+            pages_mortes |= introuvables
             bilan.genius_introuvables = constater_pages_supprimees(
                 runtime,
                 introuvables,
@@ -831,6 +833,7 @@ def run(
                         ),
                     )
                     introuvables = bilan.paroles.get("introuvables") or ()
+                    pages_mortes |= set(introuvables)
                     bilan.genius_introuvables += constater_pages_supprimees(
                         runtime, introuvables, ()
                     )
@@ -951,6 +954,10 @@ def run(
             bilan.corrections = revue_auto.corriger_apres_run(
                 runtime.data_manager, artist
             ).appliquees
+        # APRÈS toutes les sauvegardes : une fiche réécrite avec son ancienne page
+        # déferait le rattachement.
+        if pages_mortes and not options.rejeu_genius_depuis:
+            _remplacer_les_pages_mortes(runtime, artist, tracks, pages_mortes, hooks, bilan)
         return bilan
     finally:
         if scraper is not None:
@@ -958,6 +965,26 @@ def run(
                 scraper.close()
             except Exception:  # noqa: BLE001 — fermeture best-effort
                 logger.warning("Fermeture scraper Genius échouée", exc_info=True)
+
+
+def _remplacer_les_pages_mortes(runtime, artist, tracks, mortes, hooks, bilan) -> None:
+    """La page remplaçante des pages « Page not found » de ce run
+    (`pages_supprimees.chercher_remplacantes`) ; ses crédits et paroles se lisent
+    au prochain passage. Une panne ne coûte pas l'étape."""
+    from src.services.pages_supprimees import chercher_remplacantes
+
+    try:
+        faits = chercher_remplacantes(runtime, artist, mortes, hooks.should_stop).rattachees
+    except Exception:
+        logger.exception("Recherche des pages Genius remplaçantes échouée")
+        bilan.erreurs.append("pages remplaçantes")
+        return
+    if faits:
+        artist.tracks = runtime.data_manager.get_artist_tracks(artist.id)
+        a_jour = {t.id: t for t in artist.tracks}
+        for t in tracks:  # les objets du run suivent : sauvés, ils recréeraient l'ancienne
+            if t.id in mortes and t.id in a_jour:
+                t.genius_id, t.genius_url = a_jour[t.id].genius_id, a_jour[t.id].genius_url
 
 
 def _phase_albums(

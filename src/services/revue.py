@@ -229,6 +229,9 @@ class Contexte:
     #: panneau (désactivées par la règle), autre côté d'une paire « page
     #: recréée ? » de `ctx.fusions` (`pages_supprimees.paires_au_panneau`).
     pages_supprimees: dict = field(default_factory=dict)
+    #: `{track_id: {suite de clé}}` : pages Genius qui remplacent peut-être la
+    #: page supprimée de la fiche (`pages_supprimees.Candidate`).
+    pages_candidates: dict = field(default_factory=dict)
     #: Fiches rangées sur un disque dont la liste Deezer ne les contient pas,
     #: leur piste Deezer sur un autre disque (`appartenance_disque.a_decider`),
     #: lues par `charger_contexte` : le détecteur reste pur.
@@ -271,6 +274,10 @@ class Contexte:
     #: par `charger_contexte` (`fiches_creees_par_regle`) : le détecteur
     #: `creee_sans_trace` reste pur.
     creees_par_regle: dict = field(default_factory=dict)
+    #: Fiches désactivées, quel qu'en soit le motif : elles ne produisent aucun
+    #: cas, mais une règle ne recrée pas ce qu'elles portent (l'« Intro » parlée
+    #: de *Cha-O-Ha*, écartée « Non-Music » ; 2026-12-21).
+    desactivees: list = field(default_factory=list)
     #: Index calculés UNE fois par ouverture (un détecteur qui compare chaque
     #: fiche à toute la discographie coûtait des minutes chez Kanye).
     _memo: dict = field(default_factory=dict, repr=False)
@@ -1683,6 +1690,31 @@ def fiches_creees_par_regle(corrections, tracks) -> dict[int, dict]:
     return creees
 
 
+#: Autres fiches d'un disque, à page Genius ET ID Spotify, qui le prouvent.
+FICHES_QUI_PROUVENT_UN_DISQUE = 2
+
+
+def _sur_un_disque_prouve(track, ctx) -> bool:
+    """La fiche créée a une place sur une parution dont au moins
+    `FICHES_QUI_PROUVENT_UN_DISQUE` autres fiches de l'artiste ont une page Genius
+    et un ID Spotify : le disque est bien le sien, la piste aussi — son absence
+    de Spotify n'est que l'échec de la recherche (la fiche s'appelle « X (Version
+    <disque>) », Spotify sert « X ») : rien à décider (2026-12-21). Un disque
+    dont AUCUNE piste n'a de trace ailleurs (Outkast *Live at Lollapalooza*,
+    20 fiches) reste au panneau."""
+    positions = ctx.positions or {}
+    disques = {p["release_id"] for p in positions.get(track.id, ())}
+    if not disques:
+        return False
+    prouvees: dict = {}
+    for t in ctx.disco:
+        if t.id == track.id or not (t.genius_id and t.spotify_id):
+            continue
+        for rid in {p["release_id"] for p in positions.get(t.id, ())} & disques:
+            prouvees[rid] = prouvees.get(rid, 0) + 1
+    return any(n >= FICHES_QUI_PROUVENT_UN_DISQUE for n in prouvees.values())
+
+
 def creee_sans_trace(track, ctx=None):
     """Fiche CRÉÉE par une règle (règle C, DA1, A1, Kworb…) qui, une fois son
     étape identité passée, n'a ni ID Spotify ni vidéo : rien d'autre que la
@@ -1697,6 +1729,8 @@ def creee_sans_trace(track, ctx=None):
     origine = ctx.creees_par_regle[track.id]
     cree, verifie = _horodatage(origine.get("le")), _horodatage(track.spotify_id_checked_at)
     if cree is None or verifie is None or verifie < cree:
+        return None
+    if _sur_un_disque_prouve(track, ctx):
         return None
     return (
         f"fiche créée par règle ({origine.get('detecteur')}) le {cree:%Y-%m-%d}, "
@@ -2128,6 +2162,38 @@ def meme_enregistrement(track, ctx):
             "titre_autre": autre.title,
             "paroles": paire["paroles"],
             "empreinte": empreinte,
+        },
+    )
+
+
+def page_remplacante(track, ctx):
+    """La page Genius de la fiche est supprimée et la recherche a trouvé une ou
+    plusieurs pages au même titre, sans pouvoir trancher : plusieurs candidates,
+    aucun second indice (disque, durée), ou l'artiste n'y est pas crédité
+    (`pages_supprimees.chercher_remplacantes`, 2026-12-19)."""
+    suites = ctx.pages_candidates.get(track.id)
+    if not suites:
+        return None
+    from src.services.pages_supprimees import Candidate
+
+    prises = ctx.memo("pages_genius", lambda: {t.genius_id for t in ctx.disco if t.genius_id})
+    pages = sorted((Candidate.de_cle(s) for s in suites), key=lambda p: p.genius_id)
+    pages = [p for p in pages if p.genius_id not in prises]
+    if not pages:
+        return None
+    return (
+        f"sa page Genius #{track.genius_id} est supprimée ; la remplaçante ? "
+        + " ; ".join(
+            f"« {p.titre} » de {p.artiste}"
+            + (f" ({p.album})" if p.album else "")
+            + f" {p.adresse}"
+            + ("" if p.credite else " — l'artiste n'y est pas crédité")
+            for p in pages
+        ),
+        {
+            # Les seules que l'action peut rattacher.
+            "pages": [[p.genius_id, p.artiste] for p in pages if p.credite],
+            "empreinte": "p" + ",".join(str(p.genius_id) for p in pages),
         },
     )
 
@@ -2780,8 +2846,11 @@ def est_page_de_traduction(titre: str | None, adresse: str | None) -> bool:
     """PUR. La page Genius d'une TRADUCTION (la relation `translation_of` n'est
     sur aucune fiche, mesuré le 2026-11-06) : ni « Lost in Translation », ni une
     version chantée (« (english version) » de MC Solaar, « (French Version) »)."""
+    from src.utils.pages_genius import titre_de_traduction
+
     return bool(
-        _TRADUCTION_DANS_LE_TITRE_RE.search(titre or "")
+        titre_de_traduction(titre)
+        or _TRADUCTION_DANS_LE_TITRE_RE.search(titre or "")
         or _TRADUCTION_DANS_L_ADRESSE_RE.search(adresse or "")
     )
 
@@ -4160,6 +4229,12 @@ DETECTEURS: tuple[Detecteur, ...] = (
         meme_enregistrement,
     ),
     Detecteur(
+        "page_remplacante",
+        "Page Genius supprimée : sa remplaçante ?",
+        "📄",
+        page_remplacante,
+    ),
+    Detecteur(
         "hors_du_disque",
         "Fiche absente de la liste Deezer de son disque",
         "💿",
@@ -4424,6 +4499,7 @@ def ids_spotify_encore_partages(tracks) -> set[str]:
 #: Écarts Deezer qui disent « cette piste n'est sur aucune fiche ».
 _CODES_DEEZER_PISTE_ORPHELINE = (
     "deezer_absent",
+    "deezer_album_absent",
     "deezer_version",
     "deezer_apparition",
     "deezer_link_candidate",
@@ -4476,13 +4552,17 @@ def _cas_des_signalements(
     tracks=None,
     editions_deezer: frozenset = frozenset(),
     decisions_kworb: dict | None = None,
+    disques_deezer_refuses: frozenset = frozenset(),
 ) -> list[Cas]:
     """Un signalement dont la fiche a disparu depuis le run (fusion,
     suppression) n'a plus d'objet ; avec `tracks`, ceux que l'état présent
     dément non plus (`_signalement_resolu`). `editions_deezer` = pages Deezer
     notées en édition d'une fiche (`track_editions`) ; `decisions_kworb` =
     décisions Kworb de l'artiste (`KworbLinksManager.load`), qui règlent les
-    signalements Kworb décidés depuis le run (`update_kworb.signalement_resolu`)."""
+    signalements Kworb décidés depuis le run (`update_kworb.signalement_resolu`) ;
+    `disques_deezer_refuses` = les disques refusés à la main, dont plus aucune
+    piste n'est proposée (*DS2 - Track by Track Commentary*, refusé le
+    2026-12-21, tenait encore 30 cas au panneau jusqu'au prochain run)."""
     from src.utils.update_kworb import CODES_DECIDABLES, signalement_resolu
 
     partages = None
@@ -4493,6 +4573,11 @@ def _cas_des_signalements(
 
     def vivant(s) -> bool:
         if s["track_id"] is not None and s["track_id"] not in ids_disco:
+            return False
+        if (
+            s["detecteur"].startswith("deezer_")
+            and (s["preuves"] or {}).get("album_deezer") in disques_deezer_refuses
+        ):
             return False
         if partages is not None and s["detecteur"] in _CODES_ID_PARTAGE:
             return (s["preuves"] or {}).get("spotify_id") in partages
@@ -4716,11 +4801,14 @@ def charger_contexte(data_manager, artiste) -> Contexte:
         data_manager.get_artist_observations(artiste.id),
         data_manager.get_artist_relations(artiste.id, status="proposed"),
     )
+    actives = {t.id for t in tracks}
+    ctx.desactivees = [t for t in artiste.tracks or [] if t.id not in actives]
     ctx.soeurs = data_manager.divergences_identite_soeurs(artiste.id)
     ctx.positions = data_manager.get_artist_positions(artiste.id)
     ctx.isrc_editions = data_manager.get_artist_edition_isrcs(artiste.id)
     ctx.fusions = data_manager.fusions_a_decider([t.id for t in tracks if t.id])
     _paires_pages_recreees(ctx, data_manager, artiste)
+    ctx.pages_candidates = data_manager.pages_candidates()
     ctx.hors_disque = data_manager.hors_du_disque_a_decider([t.id for t in tracks if t.id])
     refs = _references_bigrammes(ctx)
     textes = {
@@ -4755,6 +4843,8 @@ def analyser(data_manager, artiste, ctx: Contexte | None = None) -> Revue:
     """Détecteurs hors ligne + signalements des runs, moins ce que
     l'utilisateur a déjà tranché, et sans les pages désactivées. Lectures
     seules, aucune écriture."""
+    from src.utils.corrections_fiches import disques_refuses
+
     tracks = fiches_actives(artiste)
     ctx = ctx or charger_contexte(data_manager, artiste)
     cas = detecter(ctx)
@@ -4764,6 +4854,7 @@ def analyser(data_manager, artiste, ctx: Contexte | None = None) -> Revue:
         tracks,
         data_manager.get_artist_edition_deezer_ids(artiste.id),
         _decisions_kworb(artiste),
+        frozenset(disques_refuses(artiste.name)),
     )
     cas = _marquer_les_fiches_decidees(data_manager, artiste, cas)
     cas.sort(key=lambda c: (-c.impact, c.detecteur, c.morceau))

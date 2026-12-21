@@ -680,6 +680,17 @@ class TestCreerLignes:
         assert e.titre_a_creer == "Cash-misère (Version Flashback)"
         assert ed.Ecart("version", album, piste, socle=socle).titre_a_creer == "Cash-misère"
 
+    def test_le_generique_d_un_autre_disque_porte_le_nom_du_sien(self):
+        """Busta Flex, 2026-12-21 : l'« Intro » de *Moonrock* n'est ni une version
+        ni une prise de celle de *Busta Flex*."""
+        socle = Track(title="Intro", artist=Artist(name="Busta Flex"))
+        socle.album = "Busta Flex"
+        piste = ed.PisteDeezer(id=9, title="Intro", duration=176, isrc="FR8GV1842420")
+        e = ed.Ecart("version", _album(7, "Moonrock (Réédition)", [piste]), piste, socle=socle)
+        e.motifs.append("autre enregistrement : ISRC, 176 s contre deezer 75 s")
+        assert e.titre_a_creer == "Intro (Moonrock)"
+        assert not ed._ligne(Artist(name="Busta Flex"), e, []).relationships
+
     def test_une_ligne_complete_depuis_deezer(self, data_manager):
         artist = self._artiste(data_manager)
         # Son profil Deezer : le disque est le SIEN (`own`), donc un de ses
@@ -785,6 +796,29 @@ class TestCreerLignes:
         (t,) = data_manager.get_artist_tracks(artist.id)
         assert (t.is_featuring, t.primary_artist_name, t.album) == (True, "Ocho", None)
         assert data_manager.get_albums_for_artist(artist.id) == []
+
+    @pytest.mark.parametrize(
+        "interprete, attendu",
+        [
+            # « Booba Le Duc » : son morceau, sur une compilation.
+            ((NOUS, "Lucio Bukowski"), (False, None)),
+            # « J'aime pas » de Sniper avec Diam's.
+            ((460, "Sniper"), (True, "Sniper")),
+        ],
+    )
+    def test_compilation_l_interprete_est_celui_de_la_piste(
+        self, data_manager, interprete, attendu
+    ):
+        """« Various Artists » n'est l'interprète de rien (2026-12-21, 24 fiches)."""
+        artist = self._artiste(data_manager)
+        piste = _piste(51, "J'aime pas", "J'aime pas", "", interprete[0])
+        piste.artist_id, piste.artist_name = interprete
+        piste.contributors = [interprete, (NOUS, "Lucio Bukowski")]
+        album = _album(5, "Rap", [piste], artist_id=ed.ID_VARIOUS_ARTISTS)
+        ed.creer_lignes(data_manager, artist, [ed.Ecart("apparition", album, piste)])
+        (t,) = data_manager.get_artist_tracks(artist.id)
+        assert (bool(t.is_featuring), t.primary_artist_name) == attendu
+        assert "Sniper" not in [c.name for c in t.credits]
 
     def test_version_deja_variante_kworb_reprend_ses_streams(self, data_manager):
         artist = self._artiste(data_manager)

@@ -41,6 +41,7 @@ from src.services.revue import (
     Revue,
     analyser,
     charger_contexte,
+    cibles_des_rattachements,
 )
 from src.utils.logger import etape_de_flux, get_logger
 
@@ -140,6 +141,7 @@ _SANS_FICHE = frozenset(
         "deezer_rattacher_edition",
         "deezer_rattacher_generique",
         "deezer_rattacher_version",
+        "deezer_rattacher_prise",
         "deezer_edition",
         "confirmer_lien",
         "confirmer_formation",
@@ -173,15 +175,30 @@ def cas_surs(revue: Revue) -> list[Cas]:
 
 
 def contexte_deezer(dm, artiste) -> tuple[dict, set]:
-    """`({ISRC: titre} de toute la base, ID Deezer de l'artiste et de ses
-    formations)` — ce que la politique des écarts Deezer consulte."""
-    from sqlalchemy import text
+    """`({ISRC: titre} des fiches de l'artiste, de ses formations et de ses
+    membres, ID Deezer de l'artiste et de ses formations)` — ce que la politique
+    des écarts Deezer consulte.
 
+    Pas les fiches des AUTRES artistes : une fiche est (artiste, page), chaque
+    crédité a la sienne. Lus sur toute la base, ils rendaient « rattacher » une
+    piste qu'aucune fiche à portée ne pouvait recevoir : les disques en duo de
+    Swift Guad et Paco échouaient chez Paco à chaque run (2026-12-21, 40 cas)."""
+    from sqlalchemy import bindparam, text
+
+    portee = {artiste.id} | {t.artist.id for t in artiste.tracks or [] if t.artist}
+    portee |= {
+        r.related_artist_id
+        for r in dm.get_artist_relations(artiste.id)
+        if r.kind == "has_member" and r.related_artist_id
+    }
     with dm.engine.connect() as conn:
         isrcs = {
             str(i).upper(): t
             for i, t in conn.execute(
-                text("SELECT isrc, title FROM tracks WHERE isrc IS NOT NULL")
+                text(
+                    "SELECT isrc, title FROM tracks WHERE isrc IS NOT NULL AND artist_id IN :portee"
+                ).bindparams(bindparam("portee", expanding=True)),
+                {"portee": sorted(p for p in portee if p)},
             ).all()
         }
     ids = {artiste.deezer_id} | {
@@ -815,8 +832,12 @@ def _deezer_rattacher_fiche(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict
     `_deezer_rattacher_isrc`, la fiche désignée par le disque."""
     from src.services.politiques_revue import (
         fiche_de_la_place_restante,
+        fiche_du_disque_aux_mots_pres,
+        fiche_du_disque_d_un_autre_principal,
         fiche_du_meme_disque,
+        fiche_generique_du_disque,
         fiche_sans_duree_du_disque,
+        fiches_de_l_isrc,
     )
 
     preuve = cas.preuves["ecart"]
@@ -825,10 +846,22 @@ def _deezer_rattacher_fiche(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict
     ctx = charger_contexte(dm, artiste)
     disco = ctx.disco
     fiche = (
+        fiche_du_disque_d_un_autre_principal(piste, disque, disco)
+        if preuve.get("matched_by") == "title_autre_principal"
+        else None
+    ) or (
         fiche_du_meme_disque(piste, disque, disco)
-        or fiche_sans_duree_du_disque(piste, disque, disco)
+        or fiche_sans_duree_du_disque(piste, disque, cibles_des_rattachements(ctx))
         or fiche_de_la_place_restante(piste, album, ctx)
+        or fiche_du_disque_aux_mots_pres(piste, disque, disco)
+        or fiche_generique_du_disque(piste, disque, disco)
     )
+    if fiche is None:
+        # L'autre édition du disque vient de donner sa page à la fiche, dans la
+        # même passe (La Fouine, *Aller Retour* et sa Digital Deluxe) : l'ISRC
+        # qu'elle lui a apporté la désigne.
+        memes = fiches_de_l_isrc(str(piste.get("isrc") or "").upper(), disco)
+        fiche = memes[0] if len(memes) == 1 else None
     if fiche is None:
         raise LookupError("la fiche du disque n'est plus identifiable")
     return _rattacher_a(dm, artiste, preuve, fiche, "meme_disque")
@@ -883,6 +916,22 @@ def _deezer_rattacher_version(dm, _track, cas: Cas, *, artiste) -> tuple[str, di
     if fiche is None:
         raise LookupError("la fiche de la version n'est plus identifiable")
     return _rattacher_a(dm, artiste, preuve, fiche, "version_portee")
+
+
+def _deezer_rattacher_prise(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
+    """Rattache une seconde page Deezer à la fiche que son disque porte déjà
+    (`politiques_revue.fiche_de_la_prise`)."""
+    from src.services.politiques_revue import fiche_de_la_prise
+
+    preuve = cas.preuves["ecart"]
+    fiche = fiche_de_la_prise(
+        preuve.get("piste") or {},
+        (preuve.get("album") or {}).get("title"),
+        charger_contexte(dm, artiste).disco,
+    )
+    if fiche is None:
+        raise LookupError("la fiche de la prise n'est plus identifiable")
+    return _rattacher_a(dm, artiste, preuve, fiche, "prise_portee")
 
 
 def _rattacher_a(dm, artiste, preuve: dict, fiche, matched_by: str) -> tuple[str, dict]:
@@ -1107,6 +1156,7 @@ _CORRECTEURS_DE_REGLE = {
     "deezer_rattacher_edition": _deezer_rattacher_edition,
     "deezer_rattacher_generique": _deezer_rattacher_generique,
     "deezer_rattacher_version": _deezer_rattacher_version,
+    "deezer_rattacher_prise": _deezer_rattacher_prise,
     "deezer_edition": _deezer_edition,
     "retirer_songbpm": _corriger_songbpm,
     "retirer_champs_songbpm": _corriger_champs_songbpm,

@@ -152,6 +152,27 @@ def _reunir_le_projet(ctx: ContexteAction, cas: Cas) -> str:
     return "réunies en un projet : " + " / ".join(f"« {t} »" for t in cas.preuves["titres"])
 
 
+def _rattacher_page(genius_id: int) -> Callable:
+    """📄 `page_remplacante` : la page choisie remplace la page supprimée."""
+
+    def executer(ctx: ContexteAction, cas: Cas) -> str:
+        from src.api.genius_api import GeniusAPI
+        from src.services.pages_supprimees import rattacher_remplacante
+        from src.utils.disabled_tracks_manager import DisabledTracksManager
+
+        track = _fiche(ctx, cas)
+        if not rattacher_remplacante(
+            ctx.data_manager, GeniusAPI(), DisabledTracksManager(), ctx.artiste, track, genius_id
+        ):
+            raise LookupError(
+                f"page #{genius_id} non rattachée : {ctx.artiste.name} n'y est pas crédité, "
+                "ou Genius n'a pas répondu"
+            )
+        return f"page #{genius_id} rattachée à « {track.title} » (crédits et paroles à relire)"
+
+    return executer
+
+
 def _sortir_du_disque(ctx: ContexteAction, cas: Cas) -> str:
     """La fiche quitte le disque où sa page Genius la range (💿
     `hors_du_disque`) : l'écrivain du geste de la vue Albums
@@ -723,6 +744,18 @@ def actions_pour(cas: Cas) -> list[Action]:
                 "réuniront (graphe du studio, graphies, participation).",
             ),
             Action("deux_personnes", "≠ Deux personnes", _profils_genius(DEUX)),
+        ]
+    if d == "page_remplacante":
+        return [
+            Action(
+                f"rattacher_page_{gid}",
+                f"🔗 Page de {artiste} (#{gid})",
+                _rattacher_page(gid),
+                "Rattacher cette page à la fiche ? Les crédits et paroles lus sur "
+                "l'ancienne page seront effacés, puis relus.",
+                reseau=True,
+            )
+            for gid, artiste in cas.preuves["pages"]
         ]
     if d == "hors_du_disque":
         return [

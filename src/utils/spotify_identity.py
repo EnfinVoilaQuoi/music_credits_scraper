@@ -41,6 +41,7 @@ from src.utils.version_descriptors import (
     meme_disque,
     meme_disque_edition,
     meme_famille_de_version,
+    meme_titre_normalise,
     titre_generique,
     titre_sans_son_disque,
     titres_confondus,
@@ -429,6 +430,36 @@ def remix_d_autres_artistes(track, titre_spotify: str, credites) -> tuple[list, 
     return (inconnus, absents) if inconnus and absents else None
 
 
+#: Écart (s) auquel l'audio YouTube de la fiche confirme la durée d'un ID.
+ECART_AUDIO_S = 2
+#: Au-delà (s) de la durée de la fiche, l'audio seul ne suffit plus : une autre
+#: version, l'humain (Flynt « Rap théorie », 262 s contre 198).
+ECART_FICHIER_MAX_S = 10
+
+
+def _audio_confirme(track, titre_spotify: str, duree_spotify) -> bool:
+    """PUR. L'audio YouTube de la fiche (`youtube` : piste Topic lue par son ID,
+    jamais un clip ni une recherche par titre) a la durée de l'ID, et Spotify
+    sert le MÊME titre, descripteur de version compris : l'ID est juste, même si
+    la page Deezer de la fiche — souvent sa colonne — est un autre fichier
+    (ScHoolboy Q « Numb Numb Juice » : Deezer 116 s, Spotify 107, YouTube 108 ;
+    Macy Gray « Do Something (Grand Style Mix) » ; 2026-12-21). L'artiste,
+    l'homonyme et la version ont déjà passé. Jamais un titre générique, ni
+    contre une durée posée à la main, ni à plus de `ECART_FICHIER_MAX_S` de la
+    fiche (simulé sur les ID déjà posés : sans cette borne, « Rap théorie » de
+    Flynt et « We Back » passaient)."""
+    observees = getattr(track, "durations_observees", None) or {}
+    audio = _clean_duration(observees.get("youtube"))
+    if not audio or not duree_spotify or abs(audio - duree_spotify) > ECART_AUDIO_S:
+        return False
+    if observees.get("manual"):
+        return False
+    connues = [d for d in (_clean_duration(track.duration), duree_temoin(track)) if d]
+    if any(abs(d - duree_spotify) > ECART_FICHIER_MAX_S for d in connues):
+        return False
+    return not titre_generique(track.title) and meme_titre_normalise(track.title, titre_spotify)
+
+
 def identite_concorde(
     track,
     identite: dict | None,
@@ -505,6 +536,8 @@ def identite_concorde(
 
     duree_base = _clean_duration(track.duration)
     duree_spotify = identite.get("duration")
+    if not accepte and _audio_confirme(track, titre_spotify, duree_spotify):
+        return True, ""
     if duree_base and duree_spotify and abs(duree_base - duree_spotify) > tolerance:
         return False, f"durée : {duree_base} s attendus, {duree_spotify} s sur Spotify"
     temoin = duree_temoin(track)

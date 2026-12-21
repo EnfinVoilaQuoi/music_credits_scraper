@@ -27,7 +27,7 @@ from src.models import Artist, Track
 from src.models.track import CreditRole
 from src.utils.corrections_fiches import ids_refuses
 from src.utils.logger import get_logger
-from src.utils.title_matching import normalize_title
+from src.utils.title_matching import normalize_name, normalize_title
 from src.utils.version_descriptors import titres_confondus
 
 logger = get_logger(__name__)
@@ -60,7 +60,7 @@ def _principal_de_la_ligne(track: Track, proprietaire: Artist, artiste: Artist) 
     Caballero) donnait sinon Caballero pour principal chez Keroué (2026-12-21 :
     6 lignes de la base)."""
     principal = track.primary_artist_name or proprietaire.name
-    return None if normalize_title(principal) == normalize_title(artiste.name) else principal
+    return None if normalize_name(principal) == normalize_name(artiste.name) else principal
 
 
 def donner_aux_interpretes(dm, track: Track, proprietaire: Artist) -> list[str]:

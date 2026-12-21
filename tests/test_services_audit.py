@@ -188,6 +188,25 @@ class TestInvariants:
         audit = au.auditer(data_manager, ["Isha"], revue=False)
         assert len([c for c in audit.cas if c.famille == "isrc_edition_autre_fiche"]) == 1
 
+    def test_la_meme_page_deezer_chez_un_autre_artiste_n_est_pas_un_defaut(
+        self, data_manager, isha
+    ):
+        """« Mélomane » de Swift Guad et Paco (2026-12-21) : la même page Deezer
+        chez les deux ; sous un autre titre, c'est une page mal placée."""
+        _, t = isha
+        swing = Artist(name="Swing")
+        swing.id = data_manager.save_artist(swing)
+        autre = Track(title="Durag", artist=swing)
+        autre.isrc, autre.deezer_id = "FRPIW1700160", 462508682
+        autre.id = data_manager.save_track(autre)
+        data_manager.record_track_edition(
+            t.id, "Mixtape", source="deezer", deezer_id=462508682, isrc="FRPIW1700160"
+        )
+        famille = "isrc_edition_autre_fiche"
+        assert not _familles(au.auditer(data_manager, revue=False)).get(famille)
+        _sql(data_manager, "UPDATE tracks SET title = 'Ailleurs' WHERE id = :t", t=autre.id)
+        assert _familles(au.auditer(data_manager, revue=False)).get(famille)
+
     def test_edition_a_l_isrc_de_sa_fiche_n_est_pas_un_defaut(self, data_manager, isha):
         """« ICE CUBE & MACK 10 » d'Aketo (2026-11-27) : sa page d'album en édition
         porte l'ISRC de la fiche, que la ligne de l'invité (sans page Genius,

@@ -12,6 +12,7 @@ data/music_credits.db.
 import os
 import sqlite3
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -143,6 +144,27 @@ class TestCreation:
         abimee.write_bytes(b"ceci n'est pas une base SQLite" * 100)
         with pytest.raises(SauvegardeImpossible):
             DatabaseBackupManager(str(abimee), str(tmp_path / "backups")).create_backup("x")
+
+
+class TestPlaceSurLeDisque:
+    def _libre(self, monkeypatch, octets):
+        monkeypatch.setattr(
+            db_mod.shutil, "disk_usage", lambda _: SimpleNamespace(free=octets, total=0, used=0)
+        )
+
+    def test_disque_trop_plein_refuse_avant_d_ecrire(self, manager, monkeypatch):
+        def _jamais(src, dest):
+            raise AssertionError("copie commencée sur un disque trop plein")
+
+        monkeypatch.setattr(DatabaseBackupManager, "_sqlite_copy", staticmethod(_jamais))
+        self._libre(monkeypatch, db_mod.RESERVE_LIBRE)  # la réserve, sans la copie
+        with pytest.raises(SauvegardeImpossible, match="disque trop plein.*Go libres"):
+            manager.create_backup("x")
+
+    def test_la_reserve_et_la_copie_suffisent(self, manager, monkeypatch):
+        taille = manager.db_path.stat().st_size
+        self._libre(monkeypatch, db_mod.RESERVE_LIBRE + taille)
+        assert manager.create_backup("x") is not None
 
 
 class TestDossierDeLaBase:

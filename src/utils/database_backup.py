@@ -3,6 +3,7 @@ Module de backup automatique de la base de données
 Crée des backups avant les opérations critiques
 """
 
+import shutil
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta
@@ -28,6 +29,10 @@ _DEFAULT_BACKUP_DIR = DATA_DIR / "backups"
 TOUT_GARDER = timedelta(days=7)
 PAR_JOUR = timedelta(days=30)
 PLANCHER = 10
+
+#: Place qui doit RESTER libre une fois la sauvegarde écrite : la base, son
+#: `-wal` et le brut continuent de grossir pendant le run.
+RESERVE_LIBRE = 2 * 1024**3
 
 
 def a_garder(dates: list[datetime], maintenant: datetime, plancher: int = PLANCHER) -> set[int]:
@@ -121,6 +126,8 @@ class DatabaseBackupManager:
                 logger.warning(f"Base de données {self.db_path} sans table : rien à sauvegarder")
                 return None
 
+            self._exiger_la_place()
+
             # Nom du backup avec timestamp
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             backup_name = f"backup_{operation_name}_{timestamp}.db"
@@ -154,6 +161,18 @@ class DatabaseBackupManager:
             chemin.unlink(missing_ok=True)
         except OSError as e:
             logger.warning(f"Copie ratée laissée sur le disque : {chemin} ({e})")
+
+    def _exiger_la_place(self) -> None:
+        """Refuse AVANT d'écrire si le disque ne peut pas porter la copie."""
+        wal = self.db_path.with_name(self.db_path.name + "-wal")
+        attendu = self.db_path.stat().st_size + (wal.stat().st_size if wal.exists() else 0)
+        libre = shutil.disk_usage(self.backup_dir).free
+        if libre < attendu + RESERVE_LIBRE:
+            raise SauvegardeImpossible(
+                f"disque trop plein pour {self.backup_dir} : {libre / 1e9:.1f} Go libres, "
+                f"{(attendu + RESERVE_LIBRE) / 1e9:.1f} Go nécessaires "
+                f"(copie {attendu / 1e9:.1f} Go + réserve {RESERVE_LIBRE / 1e9:.1f} Go)"
+            )
 
     @staticmethod
     def _a_des_tables(chemin: Path) -> bool:

@@ -926,9 +926,9 @@ class FenetrePrincipale(QMainWindow):
         c = self.chargement
         if c is None:
             return
-        actuels = set(c.ctx.desactives)
-        actuels = actuels | set(ids) if desactiver else actuels - set(ids)
-        self.runtime.disabled.save_disabled_tracks(c.artist.name, actuels)
+        memoire = self.runtime.disabled
+        geste = memoire.desactiver_a_la_main if desactiver else memoire.reactiver_a_la_main
+        actuels = geste(c.artist.name, ids)
         self.modele.remplacer(c.avec_desactives(actuels))
         self.cartouche.afficher(c.cartouche, getattr(c.artist, "image_path", None))
         self._rafraichir_pied()

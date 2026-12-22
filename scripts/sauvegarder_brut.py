@@ -1,11 +1,11 @@
 """Copie le BRUT des sources (`data/brut/brut.db`) vers `BRUT_BACKUP_DIR`.
 
-    python scripts/sauvegarder_brut.py                  # si la dernière copie a 7 jours
+    python scripts/sauvegarder_brut.py                  # si la dernière copie a un jour
     python scripts/sauvegarder_brut.py --forcer         # maintenant
     python scripts/sauvegarder_brut.py --dossier E:/sauvegardes/brut --forcer
 
 La même copie que celle de fin de run CLI (`src/persistence/brut_sauvegarde`) :
-API backup de SQLite, 2 dernières gardées. Sans `--dossier`, il faut
+API backup de SQLite, 2 dernières gardées plus une d'environ une semaine. Sans `--dossier`, il faut
 `BRUT_BACKUP_DIR` dans le `.env`.
 """
 
@@ -22,7 +22,9 @@ from src.utils.logger import configurer_journaux
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dossier", help="destination (sinon BRUT_BACKUP_DIR)")
-    parser.add_argument("--forcer", action="store_true", help="copier même si < 7 jours")
+    parser.add_argument(
+        "--forcer", action="store_true", help="copier même si la dernière est récente"
+    )
     args = parser.parse_args()
     configurer_journaux()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")

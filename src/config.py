@@ -80,13 +80,13 @@ class Settings(BaseSettings):
     # export automatique. Un chemin relatif part de la racine du dépôt. Le dépôt
     # public ne connaît aucun autre dépôt : le chemin vient de l'environnement.
     decisions_dir: str = ""
-    # Dossier des copies du BRUT (`data/brut/brut.db`, ~1 Go) : aucune autre
+    # Dossier des copies du BRUT (`data/brut/brut.db`, ~21 Go) : aucune autre
     # sauvegarde ne le couvre, et la lecture PRÉCÉDENTE d'une page ne se
-    # reconstruit pas (2026-10-20). Copie hebdomadaire en fin de run CLI, les 2
-    # dernières gardées (`src/persistence/brut_sauvegarde.py`). Idéalement un
+    # reconstruit pas (2026-10-20). Copie QUOTIDIENNE en fin de run CLI, les 2
+    # dernières gardées plus une d'environ une semaine (`src/persistence/brut_sauvegarde.py`). Idéalement un
     # AUTRE disque que `data/`. Vide → aucune copie (et le run le dit).
     brut_backup_dir: str = ""
-    brut_backup_jours: int = 7
+    brut_backup_jours: int = 1
     # Copie HORS DISQUE des sauvegardes de `music_credits.db` (`data/backups/`,
     # toutes sur le disque de la base) : la dernière de chaque jour sur 7 jours
     # + la dernière de chaque semaine sur 4 (`src/utils/sauvegardes_hors_disque`),

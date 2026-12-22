@@ -24,6 +24,7 @@ from src.persistence.binding import date_bind
 from src.persistence.schema import artists, credits, tracks
 from src.utils.codes_barres import cle_upc
 from src.utils.corrections_fiches import (
+    cle_album_apple,
     comptes_ailleurs,
     compteurs_refuses,
     credits_refuses_par_personne,
@@ -5918,6 +5919,40 @@ class TrackRepository:
         ).first()
         return int(row[0]) if row else None
 
+    @staticmethod
+    def _album_apple_refuse(conn, release_id: int, observation: ReleaseObservation) -> bool:
+        """L'album Apple de l'observation a été retiré à la main de cette
+        parution (refus `album_apple`, `oublier_parution_apple`).
+
+        Lu dans la transaction : le refus n'était connu que de la recherche par
+        code-barres, et les fiches iTunes des pistes reposaient l'album par la
+        clé d'identité de la parution (Future : *FUTURE* 2017 revenu sur la
+        compilation de 2013 avec dix pistes, 2026-12-22)."""
+        if observation.source != "apple_music" or observation.external_release_id is None:
+            return False
+        parution = conn.execute(
+            text(
+                "SELECT a.name, r.deezer_album_id FROM releases r "
+                "JOIN artists a ON a.id = r.artist_id WHERE r.id = :r"
+            ),
+            {"r": release_id},
+        ).first()
+        if parution is None or parution[1] is None:
+            return False
+        return (
+            conn.execute(
+                text(
+                    "SELECT 1 FROM refus WHERE nature = 'album_apple' AND artiste = :a "
+                    "AND valeur = :v"
+                ),
+                {
+                    "a": parution[0],
+                    "v": cle_album_apple(parution[1], observation.external_release_id),
+                },
+            ).first()
+            is not None
+        )
+
     def _release_designee(
         self, conn, artist_id: int, title: str, observation: ReleaseObservation
     ) -> int | None:
@@ -5980,6 +6015,7 @@ class TrackRepository:
                     and same_artist
                     and self._release_dates_match(row["release_date"], observation.release_date)
                     and self._parution_compatible(conn, int(row["id"]), observation)
+                    and not self._album_apple_refuse(conn, int(row["id"]), observation)
                 ):
                     candidate = row
                     break
@@ -6004,16 +6040,12 @@ class TrackRepository:
                     )
                 )
             )
-            existing = (
-                conn.execute(
-                    text(
-                        "SELECT id FROM releases WHERE artist_id = :artist_id AND identity_key = :identity_key"
-                    ),
-                    {"artist_id": artist_id, "identity_key": identity},
-                )
-                .mappings()
-                .one_or_none()
-            )
+            existing = self._parution_de_cle(conn, artist_id, identity)
+            if existing and self._album_apple_refuse(conn, int(existing["id"]), observation):
+                # Née de cet album Apple, la parution en garde la clé après son
+                # retrait : l'album refusé ouvre la sienne, sous une clé à lui.
+                identity = f"{identity}:detache"
+                existing = self._parution_de_cle(conn, artist_id, identity)
             if existing:
                 release_id = int(existing["id"])
                 self._complete_release(conn, release_id, title, observation)
@@ -6060,6 +6092,20 @@ class TrackRepository:
                 },
             )
         return release_id
+
+    @staticmethod
+    def _parution_de_cle(conn, artist_id: int, identity: str):
+        return (
+            conn.execute(
+                text(
+                    "SELECT id FROM releases WHERE artist_id = :artist_id "
+                    "AND identity_key = :identity_key"
+                ),
+                {"artist_id": artist_id, "identity_key": identity},
+            )
+            .mappings()
+            .one_or_none()
+        )
 
     def _adopter_par_upc(
         self, conn, artist_id: int, title: str, observation: ReleaseObservation
@@ -6649,6 +6695,8 @@ class TrackRepository:
             if cle_album(row["title"]) != cle:
                 continue
             if not self._parution_compatible(conn, int(row["id"]), observation):
+                continue
+            if self._album_apple_refuse(conn, int(row["id"]), observation):
                 continue
             release_id = int(row["id"])
             params = {"id": release_id, "scope": observation.scope, "now": datetime.now()}

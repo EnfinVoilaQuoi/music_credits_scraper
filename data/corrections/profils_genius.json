@@ -254,6 +254,20 @@
     },
     {
       "ids": [
+        11626,
+        1541955
+      ],
+      "verdict": "deux",
+      "origine": "humain",
+      "noms": [
+        "Bakar (FRA)",
+        "Bakar"
+      ],
+      "decide_le": "2026-12-22",
+      "motif": "décision utilisateur du 2026-12-22"
+    },
+    {
+      "ids": [
         11871,
         1167185
       ],
@@ -335,6 +349,20 @@
       ],
       "decide_le": "2026-12-18",
       "motif": "même rôle (production), artiste principal commun : 113"
+    },
+    {
+      "ids": [
+        16041,
+        980357
+      ],
+      "verdict": "deux",
+      "origine": "humain",
+      "noms": [
+        "Mez",
+        "Mez (2)"
+      ],
+      "decide_le": "2026-12-22",
+      "motif": "décision utilisateur du 2026-12-22"
     },
     {
       "ids": [
@@ -506,6 +534,20 @@
     },
     {
       "ids": [
+        35639,
+        664449
+      ],
+      "verdict": "deux",
+      "origine": "humain",
+      "noms": [
+        "Diesel",
+        "Diesel (KDD)"
+      ],
+      "decide_le": "2026-12-22",
+      "motif": "décision utilisateur du 2026-12-22"
+    },
+    {
+      "ids": [
         36389,
         1402033
       ],
@@ -545,6 +587,20 @@
       ],
       "decide_le": "2026-12-18",
       "motif": "même rôle (ingenierie, production), formation en base : Sniper"
+    },
+    {
+      "ids": [
+        40046,
+        1923574
+      ],
+      "verdict": "deux",
+      "origine": "humain",
+      "noms": [
+        "AYMEN (US)",
+        "Aymen (beatmaker)"
+      ],
+      "decide_le": "2026-12-22",
+      "motif": "décision utilisateur du 2026-12-22"
     },
     {
       "ids": [
@@ -674,6 +730,20 @@
     },
     {
       "ids": [
+        139305,
+        2681312
+      ],
+      "verdict": "deux",
+      "origine": "humain",
+      "noms": [
+        "Hakan (FRA)",
+        "Hakan"
+      ],
+      "decide_le": "2026-12-22",
+      "motif": "décision utilisateur du 2026-12-22"
+    },
+    {
+      "ids": [
         140122,
         1244319
       ],
@@ -716,6 +786,20 @@
     },
     {
       "ids": [
+        180396,
+        1154526
+      ],
+      "verdict": "deux",
+      "origine": "humain",
+      "noms": [
+        "Hydro (USA)",
+        "Hydro"
+      ],
+      "decide_le": "2026-12-22",
+      "motif": "décision utilisateur du 2026-12-22"
+    },
+    {
+      "ids": [
         187914,
         994214
       ],
@@ -727,6 +811,20 @@
       ],
       "decide_le": "2026-12-18",
       "motif": "suffixes Genius différents : FRA / BEL"
+    },
+    {
+      "ids": [
+        197636,
+        3323728
+      ],
+      "verdict": "deux",
+      "origine": "humain",
+      "noms": [
+        "Larsen",
+        "Larsen (FRA)"
+      ],
+      "decide_le": "2026-12-22",
+      "motif": "décision utilisateur du 2026-12-22"
     },
     {
       "ids": [
@@ -881,6 +979,20 @@
       ],
       "decide_le": "2026-12-18",
       "motif": "suffixes Genius différents : USA / FRA"
+    },
+    {
+      "ids": [
+        638004,
+        2507970
+      ],
+      "verdict": "deux",
+      "origine": "humain",
+      "noms": [
+        "McCoy",
+        "McCoy (Producer)"
+      ],
+      "decide_le": "2026-12-22",
+      "motif": "décision utilisateur du 2026-12-22"
     },
     {
       "ids": [
@@ -1133,6 +1245,20 @@
       ],
       "decide_le": "2026-12-18",
       "motif": "crédités tous deux sur une même page"
+    },
+    {
+      "ids": [
+        1404536,
+        4324740
+      ],
+      "verdict": "deux",
+      "origine": "humain",
+      "noms": [
+        "Barclay",
+        "Barclay (Producer)"
+      ],
+      "decide_le": "2026-12-22",
+      "motif": "décision utilisateur du 2026-12-22"
     },
     {
       "ids": [
@@ -1525,6 +1651,20 @@
       ],
       "decide_le": "2026-12-18",
       "motif": "suffixes Genius différents : RUS / FRA"
+    },
+    {
+      "ids": [
+        4076153,
+        4962824
+      ],
+      "verdict": "deux",
+      "origine": "humain",
+      "noms": [
+        "Jackson (Producer)",
+        "Jackson (FRA)"
+      ],
+      "decide_le": "2026-12-22",
+      "motif": "décision utilisateur du 2026-12-22"
     },
     {
       "ids": [

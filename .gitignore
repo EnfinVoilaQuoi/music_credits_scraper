@@ -43,6 +43,8 @@ lib/*
 *.db-wal
 *.db-shm
 *.db-journal
+# Sauvegardes compressées de la base (data/backups/).
+*.db.zst
 *.sqlite
 *.log
 .cache

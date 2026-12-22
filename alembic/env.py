@@ -17,7 +17,6 @@ Points clés vis-à-vis du projet :
 from logging.config import fileConfig
 
 from sqlalchemy import engine_from_config, pool
-from sqlalchemy.exc import SQLAlchemyError
 
 from alembic import context
 from src.persistence.schema import metadata as target_metadata
@@ -54,8 +53,8 @@ def _backup_si_migration_reelle() -> None:
     """Backup avant un `alembic upgrade` lancé en ligne de commande.
 
     Seul le fichier SQLite est concerné : une URL non-sqlite (ou en mémoire)
-    n'a rien à sauvegarder, et un échec de backup ne doit pas empêcher de
-    migrer — mais il doit se VOIR, d'où le log en `warning`.
+    n'a rien à sauvegarder. Un échec de backup ARRÊTE la migration (elle
+    réécrit des tables entières) : l'exception remonte, rien n'est migré.
     """
     from sqlalchemy.engine import make_url
 
@@ -63,14 +62,11 @@ def _backup_si_migration_reelle() -> None:
     if not url.drivername.startswith("sqlite") or not url.database:
         return
 
-    try:
-        from src.persistence.bootstrap import backup_before_upgrade
+    from src.persistence.bootstrap import backup_before_upgrade
 
-        chemin = backup_before_upgrade(url.database)
-        if chemin:
-            print(f"Backup avant migration : {chemin}")
-    except (OSError, SQLAlchemyError) as e:
-        print(f"ATTENTION : backup avant migration impossible ({e}) — migration poursuivie")
+    chemin = backup_before_upgrade(url.database)
+    if chemin:
+        print(f"Backup avant migration : {chemin}")
 
 
 def run_migrations_online() -> None:

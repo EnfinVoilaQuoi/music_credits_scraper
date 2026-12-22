@@ -39,7 +39,9 @@ se rattrape, un run de trop non.
 Journal du lot : `data/logs/lots/<date>/lot.log` (DÉBUT / FIN / FIGÉ / DÉLAI, et
 sous FIN les sources « 🔇 » qui n'ont répondu à aucun appel du run, 2026-12-15),
 la sortie de chaque run à côté. Codes : 0 tout est passé, 1 au moins un run en
-échec, figé ou hors délai, 2 code refusé ou impossible à figer, 3 un autre écrivain occupe la base,
+échec, figé ou hors délai, 2 code refusé ou impossible à figer, ou base impossible à
+sauvegarder (`before_lot`, avant le premier run : l'étape identité fusionne des fiches
+sans copie à elle, 2026-12-22), 3 un autre écrivain occupe la base,
 4 des colonnes dérivées ne suivent plus le code, 5 une étape `identite`, `credits`,
 `enrich` ou `streams` sur l'artiste entier sans `--fiches` (2026-11-14 : un lot de
 rattrapage est CIBLÉ ; `--artiste-entier` sur la ligne quand c'est voulu).
@@ -69,6 +71,7 @@ from pathlib import Path
 
 import psutil
 
+from src.utils.database_backup import DatabaseBackupManager, SauvegardeImpossible
 from src.utils.versions_navigateur import avertissement_navigateur
 
 RACINE = Path(__file__).resolve().parent.parent
@@ -514,6 +517,19 @@ def executer_lot(
     return lot
 
 
+def sauvegarder_avant_lot(racine: Path) -> str | None:
+    """Sauvegarde la base avant le premier run ; rend la raison d'un échec."""
+    try:
+        copie = DatabaseBackupManager(str(racine / "data" / "music_credits.db")).create_backup(
+            "before_lot"
+        )
+    except SauvegardeImpossible as e:
+        return str(e)
+    if copie:
+        print(f"Sauvegarde : {copie.name}", flush=True)
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -583,6 +599,10 @@ def main() -> int:
             if raison:
                 print(f"Lot refusé : {raison}")
                 return 4
+        raison = sauvegarder_avant_lot(RACINE)
+        if raison:
+            print(f"Lot refusé : {raison}")
+            return 2
         sortie = args.sortie or RACINE / "data" / "logs" / "lots" / horodatage
         print(f"Code : {libelle}", flush=True)
         navigateur = avertissement_navigateur()

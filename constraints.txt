@@ -187,3 +187,4 @@ xxhash==3.7.0
 yarl==1.24.2
 ytmusicapi==1.12.4
 zipp==4.1.0
+zstandard==0.26.0

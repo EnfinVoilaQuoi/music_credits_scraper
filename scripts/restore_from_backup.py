@@ -1,18 +1,54 @@
 """
 Script de restauration depuis un backup
 Permet de restaurer la base de données depuis un backup
+
+    python scripts/restore_from_backup.py                          # restaurer (interactif)
+    python scripts/restore_from_backup.py --extraire <nom> <dossier>
+        # la sauvegarde <nom> (.db.zst ou .db), ouvrable, dans <dossier> ; la base n'est pas touchée
 """
 
+import argparse
 import logging
+import sys
+from pathlib import Path
 
-from src.utils.database_backup import get_backup_manager
+from src.utils.database_backup import COMPRESSE, decompresser, get_backup_manager
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
 
+def extraire(nom: str, dossier: Path) -> int:
+    """Rend la sauvegarde ouvrable dans `dossier`, sans toucher à la base."""
+    source = get_backup_manager().backup_dir / nom
+    if not source.is_file():
+        print(f"❌ Sauvegarde introuvable : {source}")
+        return 1
+    if source.suffix != COMPRESSE:
+        print(f"Déjà ouvrable telle quelle : {source}")
+        return 0
+    cible = dossier / source.name.removesuffix(COMPRESSE)
+    if cible.exists():
+        print(f"❌ {cible} existe déjà")
+        return 1
+    dossier.mkdir(parents=True, exist_ok=True)
+    try:
+        decompresser(source, cible)
+    except OSError as e:
+        cible.unlink(missing_ok=True)
+        print(f"❌ {e}")
+        return 1
+    print(f"✅ {cible}")
+    return 0
+
+
 def main():
     """Programme principal de restauration"""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--extraire", nargs=2, metavar=("NOM", "DOSSIER"))
+    args = parser.parse_args()
+    if args.extraire:
+        return extraire(args.extraire[0], Path(args.extraire[1]))
     manager = get_backup_manager()
 
     print("\n" + "=" * 60)
@@ -82,8 +118,10 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     try:
-        main()
+        sys.exit(main())
     except KeyboardInterrupt:
         print("\n\nInterrompu par l'utilisateur")
     except Exception as e:

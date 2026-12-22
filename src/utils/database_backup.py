@@ -1,11 +1,22 @@
 """
 Module de backup automatique de la base de données
 Crée des backups avant les opérations critiques
+
+Chaque sauvegarde est une base COMPLÈTE compressée (`backup_<opération>_<date>.db.zst`,
+2026-12-22 : 800 → 223 Mo en ~2 s), indépendante des autres. Les anciennes `.db`
+restent lues partout. Pour en ouvrir une : `scripts/restore_from_backup.py --extraire`.
 """
 
+import hashlib
+import re
+import shutil
 import sqlite3
+from collections.abc import Collection, Iterator
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
+
+import zstandard
 
 from src.config import DATA_DIR, DATABASE_URL
 from src.utils.logger import get_logger
@@ -18,25 +29,84 @@ logger = get_logger(__name__)
 _DEFAULT_DB_PATH = DATABASE_URL.replace("sqlite:///", "")
 _DEFAULT_BACKUP_DIR = DATA_DIR / "backups"
 
-#: Rétention PAR ÂGE (décision utilisateur 2026-10-10). Une rotation à 10 avait
+#: Rétention PAR ÂGE (décisions utilisateur 2026-10-10 et 2026-12-22). Une rotation à 10 avait
 #: chassé en quelques heures la sauvegarde d'avant 23 fusions : un NOMBRE fixe,
 #: quel qu'il soit, est vidé par une journée chargée — précisément celle où l'on
-#: en a besoin. Tout est gardé pendant `TOUT_GARDER`, puis la dernière de chaque
-#: jour jusqu'à `PAR_JOUR`, puis la dernière de chaque semaine ; jamais moins de
-#: `PLANCHER` sauvegardes, quel que soit leur âge.
-TOUT_GARDER = timedelta(days=7)
-PAR_JOUR = timedelta(days=30)
+#: en a besoin. Ce qui précède une fusion, une réparation, une migration ou un lot
+#: est TOUT gardé pendant `TOUT_GARDER` ; les copies d'étape (`ETAPES`, jusqu'à 25
+#: par jour, presque identiques) pendant `ETAPES_GARDEES` seulement. Puis la
+#: dernière de chaque jour jusqu'à `PAR_JOUR`, puis la dernière de chaque semaine ;
+#: jamais moins de `PLANCHER` sauvegardes, quel que soit leur âge.
+TOUT_GARDER = timedelta(days=30)
+ETAPES_GARDEES = timedelta(hours=48)
+PAR_JOUR = timedelta(days=60)
 PLANCHER = 10
+ETAPES = frozenset({"before_fetch_tracks"})
+
+COMPRESSE = ".zst"
+_TRANCHE = 1024 * 1024
+
+#: Place qui doit RESTER libre une fois la sauvegarde écrite : la base, son
+#: `-wal` et le brut continuent de grossir pendant le run.
+RESERVE_LIBRE = 2 * 1024**3
 
 
-def a_garder(dates: list[datetime], maintenant: datetime, plancher: int = PLANCHER) -> set[int]:
-    """PUR. Indices des sauvegardes à garder, d'après leurs dates."""
+def fichiers_de_sauvegarde(dossier: Path) -> list[Path]:
+    """Les sauvegardes d'un dossier, compressées ou non (jamais un `.part`)."""
+    return [*dossier.glob("backup_*.db"), *dossier.glob(f"backup_*.db{COMPRESSE}")]
+
+
+def operation_de(nom: str) -> str:
+    """PUR. `backup_before_x_20261222_203431.db.zst` → `before_x`."""
+    base = nom.removesuffix(COMPRESSE).removesuffix(".db")
+    return base.removeprefix("backup_").rsplit("_", 2)[0]
+
+
+def compresser(source: Path, cible: Path) -> None:
+    """Compresse `source` dans `cible`, puis RELIT `cible` et compare : lève
+    `OSError` si les octets relus ne sont pas ceux de la source."""
+    lu, relu = hashlib.blake2b(), hashlib.blake2b()
+    taille = source.stat().st_size
+    with open(source, "rb") as entree, open(cible, "wb") as sortie:
+        compresseur = zstandard.ZstdCompressor(level=3, threads=4, write_checksum=True)
+        with compresseur.stream_writer(sortie, size=taille, closefd=False) as flux:
+            while tranche := entree.read(_TRANCHE):
+                lu.update(tranche)
+                flux.write(tranche)
+    with open(cible, "rb") as entree, zstandard.ZstdDecompressor().stream_reader(entree) as flux:
+        while tranche := flux.read(_TRANCHE):
+            relu.update(tranche)
+    if lu.digest() != relu.digest():
+        raise OSError(f"{cible.name} ne se relit pas à l'identique")
+
+
+def decompresser(source: Path, cible: Path) -> None:
+    """Lève `OSError` si la sauvegarde est abîmée ou tronquée."""
+    try:
+        with open(source, "rb") as entree, open(cible, "wb") as sortie:
+            attendu = zstandard.frame_content_size(entree.read(64))
+            entree.seek(0)
+            zstandard.ZstdDecompressor().copy_stream(entree, sortie, write_size=_TRANCHE)
+            if sortie.tell() != attendu:
+                raise OSError(f"{source.name} est tronquée")
+    except zstandard.ZstdError as e:
+        raise OSError(f"{source.name} illisible : {e}") from e
+
+
+def a_garder(
+    dates: list[datetime],
+    maintenant: datetime,
+    plancher: int = PLANCHER,
+    etapes: Collection[int] = (),
+) -> set[int]:
+    """PUR. Indices des sauvegardes à garder, d'après leurs dates ; `etapes` :
+    indices des copies d'étape, gardées toutes moins longtemps."""
     ordre = sorted(range(len(dates)), key=lambda i: dates[i], reverse=True)
     gardes = set(ordre[:plancher])
     vus: set[tuple] = set()
     for i in ordre:  # du plus récent au plus ancien : le premier vu d'un panier gagne
         age = maintenant - dates[i]
-        if age < TOUT_GARDER:
+        if age < (ETAPES_GARDEES if i in etapes else TOUT_GARDER):
             gardes.add(i)
             continue
         if age < PAR_JOUR:
@@ -50,12 +120,35 @@ def a_garder(dates: list[datetime], maintenant: datetime, plancher: int = PLANCH
     return gardes
 
 
+def dossier_des_sauvegardes(db_path: str | Path) -> Path:
+    """PUR. Où vont les sauvegardes de CETTE base : à côté d'elle, `backups/`.
+
+    Le dossier valait `data/backups` pour toute base : la copie d'une base de
+    test y est entrée le 2026-12-22 et sa purge a retiré 7 vraies sauvegardes
+    (A5). Une autre base posée dans `data/` a son dossier à elle."""
+    base = Path(db_path)
+    reelle = Path(_DEFAULT_DB_PATH)
+    if base.resolve() == reelle.resolve():
+        return Path(_DEFAULT_BACKUP_DIR)
+    if base.resolve().parent == reelle.resolve().parent:
+        return base.parent / f"backups_{base.stem}"
+    return base.parent / "backups"
+
+
+class SauvegardeImpossible(RuntimeError):
+    """La base existe et n'a pas pu être sauvegardée : l'appelant n'écrit PAS.
+
+    Levée, jamais rendue : un `None` se perdait chez 21 scripts, la migration et
+    la discographie, qui continuaient sans filet (revue du 2026-12-22, A3).
+    """
+
+
 class DatabaseBackupManager:
     """Gestionnaire de backups de la base de données"""
 
-    def __init__(self, db_path: str = _DEFAULT_DB_PATH, backup_dir: str = _DEFAULT_BACKUP_DIR):
+    def __init__(self, db_path: str = _DEFAULT_DB_PATH, backup_dir: str | None = None):
         self.db_path = Path(db_path)
-        self.backup_dir = Path(backup_dir)
+        self.backup_dir = Path(backup_dir or dossier_des_sauvegardes(db_path))
         self.backup_dir.mkdir(parents=True, exist_ok=True)
 
     @staticmethod
@@ -82,37 +175,81 @@ class DatabaseBackupManager:
             operation_name: Nom de l'opération (ex: "before_fetch_tracks")
 
         Returns:
-            Path du fichier de backup créé ou None en cas d'erreur
+            Path du fichier de backup créé, ou None s'il n'y a RIEN à protéger
+            (base absente, ou sans aucune table)
+
+        Raises:
+            SauvegardeImpossible: la base a un contenu et sa copie a échoué
         """
+        partielle: Path | None = None
+        compressee: Path | None = None
         try:
             if not self.db_path.exists():
                 logger.warning(f"Base de données {self.db_path} n'existe pas encore")
                 return None
+            if not self._a_des_tables(self.db_path):
+                logger.warning(f"Base de données {self.db_path} sans table : rien à sauvegarder")
+                return None
+
+            self._exiger_la_place()
 
             # Nom du backup avec timestamp
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            backup_name = f"backup_{operation_name}_{timestamp}.db"
-            backup_path = self.backup_dir / backup_name
+            # Un nom d'artiste y entre (« AC/DC ») : pas de caractère interdit.
+            operation = re.sub(r'[<>:"/\\|?*]+', "_", operation_name)
+            backup_name = f"backup_{operation}_{timestamp}.db"
+            backup_path = self.backup_dir / (backup_name + COMPRESSE)
 
-            # Copier la base de données (API backup SQLite — safe à chaud)
-            self._sqlite_copy(self.db_path, backup_path)
+            # Copier la base de données (API backup SQLite — safe à chaud), sous un
+            # autre nom tant qu'elle n'est pas complète et vérifiée : une copie
+            # interrompue n'est jamais prise pour une sauvegarde.
+            partielle = self.backup_dir / (backup_name + ".part")
+            compressee = backup_path.with_name(backup_path.name + ".part")
+            self._sqlite_copy(self.db_path, partielle)
+            if not self._verify_backup(partielle):
+                raise SauvegardeImpossible(f"copie illisible ou corrompue : {backup_path.name}")
+            compresser(partielle, compressee)
+            compressee.replace(backup_path)
+            self._retirer(partielle)
 
-            # Vérifier l'intégrité du backup
-            if self._verify_backup(backup_path):
-                logger.info(f"✅ Backup créé avec succès: {backup_path}")
+        except (OSError, sqlite3.Error, zstandard.ZstdError, SauvegardeImpossible) as e:
+            for reste in (partielle, compressee):
+                if reste is not None:
+                    self._retirer(reste)
+            message = f"Sauvegarde de {self.db_path} impossible, rien n'est écrit : {e}"
+            logger.error(f"❌ {message}")
+            raise SauvegardeImpossible(message) from e
 
-                # Nettoyer les anciens backups (rétention par âge)
-                self._cleanup_old_backups()
+        logger.info(f"✅ Backup créé avec succès: {backup_path}")
+        # Nettoyer les anciens backups (rétention par âge)
+        self._cleanup_old_backups()
+        return backup_path
 
-                return backup_path
-            else:
-                logger.error(f"❌ Backup corrompu: {backup_path}")
-                backup_path.unlink()
-                return None
+    @staticmethod
+    def _retirer(chemin: Path) -> None:
+        """Retire une copie ratée, sans masquer l'erreur qui l'a fait rater."""
+        try:
+            chemin.unlink(missing_ok=True)
+        except OSError as e:
+            logger.warning(f"Copie ratée laissée sur le disque : {chemin} ({e})")
 
-        except (OSError, sqlite3.Error) as e:
-            logger.error(f"❌ Erreur lors de la création du backup: {e}")
-            return None
+    def _exiger_la_place(self) -> None:
+        """Refuse AVANT d'écrire si le disque ne peut pas porter la copie."""
+        wal = self.db_path.with_name(self.db_path.name + "-wal")
+        base = self.db_path.stat().st_size + (wal.stat().st_size if wal.exists() else 0)
+        attendu = 2 * base  # la copie vérifiée et sa compression, un instant ensemble
+        libre = shutil.disk_usage(self.backup_dir).free
+        if libre < attendu + RESERVE_LIBRE:
+            raise SauvegardeImpossible(
+                f"disque trop plein pour {self.backup_dir} : {libre / 1e9:.1f} Go libres, "
+                f"{(attendu + RESERVE_LIBRE) / 1e9:.1f} Go nécessaires "
+                f"(copie {attendu / 1e9:.1f} Go + réserve {RESERVE_LIBRE / 1e9:.1f} Go)"
+            )
+
+    @staticmethod
+    def _a_des_tables(chemin: Path) -> bool:
+        with closing(sqlite3.connect(chemin)) as conn:
+            return conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()[0] > 0
 
     def _verify_backup(self, backup_path: Path) -> bool:
         """Vérifie l'intégrité d'un backup"""
@@ -158,13 +295,19 @@ class DatabaseBackupManager:
     def _cleanup_old_backups(self, plancher: int = PLANCHER, maintenant: datetime | None = None):
         """Retire les sauvegardes que la rétention par âge ne garde pas (`a_garder`)."""
         try:
-            backups = list(self.backup_dir.glob("backup_*.db"))
+            backups = fichiers_de_sauvegarde(self.backup_dir)
             dates = [datetime.fromtimestamp(p.stat().st_mtime) for p in backups]
-            gardes = a_garder(dates, maintenant or datetime.now(), plancher)
+            etapes = {i for i, p in enumerate(backups) if operation_de(p.name) in ETAPES}
+            gardes = a_garder(dates, maintenant or datetime.now(), plancher, etapes)
             for i, backup in enumerate(backups):
                 if i not in gardes:
                     backup.unlink()
                     logger.info(f"Ancienne sauvegarde retirée : {backup.name}")
+            # Reste d'une copie tuée en route (~0,8 Go), jamais une sauvegarde.
+            hier = (maintenant or datetime.now()) - timedelta(days=1)
+            for reste in self.backup_dir.glob("backup_*.part"):
+                if datetime.fromtimestamp(reste.stat().st_mtime) < hier:
+                    self._retirer(reste)
 
         except (OSError, sqlite3.Error) as e:
             logger.error(f"Erreur nettoyage backups: {e}")
@@ -184,6 +327,32 @@ class DatabaseBackupManager:
                 logger.error(f"Backup introuvable: {backup_path}")
                 return False
 
+            with self.lisible(backup_path) as source:
+                return self._restaurer_depuis(source, backup_path)
+
+        except (OSError, sqlite3.Error) as e:
+            logger.error(f"❌ Erreur lors de la restauration: {e}")
+            return False
+
+    @contextmanager
+    def lisible(self, backup_path: Path) -> Iterator[Path]:
+        """La sauvegarde sous forme de base ouvrable, le temps du bloc."""
+        if backup_path.suffix != COMPRESSE:
+            yield backup_path
+            return
+        temporaire = self.backup_dir / (backup_path.name + ".lue.part")
+        try:
+            decompresser(backup_path, temporaire)
+            yield temporaire
+        finally:
+            self._retirer(temporaire)
+
+    def _restaurer_depuis(self, source: Path, backup_path: Path) -> bool:
+        # La sauvegarde est contrôlée AVANT de toucher à la base actuelle.
+        if not self._verify_backup(source):
+            logger.error(f"❌ Sauvegarde corrompue, base inchangée : {backup_path}")
+            return False
+        try:
             # Créer un backup de sécurité de la base actuelle
             if self.db_path.exists():
                 safety_backup = self.db_path.with_suffix(".db.before_restore")
@@ -191,7 +360,7 @@ class DatabaseBackupManager:
                 logger.info(f"Backup de sécurité créé: {safety_backup}")
 
             # Restaurer le backup (API backup SQLite, y compris si la base cible est ouverte)
-            self._sqlite_copy(backup_path, self.db_path)
+            self._sqlite_copy(source, self.db_path)
 
             # Vérifier l'intégrité
             if self._verify_backup(self.db_path):
@@ -209,7 +378,9 @@ class DatabaseBackupManager:
         """Liste tous les backups disponibles"""
         try:
             backups = sorted(
-                self.backup_dir.glob("backup_*.db"), key=lambda p: p.stat().st_mtime, reverse=True
+                fichiers_de_sauvegarde(self.backup_dir),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
             )
 
             backup_info = []
@@ -221,7 +392,7 @@ class DatabaseBackupManager:
                         "name": backup.name,
                         "size_mb": stat.st_size / (1024 * 1024),
                         "created": datetime.fromtimestamp(stat.st_mtime),
-                        "operation": backup.stem.replace("backup_", "").rsplit("_", 2)[0],
+                        "operation": operation_de(backup.name),
                     }
                 )
 
@@ -234,7 +405,7 @@ class DatabaseBackupManager:
     def get_backup_stats(self) -> dict:
         """Statistiques sur les backups"""
         try:
-            backups = list(self.backup_dir.glob("backup_*.db"))
+            backups = fichiers_de_sauvegarde(self.backup_dir)
             total_size = sum(b.stat().st_size for b in backups)
 
             return {

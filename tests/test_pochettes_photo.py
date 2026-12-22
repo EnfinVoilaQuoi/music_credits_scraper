@@ -67,3 +67,12 @@ def test_deux_pages_au_meme_titre_ne_font_pas_une_photo_partagee(tmp_path):
     prouves, laisses = pochettes_a_photo(lignes, tmp_path)
     assert {f.name for f in laisses} == {"Drake - Best I Ever Had.jpg"}
     assert {f.name for f in prouves} == {"Kanye West - A.jpg", "Kanye West - B.jpg"}
+
+
+def test_une_page_chez_deux_artistes_n_est_pas_une_photo_partagee(tmp_path):
+    for nom in ("Kanye West - Moon.jpg", "Kid Cudi - Moon.jpg"):
+        (tmp_path / nom).write_bytes(b"donda")
+        os.utime(tmp_path / nom, (CORRECTIF_EXTRACTEUR - 10,) * 2)
+    lignes = [("Kanye West", "Moon", 1), ("Kid Cudi", "Moon", 1)]
+    prouves, laisses = pochettes_a_photo(lignes, tmp_path)
+    assert not prouves and len(laisses) == 2

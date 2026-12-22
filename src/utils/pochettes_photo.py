@@ -112,7 +112,7 @@ def photos_reconnues(fichiers, photos) -> dict[Path, Path]:
 def pochettes_a_photo(lignes, dossier: Path | None = None) -> tuple[dict, dict]:
     """`(prouvés, laissés)` : `{fichier: [ligne…]}` des morceaux isolés `lignes`
     (`(artiste, titre, page, …)`, pages déjà jugées par `pages_a_photo`).
-    Prouvé : PNG / WebP, ou contenu identique à celui d'un autre fichier ;
+    Prouvé : PNG / WebP, ou contenu identique au fichier d'une autre page ;
     laissé : un JPEG unique, qui peut être la pochette Deezer (repli quand
     l'artwork Genius manquait), ou un fichier écrit après
     `CORRECTIF_EXTRACTEUR`. `dossier` : celui des pochettes, à la place de
@@ -127,17 +127,23 @@ def pochettes_a_photo(lignes, dossier: Path | None = None) -> tuple[dict, dict]:
         fichier = existing_image(base)
         if fichier:
             par_fichier[fichier].append(ligne)
-    # Des FICHIERS, pas des pages : deux pages au même titre désignent le même
-    # fichier (Drake « Best I Ever Had », vraie pochette accusée, 2026-12-22).
-    fichiers_par_contenu: dict[str, int] = defaultdict(int)
-    empreintes = {}
+    # Partagé : par un AUTRE fichier, d'une AUTRE page. Deux pages au même titre
+    # n'ont qu'un fichier (Drake « Best I Ever Had », vraie pochette accusée) ; une
+    # page chez deux artistes en a deux, identiques sans être une photo.
+    pages = {f: {ligne[2] for ligne in lignes_du} for f, lignes_du in par_fichier.items()}
+    par_contenu: dict[str, list[Path]] = defaultdict(list)
     for fichier in par_fichier:
-        empreintes[fichier] = hashlib.sha256(fichier.read_bytes()).hexdigest()
-        fichiers_par_contenu[empreintes[fichier]] += 1
+        par_contenu[hashlib.sha256(fichier.read_bytes()).hexdigest()].append(fichier)
+    partages = {
+        f
+        for groupe in par_contenu.values()
+        for f in groupe
+        if any(pages[f].isdisjoint(pages[g]) for g in groupe if g != f)
+    }
     prouves, laisses = {}, {}
     for fichier in sorted(par_fichier):
-        partage = fichiers_par_contenu[empreintes[fichier]] > 1
         avant = fichier.stat().st_mtime < CORRECTIF_EXTRACTEUR
-        cible = prouves if avant and (partage or fichier.suffix.lower() != ".jpg") else laisses
+        prouve = avant and (fichier in partages or fichier.suffix.lower() != ".jpg")
+        cible = prouves if prouve else laisses
         cible[fichier] = par_fichier[fichier]
     return prouves, laisses

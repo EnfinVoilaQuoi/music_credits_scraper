@@ -56,6 +56,9 @@ class _Provider:
     def fetch_spotify(self, artist, dm):
         return self.spotify
 
+    def fetch_spotify_web(self, *a, **k):
+        return {"pages": 1}
+
     def fetch_ytm(self, *a, **k):
         return {"matched": 0}
 
@@ -238,3 +241,46 @@ class TestArretPendantYtm:
         )
         assert vu["stop"] == hooks.should_stop
         assert not bilan.complete and "YouTube Music" in bilan.motif
+
+
+class TestSourcesEnEchec:
+    """Trois sources en échec se disaient « complet » (E9, 2026-12-22)."""
+
+    def _lancer(self, provider, hooks=None, **options):
+        rt = Runtime(
+            data_manager=SimpleNamespace(get_artist_tracks=lambda aid: []),
+            genius_api=None,
+            data_enricher=None,
+            deleted=None,
+            disabled=None,
+        )
+        a = _artist()
+        a.id = 1
+        return streams.run(
+            rt, a, streams.OptionsStreams(**options), hooks or Hooks(), provider=provider
+        )
+
+    def test_chaque_echec_est_dit_et_les_autres_sources_tournent(self):
+        def casse(*a, **k):
+            raise OSError("réseau")
+
+        p = _Provider(None)
+        p.fetch_spotify = casse
+        p.fetch_spotify_web = lambda *a, **k: {"aborted": "page artiste illisible"}
+        p.fetch_ytm = casse
+        bilan = self._lancer(p)
+        assert not bilan.complete
+        assert bilan.motif.count("réseau") == 2 and "page artiste illisible" in bilan.motif
+        assert set(bilan.results) == {"spotify", "spotify_web", "ytm"}
+
+    def test_sans_id_spotify_ce_n_est_pas_une_panne(self):
+        p = _Provider({"error": "ID Spotify d'artiste manquant", "sans_identite": True})
+        bilan = self._lancer(p)
+        assert bilan.complete and "manquant" in bilan.erreurs[0]
+
+    def test_un_arret_pendant_spotify_se_dit_sans_ytm(self):
+        demande = []
+        p = _Provider({"matched": 1})
+        p.fetch_spotify_web = lambda *a, **k: demande.append(1) or {"pages": 1}
+        hooks = Hooks(should_stop=lambda: bool(demande))
+        assert "arrêt demandé" in self._lancer(p, hooks, ytm=False).motif

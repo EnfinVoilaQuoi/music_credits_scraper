@@ -967,3 +967,29 @@ class TestArretDemande:
             _ARTIST, dm, api=api, should_stop=lambda: bool(cherches)
         )
         assert result["interrompu"] and cherches == ["Premier"] and ecrites == [1]
+
+
+def test_deux_disques_au_meme_titre_sont_lus_tous_les_deux(sans_recherche):
+    """Un single au nom de l'album écrasait la tracklist déjà lue (E3, 2026-12-22)."""
+    a, b = _track(1, "Un"), _track(2, "Deux")
+    api = FakeAPI([], {"va": 10, "vb": 20})
+    api.get_artist_info = lambda cid: {
+        "albums": [
+            {"title": "Alb", "browseId": "ALBUM"},
+            {"title": "Alb", "browseId": "SINGLE"},
+            {"title": "Alb", "browseId": "SINGLE"},
+        ],
+        "monthly_listeners": None,
+    }
+    lus = []
+    pistes = {
+        "ALBUM": [{"title": "Un", "video_id": "va"}],
+        "SINGLE": [{"title": "Deux", "video_id": "vb"}],
+    }
+    api.get_album_tracks_raw = lambda bid: lus.append(bid) or pistes[bid]
+    dm = FakeDM([a, b])
+
+    mod.update_ytmusic_streams(_ARTIST, dm, api=api)
+
+    assert dm.totaux() == {1: 10, 2: 20}
+    assert lus == ["ALBUM", "SINGLE"]  # le même disque n'est pas relu

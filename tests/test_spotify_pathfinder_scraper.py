@@ -107,6 +107,14 @@ class TestMemeInterfaceQueLesPages:
         page = _lire(_scraper(client).afetch_track(client, "p"))
         assert page["playcounts"] == {} and page["sans_compteur"] is True
 
+    def test_piste_indisponible_ou_a_zero_est_un_constat(self):
+        """« 0 » affiché n'est pas « personne ne l'a écoutée » (E7, 2026-12-22)."""
+        pistes = {"a": _piste("a", compteur=0), "b": _piste("b", compteur=5, jouable=False)}
+        client = _FauxClient(pistes=pistes)
+        for sid in pistes:
+            page = _lire(_scraper(client).afetch_track(client, sid))
+            assert page["playcounts"] == {} and page["sans_compteur"] is True
+
     def test_piste_inconnue(self):
         client = _FauxClient()
         assert _lire(_scraper(client).afetch_track(client, "p")) is None

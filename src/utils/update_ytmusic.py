@@ -134,7 +134,7 @@ _IDENTITY_MIN_RATIO = YTM_IDENTITY_MIN_RATIO  # part des titres YTM retrouvés e
 
 
 def _channel_identity_report(
-    tracks_by_album: dict, db_norm_titles: set, ytm_album_titles, db_norm_albums: set
+    pistes_par_disque, db_norm_titles: set, ytm_album_titles, db_norm_albums: set
 ) -> dict:
     """Confronte la discographie du canal YTM à la base.
 
@@ -142,12 +142,14 @@ def _channel_identity_report(
     robuste à une base plus complète que le canal — un « - Topic » de 8 morceaux
     matche ~100 % de SES titres, un mauvais homonyme quasi 0 %.
 
+    `pistes_par_disque` : la liste des pistes de chaque disque.
+
     Returns:
         {"ytm_titles": n uniques (dédup _normalize_title), "matched": n,
          "ratio": float, "album_overlap": n albums YTM au titre normalisé en base}
     """
     ytm_norm_titles = set()
-    for raw_tracks in tracks_by_album.values():
+    for raw_tracks in pistes_par_disque:
         for entry in raw_tracks:
             title = entry.get("title") if isinstance(entry, dict) else None
             if title:
@@ -772,7 +774,11 @@ def update_ytmusic_streams(
         return result
 
     # ── Étape 1 : collecter tous les tracks via ytmusicapi (zéro quota YT) ───
-    tracks_by_album: dict[str, list[dict]] = {}
+    # Une LISTE : un single au nom de son album, ou une seconde édition, écrasait
+    # la tracklist déjà lue (dictionnaire par titre ; 410 pistes perdues chez 32
+    # artistes, 2026-12-22).
+    disques: list[tuple[str, list[dict]]] = []
+    disques_lus: set[str] = set()
     all_video_ids: list[str] = []
 
     for album_info in albums if canal_ok else []:
@@ -780,18 +786,21 @@ def update_ytmusic_streams(
             logger.info("⏹️ Arrêt demandé pendant la lecture des albums YTM — rien d'écrit")
             result["interrompu"] = True
             return result
+        if album_info["browseId"] in disques_lus:
+            continue
+        disques_lus.add(album_info["browseId"])
         raw_tracks = api.get_album_tracks_raw(album_info["browseId"])
         if raw_tracks is None:
-            # Bridé : l'album est sauté, pas vidé. Ses vidéos déjà connues en
+            # Bridé ou en erreur : l'album est sauté, pas vidé. Ses vidéos déjà connues en
             # base restent mesurées (étape 3b, par lien) ; le bilan le dit.
             result["albums_brides"].append(album_info["title"])
             continue
-        tracks_by_album[album_info["title"]] = raw_tracks
+        disques.append((album_info["title"], raw_tracks))
         all_video_ids.extend(t["video_id"] for t in raw_tracks if t.get("video_id"))
 
     logger.info(
         f"ytmusicapi : {len(albums)} album(s), "
-        f"{sum(len(v) for v in tracks_by_album.values())} tracks, "
+        f"{sum(len(v) for _, v in disques)} tracks, "
         f"{len(all_video_ids)} videoId collectés"
     )
 
@@ -800,7 +809,7 @@ def update_ytmusic_streams(
     # ET avant le write des auditeurs mensuels.
     db_norm_titles = {_normalize_title(t.title) for t in db_tracks}
     report = _channel_identity_report(
-        tracks_by_album, db_norm_titles, [a["title"] for a in albums], db_norm_albums
+        [v for _, v in disques], db_norm_titles, [a["title"] for a in albums], db_norm_albums
     )
     result["identity"] = {"channel_id": channel_id, "channel_source": channel_source, **report}
 
@@ -828,7 +837,7 @@ def update_ytmusic_streams(
             result["identity"]["status"] = "aborted"
             # 6E : on OUBLIE ce que ce canal a donné, on garde les passes par lien.
             canal_ok = False
-            tracks_by_album, all_video_ids, ytm_monthly_listeners = {}, [], None
+            disques, all_video_ids, ytm_monthly_listeners = [], [], None
     else:
         result["identity"]["status"] = "ok"
         # Canal validé : persister le pin inféré/recherché MAINTENANT (jamais
@@ -858,7 +867,7 @@ def update_ytmusic_streams(
     if track_ids is not None:
         interessantes = {
             entry["video_id"]
-            for raw_tracks in tracks_by_album.values()
+            for _, raw_tracks in disques
             for entry in raw_tracks
             if entry.get("video_id")
             for candidats in [track_index.get(_normalize_title(entry["title"]), [])]
@@ -892,7 +901,7 @@ def update_ytmusic_streams(
     echanges = videos_echangees(
         [
             (candidats[0], entry["video_id"])
-            for raw_tracks in tracks_by_album.values()
+            for _, raw_tracks in disques
             for entry in raw_tracks
             if entry.get("video_id")
             for candidats in [track_index.get(_normalize_title(entry["title"]), [])]
@@ -902,7 +911,7 @@ def update_ytmusic_streams(
         artist.name,
         track_index,
     )
-    for album_title, raw_tracks in tracks_by_album.items():
+    for album_title, raw_tracks in disques:
         for entry in raw_tracks:
             streams = api.resolve_streams(entry, view_counts)
             norm = _normalize_title(entry["title"])

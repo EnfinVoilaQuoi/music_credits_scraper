@@ -2322,13 +2322,16 @@ class TrackRepository:
                 {"t": track_id},
             ).mappings()
         ]
+        # Même portée que `verdicts_revue` : sur une page Genius, le verdict posé
+        # chez une ligne SŒUR vaut pour l'enregistrement (5 totaux YTM faux,
+        # 2026-12-22).
+        portee = revue_verdicts.c.artist_id == artist_id
+        if ligne["genius_id"]:
+            portee |= revue_verdicts.c.cle.startswith(f"g{ligne['genius_id']}|", autoescape=True)
         valides = {
             r[0]
             for r in conn.execute(
-                select(revue_verdicts.c.cle).where(
-                    revue_verdicts.c.artist_id == artist_id,
-                    revue_verdicts.c.detecteur == DETECTEUR,
-                )
+                select(revue_verdicts.c.cle).where(portee, revue_verdicts.c.detecteur == DETECTEUR)
             )
         }
         return videos_exclues(fiche, videos, valides)
@@ -3936,6 +3939,13 @@ class TrackRepository:
             o for o in self._get_observations(conn, track_id) if o.field == SPOTIFY_STREAMS_FIELD
         ]
         verdict = reconcile_spotify_streams(observations, settings.streams_master)
+        if verdict is None and observations:
+            # Que des « 0 » : aucune mesure, la colonne se vide.
+            return {
+                "spotify_streams": None,
+                "spotify_streams_updated": None,
+                "spotify_daily_streams": None,
+            }
         if verdict is None:
             return {}
         value = self._as_int_or_none(verdict.value)

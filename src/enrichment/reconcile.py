@@ -499,9 +499,20 @@ def reconcile_spotify_streams(observations: list, master: str) -> Any:
     (`settings.streams_master`), l'autre son repli. L'écart entre Kworb et le
     scrape des pages Spotify est un décalage de FRAÎCHEUR — Kworb porte sa date
     « Last updated », parfois vieille de plusieurs mois.
+
+    Un « 0 » n'est pas une mesure : Spotify le sert pour une piste indisponible
+    ou sous son seuil d'affichage (2026-12-22). Une saisie humaine, si.
     """
     ordre = (master, *(s for s in STREAMS_SOURCES if s != master))
-    return resolve_by_priority(observations, SPOTIFY_STREAMS_FIELD, ordre)
+    mesures = [o for o in observations if o.source == MANUAL_SOURCE or not _est_zero(o.value)]
+    return resolve_by_priority(mesures, SPOTIFY_STREAMS_FIELD, ordre)
+
+
+def _est_zero(valeur) -> bool:
+    try:
+        return float(valeur) == 0
+    except (TypeError, ValueError):
+        return False
 
 
 def _best(observations: list) -> Any:

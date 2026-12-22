@@ -248,6 +248,7 @@ def _resolve_artist_id(artist, data_manager, result: dict) -> str | None:
     if artist.spotify_id:
         return artist.spotify_id
     result["aborted"] = "aucun ID artiste Spotify — lancer l'étape Identité"
+    result["sans_identite"] = True
     logger.warning(f"Spotify web : pas d'ID artiste pour '{artist.name}' — étape Identité d'abord")
     return None
 
@@ -630,6 +631,8 @@ def _record(
     seen_at = datetime.now()
     for spotify_id, streams in playcounts.items():
         releves[spotify_id] = streams
+        if not streams:
+            continue  # « 0 » affiché : sous le seuil de Spotify, pas une mesure
         lignes = id_map.get(spotify_id)
         if not lignes:
             result["unknown_ids"] += 1

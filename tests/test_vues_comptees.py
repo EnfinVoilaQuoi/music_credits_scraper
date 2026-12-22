@@ -162,6 +162,22 @@ def test_un_verdict_normal_recalcule_le_total_aussitot(data_manager):
     assert _ytm(data_manager, t.id) == 52_583
 
 
+def test_un_verdict_normal_chez_la_soeur_vaut_ici(data_manager):
+    """Le panneau ne montrait plus le cas, et le total restait amputé (A2,
+    2026-12-22 : « Teleport 2 Me, Jamie », 5,2 M contre 6,4 M)."""
+    t = _fiche_en_base(data_manager)
+    b = Artist(name="Invité")
+    b.id = data_manager.save_artist(b)
+    soeur = Track(title=t.title, artist=b, genius_id=t.genius_id, is_featuring=True)
+    data_manager.save_track(soeur)
+    data_manager.recalculer_vues_ytm(t.id)
+    assert _ytm(data_manager, soeur.id) == 52_583
+    cle = cle_du_cas(t, {"video_id": PUB[0], "titre": PUB[1]})
+    data_manager.trancher_cas(b.id, "video_etrangere", cle)
+    data_manager.recalculer_vues_ytm(soeur.id)
+    assert _ytm(data_manager, t.id) == _ytm(data_manager, soeur.id) == 2_842_605 + 52_583
+
+
 def test_rejeter_la_video_partagee_rend_ses_vues_a_l_autre_fiche(data_manager):
     """« All of the Lights (Remix) » portait la vidéo de l'original : partagée,
     elle ne comptait nulle part. Rejetée du remix, elle compte pour l'original

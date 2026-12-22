@@ -1315,6 +1315,9 @@ def streams(c, par) -> list[Cas]:
             durees_obs[r["track_id"]][r["source"]] = int(float(r["value"]))
         except (TypeError, ValueError):
             continue
+    groupes = collections.defaultdict(list)
+    for r in c.execute(vues_comptees.SQL_GROUPES):
+        groupes[r["artist_id"]].append(r["related_name"])
     for r in c.execute(
         "SELECT track_id, video_id, views, title, source, "
         f"{'recherche' if a_recherche else 'NULL AS recherche'}, "
@@ -1331,6 +1334,7 @@ def streams(c, par) -> list[Cas]:
                 primary_artist_name=t["primary_artist_name"],
                 featured_artists=t["featured_artists"],
                 artist=SimpleNamespace(name=t["artiste"]),
+                groupes_artiste=tuple(groupes.get(t["artist_id"], ())),
                 durations_observees=durees_obs.get(t["id"], {}),
             )
             recherche = recherche_de_ligne(r["recherche"])

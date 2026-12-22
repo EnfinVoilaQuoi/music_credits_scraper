@@ -114,7 +114,11 @@ def fiche_concorde(track, fiche: dict | None) -> tuple[bool, str]:
 def parution_de(track, fiche: dict | None):
     """PUR. La parution iTunes d'un identifiant VÉRIFIÉ, avec la PLACE de la
     piste (`trackNumber`, `discNumber`) — numérotation fiable, comparable à
-    elle-même seulement (`positions_disque`, 2026-10-14). None sans album."""
+    elle-même seulement (`positions_disque`, 2026-10-14). None sans album.
+
+    Sans date : la `releaseDate` d'une piste est la sienne (celle du single paru
+    avant l'album), et une parution garde la plus ancienne vue. *Trop tôt pour
+    mourir* de Dosseh datait de « RS-28 » (2026-12-22)."""
     from src.models import ReleaseObservation
 
     fiche = fiche or {}
@@ -125,12 +129,10 @@ def parution_de(track, fiche: dict | None):
         v = fiche.get(cle)
         return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None
 
-    date = str(fiche.get("releaseDate") or "")[:10] or None
     return ReleaseObservation(
         title=fiche["collectionName"],
         source=SOURCE_APPLE,
         credited_artist_name=fiche.get("collectionArtistName") or fiche.get("artistName"),
-        release_date=date,
         scope="appearance" if track.is_featuring else "own",
         external_release_id=fiche["collectionId"],
         external_track_id=fiche.get("trackId"),

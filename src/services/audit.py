@@ -204,6 +204,8 @@ FAMILLES = {
     "studio_sur_live": "fiche studio rattachée à une parution d'album LIVE (MusicBrainz ou titre)",
     "single_fondu": "parution d'un album fondue avec le single de son titre (type, ID Deezer, code-barres)",
     "disque_en_bloc": "disque solo d'un membre, que Deezer crédite en bloc à son groupe",
+    "date_d_album": "parution à la date d'une de ses pistes, que l'album Genius (ou Deezer, "
+    "appuyé par la moitié des fiches) dément",
     "projets_divergents": "disque en un projet chez l'artiste dont c'est le disque, en "
     "plusieurs chez un autre (même identifiant Genius, Deezer, Apple ou Spotify)",
     "disque_homonyme": "disque d'au moins 3 fiches, ni page Genius ni ID Spotify d'un profil connu (homonyme ?)",
@@ -2296,6 +2298,26 @@ def disques_en_bloc(c, pistes, lire=_lire_deezer_au_brut) -> list[Cas]:
     return cas
 
 
+def dates_d_album(c, pistes, brut_lu: Path | None = None) -> list[Cas]:
+    """Une parution datée d'une de ses PISTES (décision utilisateur 2026-12-22) :
+    1 197 le jour où la règle est née, *INSANO (NITRO MEGA)* de Kid Cudi en 2012
+    pour un disque de 2024. Lecture du brut seulement. Se répare par
+    `scripts/corriger_dates_parutions.py`."""
+    from src.services.dates_d_album import dates_dementies
+
+    noms = {t["artist_id"]: t["artiste"] for t in pistes}
+    return [
+        Cas(
+            "date_d_album",
+            noms[d.artist_id],
+            [],
+            f"« {d.titre} » (parution {d.release_id}) : {d.date}, date d'une piste ; "
+            f"album du {d.juste} (Genius {d.genius or '—'}, Deezer {d.deezer or '—'})",
+        )
+        for d in dates_dementies(c, brut_lu, set(noms))
+    ]
+
+
 def projets_divergents(c, pistes) -> list[Cas]:
     """Le `soeurs_divergentes` des disques (décision utilisateur 2026-12-22) :
     les éditions d'un même disque réunies chez l'artiste dont c'est le disque,
@@ -3616,6 +3638,7 @@ def auditer(
             audit.cas += etape("disque_homonyme", _disques_homonymes)
             audit.cas += etape("disque_en_bloc", lambda: disques_en_bloc(c, pistes))
             audit.cas += etape("projets_divergents", lambda: projets_divergents(c, pistes))
+            audit.cas += etape("date_d_album", lambda: dates_d_album(c, pistes))
             audit.cas += etape(
                 "colonne_sans_provenance", lambda: colonnes_sans_provenance(c, pistes)
             )

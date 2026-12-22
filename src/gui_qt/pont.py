@@ -245,7 +245,16 @@ def en_fond(
     def fini(_=None):
         _appels.discard(appel)
 
-    appel.ok.connect(rappel)
+    def rappeler(resultat):
+        try:
+            rappel(resultat)
+        except RuntimeError as e:
+            # Fenêtre fermée pendant le travail : plus rien à mettre à jour.
+            if "has been deleted" not in str(e):
+                raise
+            logger.debug(f"{nom} : fenêtre déjà fermée")
+
+    appel.ok.connect(rappeler)
     appel.ok.connect(fini)
     if en_cas_d_echec is not None:
         appel.echec.connect(en_cas_d_echec)

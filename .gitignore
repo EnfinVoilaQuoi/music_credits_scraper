@@ -43,8 +43,14 @@ lib/*
 *.db-wal
 *.db-shm
 *.db-journal
-# Sauvegardes compressées de la base (data/backups/).
+# Sauvegardes de la base et journaux des fusions : les dossiers entiers, copies en
+# cours (`.part`) comprises. Garde : tests/test_donnees_ignorees_par_git.py
 *.db.zst
+*.part
+data/backups/
+data/backups_*/
+data/fusions/
+*.before_restore
 *.sqlite
 *.log
 .cache

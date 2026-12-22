@@ -391,9 +391,15 @@ def build_parser() -> argparse.ArgumentParser:
         "sorties",
         help="nouveaux morceaux : relit leur date, met en file leurs runs ciblés (tâche planifiée)",
     )
-    so.add_argument("nom")
-    so.add_argument("--fiches", required=True, help="ID de base séparés par des virgules")
+    so.add_argument("nom", nargs="?")
+    so.add_argument("--fiches", help="ID de base séparés par des virgules")
     so.add_argument("--passage", type=int, choices=(1, 2), default=1)
+    so.add_argument(
+        "--rattraper",
+        action="store_true",
+        help="toute la base : planifie les fiches à paraître qui ne le sont pas (à blanc)",
+    )
+    so.add_argument("--apply", action="store_true", help="avec --rattraper : met en file")
 
     sub.add_parser(
         "fin-de-run",
@@ -680,9 +686,14 @@ def _executer_sorties(a: argparse.Namespace, runtime: Runtime, hooks: Hooks) -> 
     from src.taches import sorties
     from src.taches.stockage import Stockage, chemin_par_defaut
 
-    art = _charger(runtime, a, creer=False)
     lien = lien_run.depuis_l_environnement()
     stockage = lien.stockage if lien else Stockage(chemin_par_defaut())
+    if a.rattraper:
+        return _rattraper_les_sorties(runtime, stockage, appliquer=a.apply)
+    if not a.nom or not a.fiches:
+        print("❌ sorties : donner un artiste et --fiches, ou --rattraper")
+        return ERREUR
+    art = _charger(runtime, a, creer=False)
     voulues = {int(i) for i in _liste(a.fiches)}
     ecartees = runtime.disabled.load_disabled_tracks(art.name)
     # Fusionnée, supprimée ou désactivée depuis : elle n'attend plus rien.
@@ -694,6 +705,35 @@ def _executer_sorties(a: argparse.Namespace, runtime: Runtime, hooks: Hooks) -> 
     plan = sorties.planifier(dates, datetime.now(), passage=a.passage)
     _dire_les_sorties(art, tracks, plan)
     sorties.mettre_en_file(stockage, art.name, plan)
+    return COMPLET
+
+
+def _rattraper_les_sorties(runtime: Runtime, stockage, *, appliquer: bool) -> int:
+    """Les fiches à paraître nées avant la règle : une tâche planifiée chacune (par
+    artiste et par jour). À blanc sans `--apply` ; une fiche déjà planifiée est sautée."""
+    from src.services import sorties as service
+    from src.taches import sorties
+
+    maintenant = datetime.now()
+    n = 0
+    for nom, fiches in service.fiches_a_paraitre(runtime, maintenant).items():
+        deja = sorties.deja_planifiees(stockage, nom)
+        fiches = [f for f in fiches if f.id not in deja]
+        if not fiches:
+            continue
+        titres = {f.id: f.title for f in fiches}
+        plan = sorties.planifier(service.dates_de_sortie(runtime, fiches), maintenant)
+        n += len(fiches)
+        for (jour, _), ids in sorted(plan.plus_tard.items()):
+            print(f"{jour:%d/%m/%Y}  {nom} — {', '.join(titres[i] for i in ids)}")
+        if plan.maintenant:
+            print(f"maintenant  {nom} — {', '.join(titres[i] for i in plan.maintenant)}")
+        if appliquer:
+            sorties.mettre_en_file(stockage, nom, plan)
+    fait = (
+        "planifiée(s)" if appliquer else "à planifier (à blanc : --apply pour les mettre en file)"
+    )
+    print(f"{n} fiche(s) {fait}")
     return COMPLET
 
 

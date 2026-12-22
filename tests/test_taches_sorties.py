@@ -214,3 +214,41 @@ def test_la_tache_planifiee_replanifie_ou_lance(stockage, lien, monkeypatch):
     assert [(a, q) for a, q in file if q] == [
         (("sorties", "A2H", "--fiches", "2", "--passage", "1"), datetime(2090, 1, 16))
     ]
+
+
+def test_rattrapage_des_fiches_nees_avant_la_regle(data_manager, stockage, capsys):
+    a = Artist(name="A2H", genius_id=1)
+    a.id = data_manager.save_artist(a)
+    ids = {}
+    for titre, date in (
+        ("Sorti", "2019-01-01"),
+        ("Annoncé", "2090-01-15"),
+        ("Écarté", "2090-01-15"),
+        ("Prévu", "2090-02-01"),
+    ):
+        t = Track(title=titre, artist=a, release_date=datetime.fromisoformat(date))
+        t.observations.append(Observation("release_date", date, "genius"))
+        data_manager.save_track(t)
+        ids[titre] = t.id
+    runtime = SimpleNamespace(
+        data_manager=data_manager,
+        disabled=SimpleNamespace(load_disabled_tracks=lambda nom: {ids["Écarté"]}),
+    )
+    assert cli._rattraper_les_sorties(runtime, stockage, appliquer=False) == cli.COMPLET
+    sortie = capsys.readouterr().out
+    assert "16/01/2090  A2H — Annoncé" in sortie and "2 fiche(s) à planifier" in sortie
+    assert _file(stockage) == []
+    cli._rattraper_les_sorties(runtime, stockage, appliquer=True)
+    attendu = [
+        (("sorties", "A2H", "--fiches", str(ids[t]), "--passage", "1"), jour)
+        for t, jour in (("Annoncé", datetime(2090, 1, 16)), ("Prévu", datetime(2090, 2, 2)))
+    ]
+    assert _file(stockage) == attendu
+    cli._rattraper_les_sorties(runtime, stockage, appliquer=True)  # rejoué : rien de plus
+    assert _file(stockage) == attendu
+    assert "0 fiche(s)" in capsys.readouterr().out
+
+
+def test_sorties_sans_artiste_ni_rattrapage_se_refuse(stockage, lien):
+    a = cli.build_parser().parse_args(["sorties"])
+    assert cli._executer_sorties(a, None, Hooks()) == cli.ERREUR

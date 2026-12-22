@@ -85,6 +85,16 @@ def planifier(
     return plan
 
 
+def deja_planifiees(stockage: Stockage, nom: str) -> set[int]:
+    """Les fiches de l'artiste qu'une tâche `sorties` attend déjà."""
+    return {
+        int(i)
+        for t in stockage.lister([Etat.EN_ATTENTE])
+        if t.args[:2] == (COMMANDE, nom)
+        for i in t.args[3].split(",")
+    }
+
+
 def _ids(fiches: Iterable[int]) -> str:
     return ",".join(str(i) for i in sorted(set(fiches)))
 

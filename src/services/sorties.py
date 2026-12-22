@@ -6,7 +6,10 @@ Genius est relue au moment de partir, une sortie se repousse."""
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Callable, Iterable
+from datetime import datetime
+from types import SimpleNamespace
 
 import requests
 
@@ -30,6 +33,18 @@ def fiches_creees(artist, ids_avant: Iterable[int], desactives: Iterable[int] = 
     if len(neuves) > len(avant):
         return []
     return [t for t in neuves if t.id not in ecartees and (t.release_date or not t.unreleased)]
+
+
+def fiches_a_paraitre(runtime, quand: datetime) -> dict[str, list]:
+    """{artiste: fiches} de toute la base dont la sortie est à venir, hors
+    désactivées — celles nées AVANT la règle n'ont aucun run planifié."""
+    par_artiste: dict[str, list] = defaultdict(list)
+    for ligne in runtime.data_manager.fiches_a_paraitre(quand):
+        par_artiste[ligne["artiste"]].append(SimpleNamespace(**ligne))
+    for nom, fiches in list(par_artiste.items()):
+        ecartees = runtime.disabled.load_disabled_tracks(nom)
+        par_artiste[nom] = [f for f in fiches if f.id not in ecartees]
+    return {nom: fiches for nom, fiches in par_artiste.items() if fiches}
 
 
 def _date_genius(runtime, genius_id: int) -> str | None:

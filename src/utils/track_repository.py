@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import bindparam, func, literal, or_, select, text, update
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.config import settings
@@ -1120,6 +1121,24 @@ class TrackRepository:
                 )
             )
         return by_track
+
+    def fiches_a_paraitre(self, apres: datetime) -> list[RowMapping]:
+        """Les fiches dont la date de sortie est postérieure à `apres`, tous artistes :
+        `id`, `genius_id`, `title`, `release_date`, `artiste` (lecture seule)."""
+        requete = (
+            select(
+                tracks.c.id,
+                tracks.c.genius_id,
+                tracks.c.title,
+                tracks.c.release_date,
+                artists.c.name.label("artiste"),
+            )
+            .join(artists, artists.c.id == tracks.c.artist_id)
+            .where(tracks.c.release_date > apres)
+            .order_by(tracks.c.release_date, tracks.c.id)
+        )
+        with self.engine.connect() as conn:
+            return list(conn.execute(requete).mappings())
 
     def get_observations(self, track_id: int, *, conn=None) -> list[Observation]:
         """Observations persistées d'un morceau (`value`/`seen_at` en brut, non coercés)."""

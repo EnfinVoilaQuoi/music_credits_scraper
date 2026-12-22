@@ -30,7 +30,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from src.utils.logger import get_logger
@@ -106,12 +106,12 @@ def _purger(bdir: Path, base: str, suffixe: str, garder: int) -> None:
 # Les quatre sources écrivaient le leur : trois copies quasi littérales du même
 # corps, plus une réimplémentation divergente chez BRMA. Le format est pourtant
 # commun, et il est LU par un seul endroit — `cert_source.read_freshness`, qui
-# alimente le panneau « État des certifications ». Aucune décision de scrape
-# n'en dépend : `--auto` repart de la dernière date de certification connue
-# (RIAA), de l'année courante (SNEP, BRMA) ou d'une fenêtre glissante (BPI), et
-# la détection de trous lit les dates dans les CSV bruts.
+# alimente le panneau « État des certifications ». Une seule décision de scrape
+# en dépend, `couvert_jusqu_au` (plus bas) : le départ de `--auto` chez RIAA et
+# BPI. SNEP et BRMA relisent l'année courante, et la détection de trous lit les
+# dates dans les CSV bruts.
 #
-# L'enjeu est donc un AFFICHAGE, mais un affichage qui dure : un run partiel
+# Pour le reste, l'enjeu est un AFFICHAGE, mais un affichage qui dure : un run partiel
 # horodatait comme un run complet, et la coche verte survivait à la boîte
 # d'erreur qui la contredisait. D'où `partial`.
 
@@ -175,3 +175,66 @@ def ecrire_fraicheur(
 
     meta_path.parent.mkdir(parents=True, exist_ok=True)
     meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+# ── Jusqu'où la source a été LUE ──────────────────────────────────────────────
+#
+# `--auto` partait de la dernière certification du clean (RIAA) ou d'une fenêtre
+# fixe de 31 jours (BPI). Or les recherches par ARTISTE ajoutent des dates
+# récentes au clean : la RIAA croyait avoir lu tout ce qui précède. Relevé du
+# 2026-12-22 : RIAA presque vide du 01/10 au 11/11 et du 16 au 26/11, BPI du
+# 31/08 au 11/10. Le repère ne bouge que sur une période globale lue en entier.
+
+_COUVERTURE = "couvert_jusqu_au"
+
+#: Jours relus AVANT le repère : une source publie des certifications datées de
+#: quelques jours ou semaines plus tôt.
+RECOUVREMENT_JOURS = 30
+
+#: Sans repère (sidecar d'avant le 2026-12-22, ou perdu), recul depuis la
+#: dernière date connue. Couvre les trous relevés ce jour-là.
+RECUL_SANS_REPERE_JOURS = 120
+
+
+def lire_couverture(meta_path: Path) -> date | None:
+    """Le jour jusqu'où la source a été lue SANS TROU, ou `None` sans repère."""
+    try:
+        brut = json.loads(Path(meta_path).read_text(encoding="utf-8")).get(_COUVERTURE)
+        return date.fromisoformat(brut) if brut else None
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, TypeError) as e:
+        logger.warning(f"Repère de couverture illisible ({Path(meta_path).name}) : {e}")
+        return None
+
+
+def depart_auto(meta_path: Path, derniere_connue: date) -> date:
+    """D'où repart une mise à jour automatique."""
+    repere = lire_couverture(meta_path)
+    if repere is None:
+        return derniere_connue - timedelta(days=RECUL_SANS_REPERE_JOURS)
+    return repere - timedelta(days=RECOUVREMENT_JOURS)
+
+
+def avancer_couverture(meta_path: Path, debut: date, fin: date, *, amorce: bool = False) -> None:
+    """Note que [`debut`, `fin`] a été lu EN ENTIER.
+
+    Le repère n'avance que si la période le touche : relire 2006, ou un mois
+    récent isolé, ne dit rien de ce qui sépare le repère de ce mois. Il ne
+    recule jamais. `amorce` pose le premier repère, réservé à `--auto`.
+    """
+    repere = lire_couverture(meta_path)
+    if repere is None:
+        if not amorce:
+            return
+    elif debut > repere or fin <= repere:
+        return
+    meta = {}
+    if Path(meta_path).exists():
+        try:
+            meta = json.loads(Path(meta_path).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            logger.warning(f"Repère de couverture non écrit ({Path(meta_path).name}) : {e}")
+            return
+    meta[_COUVERTURE] = fin.isoformat()
+    Path(meta_path).write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")

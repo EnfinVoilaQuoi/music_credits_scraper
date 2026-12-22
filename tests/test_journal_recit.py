@@ -134,3 +134,19 @@ class TestHooks:
         hooks = dataclasses.replace(Hooks(), should_stop=lambda: True)
         hooks.progress(0, 1, "Artiste", "Spotify")
         assert recit() == ["▸ Spotify — Artiste"]
+
+
+def test_le_recit_annonce_le_run_de_chaque_etape():
+    """Trois décorateurs avaient glissé sur une fonction insérée avant `run` :
+    « Discographie — 13 s » pour un run de 8 min (D12, 2026-12-22)."""
+    from src.services import credits, discographie, enrichissement, identite, streams
+
+    for etape in (discographie.run, identite.run, credits.run, streams.run):
+        assert hasattr(etape, "__wrapped__"), etape.__module__
+    assert hasattr(enrichissement.run_async, "__wrapped__")
+    for interne in (
+        discographie.regrouper_projets,
+        identite._selection,
+        credits._recalculer_heritage,
+    ):
+        assert not hasattr(interne, "__wrapped__"), interne.__name__

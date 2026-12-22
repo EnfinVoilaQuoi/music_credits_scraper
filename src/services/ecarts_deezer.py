@@ -42,6 +42,7 @@ from src.api.genius_api import QuotaGeniusAtteint
 from src.enrichment.observation import Observation
 from src.models import ReleaseObservation
 from src.models.track import Credit, CreditRole, Track
+from src.observability.issues import SansReponse
 from src.services.deezer_identite import cle_album
 from src.services.runtime import Bilan
 from src.utils import version_heritage
@@ -1089,23 +1090,71 @@ def discographie_de_classement(dm, artist) -> list[Track]:
     return base
 
 
-async def _lire_contributeurs(client, http, album: AlbumDeezer, titres_connus: set[str]) -> None:
+async def _lire_contributeurs(
+    client, http, bilan: BilanEcarts, album: AlbumDeezer, titres_connus: set[str]
+) -> None:
     """Disque d'un autre : les contributeurs par piste disent si l'artiste y
     est — lus seulement pour les pistes au titre inconnu de la base."""
+    non_lues = 0
     for p in album.pistes:
         if normalize_title(p.title) in titres_connus:
             continue
-        detail = await client.get_track_async(http, p.id)
+        try:
+            detail = await client.get_track_async(http, p.id, exiger=True)
+        except SansReponse:
+            non_lues += 1
+            continue
         if detail:
             p.contributors = [
                 (int(c["id"]), c.get("name") or "")
                 for c in detail.get("contributors") or []
                 if c.get("id")
             ]
+    if non_lues:
+        bilan.signaler(f"« {album.title} » : {non_lues} piste(s) sans réponse")
+
+
+#: Disques de suite sans réponse avant d'arrêter la lecture : la source est tombée.
+_DISQUES_MUETS_DE_SUITE = 3
+
+
+class _Lecture:
+    """Lit les disques un à un. Un disque sans réponse rend le bilan INCOMPLET
+    (ses signalements ne remplacent alors rien) sans arrêter les suivants ;
+    plusieurs de suite arrêtent la lecture."""
+
+    def __init__(self, client, http, bilan: BilanEcarts) -> None:
+        self.client, self.http, self.bilan = client, http, bilan
+        self.non_lus = self.de_suite = 0
+
+    async def fiche(self, album_id: int) -> dict | None:
+        return await self._lire(self.client.get_album_async(self.http, album_id))
+
+    async def pistes(self, album_id: int) -> list[dict] | None:
+        return await self._lire(self.client.get_album_tracks_async(self.http, album_id))
+
+    async def _lire(self, requete):
+        try:
+            rendu = await requete
+        except SansReponse:
+            self.non_lus += 1
+            self.de_suite += 1
+            return None
+        self.de_suite = 0
+        return rendu
+
+    @property
+    def tombee(self) -> bool:
+        return self.de_suite >= _DISQUES_MUETS_DE_SUITE
+
+    def conclure(self) -> None:
+        if self.non_lus:
+            suite = ", lecture arrêtée" if self.tombee else ""
+            self.bilan.signaler(f"Deezer : {self.non_lus} disque(s) sans réponse{suite}")
 
 
 async def _lire_compilations_connues(
-    client, http, bilan: BilanEcarts, ids: list[int], titres_connus: set[str], should_stop
+    lecture: _Lecture, ids: list[int], titres_connus: set[str], should_stop
 ) -> list[AlbumDeezer]:
     """Les COMPILATIONS (« Various Artists ») que la base relie déjà à une
     fiche de l'artiste, absentes de son profil Deezer : la bande originale
@@ -1114,18 +1163,23 @@ async def _lire_compilations_connues(
     pour un disque d'un autre interprète, qui ne sert pas : le profil de
     l'artiste les donne s'il y est crédité."""
     albums: list[AlbumDeezer] = []
+    bilan = lecture.bilan
     for album_id in ids:
         if should_stop():
             bilan.interrompu("arrêt demandé")
             break
-        fiche = await client.get_album_async(http, album_id)
+        if lecture.tombee:
+            break
+        fiche = await lecture.fiche(album_id)
         if not fiche or int((fiche.get("artist") or {}).get("id") or 0) != ID_VARIOUS_ARTISTS:
             continue
-        pistes = await client.get_album_tracks_async(http, album_id)
+        pistes = await lecture.pistes(album_id)
+        if pistes is None:
+            continue
         album = AlbumDeezer.depuis(fiche, pistes)
         bilan.albums_lus += 1
         bilan.pistes_lues += len(album.pistes)
-        await _lire_contributeurs(client, http, album, titres_connus)
+        await _lire_contributeurs(lecture.client, lecture.http, bilan, album, titres_connus)
         albums.append(album)
     return albums
 
@@ -1143,6 +1197,7 @@ async def detecter_async(
     liens_connus = dm.get_deezer_release_links(artist.id)
     titres_connus = {normalize_title(t.title) for t in base}
     lus: set[int] = set()
+    lecture = _Lecture(client, http, bilan)
     try:
         for brut in await client.get_artist_albums_async(http, deezer_id):
             if should_stop():
@@ -1151,29 +1206,35 @@ async def detecter_async(
             lus.add(int(brut["id"]))
             if int(brut["id"]) in refuses:
                 continue
-            fiche = await client.get_album_async(http, int(brut["id"]))
+            if lecture.tombee:
+                break
+            muets = lecture.non_lus
+            fiche = await lecture.fiche(int(brut["id"]))
+            if lecture.non_lus > muets:
+                continue
             if not fiche:
                 bilan.erreurs.append(f"fiche album {brut.get('title')} illisible")
                 continue
-            pistes = await client.get_album_tracks_async(http, int(brut["id"]))
+            pistes = await lecture.pistes(int(brut["id"]))
+            if pistes is None:
+                continue
             album = AlbumDeezer.depuis(fiche, pistes)
             bilan.albums_lus += 1
             bilan.pistes_lues += len(album.pistes)
             if album.artist_id != deezer_id:
-                await _lire_contributeurs(client, http, album, titres_connus)
+                await _lire_contributeurs(client, http, bilan, album, titres_connus)
             albums.append(album)
-        if bilan.complete:
+        if not should_stop() and not lecture.tombee:
             albums += await _lire_compilations_connues(
-                client,
-                http,
-                bilan,
+                lecture,
                 sorted({a for a, _ in liens_connus} - lus - refuses),
                 titres_connus,
                 should_stop,
             )
+        lecture.conclure()
     except Exception as e:  # noqa: BLE001 — le bilan porte l'échec, il ne le cache pas
         logger.exception("Lecture Deezer interrompue")
-        bilan.interrompu(f"Deezer : {e}")
+        bilan.signaler(f"Deezer : {e}")
     ecarts, jumelles = classer(
         albums,
         base,
@@ -1212,6 +1273,10 @@ def detecter(runtime, artist, *, deezer_id: int, should_stop=None, genius_api=No
 
 
 # ── Création (sur validation) ────────────────────────────────────────────────
+
+
+#: Fin du compte rendu d'un geste qui n'a RIEN changé (relu par `revue_auto`).
+SANS_EFFET = "— rien"
 
 
 def _deja_en_base(e: Ecart, base: list[Track]) -> tuple[Track | None, str | None]:
@@ -1716,7 +1781,7 @@ def creer_lignes(
             logger.warning(comptes[-1])
             continue
         if preuve == "title":
-            comptes.append(f"« {e.titre} » existe déjà (« {connue.title} ») — rien")
+            comptes.append(f"« {e.titre} » existe déjà (« {connue.title} ») {SANS_EFFET}")
             continue
         contributeurs = e.piste.contributors
         a_relire = False

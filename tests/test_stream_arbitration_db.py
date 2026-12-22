@@ -292,3 +292,19 @@ def test_rien_a_retirer_ne_touche_a_rien(data_manager, morceau):
     data_manager.record_spotify_streams(morceau, 1260, "spotify_web", datetime.now())
     assert data_manager.forget_spotify_streams_observation(morceau, "kworb") is False
     assert _colonnes(data_manager, morceau)["spotify_streams"] == 1260
+
+
+def test_un_zero_affiche_n_est_pas_une_mesure(data_manager, morceau):
+    """Spotify sert « 0 » pour une piste indisponible (E7, 2026-12-22) : la
+    colonne reste vide, et Kworb n'est jamais battu par un 0."""
+    data_manager.record_spotify_streams(morceau, 0, "spotify_web", datetime(2026, 12, 1))
+    assert _colonnes(data_manager, morceau)["spotify_streams"] is None
+    data_manager.record_spotify_streams(morceau, 150_000, "kworb", _KWORB_DATE)
+    assert _colonnes(data_manager, morceau)["spotify_streams"] == 150_000
+
+
+def test_un_zero_deja_pose_quitte_la_colonne_au_recalcul(data_manager, morceau):
+    data_manager.record_spotify_streams(morceau, 900, "spotify_web", datetime(2026, 11, 1))
+    assert _colonnes(data_manager, morceau)["spotify_streams"] == 900
+    data_manager.record_spotify_streams(morceau, 0, "spotify_web", datetime(2026, 12, 1))
+    assert _colonnes(data_manager, morceau)["spotify_streams"] is None

@@ -1742,6 +1742,7 @@ def update_kworb_streams(
             f"❌ Pas d'ID Spotify pour '{artist.name}' — lancer l'étape Identité. Abandon."
         )
         result["error"] = "ID Spotify d'artiste manquant (étape Identité)"
+        result["sans_identite"] = True
         return result
 
     logger.info(f"🎵 Mise à jour Kworb pour '{artist.name}' (spotify_id={spotify_artist_id})")
@@ -1759,6 +1760,7 @@ def update_kworb_streams(
             result["absent_de_kworb"] = True
         else:
             logger.error("❌ Impossible d'obtenir une page Kworb validée. Aucune écriture.")
+            result["error"] = "page Kworb illisible ou d'un autre artiste"
         return result
 
     result["artist_name"] = page_songs["artist_name"]

@@ -95,3 +95,44 @@ def test_max_songs_none_est_illimite(api):
     )
     assert len(tracks) == sum(PAGE_SIZES)  # 329, aucun plafond
     assert fake.pages_seen == list(range(1, len(PAGE_SIZES) + 2))  # jusqu'à la page vide
+
+
+def test_une_liste_coupee_le_dit(api):
+    """50 fiches sur 400 passaient pour la liste entière (D5, 2026-12-22)."""
+    api.genius = _FakeGenius([50, 50, 50])
+    lire = api.genius.artist_songs
+
+    def coupee(*a, page, **k):
+        if page == 2:
+            raise ConnectionError("réseau")
+        return lire(*a, page=page, **k)
+
+    api.genius.artist_songs = coupee
+    artiste = Artist(name="SCH", genius_id=ARTIST_ID)
+    tracks = api.get_artist_songs(artist=artiste, prefill=False)
+    assert len(tracks) == 50 and "page 2" in tracks.coupee
+
+    api.genius = _FakeGenius([50, 50])
+    assert api.get_artist_songs(artist=artiste, prefill=False).coupee == ""
+
+
+def test_un_role_sans_reponse_n_est_pas_un_artiste_non_credite(api, monkeypatch):
+    """Le morceau disparaissait en silence (D8, 2026-12-22)."""
+    page = {
+        "songs": [{"id": 7, "title": "X", "primary_artist": {"id": 999, "name": "Autre"}}],
+        "next_page": None,
+    }
+
+    class _Genius:
+        def artist_songs(self, *a, **k):
+            return page
+
+        def song(self, _id):
+            raise AssertionError("timeout")
+
+    api.genius = _Genius()
+    artiste = Artist(name="SCH", genius_id=ARTIST_ID)
+    tracks = api.get_artist_songs(
+        artist=artiste, prefill=False, include_features=True, include_secondary=True
+    )
+    assert list(tracks) == [] and tracks.non_verifies == {7}

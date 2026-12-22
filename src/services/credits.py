@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from src.models import Artist, Track
-from src.models.track import _PRODUCER_ROLES, _WRITER_ROLES
+from src.models.track import _PRODUCER_ROLES, _WRITER_ROLES, CreditRole
 from src.observability import source_usage
 from src.services.runtime import (
     ABSENCE_CREDITS_GENIUS,
@@ -384,6 +384,10 @@ def _cle_youtube(credit, artiste: str | None = None) -> tuple[str, str]:
 
     role = credit.role.value
     cle = cle_de_doublon(credit.name, role, credit.source, artiste)
+    # Deux « Other » de libellés différents sont deux rôles (« Recorder » et
+    # « Sound Designer »), comme dans la clé de la table.
+    if credit.role is CreditRole.OTHER and credit.role_detail:
+        role = f"{role}|{credit.role_detail.lower()}"
     return (cle or credit.name.lower().strip(), role)
 
 
@@ -627,7 +631,6 @@ def lrc_sans_duree_audio(observations) -> bool:
     return "lrclib" in lrc - avec_duree
 
 
-@etape_de_flux("Crédits & paroles")
 def _recalculer_heritage(runtime: Runtime, artist: Artist) -> None:
     """L'héritage des versions se recalcule (ce qui n'a plus de source part,
     2026-11-10), sur TOUTE la discographie — l'original d'une version n'est
@@ -639,6 +642,7 @@ def _recalculer_heritage(runtime: Runtime, artist: Artist) -> None:
     heriter_versions(runtime.data_manager, runtime.data_manager.get_artist_tracks(artist.id))
 
 
+@etape_de_flux("Crédits & paroles")
 def run(
     runtime: Runtime,
     artist: Artist,

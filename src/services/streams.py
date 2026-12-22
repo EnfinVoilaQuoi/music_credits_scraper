@@ -99,6 +99,8 @@ def run(
     dm = runtime.data_manager
     provider = provider or StreamsProvider()
     results = bilan.results
+    # Un ARRÊT saute la suite ; une source en échec, non.
+    arrete = False
     try:
         demandees = {"kworb": options.kworb, "spotify_web": options.spotify_web_effectif}
         if any(demandees.values()):
@@ -107,6 +109,7 @@ def run(
                     continue
                 if hooks.should_stop():
                     bilan.interrompu(f"arrêt demandé avant {source}")
+                    arrete = True
                     break
                 label = "Spotify (Kworb)" if source == "kworb" else libelle_spotify()
                 hooks.progress(0, 0, artist.name, label)
@@ -126,11 +129,15 @@ def run(
                         )
                 except Exception as e:
                     logger.exception(f"Source streams {source} en échec")
-                    results[cle] = {"error": str(e)}
+                    results[cle] = {"error": str(e) or type(e).__name__}
+                _dire_l_echec(bilan, label, results[cle])
+            if not arrete and demandees["spotify_web"] and hooks.should_stop():
+                bilan.signaler("arrêt demandé pendant les sources Spotify")
+                arrete = True
 
-        if options.ytm and bilan.complete:
+        if options.ytm and not arrete:
             if hooks.should_stop():
-                bilan.interrompu("arrêt demandé avant YouTube Music")
+                bilan.signaler("arrêt demandé avant YouTube Music")
             else:
                 hooks.progress(0, 0, artist.name, "YouTube Music")
                 try:
@@ -146,7 +153,7 @@ def run(
                         stop_requested=hooks.should_stop,
                     )
                     if results["ytm"].get("interrompu"):
-                        bilan.interrompu("arrêt demandé pendant YouTube Music")
+                        bilan.signaler("arrêt demandé pendant YouTube Music")
                     elif artiste_entier and (results["ytm"].get("identity") or {}).get(
                         "status"
                     ) not in ("aborted", None):
@@ -180,7 +187,8 @@ def run(
                             bilan.erreurs.append("vues vidéos")
                 except Exception as e:
                     logger.exception("YouTube Music en échec")
-                    results["ytm"] = {"error": str(e)}
+                    results["ytm"] = {"error": str(e) or type(e).__name__}
+                    _dire_l_echec(bilan, "YouTube Music", results["ytm"])
 
         # Après YouTube Music, que sauterait un bilan déjà incomplet.
         if reste := reste_du_plafond(results.get("spotify_web") or {}):
@@ -195,6 +203,19 @@ def run(
     finally:
         provider.close()
     return bilan
+
+
+def _dire_l_echec(bilan: Bilan, label: str, resultat: dict | None) -> None:
+    """Une source en erreur ou abandonnée rend l'étape INCOMPLÈTE : trois sources
+    en échec se disaient « complet » (2026-12-22). Un artiste sans ID Spotify n'est
+    pas une panne : dit, l'étape reste complète."""
+    motif = (resultat or {}).get("error") or (resultat or {}).get("aborted")
+    if not motif:
+        return
+    if resultat.get("sans_identite"):
+        bilan.erreurs.append(f"{label} : {motif}")
+    else:
+        bilan.signaler(f"{label} : {motif}")
 
 
 def reste_du_plafond(resultat: dict) -> str:

@@ -366,8 +366,8 @@ class YTMusicAPI:
 
         Returns:
             [{'title': str, 'video_id': str|None, 'views_str': str|None}], ou
-            None quand YTM a rendu une réponse VIDE (bridage) : l'album n'a pas
-            été lu, ce qui n'est pas un album sans pistes.
+            None quand l'album n'a pas été LU (réponse vide du bridage, erreur
+            réseau, page illisible) : ce n'est pas un album sans pistes.
         """
         try:
             album = self.yt.get_album(browse_id)
@@ -387,7 +387,7 @@ class YTMusicAPI:
             return None
         except (YTMusicError, requests.RequestException, KeyError, TypeError) as e:
             logger.error(f"Erreur get_album_tracks_raw ({browse_id}): {e}")
-            return []
+            return None
 
     # ── Paroles (YTMusic, sans quota, source primaire) ───────────────────────
 

@@ -366,7 +366,6 @@ def _recharger(runtime: Runtime, artist: Artist) -> None:
 # ── Orchestration ────────────────────────────────────────────────────────────
 
 
-@etape_de_flux("Identité")
 def _selection(
     runtime: Runtime, artist: Artist, options: OptionsIdentite, kinds: tuple[Manque, ...] = ()
 ) -> list:
@@ -381,6 +380,7 @@ def _selection(
     )
 
 
+@etape_de_flux("Identité")
 def run(runtime: Runtime, artist: Artist, options: OptionsIdentite, hooks: Hooks) -> BilanIdentite:
     """Les couches dans l'ordre de la preuve. Sync : appelée depuis le fil du
     worker ou de la CLI, jamais depuis la boucle asyncio."""

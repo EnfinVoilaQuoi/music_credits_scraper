@@ -18,8 +18,8 @@ from src.utils.title_matching import normalize_title as _n
 
 
 def _tba(*albums):
-    """{albumTitle: [{'title': t}, ...]} depuis des listes de titres."""
-    return {f"Alb{i}": [{"title": t} for t in titles] for i, titles in enumerate(albums)}
+    """Les pistes de chaque disque, depuis des listes de titres."""
+    return [[{"title": t} for t in titles] for titles in albums]
 
 
 def test_report_matching_normalise():

@@ -24,6 +24,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
+from src.observability.issues import SansReponse
 from src.utils.logger import get_logger
 from src.utils.title_matching import normalize_title
 
@@ -238,7 +239,12 @@ async def types_albums_deezer(
         if du_catalogue is not None:
             fiche = du_catalogue
         elif album_id is not None:
-            fiche = fiche_album(await client.get_album_async(http, album_id))
+            try:
+                fiche = fiche_album(await client.get_album_async(http, album_id))
+            except SansReponse as e:
+                bilan.ignores += 1
+                bilan.motifs.append(f"{title} : {e}")
+                continue
         elif artist_name:
             hits = await client.search_album_async(http, artist_name, title)
             fiche = choisir_fiche_recherche(hits, title, groupe.nb_morceaux)

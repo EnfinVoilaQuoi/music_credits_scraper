@@ -1,6 +1,8 @@
 """Panneau « À trancher », niveau FORMEL : corrections sans attendre, journal,
 « ↩ Rétablir » (`services/revue_auto`, 2026-09-27)."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from src.enrichment.observation import Observation
@@ -10,6 +12,7 @@ from src.utils.corrections_fiches import (
     certifs_refusees,
     cle_certif,
     empreinte_lrc,
+    isrcs_refuses,
     lrc_refuses,
     mesures_songbpm_refusees,
 )
@@ -1410,6 +1413,9 @@ def test_l_isrc_et_l_apple_de_l_autre_page_partent_avec_l_id_refuse(data_manager
     eminem = next(t for t in artiste.tracks if t.genius_id == 1)
     assert game.isrc is None and game.apple_music_id is None and game.duration is None
     assert eminem.isrc == "USUM72024267" and eminem.apple_music_id == "1545468585"
+    # Refusé, pas seulement retiré : un run le reposait, la règle le retirait
+    # de nouveau (6 fois en décembre, B4).
+    assert isrcs_refuses(game) == {"USUM72024267"} and not isrcs_refuses(eminem)
 
     (correction,) = [
         c for c in data_manager.corrections_revue(artiste.id) if c["track_id"] == game.id
@@ -1418,7 +1424,7 @@ def test_l_isrc_et_l_apple_de_l_autre_page_partent_avec_l_id_refuse(data_manager
     _charger(data_manager, artiste)
     game = next(t for t in artiste.tracks if t.genius_id == 2)
     assert game.isrc == "USUM72024267" and game.apple_music_id == "1545468585"
-    assert game.duration == 222
+    assert game.duration == 222 and not isrcs_refuses(game)
 
 
 def test_l_edition_a_l_isrc_de_l_autre_page_lui_est_rendue(data_manager, artiste):
@@ -1642,3 +1648,55 @@ def test_un_geste_qui_ignore_la_fiche_du_cas_est_sans_fiche():
         if "_track" in inspect.signature(geste).parameters
     }
     assert ignorent - avec_fiche <= revue_auto._SANS_FICHE
+
+
+# ── Revue du 2026-12-22 : la chaîne des règles ───────────────────────────────
+
+
+@pytest.mark.parametrize("humain", [True, False])
+def test_une_garde_a_l_humain_arrete_la_chaine(monkeypatch, humain):
+    """« Pas ma règle » passe à la suivante ; « à l'humain », non (B2)."""
+    from src.services import politiques_revue as pol
+
+    suivante = pol.Arbitrage("rattacher", "deezer_appliquer", "même titre")
+    monkeypatch.setattr(pol, "arbitrage_deezer", lambda *a, **k: pol.A_L_HUMAIN if humain else None)
+    monkeypatch.setattr(pol, "arbitrage_etendu", lambda *a: suivante)
+    cas = revue.Cas("deezer_link_candidate", 1, "X", "", 0, {}, "k", nature=revue.DECISION)
+    panneau = SimpleNamespace(actifs=[cas])
+    rendu = revue_auto.cas_par_regle(panneau, {}, None, deezer=({}, set()), etendues=True)
+    assert rendu == ([] if humain else [(cas, suivante)])
+
+
+def test_le_correcteur_prend_la_fiche_designee(monkeypatch):
+    """Il la recherchait dans un autre ordre, et en trouvait une autre (B3)."""
+    a, b = Track(id=10, title="Interlude (HLM)"), Track(id=11, title="Interlude 2 (HLM)")
+    artiste = SimpleNamespace(id=1, tracks=[a, b])
+    monkeypatch.setattr(
+        revue_auto, "_rattacher_a", lambda dm, art, preuve, fiche, par: (fiche.id, {})
+    )
+    cas = revue.Cas("deezer_absent", None, "Interlude", "", 0, {"ecart": {}}, "k")
+    rendu = revue_auto._deezer_rattacher_fiche(None, None, cas, artiste=artiste, cible_id=11)
+    assert rendu[0] == 11
+
+    monkeypatch.setattr(revue_auto, "charger_contexte", lambda *a: None)
+    monkeypatch.setattr(revue_auto, "cibles_des_rattachements", lambda ctx: [])
+    with pytest.raises(LookupError):
+        revue_auto._deezer_rattacher_fiche(None, None, cas, artiste=artiste, cible_id=99)
+
+
+def test_un_geste_sans_effet_rend_le_cas_normal(monkeypatch):
+    """« existe déjà — rien » revenait à chaque run, compté comme une correction (B4)."""
+    from src.services import revue_actions
+
+    tranches = []
+    dm = SimpleNamespace(
+        dernier_id_de_fiche=lambda: 0, trancher_cas=lambda *a, **k: tranches.append(a)
+    )
+    monkeypatch.setattr(
+        revue_actions, "_deezer_appliquer", lambda ctx, cas: "« X » existe déjà — rien"
+    )
+    cas = revue.Cas("deezer_absent", None, "X", "", 0, {"ecart": {"piste": {"id": 9}}}, "k")
+    _, annulation = revue_auto._deezer_appliquer(
+        dm, None, cas, artiste=SimpleNamespace(id=1, tracks=[])
+    )
+    assert annulation == {"type": "verdict"} and tranches == [(1, "deezer_absent", "k")]

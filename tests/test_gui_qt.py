@@ -77,6 +77,26 @@ class TestEtatFinal:
         assert etat_final(42, None, False)[0] is Etat.COMPLET
 
 
+def test_un_vrai_bilan_de_cycle_a_un_compte_rendu():
+    """Qt attendait un `resume()` qu'aucun bilan n'a : rien ne s'affichait
+    (G1, 2026-12-22)."""
+    from src.models import Artist
+    from src.services import cycle
+    from src.services.runtime import Bilan
+
+    bilan = cycle.BilanCycle(artist_name="Isha")
+    bilan.etapes["credits"] = Bilan(complete=False, motif="coupure réseau")
+    bilan.interrompu("étape(s) incomplète(s) : credits")
+    rendu = cycle.compte_rendu(bilan, cycle.OptionsCycle(), Artist(name="Isha"))
+    etat, message = etat_final(rendu, None, False)
+    assert etat is Etat.PARTIEL
+    assert "Cycle — Isha" in message and "coupure réseau" in message and not rendu.details
+
+    bilan.etapes["streams"] = Bilan(complete=False, motif="autre")
+    rendu = cycle.compte_rendu(bilan, cycle.OptionsCycle(), Artist(name="Isha"))
+    assert "autre" in rendu.details and "Cycle — Isha" in rendu.resume()
+
+
 # ── centre des tâches ────────────────────────────────────────────────────────
 
 
@@ -612,7 +632,7 @@ def test_run_mis_en_attente_puis_lance(qtbot, fenetre, monkeypatch):
         lances.append(options.only)
         if len(lances) == 1:
             libere.wait(5)
-        return SimpleNamespace(complete=True, resume=lambda: "ok")
+        return cycle.BilanCycle(artist_name=nom)
 
     monkeypatch.setattr(cycle, "run", faux_run)
     monkeypatch.setattr(fenetre, "_recharger", lambda nom: None)
@@ -629,6 +649,7 @@ def test_run_mis_en_attente_puis_lance(qtbot, fenetre, monkeypatch):
     qtbot.waitUntil(lambda: lances == [("enrich",), ("streams",)], timeout=10_000)
     qtbot.waitUntil(lambda: not fenetre.taches.occupe, timeout=10_000)
     assert fenetre.file_attente == []
+    assert "Cycle — Isha" in fenetre.taches.tache("streams").message
     fenetre.taches.fermer()
 
 

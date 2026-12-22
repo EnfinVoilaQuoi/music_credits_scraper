@@ -115,6 +115,23 @@ class TestResolveur:
         )
         assert verdict.value == "2018-05-02" and verdict.source == "deezer"
 
+    @pytest.mark.parametrize(
+        ("genius", "deezer", "attendu"),
+        [
+            ("1996", "2017-03-10", "1996"),  # « 16 rimes » : une ressortie
+            ("2002-09", "2002-11-04", "2002-09"),
+            ("2002-09", "2002-09-24", "2002-09-24"),
+        ],
+    )
+    def test_une_source_plus_precise_ne_fait_que_PRECISER(self, genius, deezer, attendu):
+        verdict = resoudre_date_de_sortie(
+            [
+                Observation("release_date", deezer, "deezer"),
+                Observation("release_date", genius, "genius"),
+            ]
+        )
+        assert verdict.value == attendu
+
     def test_a_precision_EGALE_l_ordre_tranche(self):
         verdict = resoudre_date_de_sortie(
             [

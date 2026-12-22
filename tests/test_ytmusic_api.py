@@ -409,8 +409,9 @@ class TestMorceauxDAlbum:
         assert _api(_FauxYT(album={})).get_album_tracks_raw("B1") == []
 
     def test_erreur_reseau(self):
+        """Non lu, et pas « sans pistes » (2026-12-22)."""
         yt = _FauxYT(album=requests.RequestException("timeout"))
-        assert _api(yt).get_album_tracks_raw("B1") == []
+        assert _api(yt).get_album_tracks_raw("B1") is None
 
     def test_reponse_vide_est_un_bridage(self):
         """Un JSONDecodeError (réponse vide) n'est pas un album sans pistes :

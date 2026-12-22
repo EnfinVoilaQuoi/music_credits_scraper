@@ -153,7 +153,7 @@ class TestDisqueEtranger:
         }
         cas = revue.Cas("deezer_album_absent", None, "Ballade", "", 0, {"ecart": ecart}, "k")
         juge = pol.arbitrage_deezer(cas, None, revue.contexte([], {}), {}, {1}, lambda _: None)
-        assert juge is None
+        assert juge is pol.A_L_HUMAIN
 
     def test_le_signalement_garde_la_marque(self):
         album = self._album(2, ["Classical"], 1)

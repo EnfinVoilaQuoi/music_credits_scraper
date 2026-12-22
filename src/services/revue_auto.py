@@ -240,6 +240,7 @@ def cas_par_regle(
     """`[(cas, arbitrage)]` que tranche une règle (décisions seules) : les
     durées VALIDÉES, et la famille « ID Spotify proposé » si demandée."""
     from src.services.politiques_revue import (
+        A_L_HUMAIN,
         arbitrage_catalogue,
         arbitrage_compteur,
         arbitrage_credits_api,
@@ -286,7 +287,7 @@ def cas_par_regle(
             arbitrage = arbitrage_hors_disque(c, track, ctx)
         if arbitrage is None and credits_api:
             arbitrage = arbitrage_credits_api(c, track, ctx)
-        if arbitrage is not None:
+        if arbitrage is not None and arbitrage is not A_L_HUMAIN:
             sortie.append((c, arbitrage))
     return sortie
 
@@ -812,12 +813,17 @@ def _contexte_action(dm, artiste):
 def _deezer_appliquer(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
     """Crée la fiche d'une piste « absente », ou rattache une parution à
     confirmer — l'action du panneau, telle quelle (`creer_lignes`)."""
-    from src.services import revue_actions
+    from src.services import ecarts_deezer, revue_actions
 
     ctx = _contexte_action(dm, artiste)
     piste = cas.preuves["ecart"]["piste"]
     avant = dm.dernier_id_de_fiche()
     compte_rendu = revue_actions._deezer_appliquer(ctx, cas)
+    if compte_rendu.endswith(ecarts_deezer.SANS_EFFET):
+        # Rien n'a changé : journalisé comme une correction, le cas revenait à
+        # chaque run (« Bad Boys de Marseille, Pt. 2 », 8 fois, 2026-12-22).
+        _marquer_normal(dm, artiste.id, cas)
+        return compte_rendu, {"type": "verdict"}
     if cas.detecteur == "deezer_link_candidate":
         return compte_rendu, {
             "type": "lien_deezer",
@@ -864,7 +870,23 @@ def _deezer_rattacher_isrc(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]
     return compte_rendu, annulation
 
 
-def _deezer_rattacher_fiche(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
+def _fiche_designee(dm, artiste, cible_id: int | None):
+    """La fiche que la règle a désignée (`Arbitrage.cible_id`), ou None sans
+    désignation. Absente : `LookupError` — jamais une autre à sa place."""
+    if cible_id is None:
+        return None
+    for t in artiste.tracks or []:
+        if t.id == cible_id:
+            return t
+    for t in cibles_des_rattachements(charger_contexte(dm, artiste)):
+        if t.id == cible_id:
+            return t
+    raise LookupError(f"la fiche #{cible_id} n'est plus dans la discographie")
+
+
+def _deezer_rattacher_fiche(
+    dm, _track, cas: Cas, *, artiste, cible_id: int | None = None
+) -> tuple[str, dict]:
     """Rattache la piste « absente » à la fiche de son disque
     (`politiques_revue.fiche_du_meme_disque`) — le geste de
     `_deezer_rattacher_isrc`, la fiche désignée par le disque."""
@@ -879,6 +901,8 @@ def _deezer_rattacher_fiche(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict
     )
 
     preuve = cas.preuves["ecart"]
+    if (designee := _fiche_designee(dm, artiste, cible_id)) is not None:
+        return _rattacher_a(dm, artiste, preuve, designee, "meme_disque")
     piste, album = preuve.get("piste") or {}, preuve.get("album") or {}
     disque = album.get("title")
     ctx = charger_contexte(dm, artiste)
@@ -905,13 +929,17 @@ def _deezer_rattacher_fiche(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict
     return _rattacher_a(dm, artiste, preuve, fiche, "meme_disque")
 
 
-def _deezer_rattacher_edition(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
+def _deezer_rattacher_edition(
+    dm, _track, cas: Cas, *, artiste, cible_id: int | None = None
+) -> tuple[str, dict]:
     """A1 : rattache l'édition de support à sa fiche
     (`politiques_revue.fiche_de_l_edition_de_support`) — seconde page ou
     édition de diffusion notées en ÉDITION par `_renseigner_fiche`."""
     from src.services.politiques_revue import fiche_de_l_edition_de_support
 
     preuve = cas.preuves["ecart"]
+    if (designee := _fiche_designee(dm, artiste, cible_id)) is not None:
+        return _rattacher_a(dm, artiste, preuve, designee, "edition_de_support")
     disco = charger_contexte(dm, artiste).disco
     if cas.track_id is not None:
         # Parution à confirmer : le cas désigne sa fiche
@@ -925,13 +953,17 @@ def _deezer_rattacher_edition(dm, _track, cas: Cas, *, artiste) -> tuple[str, di
     return _rattacher_a(dm, artiste, preuve, fiche, "edition_de_support")
 
 
-def _deezer_rattacher_generique(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
+def _deezer_rattacher_generique(
+    dm, _track, cas: Cas, *, artiste, cible_id: int | None = None
+) -> tuple[str, dict]:
     """Règle C (2) : rattache le générique d'une compilation (ou d'une
     réédition) à la fiche du disque le plus ancien
     (`politiques_revue.generique_du_disque_le_plus_ancien`)."""
     from src.services.politiques_revue import generique_du_disque_le_plus_ancien
 
     preuve = cas.preuves["ecart"]
+    if (designee := _fiche_designee(dm, artiste, cible_id)) is not None:
+        return _rattacher_a(dm, artiste, preuve, designee, "generique_plus_ancien")
     ctx = charger_contexte(dm, artiste)
     geste, fiche = generique_du_disque_le_plus_ancien(
         preuve.get("piste") or {},
@@ -944,24 +976,32 @@ def _deezer_rattacher_generique(dm, _track, cas: Cas, *, artiste) -> tuple[str, 
     return _rattacher_a(dm, artiste, preuve, fiche, "generique_plus_ancien")
 
 
-def _deezer_rattacher_version(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
+def _deezer_rattacher_version(
+    dm, _track, cas: Cas, *, artiste, cible_id: int | None = None
+) -> tuple[str, dict]:
     """Règle C : rattache la version Deezer à la fiche qui la porte sous un
     autre libellé (`politiques_revue.fiche_de_la_version`)."""
     from src.services.politiques_revue import fiche_de_la_version
 
     preuve = cas.preuves["ecart"]
+    if (designee := _fiche_designee(dm, artiste, cible_id)) is not None:
+        return _rattacher_a(dm, artiste, preuve, designee, "version_portee")
     fiche = fiche_de_la_version(preuve.get("piste") or {}, charger_contexte(dm, artiste).disco)
     if fiche is None:
         raise LookupError("la fiche de la version n'est plus identifiable")
     return _rattacher_a(dm, artiste, preuve, fiche, "version_portee")
 
 
-def _deezer_rattacher_prise(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
+def _deezer_rattacher_prise(
+    dm, _track, cas: Cas, *, artiste, cible_id: int | None = None
+) -> tuple[str, dict]:
     """Rattache une seconde page Deezer à la fiche que son disque porte déjà
     (`politiques_revue.fiche_de_la_prise`)."""
     from src.services.politiques_revue import fiche_de_la_prise
 
     preuve = cas.preuves["ecart"]
+    if (designee := _fiche_designee(dm, artiste, cible_id)) is not None:
+        return _rattacher_a(dm, artiste, preuve, designee, "prise_portee")
     fiche = fiche_de_la_prise(
         preuve.get("piste") or {},
         (preuve.get("album") or {}).get("title"),
@@ -984,19 +1024,23 @@ def _rattacher_a(dm, artiste, preuve: dict, fiche, matched_by: str) -> tuple[str
     return compte_rendu, {"type": "lien_deezer", "track_id": fiche.id, "ecart": preuve}
 
 
-def _deezer_edition(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
+def _deezer_edition(
+    dm, _track, cas: Cas, *, artiste, cible_id: int | None = None
+) -> tuple[str, dict]:
     """Note la piste « absente » en ÉDITION de sa fiche (`_edition_d_une_fiche`)."""
     from src.services import editions
     from src.services.politiques_revue import edition_du_meme_disque
 
     piste = cas.preuves["ecart"]["piste"]
     titre = piste.get("title") or cas.morceau
-    disco = charger_contexte(dm, artiste).disco
-    socle = editions.socle_au_sous_titre_pres(
-        titre, piste.get("duration"), disco
-    ) or edition_du_meme_disque(
-        piste, (cas.preuves["ecart"].get("album") or {}).get("title"), disco
-    )
+    socle = _fiche_designee(dm, artiste, cible_id)
+    if socle is None:
+        disco = charger_contexte(dm, artiste).disco
+        socle = editions.socle_au_sous_titre_pres(
+            titre, piste.get("duration"), disco
+        ) or edition_du_meme_disque(
+            piste, (cas.preuves["ecart"].get("album") or {}).get("title"), disco
+        )
     if socle is None:
         raise LookupError("le morceau d'origine n'est plus identifiable")
     editions.rattacher(
@@ -1105,8 +1149,10 @@ def _recompter(dm, track, cas: Cas) -> tuple[str, dict]:
 def _retirer_identite_derivee(dm, track, cas: Cas) -> tuple[str, dict]:
     """L'ISRC et / ou l'ID Apple de l'autre page partent (`identite_derivee`),
     avec ce qui a été lu par eux (mesures ReccoBeats par l'ISRC, durée Apple) ;
-    les observations sont lues AVANT, de quoi rétablir."""
-    from src.utils.corrections_fiches import memoriser_apple_refuse
+    les observations sont lues AVANT, de quoi rétablir. Les deux se REFUSENT :
+    l'ISRC seulement retiré revenait au run suivant (« Same Damn Time (Jeezy
+    Remix) », 6 fois en décembre)."""
+    from src.utils.corrections_fiches import memoriser_apple_refuse, memoriser_isrc_refuse
 
     isrc, apple = cas.preuves.get("isrc"), cas.preuves.get("apple_music_id")
     if isrc and (track.isrc or "").upper() != isrc:
@@ -1137,6 +1183,7 @@ def _retirer_identite_derivee(dm, track, cas: Cas) -> tuple[str, dict]:
     retraits = []
     if isrc:
         dm.clear_track_isrc(track.id)
+        memoriser_isrc_refuse(track, isrc, origine=f"{PREFIXE_REGLE}{cas.detecteur}")
         retraits.append(f"ISRC {isrc}")
     if apple:
         dm.clear_track_apple_music_id(track.id)
@@ -1353,6 +1400,8 @@ def corriger(dm, artiste, seulement: frozenset[str] | None = None) -> BilanCorre
                 correcteur = _CORRECTEURS_DE_REGLE[arbitrage.action]
                 if arbitrage.action in _AVEC_ARTISTE:
                     correcteur = functools.partial(correcteur, artiste=artiste)
+                if arbitrage.cible_id is not None:
+                    correcteur = functools.partial(correcteur, cible_id=arbitrage.cible_id)
 
                 def corriger_cas(_dm, _track, c, f=correcteur, arb=arbitrage):
                     compte_rendu, annulation = f(_dm, _track, c)
@@ -1610,6 +1659,9 @@ def retablir(dm, artiste, correction: dict) -> str:
         compte_rendu = f"ID Spotify {sid} rétabli sur « {track.title} »"
     elif annulation.get("type") == "identite_derivee":
         if annulation.get("isrc"):
+            from src.utils.corrections_fiches import oublier_isrc_refuse
+
+            oublier_isrc_refuse(track, annulation["isrc"])
             dm.fill_track_identities(track.id, isrc=annulation["isrc"])
         if annulation.get("apple_music_id"):
             from src.utils.corrections_fiches import oublier_apple_refuse

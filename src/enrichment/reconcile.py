@@ -444,14 +444,15 @@ def resolve_by_priority(observations: list, field: str, ordre) -> Resolution | N
 
 
 def resoudre_date_de_sortie(observations: list, ordre=None) -> Resolution | None:
-    """Verdict de `release_date` : la PRÉCISION d'abord, l'ordre ensuite.
+    """Verdict de `release_date` : l'ordre des sources, puis la PRÉCISION.
 
     Genius est en tête de l'ordre des sources, mais il fabrique
     `datetime(année, 1, 1)` dès que `release_date_components` n'a que l'année
     (719 dates en base tombent au 1ᵉʳ janvier). Le suivre aveuglément ferait
-    perdre le « 2018-05-02 » de Deezer, qui est la vraie date. On groupe donc
-    par précision, la maximale gagne, et l'ordre des sources ne départage que
-    DANS ce groupe.
+    perdre le « 2018-05-02 » de Deezer, qui est la vraie date. Une source plus
+    précise PRÉCISE donc celle de tête, quand elle dit la même année (le même
+    mois si la tête en a un). Sinon c'est une RESSORTIE : « 16 rimes » de Booba,
+    1996 chez Genius, affichait le 2017 de Deezer (36 fiches, 2026-12-22).
 
     ⚠️ La précision est la FORME de la valeur (`"2018"` / `"2018-05"` /
     `"2018-05-14"`) : c'est le producteur qui la déclare. Une source qui écrit
@@ -480,14 +481,15 @@ def resoudre_date_de_sortie(observations: list, ordre=None) -> Resolution | None
             return None
         return Resolution("release_date", legacy[0].value, legacy[0].source, legacy[0].confidence)
 
-    plus_precise = max(_dates.precision(o.value) for o in reelles)
-    candidates = {o.source: o for o in reelles if _dates.precision(o.value) == plus_precise}
-    for source in ordre:
-        obs = candidates.get(source)
-        if obs is not None:
-            return Resolution("release_date", obs.value, source, obs.confidence)
-    obs = next(iter(candidates.values()))
-    return Resolution("release_date", obs.value, obs.source, obs.confidence)
+    rang = {source: i for i, source in enumerate(ordre)}
+    par_ordre = sorted(reelles, key=lambda o: rang.get(o.source, len(rang)))
+    tete = par_ordre[0]
+    if _dates.precision(tete.value) != _dates.JOUR:
+        debut = str(tete.value).strip()
+        memes = [o for o in par_ordre if _dates.normaliser_observation(o.value).startswith(debut)]
+        # `max` garde le premier à égalité : l'ordre des sources.
+        tete = max(memes or [tete], key=lambda o: _dates.precision(o.value))
+    return Resolution("release_date", tete.value, tete.source, tete.confidence)
 
 
 def reconcile_spotify_streams(observations: list, master: str) -> Any:
@@ -497,9 +499,20 @@ def reconcile_spotify_streams(observations: list, master: str) -> Any:
     (`settings.streams_master`), l'autre son repli. L'écart entre Kworb et le
     scrape des pages Spotify est un décalage de FRAÎCHEUR — Kworb porte sa date
     « Last updated », parfois vieille de plusieurs mois.
+
+    Un « 0 » n'est pas une mesure : Spotify le sert pour une piste indisponible
+    ou sous son seuil d'affichage (2026-12-22). Une saisie humaine, si.
     """
     ordre = (master, *(s for s in STREAMS_SOURCES if s != master))
-    return resolve_by_priority(observations, SPOTIFY_STREAMS_FIELD, ordre)
+    mesures = [o for o in observations if o.source == MANUAL_SOURCE or not _est_zero(o.value)]
+    return resolve_by_priority(mesures, SPOTIFY_STREAMS_FIELD, ordre)
+
+
+def _est_zero(valeur) -> bool:
+    try:
+        return float(valeur) == 0
+    except (TypeError, ValueError):
+        return False
 
 
 def _best(observations: list) -> Any:

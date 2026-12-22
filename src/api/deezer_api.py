@@ -16,7 +16,7 @@ import httpx
 import requests
 
 from src.observability import source_usage
-from src.observability.issues import IssueKind
+from src.observability.issues import IssueKind, SansReponse
 from src.persistence import brut
 from src.utils.deezer_identity import choisir_hit
 from src.utils.logger import get_logger
@@ -359,7 +359,9 @@ class DeezerAPI:
             data = await self._make_request_async(http, f"album/{album_id}")
             if not data:
                 obs.absent("fiche album absente")
-            return data
+        if not data:
+            source_usage.exiger_reponse(obs)
+        return data
 
     # ── Discographie (2026-09-21, détecteur d'écarts) ───────────────────────
 
@@ -381,7 +383,9 @@ class DeezerAPI:
             hits = list((data or {}).get("data") or [])
             if not hits:
                 obs.absent("aucun artiste")
-            return hits
+        if not hits:
+            source_usage.exiger_reponse(obs)
+        return hits
 
     async def get_artist_async(self, http: "AsyncHttpSession", artist_id: int) -> dict | None:
         """`GET /artist/{id}` — la fiche (nom, nb_album, nb_fan, picture)."""
@@ -391,13 +395,19 @@ class DeezerAPI:
             data = await self._make_request_async(http, f"artist/{artist_id}")
             if not data:
                 obs.absent("fiche artiste absente")
-            return data
+        if not data:
+            source_usage.exiger_reponse(obs)
+        return data
 
     async def _paginate_async(
         self, http: "AsyncHttpSession", endpoint: str, params: dict | None = None
     ) -> list[dict]:
         """Suit `next` jusqu'au bout. Garde anti-boucle : une page vide ou une
-        page qui ne rend que des ids déjà vus arrête la lecture."""
+        page qui ne rend que des ids déjà vus arrête la lecture.
+
+        Une SUITE illisible (panne, quota) lève `SansReponse` : une liste coupée
+        passait pour la liste entière (2026-12-22). La première page rend une
+        liste vide : `exiger_reponse` dit alors si Deezer a répondu."""
         params = dict(params or {})
         params.setdefault("limit", 100)
         items: list[dict] = []
@@ -420,7 +430,11 @@ class DeezerAPI:
                 page = self._payload_or_none(response.json())
             except (httpx.HTTPError, ValueError) as e:
                 logger.error(f"Pagination Deezer interrompue ({endpoint}): {e}")
-                break
+                page = None
+            if page is None:
+                raise SansReponse(
+                    _SOURCE, IssueKind.UNREACHABLE, f"{endpoint} coupé après {len(items)}"
+                )
         return items
 
     async def get_artist_albums_async(self, http: "AsyncHttpSession", artist_id: int) -> list[dict]:
@@ -433,7 +447,9 @@ class DeezerAPI:
             albums = await self._paginate_async(http, f"artist/{artist_id}/albums")
             if not albums:
                 obs.absent("aucun disque")
-            return albums
+        if not albums:
+            source_usage.exiger_reponse(obs)
+        return albums
 
     async def get_album_tracks_async(self, http: "AsyncHttpSession", album_id: int) -> list[dict]:
         """`GET /album/{id}/tracks` — `title`, `title_short`, `title_version`,
@@ -445,15 +461,22 @@ class DeezerAPI:
             pistes = await self._paginate_async(http, f"album/{album_id}/tracks")
             if not pistes:
                 obs.absent("aucune piste")
-            return pistes
+        if not pistes:
+            source_usage.exiger_reponse(obs)
+        return pistes
 
-    async def get_track_async(self, http: "AsyncHttpSession", track_id: int) -> dict | None:
-        """`GET /track/{id}` — la fiche piste, avec `contributors` et `bpm`."""
+    async def get_track_async(
+        self, http: "AsyncHttpSession", track_id: int, *, exiger: bool = False
+    ) -> dict | None:
+        """`GET /track/{id}` — la fiche piste, avec `contributors` et `bpm`.
+        `exiger` : lève `SansReponse` sur une panne au lieu de rendre None."""
         with source_usage.observe(_SOURCE, label=f"piste {track_id}", voie="piste") as obs:
             data = await self._make_request_async(http, f"track/{track_id}")
             if not data:
                 obs.absent("fiche piste absente")
-            return data
+        if exiger and not data:
+            source_usage.exiger_reponse(obs)
+        return data
 
     def extract_enrichment_data(self, track_data: dict) -> dict[str, Any]:
         """

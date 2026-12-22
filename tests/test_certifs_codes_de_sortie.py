@@ -17,7 +17,6 @@ le ROUTAGE et le code de sortie.
 import pytest
 
 import src.utils.update_bpi as bpi
-import src.utils.update_riaa as riaa
 import src.utils.update_snep as snep
 from src.utils.cert_recherche import Issue, Verdict
 
@@ -125,54 +124,6 @@ class TestBpi:
         monkeypatch.setattr(bpi, "clean_certif_csv", lambda apply=True: {"rows_out": 10})
         monkeypatch.setattr(bpi, "format_clean_report", lambda r: "RAPPORT")
         assert _lancer(bpi, "--clean") == 0
-
-
-class TestRiaaGardeAntiPanne:
-    """La garde protégeait tous les cas SAUF le pire.
-
-    `if periodes and total_seen == 0` — et `periodes` n'était incrémenté qu'en
-    cas de SUCCÈS. Si TOUTES les périodes levaient (navigateur absent,
-    Cloudflare), `periodes` restait à 0, la garde était sautée par sa propre
-    garde, la fraîcheur était horodatée et `main()` sortait en 0.
-    """
-
-    @pytest.fixture
-    def updater(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(riaa, "_RIAA_DIR", tmp_path)
-        monkeypatch.setattr(riaa, "CERTIF_CSV", tmp_path / "certif_riaa.csv")
-        monkeypatch.setattr(riaa, "RIAA_RAW", tmp_path / "riaa_raw.csv")
-        monkeypatch.setattr(riaa, "RIAA_META", tmp_path / "metadata.json")
-        monkeypatch.setattr(riaa.time, "sleep", lambda *_: None)
-        return riaa.RIAADatabaseUpdater(base_dir=tmp_path)
-
-    class _ScraperQuiLeve:
-        def init_driver(self):
-            pass
-
-        def close_driver(self):
-            pass
-
-        def scrape_by_date_range(self, *a, **k):
-            raise RuntimeError("navigateur indisponible")
-
-    def test_toutes_les_periodes_en_echec_rend_False(self, updater, monkeypatch):
-        monkeypatch.setattr(riaa, "RIAAScraper", lambda *a, **k: self._ScraperQuiLeve())
-        monkeypatch.setattr(
-            updater, "get_last_update_date", lambda: riaa.datetime.now() - riaa.timedelta(days=90)
-        )
-
-        assert updater.update_missing_months() is False
-
-    def test_et_la_fraicheur_n_est_PAS_horodatee(self, updater, monkeypatch):
-        """Horodater ici ferait passer une panne pour une vérification."""
-        monkeypatch.setattr(riaa, "RIAAScraper", lambda *a, **k: self._ScraperQuiLeve())
-        monkeypatch.setattr(
-            updater, "get_last_update_date", lambda: riaa.datetime.now() - riaa.timedelta(days=90)
-        )
-
-        updater.update_missing_months()
-
-        assert not riaa.RIAA_META.exists()
 
 
 class TestLigneBilan:

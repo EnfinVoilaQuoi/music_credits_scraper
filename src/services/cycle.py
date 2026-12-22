@@ -433,5 +433,41 @@ def resume_etape(etape: str, b: Bilan, options: OptionsCycle, artist: Artist) ->
     return str(b)
 
 
+@dataclass(frozen=True)
+class CompteRendu:
+    """Le bilan d'un cycle et son texte, pour une interface qui n'a que l'objet
+    rendu par le run : l'interface Qt attendait un `resume()` qu'aucun bilan n'a,
+    et n'affichait jamais rien (2026-12-22)."""
+
+    bilan: BilanCycle
+    texte: str
+    #: Le compte rendu de chaque étape, quand il y en a plusieurs (sinon dans `texte`).
+    details: str = ""
+
+    @property
+    def complete(self) -> bool:
+        return self.bilan.complete
+
+    @property
+    def motif(self) -> str:
+        return self.bilan.motif
+
+    def resume(self) -> str:
+        return self.texte
+
+
+def compte_rendu(bilan: BilanCycle, options: OptionsCycle, artist: Artist) -> CompteRendu:
+    """Le compte rendu de chaque étape puis celui du cycle, comme la ligne de
+    commande."""
+    parties = [
+        f"── {etape} ──\n{resume_etape(etape, b, options, artist)}"
+        for etape, b in bilan.etapes.items()
+    ]
+    final = resume(bilan, options)
+    if len(parties) > 1:
+        return CompteRendu(bilan, final, "\n\n".join(parties))
+    return CompteRendu(bilan, "\n\n".join([*parties, final]))
+
+
 def etapes_disponibles() -> Iterable[str]:
     return ETAPES

@@ -287,6 +287,28 @@ class TestRun:
         assert dm.journal == [("save", "x"), ("pending", "x"), ("save", "y"), ("pending", "y")]
         assert bilan.complete and bilan.sauves == 2 and bilan.nouveaux == 2
 
+    def test_une_liste_coupee_rend_l_etape_incomplete(self, monkeypatch):
+        """Et n'envoie pas constater les pages « disparues » (D5, 2026-12-22 :
+        350 requêtes pour une coupure à la page 2)."""
+        from src.api.genius_api import MorceauxListes
+
+        constats = []
+        monkeypatch.setattr(
+            disco, "_constater_les_pages_mortes", lambda *a: constats.append(1) or []
+        )
+        artist = Artist(name="A")
+        artist.id = 1
+        artist.tracks = []
+        liste = MorceauxListes([_t("x", gid=1)])
+        rt = _runtime(_DM([]), [])
+        rt.genius_api.get_artist_songs = lambda *a, **k: liste
+        options = disco.OptionsDisco(download_images=False, include_features=True)
+        assert disco.run(rt, artist, options, Hooks()).complete and constats == [1]
+
+        liste.coupee = "page 2 : ConnectionError"
+        bilan = disco.run(rt, artist, options, Hooks())
+        assert not bilan.complete and "coupée" in bilan.motif and constats == [1]
+
     def test_supprimes_ignores_quand_respect_deleted(self):
         artist = Artist(name="A")
         artist.id = 1

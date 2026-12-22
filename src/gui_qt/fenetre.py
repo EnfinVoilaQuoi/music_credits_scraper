@@ -58,6 +58,7 @@ from src.presentation.artistes import ResumeArtiste, suggestions
 from src.presentation.filtres import Filtre
 from src.presentation.pied import Portee
 from src.presentation.runs import PorteeFlux
+from src.services.cycle import CompteRendu
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -1038,9 +1039,10 @@ class FenetrePrincipale(QMainWindow):
 
     def _corps(self, nom: str, options):
         def corps(hooks):
-            from src.services import cycle
+            from src.services import artiste, cycle
 
-            return cycle.run(self.runtime, nom, options, hooks)
+            bilan = cycle.run(self.runtime, nom, options, hooks)
+            return cycle.compte_rendu(bilan, options, artiste.charger(self.runtime, nom))
 
         return corps
 
@@ -1098,6 +1100,8 @@ class FenetrePrincipale(QMainWindow):
             icone, f"{t.titre} — {t.etat.value}", t.message or t.etat.value, parent=self
         )
         boite.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        if isinstance(t.resultat, CompteRendu) and t.resultat.details:
+            boite.setDetailedText(t.resultat.details)
         boite.show()
 
     # ── nouveautés (pastille de Discographie) ────────────────────────────────

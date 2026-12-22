@@ -358,6 +358,16 @@ class TestSelectionDeMorceaux:
         mod.update_ytmusic_streams(_ARTIST, dm, api=self._api(), track_ids={1})
         assert dm.album_writes == []
 
+    def test_les_actifs_ne_sont_pas_une_selection(self, sans_recherche):
+        """Une page désactivée fait passer l'ensemble des ACTIFS par `track_ids` :
+        les totaux d'album s'écrivent quand même (2026-12-22 : 71 artistes n'en
+        recevaient plus aucun)."""
+        dm = FakeDM(self._tracks())
+        mod.update_ytmusic_streams(
+            _ARTIST, dm, api=self._api(), track_ids={1, 2}, totaux_d_album=True
+        )
+        assert dm.album_writes == [("Alb", 1300)]
+
     def test_sans_selection_rien_ne_change(self, sans_recherche):
         dm = FakeDM(self._tracks())
         mod.update_ytmusic_streams(_ARTIST, dm, api=self._api())

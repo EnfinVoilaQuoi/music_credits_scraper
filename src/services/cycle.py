@@ -257,6 +257,7 @@ def _lancer_etape(
             ytm=options.streams.ytm,
             ytm_channel=options.streams.ytm_channel,
             track_ids=streams.track_ids_actifs(runtime, artist, ids, inclure_desactives=avec),
+            tous_les_actifs=ids is None and options.streams.fiches is None,
             fiches=(
                 None
                 if options.streams.fiches is None

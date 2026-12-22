@@ -156,6 +156,40 @@ class TestCanalYtmIntrouvable:
         assert bilan.erreurs == ["YouTube Music : aucun canal lisible"]
 
 
+class TestTotauxDAlbumYtm:
+    """Les actifs d'un artiste à page désactivée ne sont pas une sélection (E2)."""
+
+    def _lancer(self, monkeypatch, options):
+        recu, marques = {}, []
+        p = _Provider({"matched": 0})
+        p.fetch_ytm = lambda *a, **k: recu.update(k) or {"identity": {"status": "ok"}}
+        monkeypatch.setattr("src.services.regles.marquer", lambda dm, nom, cle: marques.append(cle))
+        dm = SimpleNamespace(get_artist_tracks=lambda aid: [])
+        rt = Runtime(
+            data_manager=dm, genius_api=None, data_enricher=None, deleted=None, disabled=None
+        )
+        a = _artist()
+        a.id = 1
+        streams.run(rt, a, options, Hooks(), provider=p)
+        return recu["totaux_d_album"], marques
+
+    def test_artiste_entier_actifs_et_selection(self, monkeypatch):
+        o = {"kworb": False, "spotify_web": False, "spotify_full": False}
+        actifs = frozenset({1, 2})
+        entier = (True, ["recherche_youtube"])
+        assert self._lancer(monkeypatch, streams.OptionsStreams(**o)) == entier
+        assert (
+            self._lancer(
+                monkeypatch, streams.OptionsStreams(**o, track_ids=actifs, tous_les_actifs=True)
+            )
+            == entier
+        )
+        assert self._lancer(monkeypatch, streams.OptionsStreams(**o, track_ids=actifs)) == (
+            False,
+            [],
+        )
+
+
 class TestPlafondSpotify:
     def _bilan(self, resultat):
         p = _Provider({"matched": 0})

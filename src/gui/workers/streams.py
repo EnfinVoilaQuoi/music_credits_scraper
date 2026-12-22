@@ -190,6 +190,7 @@ def run_streams_update(
         ytm=fetch_ytm,
         ytm_channel=ytm_channel_raw,
         track_ids=streams_service.track_ids_actifs(app.runtime, artist, track_ids),
+        tous_les_actifs=track_ids is None,
     )
 
     def progress(courant, total, libelle, tache=""):

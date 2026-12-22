@@ -1,8 +1,15 @@
 """Une pochette qui EST une photo d'artiste, à l'encodage près (2026-12-22)."""
 
+import os
+
 from PIL import Image, ImageEnhance
 
-from src.utils.pochettes_photo import empreinte_visuelle, photos_reconnues
+from src.utils.pochettes_photo import (
+    CORRECTIF_EXTRACTEUR,
+    empreinte_visuelle,
+    photos_reconnues,
+    pochettes_a_photo,
+)
 
 
 def _motif(graine: int) -> Image.Image:
@@ -37,3 +44,26 @@ def test_un_fichier_illisible_est_ignore(tmp_path):
     casse = tmp_path / "x.jpg"
     casse.write_bytes(b"pas une image")
     assert empreinte_visuelle(casse) is None
+
+
+def test_deux_pages_au_meme_titre_ne_font_pas_une_photo_partagee(tmp_path):
+    """Drake « Best I Ever Had » a deux pages Genius et UN fichier : la vraie
+    pochette de *So Far Gone* passait pour une photo partagée (2026-12-22)."""
+    avant = CORRECTIF_EXTRACTEUR - 10
+
+    def fichier(nom, contenu):
+        (tmp_path / nom).write_bytes(contenu)
+        os.utime(tmp_path / nom, (avant, avant))
+
+    fichier("Drake - Best I Ever Had.jpg", b"so far gone")
+    fichier("Kanye West - A.jpg", b"photo")
+    fichier("Kanye West - B.jpg", b"photo")
+    lignes = [
+        ("Drake", "Best I Ever Had", 1),
+        ("Drake", "Best I Ever Had", 2),
+        ("Kanye West", "A", 3),
+        ("Kanye West", "B", 4),
+    ]
+    prouves, laisses = pochettes_a_photo(lignes, tmp_path)
+    assert {f.name for f in laisses} == {"Drake - Best I Ever Had.jpg"}
+    assert {f.name for f in prouves} == {"Kanye West - A.jpg", "Kanye West - B.jpg"}

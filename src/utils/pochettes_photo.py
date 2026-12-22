@@ -112,7 +112,7 @@ def photos_reconnues(fichiers, photos) -> dict[Path, Path]:
 def pochettes_a_photo(lignes, dossier: Path | None = None) -> tuple[dict, dict]:
     """`(prouvés, laissés)` : `{fichier: [ligne…]}` des morceaux isolés `lignes`
     (`(artiste, titre, page, …)`, pages déjà jugées par `pages_a_photo`).
-    Prouvé : PNG / WebP, ou fichier au contenu partagé par une autre page ;
+    Prouvé : PNG / WebP, ou contenu identique à celui d'un autre fichier ;
     laissé : un JPEG unique, qui peut être la pochette Deezer (repli quand
     l'artwork Genius manquait), ou un fichier écrit après
     `CORRECTIF_EXTRACTEUR`. `dossier` : celui des pochettes, à la place de
@@ -127,14 +127,16 @@ def pochettes_a_photo(lignes, dossier: Path | None = None) -> tuple[dict, dict]:
         fichier = existing_image(base)
         if fichier:
             par_fichier[fichier].append(ligne)
-    pages_par_contenu: dict[str, set[int]] = defaultdict(set)
+    # Des FICHIERS, pas des pages : deux pages au même titre désignent le même
+    # fichier (Drake « Best I Ever Had », vraie pochette accusée, 2026-12-22).
+    fichiers_par_contenu: dict[str, int] = defaultdict(int)
     empreintes = {}
-    for fichier, du_fichier in par_fichier.items():
+    for fichier in par_fichier:
         empreintes[fichier] = hashlib.sha256(fichier.read_bytes()).hexdigest()
-        pages_par_contenu[empreintes[fichier]] |= {ligne[2] for ligne in du_fichier}
+        fichiers_par_contenu[empreintes[fichier]] += 1
     prouves, laisses = {}, {}
     for fichier in sorted(par_fichier):
-        partage = len(pages_par_contenu[empreintes[fichier]]) > 1
+        partage = fichiers_par_contenu[empreintes[fichier]] > 1
         avant = fichier.stat().st_mtime < CORRECTIF_EXTRACTEUR
         cible = prouves if avant and (partage or fichier.suffix.lower() != ".jpg") else laisses
         cible[fichier] = par_fichier[fichier]

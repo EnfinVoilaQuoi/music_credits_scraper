@@ -184,18 +184,16 @@ def fusionner_paire(app, t1, t2):
 
 def _do_merge(app, keep, other):
     # 1. Backup AVANT toute opération destructive (règle projet)
-    try:
-        from src.utils.database_backup import DatabaseBackupManager
+    # Une fusion ne se défait que par elle : sans sauvegarde, pas de fusion.
+    from src.utils.database_backup import DatabaseBackupManager, SauvegardeImpossible
 
+    try:
         DatabaseBackupManager(db_path=str(app.data_manager.db_path)).create_backup(
             "before_merge_tracks"
         )
-    except Exception as e:
-        logger.warning(f"Backup avant fusion impossible: {e}")
-        if not messagebox.askyesno(
-            "Fusion", "Le backup préalable a échoué.\nFusionner quand même ?"
-        ):
-            return
+    except SauvegardeImpossible as e:
+        report.show_error(app, "Fusion annulée", str(e))
+        return
 
     # 2. Compléter les champs manquants de la fiche gardée depuis l'autre
     for attr, _label in _FIELDS + _TEXT_FIELDS:

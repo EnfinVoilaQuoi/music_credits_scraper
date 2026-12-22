@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from src.persistence import brut, brut_sauvegarde
-from src.persistence.brut_sauvegarde import GARDEES, copies, sauvegarder
+from src.persistence.brut_sauvegarde import a_garder, copies, sauvegarder
 
 T0 = datetime(2026, 10, 20, 5, 0, 0)
 
@@ -36,26 +36,36 @@ def test_la_copie_est_une_base_lisible_identique(source, tmp_path):
     assert not list((tmp_path / "copies").glob("*.part"))
 
 
-def test_au_plus_une_copie_par_semaine(source, tmp_path):
+def test_au_plus_une_copie_par_jour(source, tmp_path):
     dossier = tmp_path / "copies"
     sauvegarder(source, dossier, maintenant=T0)
 
-    assert sauvegarder(source, dossier, maintenant=T0 + timedelta(days=6)) is None
-    assert sauvegarder(source, dossier, maintenant=T0 + timedelta(days=7)) is not None
-    assert sauvegarder(source, dossier, maintenant=T0 + timedelta(days=7, hours=1), forcer=True)
+    assert sauvegarder(source, dossier, maintenant=T0 + timedelta(hours=23)) is None
+    assert sauvegarder(source, dossier, maintenant=T0 + timedelta(days=1)) is not None
+    assert sauvegarder(source, dossier, maintenant=T0 + timedelta(days=1, hours=1), forcer=True)
 
 
-def test_seules_les_deux_dernieres_restent(source, tmp_path):
+def test_les_deux_dernieres_et_une_ancienne_restent(source, tmp_path):
     dossier = tmp_path / "copies"
     (dossier).mkdir()
     (dossier / "brut_illisible.db").write_bytes(b"")  # pas une copie : jamais supprimé
-    for semaine in range(4):
-        sauvegarder(source, dossier, maintenant=T0 + timedelta(weeks=semaine))
-
-    restantes = [q for q, _ in copies(dossier)]
-    assert len(restantes) == GARDEES == 2
-    assert restantes == [T0 + timedelta(weeks=3), T0 + timedelta(weeks=2)]
+    ages = []
+    for jour in range(30):
+        sauvegarder(source, dossier, maintenant=T0 + timedelta(days=jour))
+        restantes = [(T0 + timedelta(days=jour) - q).days for q, _ in copies(dossier)]
+        assert restantes[:2] == [0, 1][: jour + 1] and len(restantes) <= 3
+        if jour >= 9:
+            ages.append(restantes[2])
+    # L'ancienne vieillit jusqu'à 8 jours, puis passe le relais à une copie sortante.
+    assert min(ages) == 2 and max(ages) == 8
     assert (dossier / "brut_illisible.db").exists()
+
+
+def test_les_copies_du_premier_jour_de_la_regle_restent():
+    """Le dossier réel au passage à la copie quotidienne (2026-12-22)."""
+    le_15, le_22, le_23, le_24 = (datetime(2026, 12, j, 17) for j in (15, 22, 23, 24))
+    assert a_garder([le_15, le_22, le_23]) == {le_15, le_22, le_23}
+    assert a_garder([le_15, le_22, le_23, le_24]) == {le_22, le_23, le_24}
 
 
 def test_sans_place_rien_n_est_ecrit(source, tmp_path, monkeypatch):
@@ -85,7 +95,7 @@ class TestFinDeRun:
 
         assert ligne.startswith("💾 brut copié")
         assert len(copies(tmp_path / "copies")) == 1
-        # La semaine suivante seulement : un second run ne recopie pas.
+        # Le lendemain seulement : un second run ne recopie pas.
         assert brut_sauvegarde.sauvegarder_en_fin_de_run() is None
 
     def test_une_copie_impossible_ne_leve_pas(self, source, tmp_path, monkeypatch):

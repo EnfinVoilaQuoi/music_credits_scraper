@@ -469,6 +469,8 @@ def delete_track_by_index(app, index):
         "s'il est encore associé à l'artiste sur Genius.)",
     ):
         return
+    if track.id and not report.sauvegarder_avant(app, "suppression_morceau"):
+        return
     try:
         if track.id:
             app.data_manager.delete_track(track.id)

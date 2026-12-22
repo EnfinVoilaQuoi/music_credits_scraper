@@ -33,6 +33,18 @@ def show_scrollable_report(app, title: str, text: str):
     ctk.CTkButton(btns, text="OK", width=90, command=dlg.destroy).pack(side="left", padx=5)
 
 
+def sauvegarder_avant(app, operation: str) -> bool:
+    """Sauvegarde la base avant une suppression ; False (et le dit) si elle échoue."""
+    from src.utils.database_backup import DatabaseBackupManager, SauvegardeImpossible
+
+    try:
+        DatabaseBackupManager(db_path=str(app.data_manager.db_path)).create_backup(operation)
+    except SauvegardeImpossible as e:
+        show_error(app, "Suppression annulée", str(e))
+        return False
+    return True
+
+
 def show_error(app, title, message):
     """Affiche un message d'erreur"""
     messagebox.showerror(title, message)

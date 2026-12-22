@@ -689,6 +689,7 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     bilan = BilanDisco()
     dm = runtime.data_manager
 
+    # Lève `SauvegardeImpossible` : l'étape s'arrête avant d'avoir rien écrit.
     backup_path = get_backup_manager().create_backup("before_fetch_tracks")
     if backup_path:
         logger.info(f"💾 Backup créé: {backup_path.name}")

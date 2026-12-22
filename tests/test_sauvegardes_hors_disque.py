@@ -62,6 +62,29 @@ def test_une_copie_chassee_du_disque_principal_reste_dehors(tmp_path):
     assert plan.a_retirer == [] and [p.name for p in plan.deja_la] == ["backup_semaine.db"]
 
 
+def test_une_sauvegarde_compressee_apres_coup_n_est_pas_recopiee(tmp_path):
+    """2026-12-22 : les `.db` du disque principal deviennent des `.db.zst`."""
+    src, dest = tmp_path / "backups", tmp_path / "D"
+    _sauvegarde(src, "backup_a.db.zst", T0 - timedelta(hours=1))
+    _sauvegarde(dest, "backup_a.db", T0 - timedelta(hours=1))
+    _sauvegarde(src, "backup_b.db.zst", T0 - timedelta(days=1))
+
+    plan = planifier(src, dest, T0)
+
+    assert [p.name for p in plan.a_copier] == ["backup_b.db.zst"]
+    assert plan.a_retirer == []
+
+
+def test_les_journaux_de_fusion_partent_dehors_et_y_restent(tmp_path):
+    src, dest = tmp_path / "fusions", tmp_path / "D" / "fusions"
+    assert mod.copier_journaux_de_fusion(src, dest) == 0
+    _sauvegarde(src, "20261222_1_dans_2.json.gz", T0)
+    assert mod.copier_journaux_de_fusion(src, dest) == 1
+    (src / "20261222_1_dans_2.json.gz").unlink()
+    assert mod.copier_journaux_de_fusion(src, dest) == 0
+    assert [p.name for p in dest.iterdir()] == ["20261222_1_dans_2.json.gz"]
+
+
 def test_a_blanc_rien_n_est_ecrit(tmp_path):
     src, dest = tmp_path / "backups", tmp_path / "D"
     _sauvegarde(src, "backup_a.db", T0 - timedelta(hours=1))

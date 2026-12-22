@@ -2092,6 +2092,9 @@ REGLES_DEEZER = frozenset(
         # sur un disque crédité à l'artiste (The Game, *G-Code*, BO de *Bosco*).
         ("deezer_absent", "normal"),
         ("deezer_album_absent", "normal"),
+        # 2026-12-22 : le disque solo d'un membre, crédité en bloc à son groupe
+        # (Ill Bill / La Coka Nostra ; simulé sur toute la base : ce groupe seul).
+        ("deezer_apparition", "normal"),
         # Règle C (2), décision utilisateur 2026-11-19 : le générique d'une
         # compilation se rattache à la fiche du disque le plus ancien.
         ("deezer_absent", "deezer_rattacher_generique"),
@@ -3375,6 +3378,60 @@ def credits_de_complaisance(titre: str, contributeurs: list[str], principal: str
     return nommes * 2 < len(autres)
 
 
+#: Un disque d'au moins tant de pistes, crédité à au moins tant d'artistes.
+PISTES_D_UN_CREDIT_EN_BLOC = 4
+ARTISTES_D_UN_CREDIT_EN_BLOC = 3
+
+
+def credit_en_bloc(album: dict, credites: set[int], ids_artiste: set) -> bool:
+    """PUR. Le distributeur crédite-t-il les MÊMES artistes sur le disque entier
+    d'un tiers, celui-ci compris ? Le crédit de la piste ne dit alors rien de sa
+    présence. La forme seule ne prouve rien : un vrai disque commun a la même
+    (*Balafrés* de Swift Guad, Paco et Itam ; *Fixpen Singe*). `credites` : les ID
+    des contributeurs de la PISTE."""
+    du_disque = {
+        c.get("id") if isinstance(c, dict) else c[0] for c in album.get("contributors") or ()
+    }
+    return (
+        len(du_disque) >= ARTISTES_D_UN_CREDIT_EN_BLOC
+        and (album.get("nb_tracks") or 0) >= PISTES_D_UN_CREDIT_EN_BLOC
+        and album.get("artist_id") not in ids_artiste
+        and bool(du_disque & set(ids_artiste))
+        and du_disque <= credites
+    )
+
+
+def _solo_d_un_membre(
+    cas, ids_artiste: set, membres: frozenset, lire_deezer: Callable
+) -> tuple[bool, Arbitrage | None]:
+    """`(le disque est le solo d'un membre, arbitrage)`. Le disque d'un MEMBRE
+    confirmé du groupe (`has_member`), que Deezer crédite en bloc au groupe
+    (`credit_en_bloc`) : un groupe apporte ses morceaux à son membre, jamais
+    l'inverse. Trois disques d'Ill Bill (*BILLY*, *Black Metal*, *Ill Bill Is the
+    Future Vol. 2*) avaient fait 36 fiches chez La Coka Nostra (2026-12-22). Pas
+    de fiche ; une piste où un AUTRE membre est crédité (« Scars » : Slaine et
+    Everlast) ou qui a une page Genius va à l'humain."""
+    from src.utils.title_matching import normalize_name
+
+    ecart = (cas.preuves or {}).get("ecart") or {}
+    piste, album = ecart.get("piste") or {}, ecart.get("album") or {}
+    if normalize_name(album.get("artist_name") or "") not in membres:
+        return False, None
+    credits = [tuple(c) for c in piste.get("contributors") or ()] or [
+        (c.get("id"), c.get("name")) for c in _credits_de_la_piste(cas, lire_deezer)
+    ]
+    if not credit_en_bloc(album, {cid for cid, _ in credits}, ids_artiste):
+        return False, None
+    presents = {normalize_name(nom or "") for _, nom in credits} & membres
+    if len(presents) > 1 or ecart.get("genius"):
+        return True, None
+    return True, Arbitrage(
+        "disque solo d'un membre, crédité en bloc à son groupe : pas de fiche",
+        "normal",
+        f"« {piste.get('title')} » de « {album.get('title')} » ({album.get('artist_name')})",
+    )
+
+
 def _nomme_dans_un_credit(credits: list[dict], nom: str) -> bool:
     """Un contributeur dont le nom CONTIENT celui de l'artiste (mots entiers) :
     un duo, une formation (« Caballero & JeanJass »)."""
@@ -3488,6 +3545,7 @@ def arbitrage_deezer(
     lire_deezer=None,
     lire_album=None,
     nom_artiste: str = "",
+    membres: frozenset = frozenset(),
 ):
     """L'arbitrage de la famille « écarts Deezer », restreint aux originaux
     sans ambiguïté — le titre de la PISTE Deezer et celui de la fiche.
@@ -3513,6 +3571,7 @@ def arbitrage_deezer(
     d_un_autre = _piste_d_un_autre_artiste(cas, ids_artiste, lire_deezer, nom_artiste)
     if d_un_autre is not None:
         return d_un_autre
+    solo, pas_de_fiche = _solo_d_un_membre(cas, ids_artiste, membres, lire_deezer)
     par_isrc = _rattacher_par_isrc(cas, ctx, isrcs_connus, ids_artiste)
     if par_isrc is not None:
         return par_isrc
@@ -3534,6 +3593,10 @@ def arbitrage_deezer(
     a_la_duree_spotify = _edition_a_la_duree_de_l_id_spotify(cas, track)
     if a_la_duree_spotify is not None:
         return a_la_duree_spotify
+    # Après les rattachements (une fiche existante reçoit sa piste), avant toute
+    # création.
+    if solo:
+        return pas_de_fiche
     creditee = _piste_creditee_sur_le_disque_d_un_autre(cas, ids_artiste, lire_deezer, nom_artiste)
     if creditee is not None:
         return creditee
@@ -4083,6 +4146,7 @@ REGLES_COMPTEUR = frozenset(
         ("compteur_partage", "normal"),
         ("compteur_partage", "partager_compteur"),
         ("compteur_partage", "retirer_spotify"),
+        ("compteur_separe", "recompter"),
     }
 )
 
@@ -4179,6 +4243,13 @@ def politique_compteur_partage(lire_spotify: Callable) -> Callable:
 def arbitrage_compteur(cas, track, ctx, lire_spotify=None) -> Arbitrage | None:
     """L'arbitrage de la famille « même compteur ». Lecteur injectable ; par
     défaut l'embed Spotify (gardé au brut)."""
+    if cas.detecteur == "compteur_separe" and track is not None:
+        # Le détecteur ne montre que deux lectures comparables et distinctes.
+        return Arbitrage(
+            "Spotify a séparé les compteurs : la fiche compte de nouveau le sien",
+            "recompter",
+            cas.motif,
+        )
     if cas.detecteur != "compteur_partage":
         return None
     if lire_spotify is None:

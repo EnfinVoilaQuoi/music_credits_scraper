@@ -25,6 +25,7 @@ import re
 import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from playwright.sync_api import Error as PlaywrightError
 from sqlalchemy.exc import SQLAlchemyError
@@ -1644,7 +1645,43 @@ def verdict_vers_dict(entry, r: "Rapprochement") -> dict:
     }
 
 
-def update_kworb_streams(artist, data_manager, scraper=None, lire_identite=None) -> dict:
+#: Relectures de compteur par artiste, au plus (`_relire_si_perimee`).
+RELECTURES_MAX = 20
+
+
+def _relire_si_perimee(
+    track, data_manager, lus_web: dict, dates: dict, relues: set, relire_compteur
+) -> bool:
+    """La lecture Spotify qui ferait écarter une ligne Kworb est PÉRIMÉE : la
+    refaire, et rendre True si elle a répondu (`lus_web` est alors à jour).
+
+    Spotify peut séparer deux compteurs qu'il additionnait (« Back Like That
+    (Remix) », 24,2 M en novembre, 10,0 M le 2026-12-22, comme la ligne écartée).
+    Une seule relecture par fiche ; `relire_compteur` None : hors ligne."""
+    from src.config import settings
+
+    if relire_compteur is None or not track.spotify_id or track.id in relues:
+        return False
+    if len(relues) >= RELECTURES_MAX:
+        return False
+    vu = dates.get(track.id)
+    vu = datetime.fromisoformat(vu) if isinstance(vu, str) else vu
+    if vu is not None and (datetime.now() - vu).days < settings.spotify_web_freshness_days:
+        return False
+    relues.add(track.id)
+    compteur = relire_compteur(track.spotify_id)
+    if compteur is None:
+        return False
+    data_manager.record_spotify_streams(
+        track.id, compteur, "spotify_web", updated_at=datetime.now()
+    )
+    lus_web[track.id] = compteur
+    return True
+
+
+def update_kworb_streams(
+    artist, data_manager, scraper=None, lire_identite=None, relire_compteur=None
+) -> dict:
     """Scrape kworb.net et met à jour les streams des morceaux et albums de l'artiste.
 
     Args:
@@ -1806,6 +1843,16 @@ def update_kworb_streams(artist, data_manager, scraper=None, lire_identite=None)
     lus_web = data_manager.get_stream_observation_values("spotify_web")
     ids_page = {e["spotify_id"] for e in page_songs["entries"] if e.get("spotify_id")}
     refusees_titre: set[int] = set()
+    dates_web = data_manager.get_stream_observation_dates("spotify_web") if relire_compteur else {}
+    relues: set[int] = set()
+
+    def _autre_upload(track, sid, streams) -> bool:
+        """`autre_upload_que_la_fiche`, sur un compteur à jour."""
+        args = (track, sid, streams, ids_page, lus_web, page_songs["entries"])
+        return autre_upload_que_la_fiche(*args) and not (
+            _relire_si_perimee(track, data_manager, lus_web, dates_web, relues, relire_compteur)
+            and not autre_upload_que_la_fiche(*args)
+        )
 
     for entry in page_songs["entries"]:
         r = rapprocher(entry, index, artist, _decisions, lire_identite, page_songs["entries"])
@@ -1852,10 +1899,8 @@ def update_kworb_streams(artist, data_manager, scraper=None, lire_identite=None)
                 "sous_titre",
             )
             and sid
-            and autre_upload_que_la_fiche(
-                track, sid, entry["streams"], ids_page, lus_web, page_songs["entries"]
-            )
             and not lien_tranche(entry, track, _decisions)
+            and _autre_upload(track, sid, entry["streams"])
         ):
             refusees_titre.add(track.id)
             result["lignes_ecartees"].append((entry["title"], entry["streams"], track.title))

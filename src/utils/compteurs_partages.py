@@ -80,6 +80,22 @@ def meme_compteur(a: Sequence, b: Sequence, rythme: int | None) -> bool:
     return True
 
 
+#: Deux lectures du lecteur web prises à moins de ce délai se comparent…
+DELAI_SEPARATION_JOURS = 14
+#: … et disent deux compteurs quand elles s'écartent de plus de cette part.
+ECART_SEPARATION = 0.10
+
+
+def compteurs_separes(a: tuple | None, b: tuple | None) -> bool | None:
+    """PUR. Spotify a-t-il SÉPARÉ deux compteurs qu'il additionnait ? `a`, `b` :
+    `(compteur, lu le)`. None : les lectures ne se comparent pas (manquantes, ou
+    trop éloignées dans le temps). « Back Like That » et son remix : 24,2 M lus
+    sur les deux en novembre 2026, 14,5 M et 10,0 M le 2026-12-22."""
+    if not a or not b or abs((a[1] - b[1]).total_seconds()) > DELAI_SEPARATION_JOURS * 86400:
+        return None
+    return abs(a[0] - b[0]) > ECART_SEPARATION * max(a[0], b[0])
+
+
 def _titre_principal(titre: str | None) -> str:
     return normalize_title(_PARENTHESE.split(titre or "", maxsplit=1)[0])
 

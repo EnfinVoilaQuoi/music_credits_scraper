@@ -202,6 +202,7 @@ FAMILLES = {
     "sans réponse) : un défaut du client, pas une panne",
     "studio_sur_live": "fiche studio rattachée à une parution d'album LIVE (MusicBrainz ou titre)",
     "single_fondu": "parution d'un album fondue avec le single de son titre (type, ID Deezer, code-barres)",
+    "disque_en_bloc": "disque solo d'un membre, que Deezer crédite en bloc à son groupe",
     "disque_homonyme": "disque d'au moins 3 fiches, ni page Genius ni ID Spotify d'un profil connu (homonyme ?)",
     "hors_du_disque": "fiche absente de la liste Deezer de sa parution, sa piste sur une autre édition du disque",
     # ── Hors critère (natures `RUN` et `INFORMATION`) ──
@@ -246,7 +247,7 @@ FAMILLES = {
 #: du panneau (`revue:meme_enregistrement`), la famille ne garde que l'information.
 #: `hors_du_disque` non plus (2026-11-11) : sortir une fiche de son disque se
 #: décide au panneau (`revue:hors_du_disque`), qui a l'action et la mémoire.
-FAMILLES_DECISION: tuple[str, ...] = ("soeur_non_reliee",)
+FAMILLES_DECISION: tuple[str, ...] = ("soeur_non_reliee", "disque_en_bloc")
 
 #: Les familles de l'audit dont AUCUN cas n'est une erreur (« à faire par un
 #: run », « pour information ») : hors du bloc des erreurs du tableau, où elles
@@ -2213,6 +2214,78 @@ def _disque_de_versions(fiches, titres_des_pages) -> bool:
     return versions * 2 >= len(fiches)
 
 
+def _lire_deezer_au_brut(chemin: str, brut_lu: Path | None = None) -> dict:
+    """La dernière fiche Deezer gardée au brut (`album/<id>`, `track/<id>`), sinon {}."""
+    from src.persistence import brut
+
+    lues = brut.corps_gardes("deezer", f"https://api.deezer.com/{chemin}", brut_lu)
+    try:
+        lu = json.loads(lues[-1]) if lues else {}
+    except ValueError:
+        return {}
+    return lu if isinstance(lu, dict) else {}
+
+
+def disques_en_bloc(c, pistes, lire=_lire_deezer_au_brut) -> list[Cas]:
+    """Le disque SOLO d'un membre du groupe, que Deezer crédite en bloc au groupe
+    (`politiques_revue.credit_en_bloc`), où au moins `FICHES_MIN_DISQUE_HOMONYME`
+    fiches sans page Genius sont nées de ce seul crédit : UN cas par disque.
+    *BILLY* d'Ill Bill avait donné 19 fiches à La Coka Nostra sans que rien ne le
+    montre (2026-12-22). Sans le lien de membre, la même forme est celle d'un
+    vrai disque commun (*Balafrés*) : rien. Lecture du brut seulement ; un disque
+    reconnu à la main (`memoriser_disque_accepte`) n'est pas montré."""
+    from src.services.politiques_revue import credit_en_bloc
+
+    membres = {
+        (aid, normalize_name(nom))
+        for aid, nom in c.execute(
+            "SELECT artist_id, related_name FROM artist_relations "
+            "WHERE kind = 'has_member' AND status = 'confirmed'"
+        )
+    }
+    groupes = {aid for aid, _ in membres}
+    ids = {
+        aid: {int(did)}
+        for aid, did in c.execute("SELECT id, deezer_id FROM artists WHERE deezer_id IS NOT NULL")
+    }
+    par_id = {t["id"]: t for t in pistes if t["artist_id"] in groupes and not t["genius_id"]}
+    disques: dict = collections.defaultdict(dict)
+    for tid, liens in parutions_deezer_des_fiches(c).items():
+        if t := par_id.get(tid):
+            for credite, did in liens:
+                if (t["artist_id"], normalize_name(credite or "")) in membres:
+                    disques[t["artist_id"], did][tid] = t
+    acceptes, cas = disques_acceptes_de(c), []
+    for (aid, did), fiches in sorted(disques.items()):
+        artiste = next(iter(fiches.values()))["artiste"]
+        if len(fiches) < FICHES_MIN_DISQUE_HOMONYME or (artiste, did) in acceptes:
+            continue
+        lu = lire(f"album/{did}")
+        solo = lu.get("artist") or {}
+        album = {**lu, "artist_id": solo.get("id")}
+        en_bloc = [
+            tid
+            for tid, t in fiches.items()
+            if credit_en_bloc(
+                album,
+                {x.get("id") for x in lire(f"track/{t['deezer_id']}").get("contributors") or ()},
+                ids.get(aid, set()),
+            )
+        ]
+        if len(en_bloc) >= FICHES_MIN_DISQUE_HOMONYME:
+            cas.append(
+                Cas(
+                    "disque_en_bloc",
+                    artiste,
+                    en_bloc,
+                    f"« {lu.get('title')} », disque solo de {solo.get('name')} (album Deezer "
+                    f"{did}) : {len(en_bloc)} fiches, chaque piste créditée au groupe",
+                    DECISION,
+                )
+            )
+    return cas
+
+
 def disques_homonymes(
     pistes, credite_un_profil_connu=None, parutions=None, acceptes=frozenset(), embed_lu=None
 ) -> list[Cas]:
@@ -3471,6 +3544,7 @@ def auditer(
                 )
 
             audit.cas += etape("disque_homonyme", _disques_homonymes)
+            audit.cas += etape("disque_en_bloc", lambda: disques_en_bloc(c, pistes))
             audit.cas += etape(
                 "colonne_sans_provenance", lambda: colonnes_sans_provenance(c, pistes)
             )

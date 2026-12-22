@@ -1464,6 +1464,20 @@ def _textes_de_repli(track, refs) -> list[tuple[str, str]]:
     return [(lib, t) for lib, t in textes if len(mots(t)) >= MOTS_MIN]
 
 
+def _texte_de_son_original(track, paires, votes, refs, par_id) -> bool:
+    """Le texte de repli est celui de l'ORIGINAL de cette version (ou d'une autre
+    version du même morceau) : la page sans lien qui le porte aussi — parodie,
+    mashup, reprise au titre changé — n'y change rien (Kendrick « Money Trees
+    [Remix] [Mixed] » et « Money Waterfalls », « Humble (Demo) » et « SPELL » ;
+    2026-12-22)."""
+    return any(
+        tid != track.id
+        and len(refs[tid][1] & paires) / len(paires) >= PAROLES_AUTRE_MIN
+        and _relation_legitime(track, par_id[tid])
+        for tid in votes
+    )
+
+
 def paroles_d_une_autre_fiche(track, ctx):
     """Une fiche SANS paroles Genius jugeables porte des paroles de repli
     (Musixmatch, LyricFind, YTM) ou un LRC dont au moins 80 % des paires de
@@ -1500,6 +1514,8 @@ def paroles_d_une_autre_fiche(track, ctx):
                 or _relation_legitime(track, t)
             ):
                 continue
+            if _texte_de_son_original(track, paires, votes, refs, par_id):
+                break
             if autre is not None and t.id == autre.id:
                 meilleur = max(meilleur, part)
                 quels.append(libelle)

@@ -1029,6 +1029,34 @@ def test_le_clip_quitte_l_edition_de_la_page_principale_puis_revient(
     assert "eJO5HU_7_1w" not in videos_refusees(fiche)
 
 
+def test_video_etrangere_a_une_autre_duree_retiree(data_manager, artiste, monkeypatch):
+    """2026-12-22 : « Dunk Contest » (211 s) sur « Grippy » (234 s) — le cas ne
+    liste pas ses fiches, la correction échouait en « aucune fiche »."""
+    from src.models.track import TrackVideo
+    from src.utils.corrections_fiches import origine_du_refus, videos_refusees
+
+    monkeypatch.setattr(revue_auto, "REGLES_ETENDUES_BRANCHEES", True)
+    clip = TrackVideo(
+        video_id="-pSRoJYErwA",
+        source="ytm_album",
+        views=8_759_190,
+        title="Cash Cobain - Dunk Contest [Official Video]",
+        channel="Cash Cobain",
+        duration=211,
+    )
+    t = Track(title="Grippy", artist=artiste, genius_id=31, deezer_id=5, spotify_id="S" * 22)
+    t.observations += [Observation("duration", 234, s) for s in ("deezer", "spotify_web")]
+    data_manager.save_track(t)
+    data_manager.upsert_observations(t.id, t.observations)
+    data_manager.record_track_videos(t.id, [clip])
+    _charger(data_manager, artiste)
+    bilan = revue_auto.corriger(data_manager, artiste)
+    assert not bilan.echecs
+    fiche = next(x for x in data_manager.get_artist_tracks(artiste.id) if x.id == t.id)
+    assert not fiche.videos and "-pSRoJYErwA" in videos_refusees(fiche)
+    assert origine_du_refus(fiche, "video", "-pSRoJYErwA") == "regle:video_etrangere"
+
+
 def test_video_de_recherche_d_un_autre_artiste_retiree_puis_retablie(
     data_manager, artiste, monkeypatch
 ):

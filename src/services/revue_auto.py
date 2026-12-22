@@ -716,7 +716,9 @@ def _retirer_video_partagee(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict
 
     vid = cas.preuves["video_id"]
     fiches = {t.id: t for t in artiste.tracks or []}
-    cibles = [fiches[tid] for tid in cas.preuves.get("track_ids") or [] if tid in fiches]
+    # Un cas d'une seule fiche (`video_etrangere`) ne liste pas ses porteuses.
+    ids = cas.preuves.get("track_ids") or [cas.track_id]
+    cibles = [fiches[tid] for tid in ids if tid in fiches]
     if not cibles:
         raise LookupError("aucune fiche à qui retirer la vidéo")
     # Entiers seuls dans les listes IN (ID de base, pages Genius).

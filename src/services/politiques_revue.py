@@ -825,6 +825,22 @@ LRC_MEME_PRISE_MIN = 0.3
 LRC_AUDIO_ECART_S = 5
 
 
+#: Part maximale de paires communes d'un LRC dont AUCUNE durée de la fiche n'a
+#: celle de son audio (à plus de `ECART_VERSION_S`) : la moitié au plus du texte
+#: ET un autre fichier, c'est la version que la recherche au titre a rendue.
+LRC_PARTAGE_MAX = 0.5
+
+
+def _durees_sans_recherche(track) -> dict[str, int]:
+    """Les durées de la fiche, hors celles que donne une recherche PAR LE TITRE
+    (`ytmusic` : c'est l'audio du LRC lui-même) et les valeurs reprises."""
+    return {
+        s: int(d)
+        for s, d in _durees(track).items()
+        if d and s not in ("ytmusic", "legacy", "heritage", "songbpm")
+    }
+
+
 def _audio_du_lrc(track, ctx) -> int | None:
     """La durée de l'audio sur lequel la source du LRC de la colonne l'a calé."""
     from src.utils.lrc_garde import audios_des_lrc
@@ -863,6 +879,18 @@ def _lrc_par_ses_paires(track, ctx) -> Arbitrage | None:
             f"{part:.0%} de paires de mots communes avec les paroles Genius ; audio du LRC "
             f"{audio} s, fiche {track.duration or '?'} s",
         )
+    siennes = _durees_sans_recherche(track)
+    if (
+        siennes
+        and part < LRC_PARTAGE_MAX
+        and all(abs(d - audio) > ECART_VERSION_S for d in siennes.values())
+    ):
+        return Arbitrage(
+            "LRC calé sur un autre enregistrement : le retirer",
+            "retirer_lrc",
+            f"{part:.0%} de paires communes ; audio du LRC {audio} s contre "
+            + ", ".join(f"{s} {d} s" for s, d in sorted(siennes.items())),
+        )
     accord = {s: d for s, d in lues.items() if abs(d - audio) <= ECART_FICHIER_S}
     if part >= LRC_MEME_PRISE_MIN and len({famille(s) for s in accord}) >= 2:
         return Arbitrage(
@@ -872,6 +900,28 @@ def _lrc_par_ses_paires(track, ctx) -> Arbitrage | None:
             + ", ".join(f"{s} {d} s" for s, d in sorted(accord.items())),
         )
     return None
+
+
+def _lrc_a_l_audio_de_l_autre(track, autre, part, ctx) -> Arbitrage | None:
+    """Le LRC d'une version colle à ≥ 90 % à une AUTRE prise du morceau, et son
+    audio a la durée de cette autre fiche (± `ECART_FICHIER_S`), jamais celle de
+    la sienne (plus de `ECART_VERSION_S`, ou aucune) : c'est le LRC de l'autre
+    (Drake « Versace (TXL Remix) » : audio 247 s, vidéo 272 s, « Versace
+    (Remix) » 246 s ; 2026-12-22)."""
+    audio = _audio_du_lrc(track, ctx)
+    if autre is None or not audio or not autre.duration or (part or 0) < LRC_AUTRE_MIN:
+        return None
+    if abs(int(autre.duration) - audio) > ECART_FICHIER_S:
+        return None
+    siennes = _durees_sans_recherche(track)
+    if any(abs(d - audio) <= ECART_VERSION_S for d in siennes.values()):
+        return None
+    return Arbitrage(
+        "LRC d'une autre prise, à la durée de l'autre : le retirer",
+        "retirer_lrc",
+        f"{part:.0%} des paires de « {autre.title} » ({autre.duration} s) ; audio du LRC "
+        f"{audio} s, fiche {', '.join(f'{s} {d} s' for s, d in sorted(siennes.items())) or '?'}",
+    )
 
 
 def politique_lrc(cas, track, ctx):
@@ -899,7 +949,18 @@ def politique_lrc(cas, track, ctx):
     fin = fin_du_lrc(track.lyrics.synced)
     trop_court = bool(fin and track.duration and int(track.duration) - fin >= LRC_COURT_S)
     temoin = f"LRC jusqu'à {fin} s, fiche {track.duration} s"
+    if cas.detecteur in ("doublon_lrc", "lrc_live"):
+        cale = _lrc_cale_sur_les_catalogues(track, ctx)
+        if cale:
+            # Même doctrine que `lrc_douteux` : deux catalogues lus par ID ont
+            # la durée de son audio, c'est le LRC de CET enregistrement (Little
+            # Simz « Venom (Remix) », IAM « Pause (Live) » ; 2026-12-22).
+            return Arbitrage("LRC calé sur l'audio de la fiche : ✓ Normal", "normal", cale)
     if cas.detecteur == "doublon_lrc":
+        autre_fiche = next((t for t in ctx.disco if t.id == preuves.get("autre")), None)
+        d_autrui = _lrc_a_l_audio_de_l_autre(track, autre_fiche, autre, ctx)
+        if d_autrui is not None:
+            return d_autrui
         titre_autre = next((t.title for t in ctx.disco if t.id == preuves.get("autre")), None)
         if titre_autre and not meme_prise_de_version(track.title, titre_autre) and trop_court:
             return Arbitrage(
@@ -1649,7 +1710,16 @@ def arbitrage_hors_disque(cas, track, _ctx, lire_discogs=None) -> Arbitrage | No
     ainsi. Sans parution Discogs lue, rien n'est prouvé : l'humain."""
     from src.utils.version_descriptors import meme_disque, meme_titre_de_base, titres_equivalents
 
-    if cas.detecteur != "hors_du_disque" or track is None or not track.discogs_id:
+    if cas.detecteur != "hors_du_disque" or track is None:
+        return None
+    # Le témoin Apple, indépendant de Deezer, la contient : par son titre dans la
+    # liste iTunes du code-barres (« Swimming Pools (Drank) » sur *good kid…*, où
+    # Deezer range l'« Extended Version »), ou par une autre édition du disque
+    # (`appartenance_disque`). 2026-12-22.
+    apple = str((cas.preuves or {}).get("apple") or "")
+    if apple.startswith("apple : dans le disque"):
+        return Arbitrage("Apple la range sur ce disque : ✓ Normal", "normal", apple)
+    if not track.discogs_id:
         return None
     parution = (cas.preuves or {}).get("parution") or ""
     lire = lire_discogs or parution_discogs_du_brut
@@ -3058,12 +3128,32 @@ def _rattacher_a_la_fiche_du_disque(cas, ctx) -> Arbitrage | None:
 def _edition_du_disque(cas, ctx) -> Arbitrage | None:
     """La piste « absente » est une édition de la fiche de son disque
     (`edition_du_meme_disque`) : notée sur elle, pas de fiche."""
-    if cas.detecteur not in ("deezer_absent", "deezer_album_absent") or ctx is None:
+    if ctx is None or cas.detecteur not in (
+        "deezer_absent",
+        "deezer_album_absent",
+        "deezer_version",
+    ):
         return None
     ecart = (cas.preuves or {}).get("ecart") or {}
     piste, album = ecart.get("piste") or {}, ecart.get("album") or {}
     fiche = edition_du_meme_disque(piste, album.get("title"), ctx.disco)
     if fiche is None:
+        return None
+    if cas.detecteur == "deezer_version" and (
+        # L'autre ÉDITION du disque de la fiche (*Donda (Deluxe)*, *Fenêtre sur
+        # rue* sans son morceau caché, 2026-12-22) : la fiche même que le
+        # classement compare, et aucune page Genius à la piste.
+        fiche.id != ecart.get("socle_id")
+        or ecart.get("genius")
+        or album.get("record_type") not in TYPES_DU_DISQUE_D_ORIGINE
+        # La vidéo de la page a la durée de CETTE piste (Tunisiano « Répondez-moi »,
+        # 284 s ; la fiche porte les ID de la reprise de 2024, 189 s) : c'est la
+        # fiche qui se trompe de page, l'humain.
+        or any(
+            d and abs(int(d) - int(piste["duration"])) <= ECART_FICHIER_S
+            for d in _durees(fiche).values()
+        )
+    ):
         return None
     return Arbitrage(
         f"ÉDITION de « {fiche.title} » (même disque, sa durée propre), pas de fiche",
@@ -3466,6 +3556,9 @@ def arbitrage_deezer(
         portee = _version_portee_par_une_fiche(cas, ctx)
         if portee is not None:
             return portee
+        propre = _version_d_un_disque_propre(cas, ctx, isrcs_connus, ids_artiste)
+        if propre is not None:
+            return propre
         return _version_d_un_disque_de_versions(cas, ctx, lire_album)
     piste = ((cas.preuves or {}).get("ecart") or {}).get("piste") or {}
     disque_de_versions = _version_d_un_disque_de_versions(cas, ctx, lire_album)
@@ -3511,6 +3604,61 @@ def arbitrage_deezer(
 
 #: « Medley 1 (A / B) (Live) », « Medley: A / B (Live…) » : le titre S'ANNONCE medley.
 _MEDLEY_ANNONCE = re.compile(r"^medley\b", re.IGNORECASE)
+
+
+def _version_d_un_disque_propre(cas, ctx, isrcs_connus: dict, ids_artiste: set) -> Arbitrage | None:
+    """La version d'un disque de l'ARTISTE qu'aucune fiche ne porte, et que les
+    règles d'avant laissaient (2026-12-22) — un disque de l'artiste récupère
+    TOUTES ses pistes :
+      · une prise LIVE sans original en base (« Itinéraire (Live) » de
+        Youssoupha, « Medley guitare (Live au Stade de France, 2023) ») ;
+      · la même chanson sur un AUTRE concert : « X (Live) » nu des deux côtés,
+        deux disques, autre ISRC, plus de `ECART_VERSION_S` (Oxmo *Black Tour
+        Desperado* / *Minutes magiques*).
+    Deux prises au même titre d'un même concert : l'humain."""
+    from src.utils.version_descriptors import meme_disque, prise_live, titres_equivalents
+
+    ecart = (cas.preuves or {}).get("ecart") or {}
+    piste, album = ecart.get("piste") or {}, ecart.get("album") or {}
+    titre, duree = piste.get("title") or "", piste.get("duration")
+    isrc = str(piste.get("isrc") or "").upper()
+    if (
+        ctx is None
+        or album.get("artist_id") not in ids_artiste
+        or ecart.get("genius")
+        or not duree
+        or not isrc
+        or isrc in isrcs_connus
+    ):
+        return None
+    fiches = [*ctx.disco, *ctx.desactivees]
+    memes = [t for t in fiches if titres_equivalents(t.title, titre)]
+    if prise_live(titre):
+        if not memes and not ecart.get("socle_id"):
+            sens = "prise live d'un disque de l'artiste, qu'aucune fiche ne porte"
+        elif (
+            memes
+            and re.search(r"\(live\)\s*$", titre, re.IGNORECASE)
+            and all(
+                t.isrc
+                and t.duration
+                and t.album
+                and str(t.isrc).upper() != isrc
+                and not meme_disque(t.album, album.get("title"))
+                and abs(int(t.duration) - int(duree)) > ECART_VERSION_S
+                for t in memes
+            )
+        ):
+            sens = f"un autre concert que « {memes[0].album} »"
+        else:
+            return None
+    else:
+        return None
+    return Arbitrage(
+        f"créer la fiche secondaire ({sens})",
+        "deezer_appliquer",
+        f"« {titre} » {duree} s de « {album.get('title')} » ({isrc})",
+    )
 
 
 def _live_sans_original(cas, ctx, isrcs_connus: dict, ids_artiste: set) -> Arbitrage | None:
@@ -4152,6 +4300,12 @@ REGLES_ETENDUES = frozenset(
         ("lrc_douteux", "retirer_lrc"),
         ("lrc_live", "retirer_lrc"),
         ("doublon_lrc", "retirer_lrc"),
+        # 2026-12-22 : LRC calé sur l'audio de la fiche ; vidéo jugée sur ses
+        # durées et sa chaîne ; ID Kworb au titre nu d'un disque live.
+        ("doublon_lrc", "normal"),
+        ("video_etrangere", "normal"),
+        ("video_etrangere", "retirer_video_recherche"),
+        ("kworb_variante", "normal"),
         ("liens_proposes", "confirmer_lien"),
         # 2026-11-06 : formation MusicBrainz + Discogs, « collectif » par défaut.
         ("liens_proposes", "confirmer_formation"),
@@ -4737,6 +4891,89 @@ def politique_video_autre_chaine(cas, track, _ctx):
     )
 
 
+#: Une vidéo qui ne nomme pas le morceau ET dure autrement que TOUTES ses durées
+#: lues par identifiant de plus de tant de secondes n'est pas la sienne.
+ECART_VIDEO_ETRANGERE_S = 5
+
+
+def politique_video_etrangere(cas, track, _ctx):
+    """Une vidéo posée par la page d'album YTM ou notre recherche, au titre qui
+    ne nomme pas le morceau, jugée sur sa DURÉE et sa CHAÎNE (2026-12-22,
+    17 cas) :
+      · la durée de deux catalogues lus par ID (± `ECART_FICHIER_S`), sur la
+        chaîne de l'interprète principal ou de l'artiste : le morceau sous un
+        autre titre (« Down To Fuck » / « DTF », « Suprême NTM - Freestyle
+        (Audio) » / « Hardcore sur le beat ») ;
+      · à plus de `ECART_VIDEO_ETRANGERE_S` de chacune : un autre morceau ou une
+        annonce (« Dunk Contest » sur « Grippy », « Balloonerism … 1.17.25 »).
+    Une bande-annonce peut durer autant que la piste (« Plus fort que l'orage
+    (premier album le 31 mars) », 135 s pour 133 s) : un titre qui nomme le
+    disque reste à l'humain, comme l'entre-deux."""
+    from src.utils.title_matching import contains_as_words, names_match_as_words, normalize_title
+    from src.utils.version_descriptors import titre_de_base
+
+    if cas.detecteur != "video_etrangere" or track is None:
+        return None
+    vid = (cas.preuves or {}).get("video_id")
+    v = next((x for x in track.videos or [] if x.video_id == vid), None)
+    if v is None or not v.duration or v.source == "manual":
+        return None
+    lues = {s: int(d) for s, d in _durees(track).items() if s in _CATALOGUES_PAR_ID and d}
+    if len({famille(s) for s in lues}) < 2:
+        return None
+    detail = f"vidéo {v.duration} s ; " + ", ".join(f"{s} {d} s" for s, d in sorted(lues.items()))
+    if all(abs(d - int(v.duration)) > ECART_VIDEO_ETRANGERE_S for d in lues.values()):
+        return Arbitrage(
+            "ni le titre ni la durée du morceau : retirer le lien",
+            "retirer_video_recherche",
+            f"« {v.title} » ; {detail}",
+        )
+    accord = {famille(s) for s, d in lues.items() if abs(d - int(v.duration)) <= ECART_FICHIER_S}
+    disque = normalize_title(titre_de_base(track.album) or track.album or "")
+    if len(accord) < 2 or (
+        (disque and contains_as_words(disque, normalize_title(v.title)))
+        or re.search(r"\balbum\b", v.title or "", re.IGNORECASE)
+    ):
+        return None
+    noms = [n for n in (track.primary_artist_name, track.artist and track.artist.name) if n]
+    chaine = re.sub(r"\s+-\s+Topic$|VEVO$", "", v.channel or "", flags=re.IGNORECASE)
+    if not chaine or not any(
+        names_match_as_words(n, chaine) or names_match_as_words(chaine, n) for n in noms
+    ):
+        return None
+    return Arbitrage(
+        "le morceau sous un autre titre, à sa durée : ✓ Normal",
+        "normal",
+        f"« {v.title} » ({v.channel}) ; {detail}",
+    )
+
+
+def politique_id_au_titre_nu(cas, track, _ctx):
+    """Kworb : l'ID désigne le titre NU quand la fiche est une version. Un disque
+    live omet « (Live) » (MC Solaar, *Le tour de la question*) : l'ID est le bon
+    si sa durée est celle d'un autre catalogue lu par SON identifiant, à
+    ± `ECART_FICHIER_S`, au même morceau (2026-12-22, 7 cas sur 8)."""
+    from src.utils.version_descriptors import meme_socle
+
+    if cas.detecteur != "kworb_variante" or track is None:
+        return None
+    preuves = cas.preuves or {}
+    if preuves.get("spotify_id") != track.spotify_id:
+        return None
+    if not meme_socle(track.title, preuves.get("titre_spotify") or ""):
+        return None
+    lues = {s: int(d) for s, d in _durees(track).items() if s in _CATALOGUES_PAR_ID and d}
+    ref = lues.pop("spotify_web", None)
+    temoins = {s: d for s, d in lues.items() if ref and abs(d - ref) <= ECART_FICHIER_S}
+    if not temoins or len(temoins) != len(lues):
+        return None
+    return Arbitrage(
+        "l'ID a la durée de la fiche, lue ailleurs par son identifiant : ✓ Normal",
+        "normal",
+        f"Spotify {ref} s ; " + ", ".join(f"{s} {d} s" for s, d in sorted(temoins.items())),
+    )
+
+
 def politique_video_trop_longue(cas, track, _ctx):
     """Une vidéo Genius qui ne nomme pas le morceau et dure plus de
     `revue.RATIO_VIDEO_MUETTE` fois sa durée (`retirer` posé par le
@@ -4885,6 +5122,8 @@ _POLITIQUE_PAR_DETECTEUR: dict[str, Callable] = {
     "jumelle_annee": politique_jumelle_annee,
     "songbpm_titre_contenu": politique_songbpm_titre_contenu,
     "paroles_autre_fiche": politique_paroles_autre_fiche,
+    "video_etrangere": politique_video_etrangere,
+    "kworb_variante": politique_id_au_titre_nu,
 }
 
 

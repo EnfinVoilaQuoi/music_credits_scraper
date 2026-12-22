@@ -201,6 +201,16 @@ def dans_la_liste(fiche, ids_deezer: set[str], isrcs: set[str], liste: list[dict
     )
 
 
+def _apple_sur_une_autre_edition(autres, parution: str) -> str | None:
+    """Une autre édition du MÊME disque, lue chez Apple, porte la fiche : Deezer
+    n'a que l'ancienne (Kalash « Malpolis » sur *Tombolo*, Ninho « Treillis » sur
+    *Boîte noire*, 2026-12-22). `autres` : les autres parutions de la fiche."""
+    for r in autres:
+        if r["source"] == "apple_music" and meme_disque(r["title"], parution):
+            return f"apple : dans le disque (édition « {r['title']} »)"
+    return None
+
+
 def temoin_apple(cat: CatalogueDuBrut, upc: str | None, fiche) -> str:
     """Témoin INDÉPENDANT de Deezer : la liste iTunes de la parution (code-barres),
     par l'ID Apple de la fiche puis par le TITRE (l'ID de la fiche peut être
@@ -411,7 +421,7 @@ def a_decider(db_path, ids_fiches, chemin_brut=None) -> dict[int, dict]:
             if f["id"] in out:
                 continue
             autres = c.execute(
-                "SELECT r.id, r.title FROM release_tracks rt JOIN releases r "
+                "SELECT r.id, r.title, rt.source FROM release_tracks rt JOIN releases r "
                 "ON r.id = rt.release_id WHERE rt.track_id = ? AND r.id != ? ORDER BY r.id",
                 (f["id"], x["release_id"]),
             ).fetchall()
@@ -420,7 +430,8 @@ def a_decider(db_path, ids_fiches, chemin_brut=None) -> dict[int, dict]:
                 "parution": x["parution"],
                 "album_deezer": x["album_deezer"],
                 "pistes_deezer": x["pistes_deezer"],
-                "apple": temoin_apple(temoins, x["upc"], f),
+                "apple": _apple_sur_une_autre_edition(autres, x["parution"])
+                or temoin_apple(temoins, x["upc"], f),
                 "remplacement": next(
                     (r["id"] for r in autres if meme_disque(r["title"], x["album_deezer"])), None
                 ),

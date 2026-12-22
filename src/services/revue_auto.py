@@ -208,6 +208,17 @@ def contexte_deezer(dm, artiste) -> tuple[dict, set]:
     return isrcs, {int(i) for i in ids if i}
 
 
+def membres_de(dm, artiste) -> frozenset[str]:
+    """Les noms normalisés des membres CONFIRMÉS du groupe `artiste`."""
+    from src.utils.title_matching import normalize_name
+
+    return frozenset(
+        normalize_name(r.related_name)
+        for r in dm.get_artist_relations(artiste.id)
+        if r.kind == "has_member" and r.related_name
+    )
+
+
 def cas_par_regle(
     revue: Revue,
     tracks: dict,
@@ -225,6 +236,7 @@ def cas_par_regle(
     temoin: bool = False,
     hors_disque: bool = False,
     credits_api: bool = False,
+    membres: frozenset = frozenset(),
 ) -> list[tuple[Cas, object]]:
     """`[(cas, arbitrage)]` que tranche une règle (décisions seules) : les
     durées VALIDÉES, et la famille « ID Spotify proposé » si demandée."""
@@ -256,7 +268,7 @@ def cas_par_regle(
         if arbitrage is None and id_propose:
             arbitrage = arbitrage_id_propose(c, track, ctx)
         if arbitrage is None and deezer is not None:
-            arbitrage = arbitrage_deezer(c, track, ctx, *deezer)
+            arbitrage = arbitrage_deezer(c, track, ctx, *deezer, membres=membres)
         if arbitrage is None and liens_deezer:
             arbitrage = arbitrage_liens_deezer(c, track, ctx)
         if arbitrage is None and id_partage:
@@ -1069,6 +1081,28 @@ def _partager_compteur(dm, track, cas: Cas) -> tuple[str, dict]:
     )
 
 
+def _recompter(dm, track, cas: Cas) -> tuple[str, dict]:
+    """Spotify a séparé deux compteurs (`compteur_separe`) : le refus de la règle
+    2a tombe ; rétablir le repose."""
+    from src.utils.corrections_fiches import oublier_compteur_refuse
+
+    sid = cas.preuves.get("spotify_id")
+    if not sid or track.spotify_id != sid:
+        raise LookupError("la fiche ne porte plus cet ID Spotify")
+    if not oublier_compteur_refuse(track, sid):
+        raise LookupError("le compteur n'est plus compté ailleurs")
+    if not dm.recalculer_streams(track.id):
+        raise LookupError("recalcul des streams impossible")
+    return (
+        f"« {track.title} » compte de nouveau son compteur Spotify (séparé de l'autre fiche)",
+        {
+            "type": "compteur_separe",
+            "spotify_id": sid,
+            "porteuse": cas.preuves.get("autre_titre"),
+        },
+    )
+
+
 def _retirer_identite_derivee(dm, track, cas: Cas) -> tuple[str, dict]:
     """L'ISRC et / ou l'ID Apple de l'autre page partent (`identite_derivee`),
     avec ce qui a été lu par eux (mesures ReccoBeats par l'ISRC, durée Apple) ;
@@ -1190,6 +1224,7 @@ _CORRECTEURS_DE_REGLE = {
     "retirer_getsongbpm": _corriger_getsongbpm,
     "retirer_spotify": _corriger_spotify,
     "partager_compteur": _partager_compteur,
+    "recompter": _recompter,
     "poser_id": _poser_id,
     "refuser_id": _refuser_id,
 }
@@ -1235,6 +1270,7 @@ def a_corriger(dm, artiste, revue, ctx, tracks) -> list[tuple]:
                 durees=REGLES_BRANCHEES,
                 id_propose=REGLES_ID_PROPOSE_BRANCHEES,
                 deezer=contexte_deezer(dm, artiste) if REGLES_DEEZER_BRANCHEES else None,
+                membres=membres_de(dm, artiste) if REGLES_DEEZER_BRANCHEES else frozenset(),
                 liens_deezer=REGLES_LIENS_DEEZER_BRANCHEES,
                 id_partage=REGLES_ID_PARTAGE_BRANCHEES,
                 etendues=REGLES_ETENDUES_BRANCHEES,
@@ -1592,6 +1628,17 @@ def retablir(dm, artiste, correction: dict) -> str:
         oublier_compteur_refuse(track, annulation["spotify_id"])
         dm.recalculer_streams(track.id)
         compte_rendu = f"compteur Spotify de nouveau compté sur « {track.title} »"
+    elif annulation.get("type") == "compteur_separe":
+        from src.utils.corrections_fiches import memoriser_compteur_refuse
+
+        memoriser_compteur_refuse(
+            track,
+            annulation["spotify_id"],
+            origine=f"{PREFIXE_REGLE}compteur_partage",
+            porteuse=annulation.get("porteuse"),
+        )
+        dm.recalculer_streams(track.id)
+        compte_rendu = f"compteur Spotify de « {track.title} » compté de nouveau sur l'autre fiche"
     elif annulation.get("type") == "refus_spotify":
         oublier_id_refuse(track, annulation["spotify_id"])
         compte_rendu = f"refus de l'ID {annulation['spotify_id']} levé pour « {track.title} »"

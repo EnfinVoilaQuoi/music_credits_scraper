@@ -61,9 +61,12 @@ class StreamsProvider:
 
     def fetch_spotify(self, artist, data_manager) -> dict:
         """Streams Spotify via Kworb (matching + backfill ID + éditions agrégées)."""
+        from src.utils.relecture_compteurs import relire_compteur
         from src.utils.update_kworb import update_kworb_streams
 
-        return update_kworb_streams(artist, data_manager, scraper=self._kworb_client())
+        return update_kworb_streams(
+            artist, data_manager, scraper=self._kworb_client(), relire_compteur=relire_compteur
+        )
 
     def fetch_spotify_web(
         self, artist, data_manager, stop_requested=None, full_crawl: bool = True, fiches=None

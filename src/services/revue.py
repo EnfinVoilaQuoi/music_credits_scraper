@@ -40,6 +40,7 @@ from types import SimpleNamespace
 from src.utils.catalogue_designe import meme_enregistrement_prouve
 from src.utils.compteurs_partages import (
     PLANCHER,
+    compteurs_separes,
     lectures,
     meme_compteur,
     titres_parents,
@@ -744,6 +745,34 @@ def compteur_partage(track, ctx):
             },
         )
     return None
+
+
+def _lecture_web(track, ctx):
+    """La dernière lecture du compteur par l'ID de la fiche (`spotify_web`)."""
+    lues = lectures(o for o in ctx.obs.get(track.id) or () if o.source == "spotify_web")
+    return max(lues, key=lambda x: x[1]) if lues else None
+
+
+def compteur_separe(track, ctx):
+    """Le compteur de la fiche est compté sur une autre (règle 2a), mais Spotify
+    a SÉPARÉ les deux depuis (« Back Like That », 2026-12-22) : le refus prive la
+    fiche de ses propres streams. Jugé sur deux lectures du lecteur web proches
+    dans le temps. Si plusieurs fiches ont le titre de la porteuse, une seule au
+    même compteur suffit à garder le refus."""
+    porteuse = track.streams.compte_sur
+    lue = _lecture_web(track, ctx) if porteuse and track.spotify_id else None
+    if lue is None:
+        return None
+    autres = [t for t in ctx.disco if t.id != track.id and t.title == porteuse]
+    verdicts = [(compteurs_separes(lue, _lecture_web(t, ctx)), t) for t in autres]
+    if not verdicts or any(v is not True for v, _ in verdicts):
+        return None
+    autre = verdicts[0][1]
+    return (
+        f"compteur compté sur « {porteuse} », mais Spotify les a séparés : {lue[0]:,} ici, "
+        f"{_lecture_web(autre, ctx)[0]:,} là-bas",
+        {"spotify_id": track.spotify_id, "autre": autre.id, "autre_titre": porteuse},
+    )
 
 
 def generique_meme_duree(track, ctx):
@@ -4183,6 +4212,7 @@ DETECTEURS: tuple[Detecteur, ...] = (
         identite_derivee,
     ),
     Detecteur("compteur_partage", "Même compteur Spotify, deux fiches", "🧮", compteur_partage),
+    Detecteur("compteur_separe", "Compteurs Spotify séparés depuis", "🧮", compteur_separe),
     Detecteur(
         "jumelle_annee", "Donnée partagée avec la jumelle à l'année", "📅", donnee_de_la_jumelle
     ),

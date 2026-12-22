@@ -9,13 +9,14 @@ import src.utils.update_kworb as kworb_mod
 import src.utils.update_video_views as vv_mod
 import src.utils.update_ytmusic as ytm_mod
 from src.enrichment.providers.streams import StreamsProvider
+from src.utils import relecture_compteurs
 
 
 def test_fetch_spotify_delegue_avec_le_client_kworb(monkeypatch):
     seen = {}
 
-    def fake(artist, dm, scraper=None):
-        seen["scraper"] = scraper
+    def fake(artist, dm, scraper=None, relire_compteur=None):
+        seen.update(scraper=scraper, relire=relire_compteur)
         return {"matched": 1}
 
     monkeypatch.setattr(kworb_mod, "update_kworb_streams", fake)
@@ -23,6 +24,8 @@ def test_fetch_spotify_delegue_avec_le_client_kworb(monkeypatch):
     provider = StreamsProvider(kworb=kworb)
     assert provider.fetch_spotify("A", "DM") == {"matched": 1}
     assert seen["scraper"] is kworb  # client injecté transmis, pas de création
+    # Un vrai run relit un compteur périmé avant d'écarter une ligne Kworb.
+    assert seen["relire"] is relecture_compteurs.relire_compteur
 
 
 def test_fetch_ytm_delegue_avec_le_client_ytm(monkeypatch):

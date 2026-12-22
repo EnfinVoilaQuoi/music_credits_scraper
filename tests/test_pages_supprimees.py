@@ -158,7 +158,7 @@ class TestConstat:
         constats.poses[2] = datetime.now() - timedelta(days=1)  # page revenue
 
         class _Genius:
-            def scrape_multiple_tracks(self, tracks, progress_callback=None):
+            def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None):
                 lue.last_scraped = datetime.now()
                 return {"success": 1, "failed": 0, "errors": [], "introuvables": [1]}
 

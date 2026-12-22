@@ -75,6 +75,16 @@ def test_une_sauvegarde_compressee_apres_coup_n_est_pas_recopiee(tmp_path):
     assert plan.a_retirer == []
 
 
+def test_les_journaux_de_fusion_partent_dehors_et_y_restent(tmp_path):
+    src, dest = tmp_path / "fusions", tmp_path / "D" / "fusions"
+    assert mod.copier_journaux_de_fusion(src, dest) == 0
+    _sauvegarde(src, "20261222_1_dans_2.json.gz", T0)
+    assert mod.copier_journaux_de_fusion(src, dest) == 1
+    (src / "20261222_1_dans_2.json.gz").unlink()
+    assert mod.copier_journaux_de_fusion(src, dest) == 0
+    assert [p.name for p in dest.iterdir()] == ["20261222_1_dans_2.json.gz"]
+
+
 def test_a_blanc_rien_n_est_ecrit(tmp_path):
     src, dest = tmp_path / "backups", tmp_path / "D"
     _sauvegarde(src, "backup_a.db", T0 - timedelta(hours=1))

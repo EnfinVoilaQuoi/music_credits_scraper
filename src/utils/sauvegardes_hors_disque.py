@@ -151,15 +151,30 @@ def synchroniser(
     return plan
 
 
+def copier_journaux_de_fusion(source: Path, dest: Path) -> int:
+    """Les journaux de fusion absents de `dest` (jamais retirés : gardés sans limite)."""
+    if not source.exists():
+        return 0
+    dest.mkdir(parents=True, exist_ok=True)
+    manquants = [p for p in source.glob("*.json.gz") if not (dest / p.name).exists()]
+    for p in manquants:
+        partielle = dest / (p.name + ".part")
+        shutil.copy2(p, partielle)
+        partielle.replace(dest / p.name)
+    return len(manquants)
+
+
 def synchroniser_en_fin_de_run(progres: Callable[[str], None] | None = None) -> str | None:
     """Le geste de fin de run CLI. Ne lève pas."""
     from src import config
-    from src.utils.database_backup import _DEFAULT_BACKUP_DIR
+    from src.utils.database_backup import _DEFAULT_BACKUP_DIR, _DEFAULT_DB_PATH
+    from src.utils.journal_fusions import DOSSIER, dossier_du_journal
 
     dest = config.BASE_BACKUP_EXTERNE_DIR
     if dest is None:
         return None
     try:
+        copier_journaux_de_fusion(dossier_du_journal(_DEFAULT_DB_PATH), Path(dest) / DOSSIER)
         plan = synchroniser(Path(_DEFAULT_BACKUP_DIR), dest, appliquer=True, progres=progres)
     except OSError as e:
         logger.warning(f"Copie des sauvegardes vers {dest} impossible : {e}")

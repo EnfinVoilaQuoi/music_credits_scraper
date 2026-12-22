@@ -996,3 +996,44 @@ def test_un_run_de_regle_ne_dit_que_ce_qui_est_a_regarder(
         )
     )
     assert len(vues) == boites
+
+
+def test_planifications_activees_a_la_main(qtbot, tmp_path):
+    from src.gui_qt.planifications import FenetrePlanifications
+    from src.taches.planification import RECETTES
+
+    stockage = Stockage(tmp_path / "planifs.db")
+    d = FenetrePlanifications(stockage)
+    qtbot.addWidget(d)
+    assert stockage.planifications() == []  # proposées, jamais posées d'office
+    ligne = d.lignes[RECETTES[0].args]
+    ligne["active"].setChecked(True)
+    ligne["fenetre"].setText("pas une heure")
+    ligne["fenetre"].editingFinished.emit()
+    assert "illisible" in d.message.text()
+    ligne["fenetre"].setText("23-7")
+    ligne["fenetre"].editingFinished.emit()
+    (p,) = stockage.planifications()
+    assert p.active and p.fenetre == "23:00-07:00"
+    ligne["retirer"].click()
+    assert stockage.planifications() == []
+
+
+def test_pause_remet_le_run_en_tete_et_retient_la_file(qtbot, fenetre):
+    hote = _FauxHote()
+    hote.retenir = lambda oui: None
+    fenetre.file.hote = hote
+    run = fenetre.file.mettre_en_file(("streams", "Isha", "--fiches", "1"), "Streams — Isha")
+    fenetre.file.mettre_en_file(("enrich", "Isha", "--fiches", "2"), "Données — Isha")
+    fenetre.file.stockage.changer_etat(run.id, taches_modele.Etat.EN_COURS, debut=datetime.now())
+    fenetre.file.relire()
+    finies = []
+    fenetre.file.terminee.connect(finies.append)
+    fenetre.file.mettre_en_pause(run.id)
+    assert fenetre.file.retenue
+    assert fenetre.file.stockage.etat(run.id) is taches_modele.Etat.ARRET_DEMANDE
+    fenetre.file.stockage.changer_etat(run.id, taches_modele.Etat.ARRETEE)
+    fenetre.file.relire()
+    assert [t.args[0] for t in fenetre.file.sections()["attente"]] == ["streams", "enrich"]
+    assert finies == []
+    fenetre.file.hote = None

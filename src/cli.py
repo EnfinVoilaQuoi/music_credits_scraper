@@ -406,6 +406,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     so.add_argument("--apply", action="store_true", help="avec --rattraper : met en file")
 
+    ve = sub.add_parser(
+        "veille",
+        help="regarde ce qui manque et le met en file (tâche planifiée) : rien n'est lancé ici",
+    )
+    ve.add_argument("quoi", choices=("certifs", "nouveautes", "audit"))
+    ve.add_argument("--a-blanc", action="store_true", help="dit ce qui irait en file")
+
     sub.add_parser(
         "fin-de-run",
         help="export des décisions, sauvegarde du brut, copie hors disque (une fois par lot)",
@@ -769,6 +776,46 @@ def _planifier_les_sorties(runtime: Runtime, art, etapes: dict, hooks: Hooks) ->
     sorties.mettre_en_file(lien.stockage, art.name, plan)
 
 
+def _executer_veille(a: argparse.Namespace, runtime: Runtime, hooks: Hooks) -> int:
+    """`veille certifs|nouveautes|audit` : lit, puis met en file (`taches.veille`)."""
+    from src.services import veille as service
+    from src.taches import veille
+    from src.taches.stockage import Stockage, chemin_par_defaut
+
+    lien = lien_run.depuis_l_environnement()
+    maintenant = datetime.now()
+    code = COMPLET
+    if a.quoi == "certifs":
+        trouve = service.certifs_perimees()
+        lignes = [f"Base à mettre à jour : {s}" for s in trouve]
+    elif a.quoi == "nouveautes":
+        trouve, muets = service.titres_absents(
+            runtime, should_stop=hooks.should_stop, progress=hooks.progress
+        )
+        lignes = [f"{nom} : {len(pages)} titre(s) absent(s)" for nom, pages in trouve.items()]
+        if muets:
+            lignes.append(f"⚠ {muets} artiste(s) sans réponse de Genius")
+            code = PARTIEL
+    else:
+        trouve = service.fiches_a_rattraper(runtime.data_manager.db_path)
+        lignes = [f"{etape} {nom} : {len(ids)} fiche(s)" for (etape, nom), ids in trouve.items()]
+    _imprimer_bilan(f"Veille — {a.quoi}", "\n".join(lignes) or "rien à faire")
+    if a.a_blanc:
+        return code
+    if hooks.should_stop():
+        print("⏹️ Arrêt demandé : rien n'est mis en file")
+        return PARTIEL
+    stockage = lien.stockage if lien else Stockage(chemin_par_defaut())
+    if a.quoi == "certifs":
+        veille.certifs(stockage, trouve)
+    elif a.quoi == "nouveautes":
+        veille.nouveautes(stockage, trouve, maintenant)
+    else:
+        noms = runtime.data_manager.get_artist_names()
+        veille.rattrapages(stockage, trouve, maintenant, noms)
+    return code
+
+
 def _dire_les_certifs(hooks: Hooks):
     """La progression d'un script de certifs : au journal du run et à la file."""
 
@@ -818,6 +865,9 @@ def _executer_commande(a: argparse.Namespace, runtime: Runtime) -> tuple[int, ob
 
     if a.commande == "sorties":
         return _executer_sorties(a, runtime, hooks), None
+
+    if a.commande == "veille":
+        return _executer_veille(a, runtime, hooks), None
 
     if a.commande == "artiste":
         art = _charger(runtime, a, creer=True)

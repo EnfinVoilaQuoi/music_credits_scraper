@@ -32,6 +32,7 @@ from PyQt6.QtWidgets import (
 
 from src.gui_qt import theme
 from src.gui_qt.file_taches import FileTaches
+from src.gui_qt.planifications import FenetrePlanifications
 from src.gui_qt.theme import TOKENS
 from src.taches.estimation import annonce
 from src.taches.modele import A_REGARDER, ACTIFS, Etat, Tache
@@ -83,6 +84,8 @@ def resume_tache(t: Tache, maintenant: datetime, prevue: float | None = None) ->
         morceaux.append(duree_dite)
     if t.pas_avant is not None and t.etat is Etat.EN_ATTENTE and t.pas_avant > maintenant:
         morceaux.append(f"pas avant {t.pas_avant:%d/%m %H:%M}")
+    if t.fenetre is not None and t.etat is Etat.EN_ATTENTE:
+        morceaux.append(f"entre {t.fenetre}")
     return " · ".join(morceaux)
 
 
@@ -94,6 +97,13 @@ def fin_du_journal(chemin: str | None, n: int = LIGNES_DE_JOURNAL) -> str:
     except OSError:
         return ""
     return "\n".join(lignes[-n:])
+
+
+def _infobulle_de_pause(t: Tache | None) -> str:
+    texte = "Arrêt entre deux morceaux, file retenue ; « Reprendre la file » relance ce run."
+    if t is not None and any(a == "--tout" or a.startswith("--force") for a in t.args):
+        return texte + "\n⚠ Ce run force la relecture : il reprendra du DÉBUT."
+    return texte
 
 
 _ROLE_ID = Qt.ItemDataRole.UserRole
@@ -142,9 +152,11 @@ class CentreTaches(QDialog):
         self.b_reessayer = QPushButton("Réessayer")
         self.b_reessayer.setToolTip("Retenter après un refus (code, verdicts à rematérialiser).")
         self.b_reessayer.clicked.connect(self.file.reessayer)
+        self.b_planifications = QPushButton("⏰ Planifications")
+        self.b_planifications.clicked.connect(self._ouvrir_planifications)
         haut = QHBoxLayout()
         haut.addWidget(self.statut, 1)
-        for b in (self.b_reessayer, self.b_retenir, self.b_reprendre):
+        for b in (self.b_planifications, self.b_reessayer, self.b_retenir, self.b_reprendre):
             haut.addWidget(b)
 
         self.liste = QTreeWidget()
@@ -168,6 +180,8 @@ class CentreTaches(QDialog):
         self.arreter = QPushButton("Arrêter")
         self.arreter.setToolTip("Arrêt ENTRE deux morceaux : le morceau en cours se termine.")
         self.arreter.clicked.connect(lambda: self._agir(self.file.arreter))
+        self.pause = QPushButton("⏸ Pause")
+        self.pause.clicked.connect(lambda: self._agir(self.file.mettre_en_pause))
         self.annuler = QPushButton("Annuler")
         self.annuler.setToolTip("Retirer de la file (elle reste visible, annulée).")
         self.annuler.clicked.connect(lambda: self._agir(self.file.annuler))
@@ -193,6 +207,7 @@ class CentreTaches(QDialog):
             self.annuler,
             self.remettre,
             self.ouvrir_journal,
+            self.pause,
             self.arreter,
         ):
             boutons.addWidget(b)
@@ -362,6 +377,8 @@ class CentreTaches(QDialog):
         t = self.file.tache(self.id_courant())
         attente = t is not None and t.etat is Etat.EN_ATTENTE
         self.arreter.setEnabled(t is not None and t.etat is Etat.EN_COURS)
+        self.pause.setEnabled(self.arreter.isEnabled() and self.file.heberge)
+        self.pause.setToolTip(_infobulle_de_pause(t))
         for b in (self.annuler, self.en_tete, self.monter, self.descendre):
             b.setEnabled(attente)
         self.remettre.setEnabled(t is not None and t.finie)
@@ -388,6 +405,9 @@ class CentreTaches(QDialog):
         if self.journal.toPlainText() != texte:
             self.journal.setPlainText(texte)
             self.journal.verticalScrollBar().setValue(self.journal.verticalScrollBar().maximum())
+
+    def _ouvrir_planifications(self) -> None:
+        FenetrePlanifications(self.file.stockage, self).show()
 
     def _agir(self, action) -> None:
         tache_id = self.id_courant()

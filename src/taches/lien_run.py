@@ -25,7 +25,7 @@ from pathlib import Path
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.taches.modele import Etat
-from src.taches.stockage import Stockage
+from src.taches.stockage import Stockage, TacheInconnue
 
 logger = logging.getLogger(__name__)
 
@@ -105,4 +105,9 @@ def depuis_l_environnement(environ: Mapping[str, str] = os.environ) -> LienTache
     except ValueError:
         logger.warning(f"{ENV_TACHE}={tache!r} illisible : run sans lien avec sa tâche")
         return None
-    return LienTache(Stockage(Path(base)), tache_id)
+    stockage = Stockage(Path(base))
+    try:
+        stockage.fenetre_heritee = stockage.tache(tache_id).fenetre
+    except TacheInconnue:
+        logger.warning(f"Tâche {tache_id} absente de {base}")
+    return LienTache(stockage, tache_id)

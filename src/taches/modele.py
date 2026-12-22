@@ -98,6 +98,7 @@ class Tache:
     ressources: frozenset[str] = field(default_factory=frozenset)
     groupe: str | None = None
     commit: str | None = None
+    fenetre: str | None = None  # « 23:00-07:00 » : ne part que dans ces heures
     # ── suivi (posé par le superviseur, la progression par le run lui-même) ──
     debut: datetime | None = None
     fin: datetime | None = None
@@ -160,6 +161,6 @@ def artiste_de(tache: Tache | Execution) -> str | None:
         return args[2] if len(args) > 2 and args[1] in ("search", "apply") else None
     if args[:2] == ["artiste", "add"]:
         return args[2] if len(args) > 2 else None
-    if args[:1] in (["fin-de-run"], ["taches"], ["audit"]) or len(args) < 2:
+    if args[:1] in (["fin-de-run"], ["taches"], ["audit"], ["veille"]) or len(args) < 2:
         return None
     return args[1]

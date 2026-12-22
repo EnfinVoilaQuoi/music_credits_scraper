@@ -3,7 +3,8 @@
 Règles, dans l'ordre :
 1. La file se lit par priorité (la plus haute d'abord), puis par rang, puis par
    numéro : c'est l'ordre que l'utilisateur voit et déplace.
-2. Une tâche planifiée attend son heure (`pas_avant`).
+2. Une tâche planifiée attend son heure (`pas_avant`) et sa fenêtre horaire ;
+   partie avant la fin de la fenêtre, elle va au bout.
 3. Une tâche attend la FIN de ses dépendances ; si l'une a échoué (issue hors de
    `ISSUES_QUI_LIBERENT`), elle est BLOQUÉE : rendue à part, avec sa raison, pour
    que le superviseur la sorte de la file au lieu de l'attendre à vie.
@@ -20,6 +21,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from src.taches.modele import ISSUES_QUI_LIBERENT, Etat, Tache
+from src.taches.planification import dans_la_fenetre
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,9 @@ def choisir(taches: Iterable[Tache], maintenant: datetime) -> Choix:
     for tache in sorted((t for t in toutes if t.etat == Etat.EN_ATTENTE), key=ordre_de_file):
         if tache.pas_avant is not None and tache.pas_avant > maintenant:
             attente.append((tache, f"planifiée à {tache.pas_avant:%d/%m %H:%M}"))
+            continue
+        if not dans_la_fenetre(tache.fenetre, maintenant):
+            attente.append((tache, f"attend sa fenêtre {tache.fenetre}"))
             continue
         prete, raison = _dependances(tache, etats)
         if not prete:

@@ -122,6 +122,8 @@ def ressources_de(args: Sequence[str]) -> frozenset[str]:
         tenues = frozenset({DEEZER} | ({ECRITURE} if "--creer" in args else set()))
     elif commande == "revue":
         tenues = frozenset({ECRITURE}) if "--corriger" in args else frozenset()
+    elif commande == "veille":  # regarde, met en file ; n'écrit pas la base
+        tenues = frozenset({GENIUS}) if "nouveautes" in args[1:2] else frozenset()
     elif commande == "sorties":
         tenues = frozenset({GENIUS})  # relit les dates, met en file ; n'écrit pas la base
     elif commande in ("kworb", "echecs"):

@@ -34,11 +34,12 @@ from sqlalchemy.engine import Connection, Engine, RowMapping
 
 from src.persistence.moteur import creer_moteur
 from src.taches.modele import Etat, Execution, Origine, Tache
+from src.taches.planification import Planification
 
 NOM_DE_FICHIER = "taches.db"
 
 #: Version du schéma (`PRAGMA user_version`).
-VERSION = 1
+VERSION = 2
 
 metadata = MetaData()
 
@@ -58,6 +59,7 @@ taches = Table(
     Column("ressources", Text, nullable=False, server_default="[]"),
     Column("groupe", Text, index=True),
     Column("commit_code", String(64)),
+    Column("fenetre", String(16)),
     Column("maj_le", String(32), nullable=False),
     # Suivi : posé par le superviseur…
     Column("debut", String(32)),
@@ -104,8 +106,40 @@ superviseur = Table(
     Column("message", Text, nullable=False, server_default=""),
 )
 
+planifications = Table(
+    "planifications",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("args", Text, nullable=False, unique=True),
+    Column("titre", Text, nullable=False),
+    Column("cadence_j", Integer, nullable=False),
+    Column("fenetre", String(16)),
+    Column("auto", Integer, nullable=False, server_default="0"),
+    Column("active", Integer, nullable=False, server_default="1"),
+    Column("derniere", String(32)),
+)
+
+#: Ce qu'une veille a déjà demandé (`taches.veille`) : pas redemandé avant un délai.
+veille_vus = Table(
+    "veille_vus",
+    metadata,
+    Column("regle", String(20), primary_key=True),
+    Column("cle", Text, primary_key=True),
+    Column("vu_le", String(32), nullable=False),
+)
+
+
+def _vers_2(cx: Connection) -> None:
+    """Fenêtre horaire, planifications, mémoire des veilles. Rejouable : un code plus
+    ancien (run au code figé) pouvait remettre `user_version` en arrière."""
+    colonnes = {r[1] for r in cx.exec_driver_sql("PRAGMA table_info(taches)")}
+    if "fenetre" not in colonnes:
+        cx.exec_driver_sql("ALTER TABLE taches ADD COLUMN fenetre VARCHAR(16)")
+    metadata.create_all(cx, tables=[planifications, veille_vus])
+
+
 #: version cible → fonction qui y mène depuis la précédente.
-_MIGRATIONS: dict[int, Callable[[Connection], None]] = {}
+_MIGRATIONS: dict[int, Callable[[Connection], None]] = {2: _vers_2}
 
 
 def _iso(d: datetime | None) -> str | None:
@@ -131,6 +165,7 @@ def _tache(r: RowMapping) -> Tache:
         ressources=frozenset(json.loads(r["ressources"])),
         groupe=r["groupe"],
         commit=r["commit_code"],
+        fenetre=r["fenetre"],
         debut=_date(r["debut"]),
         fin=_date(r["fin"]),
         pid=r["pid"],
@@ -171,6 +206,9 @@ class Stockage:
         self.chemin = Path(chemin)
         self.chemin.parent.mkdir(parents=True, exist_ok=True)
         self._horloge = horloge
+        #: Dans un run : la fenêtre de SA tâche, dont héritent celles qu'il met en
+        #: file (`lien_run`) — les suites d'une veille de nuit partent la nuit.
+        self.fenetre_heritee: str | None = None
         self.moteur: Engine = creer_moteur(self.chemin)
         self._installer()
 
@@ -182,7 +220,7 @@ class Stockage:
             else:
                 for cible in range(version + 1, VERSION + 1):
                     _MIGRATIONS[cible](cx)
-            if version != VERSION:
+            if version < VERSION:
                 cx.exec_driver_sql(f"PRAGMA user_version = {VERSION}")
 
     def _maintenant(self) -> str:
@@ -213,6 +251,7 @@ class Stockage:
                     ressources=json.dumps(sorted(tache.ressources)),
                     groupe=tache.groupe,
                     commit_code=tache.commit,
+                    fenetre=tache.fenetre,
                     maj_le=maintenant,
                 )
             ).inserted_primary_key[0]
@@ -309,6 +348,76 @@ class Stockage:
                 .values(rang=rang, maj_le=self._maintenant())
             )
         return self.tache(tache_id)
+
+    # ── les planifications ──
+    def planifications(self) -> list[Planification]:
+        with self.moteur.connect() as cx:
+            lignes = cx.execute(select(planifications).order_by(planifications.c.id)).mappings()
+            return [
+                Planification(
+                    id=r["id"],
+                    args=tuple(json.loads(r["args"])),
+                    titre=r["titre"],
+                    cadence_j=r["cadence_j"],
+                    fenetre=r["fenetre"],
+                    auto=bool(r["auto"]),
+                    active=bool(r["active"]),
+                    derniere=_date(r["derniere"]),
+                )
+                for r in lignes
+            ]
+
+    def planifier(self, p: Planification) -> Planification:
+        """Pose ou remplace la planification de cette commande (une par commande) ;
+        sa dernière occurrence est gardée."""
+        args = json.dumps(list(p.args), ensure_ascii=False)
+        valeurs = {
+            "titre": p.titre,
+            "cadence_j": p.cadence_j,
+            "fenetre": p.fenetre,
+            "auto": int(p.auto),
+            "active": int(p.active),
+        }
+        with self.moteur.begin() as cx:
+            n = cx.execute(
+                planifications.update().where(planifications.c.args == args).values(**valeurs)
+            ).rowcount
+            if n == 0:
+                cx.execute(
+                    planifications.insert().values(args=args, derniere=_iso(p.derniere), **valeurs)
+                )
+        return next(x for x in self.planifications() if x.args == p.args)
+
+    def noter_occurrence(self, planif_id: int) -> None:
+        with self.moteur.begin() as cx:
+            cx.execute(
+                planifications.update()
+                .where(planifications.c.id == planif_id)
+                .values(derniere=self._maintenant())
+            )
+
+    def deplanifier(self, planif_id: int) -> bool:
+        with self.moteur.begin() as cx:
+            requete = planifications.delete().where(planifications.c.id == planif_id)
+            return cx.execute(requete).rowcount > 0
+
+    # ── la mémoire des veilles ──
+    def vus(self, regle: str, depuis: datetime) -> set[str]:
+        requete = select(veille_vus.c.cle).where(
+            veille_vus.c.regle == regle, veille_vus.c.vu_le >= _iso(depuis)
+        )
+        with self.moteur.connect() as cx:
+            return set(cx.execute(requete).scalars())
+
+    def noter_vus(self, regle: str, cles: Iterable[str]) -> None:
+        with self.moteur.begin() as cx:
+            for cle in sorted(cles):
+                cx.execute(
+                    text(
+                        "INSERT OR REPLACE INTO veille_vus (regle, cle, vu_le) VALUES (:r, :c, :v)"
+                    ),
+                    {"r": regle, "c": cle, "v": self._maintenant()},
+                )
 
     # ── l'historique ──
     def noter_execution(self, ex: Execution) -> bool:

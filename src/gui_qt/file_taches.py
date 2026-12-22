@@ -25,6 +25,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from src.taches import client, estimation
 from src.taches.modele import ACTIFS, Etat, Execution, Origine, Tache
 from src.taches.ordonnanceur import ordre_de_file
+from src.taches.planification import a_confirmer, dans_la_fenetre
 from src.taches.ressources import ressources_de
 from src.taches.stockage import Stockage, TacheInconnue, chemin_par_defaut, etat_superviseur
 from src.utils.logger import get_logger
@@ -42,10 +43,18 @@ class Rattrapage:
 
     en_attente: int
     interrompues: tuple[Tache, ...]
+    #: Titres des planifications échues app fermée, non automatiques.
+    planifiees: tuple[str, ...] = ()
 
     @property
     def vide(self) -> bool:
-        return not self.en_attente and not self.interrompues
+        return not self.en_attente and not self.interrompues and not self.planifiees
+
+
+def _peut_partir(t: Tache, maintenant: datetime) -> bool:
+    """L'heure le permet (`pas_avant`, fenêtre) ; le reste est affaire de rang."""
+    a_l_heure = t.pas_avant is None or t.pas_avant <= maintenant
+    return a_l_heure and dans_la_fenetre(t.fenetre, maintenant)
 
 
 def ordre_d_affichage(taches: list[Tache], maintenant: datetime) -> dict[str, list[Tache]]:
@@ -53,7 +62,7 @@ def ordre_d_affichage(taches: list[Tache], maintenant: datetime) -> dict[str, li
     planifiées (pas avant une heure future), finies (plus récentes d'abord)."""
     actives = [t for t in taches if t.etat in ACTIFS]
     attente = sorted((t for t in taches if t.etat is Etat.EN_ATTENTE), key=ordre_de_file)
-    planifiees = [t for t in attente if t.pas_avant is not None and t.pas_avant > maintenant]
+    planifiees = [t for t in attente if not _peut_partir(t, maintenant)]
     attente = [t for t in attente if t not in planifiees]
     finies = sorted(
         (t for t in taches if t.finie),
@@ -113,6 +122,8 @@ class FileTaches(QObject):
         self.taches: list[Tache] = []
         self._historique: list[Execution] | None = None  # relu après chaque run
         self._prevues: dict[int, float | None] = {}
+        #: Mises en pause : leur commande revient en tête quand le run s'est arrêté.
+        self._en_pause: set[int] = set()
         self._suivies: dict[int, str | None] = {}  # id → étape (None : en attente)
         self._minuterie = QTimer(self)
         self._minuterie.timeout.connect(self.relire)
@@ -135,21 +146,19 @@ class FileTaches(QObject):
             racine = Path(BASE_DIR)
         maintenant = datetime.now()
         # Planifiée plus tard, elle n'est pas à rattraper et ne retient pas la file.
-        en_attente = sum(
-            t.pas_avant is None or t.pas_avant <= maintenant
-            for t in stockage.lister([Etat.EN_ATTENTE])
-        )
+        en_attente = sum(_peut_partir(t, maintenant) for t in stockage.lister([Etat.EN_ATTENTE]))
         orphelines = stockage.lister(ACTIFS)
-        hote = Hote(Superviseur(stockage, Reglages(racine=racine)))
+        echues = tuple(p.titre for p in a_confirmer(stockage.planifications(), maintenant))
+        hote = Hote(Superviseur(stockage, Reglages(racine=racine, planifier=True)))
         try:
-            interrompues = hote.demarrer(retenue=bool(en_attente or orphelines))
+            interrompues = hote.demarrer(retenue=bool(en_attente or orphelines or echues))
         except SuperviseurDejaLance:
             etat = etat_superviseur(stockage)
             pid = f" (PID {etat.pid})" if etat and etat.pid else ""
             externe = f"Un autre superviseur sert la file{pid} : l'app n'est que cliente."
             logger.info(externe)
             return cls(stockage, None, externe=externe, parent=parent)
-        rattrapage = Rattrapage(en_attente, tuple(interrompues))
+        rattrapage = Rattrapage(en_attente, tuple(interrompues), echues)
         if rattrapage.vide:
             hote.retenir(False)
         return cls(stockage, hote, rattrapage=rattrapage, parent=parent)
@@ -207,6 +216,11 @@ class FileTaches(QObject):
                 del vues[t.id]
                 self._historique = None
                 self._prevues.clear()
+                if t.id in self._en_pause:
+                    self._en_pause.discard(t.id)
+                    if t.etat is not Etat.OK:
+                        self._remettre_en_tete(t)
+                        continue  # en pause, pas finie
                 if t.etat is not Etat.ANNULEE:
                     self.terminee.emit(t)
         self.changee.emit()
@@ -244,6 +258,30 @@ class FileTaches(QObject):
         if t.etat is Etat.EN_COURS:
             self.stockage.changer_etat(tache_id, Etat.ARRET_DEMANDE)
         self._apres_action()
+
+    def mettre_en_pause(self, tache_id: int) -> None:
+        """Arrêt propre, file retenue, et la même commande remise en tête : sans
+        forcer, elle reprend où elle en était (ce qui manque encore). Jamais de
+        suspension du processus : il tiendrait la base et le navigateur."""
+        if self.hote is None or self.stockage.tache(tache_id).etat is not Etat.EN_COURS:
+            return
+        self._en_pause.add(tache_id)
+        self.retenir(True)
+        self.arreter(tache_id)
+
+    def _remettre_en_tete(self, t: Tache) -> None:
+        nouvelle = client.mettre_en_file(
+            self.stockage,
+            list(t.args),
+            titre=t.titre,
+            fenetre=t.fenetre,
+            origine=t.origine,
+            ecrire=logger.info,
+        )
+        tete = min(self.stockage.lister([Etat.EN_ATTENTE]), key=ordre_de_file)
+        if nouvelle is not None and tete.id != nouvelle.id:
+            self.stockage.deplacer(nouvelle.id, tete.id)
+        self.taches = self.stockage.lister()
 
     def deplacer(self, tache_id: int, sens: str) -> None:
         bouger, avant = avant_pour(self.sections()["attente"], tache_id, sens)

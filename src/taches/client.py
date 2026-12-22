@@ -9,6 +9,9 @@ Il ne parle qu'à `taches.db` (jamais à `music_credits.db`, jamais au Runtime) 
     taches annuler ID…                 # en attente seulement
     taches arreter ID…                 # en cours : arrêt propre entre deux morceaux
     taches servir [--jusqu-a-vide] [--code-vivant] [--sans-verdicts]
+    taches planifier --tous J [--fenetre 23:00-07:00] [--auto] -- veille audit
+    taches planifications [--recettes] # celles en place (et celles proposées)
+    taches deplanifier ID…
     taches historique --importer-lots  # les lot.log passés, pour les estimations
 
 Mise en file : une étape ciblable sur l'artiste entier sans `--fiches` est
@@ -28,6 +31,7 @@ from src.taches import gardes
 from src.taches.historique_lots import importer_lots
 from src.taches.modele import ACTIFS, Etat, Origine, Tache
 from src.taches.ordonnanceur import ordre_de_file
+from src.taches.planification import RECETTES, Planification, echue, normaliser_fenetre
 from src.taches.ressources import ressources_de
 from src.taches.stockage import Stockage, TacheInconnue, chemin_par_defaut, etat_superviseur
 from src.taches.superviseur import (
@@ -81,6 +85,21 @@ def ajouter_parser(sub) -> None:
     se.add_argument("--delai", type=float, default=120, help="minutes max par run")
     se.add_argument("--gel", type=float, default=20, help="minutes sans activité = figé")
 
+    pl = t_sub.add_parser("planifier", help="une commande qui revient tous les J jours")
+    pl.add_argument("--tous", type=int, required=True, metavar="J", help="cadence en jours")
+    pl.add_argument("--fenetre", help="heures de départ permises : « 23:00-07:00 »")
+    pl.add_argument(
+        "--auto", action="store_true", help="échue app fermée : part sans attendre « Lancer »"
+    )
+    pl.add_argument("--titre")
+    pl.add_argument("run", nargs=argparse.REMAINDER, help="-- <arguments de src.cli>")
+
+    ps = t_sub.add_parser("planifications", help="les planifications en place")
+    ps.add_argument("--recettes", action="store_true", help="montre aussi celles proposées")
+
+    dp = t_sub.add_parser("deplanifier", help="retire des planifications")
+    dp.add_argument("ids", type=int, nargs="+")
+
     hi = t_sub.add_parser("historique", help="historique des exécutions")
     hi.add_argument("--importer-lots", action="store_true", help="relit data/logs/lots/*/lot.log")
 
@@ -108,6 +127,7 @@ def mettre_en_file(
     pas_avant: datetime | None = None,
     depend_de: tuple[int, ...] = (),
     groupe: str | None = None,
+    fenetre: str | None = None,
     origine: Origine = Origine.MANUELLE,
     ecrire: Callable[[str], None] = print,
 ) -> Tache | None:
@@ -130,12 +150,71 @@ def mettre_en_file(
             pas_avant=pas_avant,
             depend_de=depend_de,
             groupe=groupe,
+            fenetre=fenetre or stockage.fenetre_heritee,
             origine=origine,
             ressources=ressources_de(args),
         )
     )
     ecrire(f"+ #{tache.id} {tache.titre}")
     return tache
+
+
+def echoir(
+    stockage: Stockage, maintenant: datetime, ecrire: Callable[[str], None] = print
+) -> list[Tache]:
+    """Met en file les planifications échues, UNE occurrence chacune. Celle dont la
+    commande attend ou tourne déjà n'en ajoute pas."""
+    ajoutees = []
+    for p in stockage.planifications():
+        if not echue(p, maintenant):
+            continue
+        en_cours = any(t.args == p.args for t in stockage.lister(ACTIFS))
+        if not en_cours:
+            tache = mettre_en_file(
+                stockage,
+                list(p.args),
+                titre=p.titre,
+                fenetre=p.fenetre,
+                origine=Origine.PLANIFICATION,
+                ecrire=ecrire,
+            )
+            if tache is not None:
+                ajoutees.append(tache)
+        stockage.noter_occurrence(p.id)
+    return ajoutees
+
+
+def _planifier(stockage: Stockage, a: argparse.Namespace) -> int:
+    args = _commande(a.run)
+    if not args or a.tous < 1:
+        print("❌ taches planifier --tous J -- <arguments de src.cli> (J ≥ 1)")
+        return ERREUR
+    if gardes.run_non_cible(args):
+        print(f"❌ Refusé : artiste entier sans {gardes.MARQUE_ARTISTE_ENTIER}")
+        return NON_CIBLE
+    try:
+        fenetre = normaliser_fenetre(a.fenetre)
+    except ValueError as e:
+        print(f"❌ {e}")
+        return ERREUR
+    recette = next((r for r in RECETTES if r.args == tuple(args)), None)
+    titre = a.titre or (recette.titre if recette else " ".join(args))
+    p = stockage.planifier(Planification(tuple(args), titre, a.tous, fenetre, a.auto))
+    print(f"⏰ {_ligne_de_planification(p)}")
+    return COMPLET
+
+
+def _ligne_de_planification(p: Planification) -> str:
+    morceaux = [f"#{p.id}" if p.id else "—", p.titre, f"tous les {p.cadence_j} j"]
+    if p.fenetre:
+        morceaux.append(p.fenetre)
+    if p.auto:
+        morceaux.append("automatique")
+    if not p.active:
+        morceaux.append("inactive")
+    if p.derniere:
+        morceaux.append(f"dernière le {p.derniere:%d/%m %H:%M}")
+    return " · ".join(morceaux) + f"  [{' '.join(p.args)}]"
 
 
 def _progression(t: Tache) -> str:
@@ -157,6 +236,7 @@ def lister(stockage: Stockage, toutes: bool, ecrire: Callable[[str], None] = pri
         ecrire(f"▶ #{t.id} {t.etat.value:13} {t.titre}{_progression(t)}")
     for t in file:
         quand = f" (pas avant {t.pas_avant:%d/%m %H:%M})" if t.pas_avant else ""
+        quand += f" (entre {t.fenetre})" if t.fenetre else ""
         apres = f" (après #{', #'.join(map(str, t.depend_de))})" if t.depend_de else ""
         ecrire(f"· #{t.id} {'en attente':13} {t.titre}{quand}{apres}")
     if toutes:
@@ -174,6 +254,7 @@ def servir(stockage: Stockage, a: argparse.Namespace, racine: Path) -> int:
         gel_s=a.gel * 60,
         figer=not a.code_vivant,
         controler_verdicts=not a.sans_verdicts,
+        planifier=not a.jusqu_a_vide,
     )
     try:
         verrou = Verrou(stockage.chemin)
@@ -253,6 +334,23 @@ def main(a: argparse.Namespace, *, stockage: Stockage | None = None) -> int:
         groupe = a.lot.stem
         for r in runs:
             mettre_en_file(stockage, r, groupe=groupe, origine=Origine.LOT)
+        return COMPLET
+    if a.action == "planifier":
+        return _planifier(stockage, a)
+    if a.action == "planifications":
+        en_place = stockage.planifications()
+        for p in en_place:
+            print(_ligne_de_planification(p))
+        if not en_place:
+            print("Aucune planification.")
+        if a.recettes:
+            for r in RECETTES:
+                if r.args not in {p.args for p in en_place}:
+                    print(f"proposée : {_ligne_de_planification(r)}")
+        return COMPLET
+    if a.action == "deplanifier":
+        for i in a.ids:
+            print(f"✖ #{i} retirée" if stockage.deplanifier(i) else f"❌ #{i} inconnue")
         return COMPLET
     if a.action == "liste":
         lister(stockage, a.toutes)

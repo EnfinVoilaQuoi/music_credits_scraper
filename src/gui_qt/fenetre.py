@@ -1170,6 +1170,9 @@ class FenetrePrincipale(QMainWindow):
         morceaux = []
         if r.en_attente:
             morceaux.append(f"{r.en_attente} tâche{'s' if r.en_attente > 1 else ''} en file")
+        if r.planifiees:
+            n = len(r.planifiees)
+            morceaux.append(f"{n} planification{'s' if n > 1 else ''} échue{'s' if n > 1 else ''}")
         if r.interrompues:
             n = len(r.interrompues)
             morceaux.append(

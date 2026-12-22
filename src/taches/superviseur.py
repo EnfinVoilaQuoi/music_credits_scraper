@@ -73,6 +73,7 @@ class Reglages:
     anti_veille: bool = True
     code: Path | None = None  # un code déjà prêt (`--code <dossier>` des lots) : ni figé, ni retiré
     sortie: Path | None = None  # dossier des journaux d'une session (défaut data/logs/lots/<date>)
+    planifier: bool = False  # met en file les planifications échues (l'app, `taches servir`)
     arreter_si_fige: bool = False  # un run figé ou hors délai ferme le superviseur
 
     @property
@@ -200,11 +201,18 @@ class Superviseur:
         self._suivre()
         if self.fermeture is None and self.sortie is not None:
             self._lire_arret()
+        if self.fermeture is None and self.r.planifier:
+            self._echoir()
         if self.fermeture is None and not self.retenue:
             self._lancer_ce_qui_peut_partir()
         self._finir_la_session_si_vide()
         self._veille(bool(self.suivis))
         self._battre()
+
+    def _echoir(self) -> None:
+        from src.taches.client import echoir  # le client importe le superviseur
+
+        echoir(self.stockage, self.dep.maintenant(), ecrire=logger.info)
 
     def _battre(self) -> None:
         battre(self.stockage, self.pid, self.depuis, self.refus or self.message)

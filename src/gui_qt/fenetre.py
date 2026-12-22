@@ -10,6 +10,8 @@ que l'app héberge (`gui_qt.file_taches`).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from PyQt6 import sip
 from PyQt6.QtCore import QSettings, Qt, QTimer, QUrl
 from PyQt6.QtGui import (
@@ -43,7 +45,7 @@ from PyQt6.QtWidgets import (
 
 from src.gui_qt import icones
 from src.gui_qt.artistes import FenetreArtistes
-from src.gui_qt.centre_taches import LIBELLES, CentreTaches
+from src.gui_qt.centre_taches import LIBELLES, CentreTaches, fin_du_journal
 from src.gui_qt.dialogues import DialogueAjout
 from src.gui_qt.fenetres_windows import colorer_barre_titre
 from src.gui_qt.fiche import FenetreFiche, VueFiche
@@ -842,6 +844,8 @@ class FenetrePrincipale(QMainWindow):
             # Une MàJ de certifs mise en file vient de finir : l'état se relit.
             if tache.args[:1] == ("certifs",) and not sip.isdeleted(d):
                 d.relire()
+                if tache.args[:2] == ("certifs", "noms"):
+                    d.montrer_rapport(tache.titre, fin_du_journal(tache.journal))
 
         self.file.terminee.connect(apres)
         file = self.file
@@ -1048,16 +1052,23 @@ class FenetrePrincipale(QMainWindow):
         self.mettre_en_file(args, f"{libelle} — {self.chargement.artist.name}", quoi, portee)
 
     def mettre_en_file(
-        self, args: tuple[str, ...], titre: str, quoi: str | None = None, portee: str = ""
+        self,
+        args: tuple[str, ...],
+        titre: str,
+        quoi: str | None = None,
+        portee: str = "",
+        suite: Sequence[tuple[tuple[str, ...], str]] = (),
     ) -> bool:
         """Pour les boutons et les autres fenêtres (certifs) : confirmation,
-        puis mise en file. Vrai si la tâche est en file."""
+        puis mise en file. `suite` : d'autres (commande, titre) de la même demande,
+        sous la même confirmation. Vrai si la tâche est en file."""
         quoi = quoi or f"« {titre} »"
-        if self.file.deja_en_file(args):
+        demandes = [d for d in ((args, titre), *suite) if not self.file.deja_en_file(d[0])]
+        if not demandes:
             QMessageBox.information(self, titre, f"{quoi} est déjà en file (liste de tâches).")
             return False
         detail = f"\n\n{portee}." if portee else ""
-        avant = len(self.file.actives()) + len(self.file.sections()["attente"])
+        avant = min(self.file.genantes(a) for a, _ in demandes)
         if avant:
             texte = (
                 f"Mettre en file {quoi} ?{detail}\n\n"
@@ -1071,7 +1082,7 @@ class FenetrePrincipale(QMainWindow):
             texte += f"\n\n{self.file.externe or 'Aucun superviseur : il attendra.'}"
         if not self._confirmer(titre, texte):
             return False
-        if self.file.mettre_en_file(args, titre) is None:
+        if not [t for a, dit in demandes if (t := self.file.mettre_en_file(a, dit)) is not None]:
             QMessageBox.warning(self, titre, f"{quoi} n'a pas été mis en file (voir le journal).")
             return False
         return True
@@ -1128,6 +1139,8 @@ class FenetrePrincipale(QMainWindow):
     def _sur_fin_tache(self, tache) -> None:
         if tache.args[:1] == ("fin-de-run",):
             return
+        if tache.args[:2] == ("certifs", "noms") and tache.etat not in A_REGARDER:
+            return  # son rapport s'ouvre dans la fenêtre Certifications
         if self.chargement is not None and artiste_de(tache) == self.chargement.artist.name:
             self._relire_l_artiste()
             if tache.args[:1] in (("disco",), ("cycle",)):

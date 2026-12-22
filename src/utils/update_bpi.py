@@ -152,7 +152,7 @@ def _write_bpi_raw(df: pd.DataFrame, backup: bool = True) -> None:
     _BPI_DIR.mkdir(parents=True, exist_ok=True)
     if backup:
         cert_store.sauvegarder(BPI_RAW)
-    df.to_csv(BPI_RAW, index=False, encoding="utf-8-sig")
+    cert_store.ecrire_csv(df, BPI_RAW)
 
 
 def _norm(valeur) -> str:
@@ -304,7 +304,7 @@ def _merge_certif_csv(
     clean = _clean_from_raw(combine)
     if backup:
         cert_store.sauvegarder(CERTIF_CSV)
-    clean.to_csv(CERTIF_CSV, index=False, encoding="utf-8-sig")
+    cert_store.ecrire_csv(clean, CERTIF_CSV)
     _write_bpi_meta(source=source, count=len(clean))
 
     from src.utils.cert_matcher import reset_cert_matcher
@@ -553,7 +553,7 @@ def clean_certif_csv(apply: bool = True) -> dict:
     if apply and not clean.empty:
         if (sauvegarde := cert_store.sauvegarder(CERTIF_CSV)) is not None:
             report["backup"] = str(sauvegarde)
-        clean.to_csv(CERTIF_CSV, index=False, encoding="utf-8-sig")
+        cert_store.ecrire_csv(clean, CERTIF_CSV)
         if report["brut_purge"]:
             _write_bpi_raw(brut_purge)
         _write_bpi_meta(source="CLEAN", count=len(clean))

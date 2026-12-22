@@ -98,6 +98,7 @@ class Dependances:
     maintenant: Callable[[], datetime] = datetime.now
     processus: Callable[[], list[tuple[int, str]]] = gardes.processus_python
     lanceurs: Callable[[int], set[int]] = gardes.lanceurs
+    descendants: Callable[[int], set[int]] = gardes.descendants
     tuer: Callable[[int], set[int]] = gardes.tuer_arbre
     vivant: Callable[[int | None], bool] = gardes.vivant
     activite: Callable[[Path, Path], float] | None = None  # (data, journal) → date
@@ -213,9 +214,12 @@ class Superviseur:
             self.dep.anti_veille(active)
             self._veille_bloquee = active
 
-    def _activite(self, journal: Path) -> float:
+    def _activite(self, tache: Tache, journal: Path) -> float:
         if self.dep.activite is not None:
             return self.dep.activite(self.r.data, journal)
+        if tache.args[:1] == ("certifs",) and ECRITURE not in tache.ressources:
+            # La base et le brut bougent pour le run d'à côté, pas pour elle.
+            return gardes.derniere_activite([journal])
         return gardes.derniere_activite(gardes.a_surveiller(self.r.data, journal))
 
     def _suivre(self) -> None:
@@ -231,7 +235,7 @@ class Superviseur:
             statut = gardes.verdict(
                 self.dep.horloge(),
                 suivi.debut,
-                self._activite(suivi.journal),
+                self._activite(suivi.tache, suivi.journal),
                 self.r.delai_s,
                 self.r.gel_s,
             )
@@ -305,7 +309,7 @@ class Superviseur:
                     self.pid,
                     *self.dep.lanceurs(self.pid),
                     *self.tues,
-                    *(s.proc.pid for s in self.suivis.values()),
+                    *(p for s in self.suivis.values() for p in self.dep.descendants(s.proc.pid)),
                 },
             )
             if autres:
@@ -313,12 +317,15 @@ class Superviseur:
                 a_lancer = [t for t in a_lancer if ECRITURE not in t.ressources]
         if a_lancer and self.session is None and not self._ouvrir_session():
             return
-        if any(ECRITURE in t.ressources for t in a_lancer) and not self._verdicts_a_jour(
-            [t for t in a_lancer if ECRITURE in t.ressources]
-        ):
-            return
+        # Ce qui n'écrit pas la base (MàJ des certifs, fin de run) n'attend pas le
+        # contrôle des verdicts, qui dure de 20 s à 8 min.
+        ecrivains = [t for t in a_lancer if ECRITURE in t.ressources]
         for tache in a_lancer:
-            self._lancer(tache)
+            if ECRITURE not in tache.ressources:
+                self._lancer(tache)
+        if ecrivains and self._verdicts_a_jour(ecrivains):
+            for tache in ecrivains:
+                self._lancer(tache)
 
     def _ouvrir_session(self) -> bool:
         self.session = f"{self.dep.maintenant():%Y%m%d_%H%M%S}"

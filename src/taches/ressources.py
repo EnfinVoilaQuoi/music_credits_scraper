@@ -39,6 +39,8 @@ LRC = "lrc"
 MESURES = "mesures"  # SongBPM, ReccoBeats, GetSongBPM
 
 SOURCES_CERTIFS = ("SNEP", "BRMA", "RIAA", "BPI")
+#: BRMA : route CDP obligatoire. RIAA : en repli d'un échec sans fenêtre.
+CERTIFS_PAR_CHROME = frozenset({"BRMA", "RIAA"})
 
 
 def certifs(source: str) -> str:
@@ -87,10 +89,14 @@ def _certifs(args: Sequence[str]) -> frozenset[str]:
     if action == "update":
         sources = [a.upper() for a in args[2:] if not a.startswith("--")] or list(SOURCES_CERTIFS)
         tenues = {certifs(s) for s in sources}
-        if "BRMA" in sources:
-            tenues.add(CHROME_CDP)  # route CDP obligatoire pour la BRMA
-        # La mise à jour POSE ensuite les certifs nouvelles en base.
-        return frozenset({ECRITURE, *tenues})
+        if CERTIFS_PAR_CHROME & set(sources):
+            tenues.add(CHROME_CDP)
+        # Elle ne fait que TÉLÉCHARGER (corpus CSV) : la pose part en tâches
+        # `certifs apply`. Elle tourne donc pendant un run qui n'emprunte pas le
+        # Chrome de debug.
+        return frozenset(tenues)
+    if action == "noms":  # noms libres : le corpus seulement
+        return RESEAU_DES_ETAPES["certifs"]
     # search (et toute autre action) : par artiste, sur les quatre sources.
     return frozenset({ECRITURE}) | RESEAU_DES_ETAPES["certifs"]
 

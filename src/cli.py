@@ -355,6 +355,11 @@ def build_parser() -> argparse.ArgumentParser:
     _artiste_args(rech)
     _certifs_sources_arg(rech)
     _artiste_args(ce_sub.add_parser("apply", help="rematch offline depuis les CSV clean"))
+    noms = ce_sub.add_parser(
+        "noms", help="recherche sous des noms LIBRES (corpus seulement, rien n'est écrit en base)"
+    )
+    noms.add_argument("noms", nargs="+", help="« membre » « groupe »…")
+    _certifs_sources_arg(noms)
     upd = ce_sub.add_parser("update", help="MàJ GLOBALE des magasins (longue)")
     upd.add_argument("sources", nargs="*", help="parmi SNEP BRMA RIAA BPI (défaut : les 4)")
 
@@ -764,6 +769,30 @@ def _planifier_les_sorties(runtime: Runtime, art, etapes: dict, hooks: Hooks) ->
     sorties.mettre_en_file(lien.stockage, art.name, plan)
 
 
+def _dire_les_certifs(hooks: Hooks):
+    """La progression d'un script de certifs : au journal du run et à la file."""
+
+    def dire(ligne: str) -> None:
+        _progres(ligne)
+        hooks.progress(0, 0, ligne, "Certifications")
+
+    return dire
+
+
+def _poser_en_file(runtime: Runtime, stockage, avant: set, sources: list[str]) -> None:
+    """La pose d'une MàJ lancée par le gestionnaire : une tâche par artiste crédité.
+    La MàJ ne fait que télécharger, elle n'écrit pas la base et peut donc tourner
+    pendant un run ; la pose attend son tour d'écrivain, contrôlée et auditée."""
+    from src.taches.client import mettre_en_file
+    from src.taches.modele import Origine
+
+    noms = certifs.artistes_a_reposer(runtime, avant, sources or None)
+    for nom in noms:
+        mettre_en_file(stockage, ["certifs", "apply", nom], origine=Origine.REGLE)
+    if noms:
+        _imprimer_bilan("Certifs — pose des nouvelles, en file", ", ".join(noms))
+
+
 def _dire_les_sorties(art, tracks, plan) -> None:
     titres = {t.id: t.title for t in tracks}
     lignes = [f"{len(tracks)} morceau(x), {len(plan.maintenant)} à traiter maintenant"]
@@ -797,14 +826,29 @@ def _executer_commande(a: argparse.Namespace, runtime: Runtime) -> tuple[int, ob
 
     if a.commande == "certifs" and a.action == "update":
         avant = certifs.cles_du_corpus()
+        dire = _dire_les_certifs(hooks)
         bilan = certifs.mettre_a_jour(
-            a.sources or None, should_stop=hooks.should_stop, progres=print
+            [s.upper() for s in a.sources] or None, should_stop=hooks.should_stop, progres=dire
         )
         _imprimer_bilan("Certifs — mise à jour globale", "\n".join(bilan.lignes))
+        lien = lien_run.depuis_l_environnement()
+        if lien is not None:
+            _poser_en_file(runtime, lien.stockage, avant, a.sources)
+            return code_de(bilan), None
         # Une source aboutie suffit : ses certifs nouvelles se posent tout de suite.
         poses = certifs.reposer_apres_maj(runtime, avant, progres=print)
         if poses:
             _imprimer_bilan("Certifs — pose des nouvelles", "\n".join(poses))
+        return code_de(bilan), None
+
+    if a.commande == "certifs" and a.action == "noms":
+        bilan = certifs.rechercher_artiste(
+            a.noms,
+            sources=_liste(a.sources),
+            progres=_dire_les_certifs(hooks),
+            should_stop=hooks.should_stop,
+        )
+        _imprimer_bilan("Certifs — recherche par noms", bilan.rapport)
         return code_de(bilan), None
 
     if a.commande == "certifs" and a.action == "apply":

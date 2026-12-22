@@ -904,11 +904,17 @@ def test_maj_des_certifs_mise_en_file(qtbot, fenetre, monkeypatch):
     d.mettre_a_jour("SNEP")
     d.tout_mettre_a_jour()
     d.appliquer()
+    d.noms.setText("Alpha Wann ; 1995")
+    d.recuperer_artiste()
     assert [t.args for t in fenetre.file.sections()["attente"]] == [
         ("certifs", "update", "SNEP"),
-        ("certifs", "update"),
+        ("certifs", "update", "BRMA"),
+        ("certifs", "update", "RIAA"),
+        ("certifs", "update", "BPI"),
         ("certifs", "apply", "Isha"),
+        ("certifs", "noms", "Alpha Wann", "1995"),
     ]
+    assert fenetre.file.genantes(("streams", "Isha", "--fiches", "1")) == 1  # l'écriture : apply
     assert "mis en file" in d.etat.text()
     assert not fenetre.taches.occupe  # rien ne tourne dans l'app
 

@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from src.utils.cert_normalize import RANG_PALIERS, normalize_text, squelette_libelle
+from src.utils.fichiers_json import ecrire_texte_atomique
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -227,8 +228,8 @@ def lire(brut: Path) -> dict[str, dict]:
 
 
 def _ecrire(brut: Path, vues: dict[str, dict]) -> None:
-    chemin_sidecar(brut).write_text(
-        json.dumps(vues, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8"
+    ecrire_texte_atomique(
+        chemin_sidecar(brut), json.dumps(vues, ensure_ascii=False, indent=1, sort_keys=True)
     )
 
 

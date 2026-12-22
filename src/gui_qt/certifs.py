@@ -54,7 +54,7 @@ class FenetreCertifs(QDialog):
         artist=None,
         etats: Callable[[], list[tuple[str, dict]]] | None = None,
         trous: Callable[[str], dict] | None = None,
-        mettre_en_file: Callable[[tuple[str, ...], str], bool] | None = None,
+        mettre_en_file: Callable[..., bool] | None = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -220,10 +220,10 @@ class FenetreCertifs(QDialog):
             elif isinstance(r, _Bilan):
                 rapport = r.resume()
             if rapport:
-                self._rapport(t.titre, rapport)
+                self.montrer_rapport(t.titre, rapport)
         self.relire()
 
-    def _rapport(self, titre: str, texte: str) -> None:
+    def montrer_rapport(self, titre: str, texte: str) -> None:
         d = QDialog(self)
         d.setWindowTitle(titre)
         d.resize(820, 560)
@@ -250,7 +250,16 @@ class FenetreCertifs(QDialog):
                 progres=lambda m: hooks.progress(0, 0, m, "Certifications"),
             )
 
-        self._lancer("certifs:toutes", "Mise à jour des quatre bases", corps, ("certifs", "update"))
+        if self.mettre_en_file is None:
+            self._lancer("certifs:toutes", "Mise à jour des quatre bases", corps)
+            return
+        # Une tâche PAR base : SNEP et BPI tournent pendant un run, BRMA et RIAA
+        # attendent que le Chrome de debug soit libre.
+        (args, titre), *suite = [
+            (("certifs", "update", s), f"Mise à jour {s}") for s in presentation.PAYS
+        ]
+        if self.mettre_en_file(args, titre, "la mise à jour des quatre bases", "", suite):
+            self.etat.setText("Quatre mises à jour en file — suivi dans la liste de tâches.")
 
     def recuperer_artiste(self) -> None:
         noms = [n.strip() for n in self.noms.text().split(";") if n.strip()]
@@ -263,7 +272,12 @@ class FenetreCertifs(QDialog):
                 noms, progres=lambda m: hooks.progress(0, 0, m, "Certifs par artiste")
             )
 
-        self._lancer("certifs:artiste", f"Certifs par artiste — {' + '.join(noms)}", corps)
+        self._lancer(
+            "certifs:artiste",
+            f"Certifs par artiste — {' + '.join(noms)}",
+            corps,
+            ("certifs", "noms", *noms),
+        )
 
     def appliquer(self) -> None:
         artist = self.artist

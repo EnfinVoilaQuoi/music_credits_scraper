@@ -58,6 +58,7 @@ class Monde:
             maintenant=lambda: self.dt,
             processus=lambda: list(self.autres),
             lanceurs=lambda pid: set(self.lanceurs),
+            descendants=lambda pid: {pid, pid + 1000},  # le vrai Python du venv
             tuer=lambda pid: self.tues.append(pid) or {pid},
             vivant=lambda pid: False,
             activite=lambda data, journal: self.activite,
@@ -105,6 +106,40 @@ def ajouter(stockage, *args, **kw) -> Tache:
 def lot_log(sup_or_dir) -> str:
     dossiers = sorted((sup_or_dir / "data" / "logs" / "lots").iterdir())
     return "\n".join((d / "lot.log").read_text(encoding="utf-8") for d in dossiers)
+
+
+class TestMajDesCertifsPendantUnRun:
+    """P3 (2026-12-22) : la MàJ ne fait que télécharger, elle n'attend pas l'écrivain."""
+
+    def test_un_run_part_pendant_la_maj(self, monde, stockage, sup):
+        ajouter(stockage, "certifs", "update", "SNEP")
+        sup.tour()
+        maj = monde.proc("certifs")
+        # Le vrai Python de la MàJ, enfant du lanceur du venv : pas un AUTRE écrivain.
+        monde.autres = [(maj.pid + 1000, "python -m src.cli certifs update SNEP")]
+        ajouter(stockage, "credits", "X", "--fiches", "1")
+        sup.tour()
+        assert monde.proc("credits").returncode is None and len(sup.suivis) == 2
+
+    def test_la_maj_n_attend_pas_le_controle_des_verdicts(self, monde, stockage, sup):
+        monde.refus_verdicts = "3 fiche(s) changent"
+        ajouter(stockage, "credits", "X", "--fiches", "1")
+        ajouter(stockage, "certifs", "update", "BPI")
+        sup.tour()
+        assert [p.cmd[3] for p in monde.procs] == ["certifs"] and sup.refus
+
+    def test_son_gel_ne_se_lit_que_dans_son_journal(self, monde, stockage, sup, monkeypatch):
+        """La base qui bouge pour le run d'à côté cachait une MàJ figée."""
+        from src.taches import gardes
+
+        sup.dep.activite = None
+        lus = []
+        monkeypatch.setattr(gardes, "derniere_activite", lambda c: lus.append(list(c)) or 1000.0)
+        ajouter(stockage, "certifs", "update", "SNEP")
+        sup.tour()
+        sup.tour()
+        (journal,) = lus[-1]
+        assert journal.name.startswith("run_0001_certifs")
 
 
 class TestUnLot:
@@ -191,7 +226,7 @@ class TestGardes:
         ajouter(stockage, "enrich", "A2H", "--fiches", "2")
         sup.tour()
         assert controles == [["A2H", "Sniper"]]  # le lot est jugé AVANT de partir
-        ajouter(stockage, "certifs", "update")  # sans artiste : toute la base, à son tour
+        ajouter(stockage, "autre")  # sans artiste : toute la base, à son tour
         for proc in list(monde.procs):
             proc.returncode = 0
         sup.tour()

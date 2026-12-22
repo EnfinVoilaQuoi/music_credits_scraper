@@ -79,7 +79,16 @@ class TestRessources:
         assert R.CHROME_CDP in R.ressources_de(("certifs", "update", "brma"))
         toutes = R.ressources_de(("certifs", "update"))
         assert all(R.certifs(s) in toutes for s in R.SOURCES_CERTIFS)
-        assert R.ECRITURE in toutes  # la pose des nouvelles certifs
+        assert R.CHROME_CDP in R.ressources_de(("certifs", "update", "RIAA"))  # son repli
+
+    def test_une_maj_des_certifs_ne_fait_que_telecharger(self):
+        """La pose part en tâches `certifs apply` : la MàJ tourne pendant un run."""
+        for args in (("certifs", "update"), ("certifs", "noms", "Alpha Wann", "1995")):
+            assert R.ECRITURE not in R.ressources_de(args)
+        snep = R.ressources_de(("certifs", "update", "SNEP"))
+        assert not snep & R.ressources_de(("credits", "X"))
+        assert snep & R.ressources_de(("certifs", "search", "X"))  # même corpus
+        assert R.ECRITURE in R.ressources_de(("certifs", "apply", "X"))
 
     def test_credits_et_brma_se_disputent_le_chrome(self):
         assert R.CHROME_CDP in R.ressources_de(("credits", "X"))

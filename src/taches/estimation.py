@@ -29,7 +29,10 @@ _VOISINS_MIN = 5
 
 
 def _commande(args: Sequence[str]) -> str:
-    return " ".join(args[:2]) if args[0] == "certifs" else args[0]
+    """La clé des durées ; une MàJ de certifs par source (SNEP 2 min, RIAA bien plus)."""
+    if args[0] != "certifs":
+        return args[0]
+    return " ".join(args if "update" in args[1:2] else args[:2])
 
 
 def nombre_de_fiches(args: Sequence[str]) -> int | None:

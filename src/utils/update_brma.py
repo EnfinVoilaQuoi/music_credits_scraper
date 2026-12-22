@@ -754,22 +754,11 @@ class UltratopUpdater:
 
     def _write_raw(self, df):
         """Écrit le brut (backup avant écriture, écriture atomique)."""
-        import os
-
         cert_store.sauvegarder(self.raw_path)
-        tmp = self.raw_path.with_suffix(".rawtmp")
-        try:
-            df.to_csv(tmp, index=False, encoding="utf-8-sig")
-            os.replace(tmp, self.raw_path)
-        except Exception:
-            if tmp.exists():
-                tmp.unlink()
-            raise
+        cert_store.ecrire_csv(df, self.raw_path)
 
     def _write_clean(self, clean_df):
         """Écrit le clean `certif_brma.csv` (backup du clean avant, atomique)."""
-        import os
-
         # `self.existing_db.to_csv(...)` re-SÉRIALISAIT l'état chargé au
         # démarrage au lieu de COPIER le fichier : ce qui était sauvegardé
         # n'était pas ce qui était écrasé, et deux enregistrements successifs
@@ -777,14 +766,7 @@ class UltratopUpdater:
         # `_write_raw`, juste au-dessus, faisait pourtant un vrai `copy2`.
         if (bf := cert_store.sauvegarder(self.database_path)) is not None:
             self.logger.info(f"Backup créé: {bf}")
-        tmp_path = self.database_path.with_suffix(".tmp")
-        try:
-            clean_df.to_csv(tmp_path, index=False, encoding="utf-8-sig")
-            os.replace(tmp_path, self.database_path)
-        except Exception:
-            if tmp_path.exists():
-                tmp_path.unlink()
-            raise
+        cert_store.ecrire_csv(clean_df, self.database_path)
 
         # Le magasin a changé sur disque : le matcher, s'il est vivant dans CE
         # processus, sert encore l'état d'avant. SNEP et BPI le rafraîchissaient

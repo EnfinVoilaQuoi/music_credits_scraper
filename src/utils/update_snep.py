@@ -20,6 +20,7 @@ from src.observability import source_usage
 from src.observability.registry import Flow
 from src.utils import cert_store, snep_vues
 from src.utils.cert_recherche import Issue, Verdict, conclure
+from src.utils.fichiers_json import ecrire_texte_atomique
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -371,9 +372,8 @@ def _load_existing(dest_path: Path):
 def _write_merged(dest_path: Path, header: str, existing_lines: list, new_lines: list):
     """Écrit l'union (existant + nouveautés) avec BOM UTF-8, si nouveautés."""
     if new_lines:
-        dest_path.write_text(
-            "﻿" + header + "\n" + "\n".join(existing_lines + new_lines) + "\n",
-            encoding="utf-8",
+        ecrire_texte_atomique(
+            dest_path, "﻿" + header + "\n" + "\n".join(existing_lines + new_lines) + "\n"
         )
 
 

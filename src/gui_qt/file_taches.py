@@ -25,6 +25,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from src.taches import client, estimation
 from src.taches.modele import ACTIFS, Etat, Execution, Origine, Tache
 from src.taches.ordonnanceur import ordre_de_file
+from src.taches.ressources import ressources_de
 from src.taches.stockage import Stockage, TacheInconnue, chemin_par_defaut, etat_superviseur
 from src.utils.logger import get_logger
 
@@ -221,6 +222,12 @@ class FileTaches(QObject):
             logger.info(" ; ".join(raisons))
         self._apres_action()
         return tache
+
+    def genantes(self, args: tuple[str, ...]) -> int:
+        """Combien de tâches, en cours ou devant elle, tiennent ce qu'il lui faut :
+        zéro, elle part tout de suite, à côté des autres."""
+        tenues = ressources_de(args)
+        return sum(bool(tenues & t.ressources) for t in self.actives() + self.sections()["attente"])
 
     def deja_en_file(self, args: tuple[str, ...]) -> bool:
         return any(t.etat is Etat.EN_ATTENTE and t.args == tuple(args) for t in self.taches)

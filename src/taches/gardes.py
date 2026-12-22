@@ -171,6 +171,16 @@ def lanceurs(pid: int) -> set[int]:
     return vus
 
 
+def descendants(pid: int) -> set[int]:
+    """Les PID de l'arbre lancé par `pid`, lui compris. Un run EST deux processus
+    (le `python.exe` du venv et le vrai Python, même commande) : pendant une MàJ des
+    certifs, le second passait pour un autre écrivain et bloquait la file."""
+    try:
+        return {pid, *(p.pid for p in psutil.Process(pid).children(recursive=True))}
+    except psutil.Error:
+        return {pid}
+
+
 def meme_commande(parent: Sequence[str], enfant: Sequence[str]) -> bool:
     """PUR. Deux Python aux mêmes arguments : le parent n'est que le lanceur."""
     return est_python(parent) and est_python(enfant) and list(parent[1:]) == list(enfant[1:])

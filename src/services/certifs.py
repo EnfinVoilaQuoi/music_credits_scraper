@@ -14,6 +14,7 @@ import sys
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import NamedTuple
 
@@ -103,8 +104,20 @@ def _rien(_: str) -> None:
     return None
 
 
+class MajArretee(Exception):
+    """Arrêt demandé pendant le script d'une source : il est tué, le reste ne part pas."""
+
+
+def _jamais() -> bool:
+    return False
+
+
 def run_streaming(
-    cmd: list[str], tag: str, env: dict | None = None, progres: Callable[[str], None] = _rien
+    cmd: list[str],
+    tag: str,
+    env: dict | None = None,
+    progres: Callable[[str], None] = _rien,
+    should_stop: Callable[[], bool] = _jamais,
 ) -> tuple[int, str]:
     """Lance un script de certifs en RELAYANT sa sortie ligne à ligne.
 
@@ -115,6 +128,10 @@ def run_streaming(
 
     `-u` est INDISPENSABLE : la sortie d'un Python dont stdout est un tuyau est
     bufferisée par blocs, et « relayer » l'aurait livrée d'un coup à la fin.
+
+    `should_stop` est lu à chaque ligne : vrai, le script et ses navigateurs sont
+    tués (`MajArretee`). Les corpus s'écrivent d'un bloc (`cert_store.ecrire_csv`),
+    rien n'est coupé en deux.
     """
     proc = subprocess.Popen(
         [cmd[0], "-u", *cmd[1:]],
@@ -136,6 +153,12 @@ def run_streaming(
                 continue
             lignes.append(ligne)
             logger.info(f"[{tag}] {ligne}")
+            if should_stop():
+                from src.taches.gardes import tuer_arbre
+
+                tuer_arbre(proc.pid)
+                proc.wait()
+                raise MajArretee(tag)
             maintenant = time.monotonic()
             if maintenant - dernier > 0.3:
                 dernier = maintenant
@@ -200,7 +223,8 @@ def executer_maj(
     nom: str,
     *,
     progres: Callable[[str], None] = _rien,
-    lancer: Callable[..., tuple[int, str]] = run_streaming,
+    lancer: Callable[..., tuple[int, str]] | None = None,
+    should_stop: Callable[[], bool] = _jamais,
 ) -> tuple[int, str]:
     """Met à jour UNE source, de façon SYNCHRONE. Rend (code, sortie).
 
@@ -210,6 +234,7 @@ def executer_maj(
     route (BRMA lance son Chrome de debug et refuse de partir sans lui, code 1
     et motif en sortie) ; ici on ne fait que lancer et relayer.
     """
+    lancer = lancer or partial(run_streaming, should_stop=should_stop)
     maj = MISES_A_JOUR[nom]
     script = SCRIPTS / maj.script
     if not script.exists():
@@ -256,8 +281,12 @@ def mettre_a_jour(
             bilan.interrompu(f"arrêt demandé avant {nom}")
             break
         try:
-            code, sortie = executer_maj(nom, progres=progres)
+            code, sortie = executer_maj(nom, progres=progres, should_stop=should_stop)
             bilan.lignes.append(ligne_bilan(nom, code, sortie))
+        except MajArretee:
+            bilan.lignes.append(f"{nom} : interrompu")
+            bilan.interrompu(f"arrêt demandé pendant {nom}")
+            break
         except Exception as e:
             logger.exception(f"Mise à jour globale — {nom}")
             bilan.lignes.append(f"{nom} : ❌ {e}")
@@ -292,6 +321,34 @@ def artistes_credites(
     ]
 
 
+def artistes_a_reposer(
+    runtime: Runtime, avant: set[tuple], sources: Iterable[str] | None = None
+) -> list[str]:
+    """Les artistes de la base qu'une certif NOUVELLE du corpus (absente
+    d'`avant`) crédite en tête. LECTURE seule. `sources` : ne compter que ces
+    organismes — deux mises à jour peuvent tourner ensemble, chacune ne répond que
+    de la sienne."""
+    from src.utils.cert_artist import cle_certification
+    from src.utils.cert_matcher import get_cert_matcher, reset_cert_matcher
+
+    reset_cert_matcher()
+    voulues = {s.upper() for s in sources} if sources else None
+    nouvelles = [
+        e
+        for e in get_cert_matcher().toutes()
+        if cle_certification(e) not in avant and (voulues is None or e["body"] in voulues)
+    ]
+    if not nouvelles:
+        return []
+    dm = runtime.data_manager
+    noms_par_artiste = {}
+    for nom in dm.get_artist_names():
+        art = dm.get_artist_by_name(nom)
+        if art is not None:
+            noms_par_artiste[nom] = noms_d_audit_pour(runtime, art)[0]
+    return artistes_credites(nouvelles, noms_par_artiste)
+
+
 def reposer_apres_maj(
     runtime: Runtime, avant: set[tuple], progres: Callable[[str], None] = _rien
 ) -> list[str]:
@@ -301,23 +358,12 @@ def reposer_apres_maj(
     `certifs <nom>` d'un artiste pose ses certifs : une certif arrivée pendant
     le passage d'un autre attendait le prochain passage du sien (audit du
     2026-11-18 : 12 `certif_non_reliee` en erreur). La pose est hors ligne.
-    Rend une ligne par artiste reposé."""
+    Rend une ligne par artiste reposé. Sous le gestionnaire de tâches, la pose
+    part en tâches `certifs apply <nom>` (`cli._poser_en_file`)."""
     from src.services import artiste
-    from src.utils.cert_artist import cle_certification
-    from src.utils.cert_matcher import get_cert_matcher, reset_cert_matcher
 
-    reset_cert_matcher()
-    nouvelles = [e for e in get_cert_matcher().toutes() if cle_certification(e) not in avant]
-    if not nouvelles:
-        return []
-    dm = runtime.data_manager
-    noms_par_artiste = {}
-    for nom in dm.get_artist_names():
-        art = dm.get_artist_by_name(nom)
-        if art is not None:
-            noms_par_artiste[nom] = noms_d_audit_pour(runtime, art)[0]
     lignes = []
-    for nom in artistes_credites(nouvelles, noms_par_artiste):
+    for nom in artistes_a_reposer(runtime, avant):
         art = artiste.charger(runtime, nom)
         if art is None:
             continue
@@ -387,8 +433,9 @@ def rechercher_artiste(
     *,
     sources: Iterable[str] = SOURCES_PAR_ARTISTE,
     progres: Callable[[str], None] = _rien,
-    lancer: Callable[..., tuple[int, str]] = run_streaming,
+    lancer: Callable[..., tuple[int, str]] | None = None,
     artiste: str | None = None,
+    should_stop: Callable[[], bool] = _jamais,
 ) -> BilanCertifs:
     """Certifs d'un artiste sur les sources qui s'interrogent par artiste.
 
@@ -410,6 +457,7 @@ def rechercher_artiste(
     )
 
     bilan = BilanCertifs()
+    lancer = lancer or partial(run_streaming, should_stop=should_stop)
     if not noms:
         bilan.interrompu("aucun nom d'artiste")
         return bilan
@@ -437,6 +485,9 @@ def rechercher_artiste(
                 from src.utils.cert_runs import noter_run
 
                 noter_run(artiste, source)
+        except MajArretee:
+            bilan.lignes.append(f"{source} : interrompu")
+            break
         except Exception as e:
             # Boucle résiliente : une source qui tombe ne doit pas priver des
             # autres. Trace complète en dernier ressort.
@@ -464,7 +515,7 @@ def rechercher_artiste(
     parts.append(recap(certs_apres, neuves))
     bilan.rapport = "\n\n".join(parts)
     if bilan.echecs:
-        bilan.interrompu(f"{len(bilan.echecs)} source(s) en échec")
+        bilan.interrompu(f"{len(bilan.echecs)} source(s) en échec ou interrompue(s)")
     return bilan
 
 

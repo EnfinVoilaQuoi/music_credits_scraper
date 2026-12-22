@@ -28,11 +28,13 @@ qui écrivent en boucle passent donc `backup=False` après la première fois.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 from datetime import datetime
 from pathlib import Path
 
+from src.utils.fichiers_json import ecrire_atomique, remplacer
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -47,6 +49,19 @@ _MOTIF = re.compile(r"^(?P<base>.+)_backup_\d{8}_\d{6}$")
 #: Sauvegardes conservées par fichier logique. Au-delà, les plus ANCIENNES sont
 #: retirées. `garder=0` désactive la purge.
 _GARDER_PAR_DEFAUT = 10
+
+
+def ecrire_csv(df, chemin: Path) -> None:
+    """Écrit un CSV de certifs sans jamais laisser voir un fichier à moitié écrit :
+    une mise à jour tourne pendant un run (gestionnaire de tâches, 2026-12-22), et
+    une pose qui lirait un corpus tronqué RETIRERAIT les certifs qui manquent."""
+    chemin = Path(chemin)
+    temporaire = chemin.with_name(f"{chemin.name}.{os.getpid()}.tmp")
+    try:
+        df.to_csv(temporaire, index=False, encoding="utf-8-sig")
+        remplacer(temporaire, chemin)
+    finally:
+        temporaire.unlink(missing_ok=True)
 
 
 def dossier_backups(chemin: Path) -> Path:
@@ -174,4 +189,4 @@ def ecrire_fraicheur(
         meta.update(extra)
 
     meta_path.parent.mkdir(parents=True, exist_ok=True)
-    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    ecrire_atomique(meta_path, meta)

@@ -309,6 +309,7 @@ class YTMusicAPI:
             {
               'albums': [{'title': str, 'browseId': str}],
               'monthly_listeners': int|None,
+              'nom': str|None,  # l'artiste que la page ANNONCE
             }
         """
         try:
@@ -335,7 +336,11 @@ class YTMusicAPI:
                 f"YTMusic get_artist_info: {len(albums)} albums, "
                 f"auditeurs/mois={monthly_listeners}"
             )
-            return {"albums": albums, "monthly_listeners": monthly_listeners}
+            return {
+                "albums": albums,
+                "monthly_listeners": monthly_listeners,
+                "nom": artist.get("name"),
+            }
         except json.JSONDecodeError as e:
             # Réponse VIDE : le bridage de YTM (cf. `get_album_tracks_raw`).
             logger.warning(f"YTM bridé : réponse vide (get_artist_info {channel_id}) ({e})")

@@ -1576,6 +1576,45 @@ class ArtistRepository:
             logger.error(f"Erreur update_artist_monthly_listeners (id={artist_id}): {e}")
             return False
 
+    def oublier_auditeurs_ytm(self, artist_id: int) -> bool:
+        """Retire les auditeurs YouTube Music de l'artiste, historique compris : ils
+        venaient de la chaîne d'un AUTRE (André 3000 affichait ceux d'OutKast,
+        2026-12-22). Ceux de Spotify restent."""
+        from src.utils.streams_calculator import calculate_total_monthly_listeners
+
+        h = monthly_listeners_history.c
+        try:
+            with self.engine.begin() as conn:
+                conn.execute(
+                    update(artists)
+                    .where(artists.c.id == artist_id)
+                    .values(ytm_monthly_listeners=None)
+                )
+                conn.execute(
+                    monthly_listeners_history.delete().where(
+                        h.artist_id == artist_id, h.spotify_listeners.is_(None)
+                    )
+                )
+                for ligne in conn.execute(
+                    select(h.id, h.spotify_listeners).where(
+                        h.artist_id == artist_id, h.ytm_listeners.is_not(None)
+                    )
+                ).all():
+                    conn.execute(
+                        update(monthly_listeners_history)
+                        .where(h.id == ligne.id)
+                        .values(
+                            ytm_listeners=None,
+                            total_estimated=calculate_total_monthly_listeners(
+                                ligne.spotify_listeners, None
+                            ),
+                        )
+                    )
+            return True
+        except SQLAlchemyError as e:
+            logger.error(f"Erreur oublier_auditeurs_ytm (id={artist_id}): {e}")
+            return False
+
     def get_monthly_listeners_history(self, artist_id: int) -> list[dict[str, Any]]:
         """Retourne l'historique des auditeurs mensuels d'un artiste."""
         try:

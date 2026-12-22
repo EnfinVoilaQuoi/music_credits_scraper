@@ -155,6 +155,13 @@ class FakeDM:
     def get_artist_tracks(self, artist_id):
         return self._tracks
 
+    def noms_de_lartiste(self, artist_id, nom):
+        return {nom}
+
+    def oublier_auditeurs_ytm(self, artist_id):
+        self.auditeurs_oublies = True
+        return True
+
     def set_artist_ytm_channel(self, artist_id, channel_id, source="manual"):
         self.set_calls.append((channel_id, source))
         self._channel = (channel_id, source)

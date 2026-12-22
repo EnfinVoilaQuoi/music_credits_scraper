@@ -473,7 +473,12 @@ def build_summary(results: dict, *, spotify_full_crawl: bool) -> str:
             status = identity.get("status")
             matched = identity.get("matched", 0)
             ytm_titles = identity.get("ytm_titles", 0)
-            if status == "aborted":
+            if r.get("sans_chaine_a_lui"):
+                lines.append(
+                    "📺 Aucune page d'albums YouTube Music à son nom : pas d'auditeurs mensuels "
+                    "(les vidéos connues restent comptées). Le champ « Canal YTM » en épingle une."
+                )
+            elif status == "aborted":
                 lines.append(
                     f"🚨 Canal YTM suspect ({matched}/{ytm_titles} titres) — "
                     "rien n'a été écrit. Renseigne le champ « Canal YTM » "

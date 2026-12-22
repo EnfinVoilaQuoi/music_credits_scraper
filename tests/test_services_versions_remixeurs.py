@@ -19,7 +19,8 @@ from src.utils.version_heritage import remixeurs_du_titre
         ("Believe In Me (Soul Mix)", []),
         ("Through The Wire (Freestyle Remix)", []),
         ("Day & Nite (VIP Mix)", []),
-        ("Kanye West - POWER (Rap Blvd Remix)", []),
+        # Le tiret sépare l'artiste du titre, pas la version (2026-12-22).
+        ("Kanye West - POWER (Rap Blvd Remix)", ["Rap Blvd"]),
         ("Heartless (Remix)", []),
         ("Heartless", []),
     ],

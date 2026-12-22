@@ -873,3 +873,30 @@ class TestSymbolesMonetaires:
         from src.utils.version_descriptors import symboles_en_toutes_lettres
 
         assert symboles_en_toutes_lettres(titre) == titre
+
+
+class TestTiretDuDescripteur:
+    """Le tiret qui coupe est celui de la VERSION, pas le premier (2026-12-22) : les
+    sept « Enfant du destin - … - Acoustic » de Médine n'étaient qu'un morceau."""
+
+    @pytest.mark.parametrize(
+        ("titre", "socle", "descripteur"),
+        [
+            ("Enfant du destin - David - Acoustic", "Enfant du destin - David", "Acoustic"),
+            ("Enfant du destin - Daoud (Acoustic)", "Enfant du destin - Daoud", "Acoustic"),
+            ("La Boulette - Pt. 2 - Live 2006", "La Boulette - Pt. 2", "Live 2006"),
+            # Inchangés : le premier tiret ouvre bien le descripteur…
+            ("Hier - Live - Paris La Défense", "Hier", "Live - Paris La Défense"),
+            ("On est encore là - Bercy 2008 (Live)", "On est encore là", "Bercy 2008 (Live)"),
+            # … ou la version n'est ni dans un segment, ni dans le groupe final.
+            ("A - B (Hydro Remix) FREE DL", "A", "B (Hydro Remix) FREE DL"),
+        ],
+    )
+    def test_coupe(self, titre, socle, descripteur):
+        v = parse_variant(titre)
+        assert (v.socle, v.descriptor) == (socle, descripteur)
+
+    def test_deux_morceaux_de_la_serie_ne_sont_pas_le_meme(self):
+        david, jihad = (f"Enfant du destin - {n} - Acoustic" for n in ("David", "Jihad"))
+        assert not titres_equivalents(david, jihad)
+        assert titres_equivalents(david, "Enfant du destin - David (Acoustic)")

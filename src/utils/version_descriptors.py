@@ -425,16 +425,49 @@ def _sans_fermantes_en_trop(titre: str) -> str:
     return titre
 
 
+_OUVRANTES = {")": "(", "]": "["}
+#: Une captation nommée par son année, devant « (Live) » : « Bercy 2008 (Live) ».
+_CAPTATION = re.compile(r"^\S+ (?:19|20)\d\d\s*[(\[]live\b", re.IGNORECASE)
+_PREMIER_GROUPE = re.compile(r"[(\[].*$", re.DOTALL)
+
+
 def _couper_au_tiret(titre: str) -> list[str]:
-    """Le titre coupé à son premier ` - ` HORS d'un groupe fermé : celui de
-    « ATLiens (Bad Boy Remix - Instrumental) » appartient à la parenthèse, le
-    couper donnait le socle « ATLiens (Bad Boy » (2026-12-19). Une parenthèse
-    jamais refermée ne protège rien."""
+    """Le titre coupé au ` - ` qui ouvre son DESCRIPTEUR : le premier dont le
+    segment porte lui-même un mot de version. Coupé au premier tiret venu, « Enfant
+    du destin - David - Acoustic » avait pour socle « Enfant du destin », et les
+    sept acoustiques de Médine n'étaient qu'un morceau (2026-12-22 : deux portaient
+    les paroles d'une autre).
+
+    Un mot de version dans le groupe FINAL (« A - B (Remix) ») n'est pas celui du
+    segment : le groupe se pèle ensuite, sans couper. Sinon (« A - B (Hydro Remix)
+    FREE DL », « Booba - Du biff (Instrumental) (Son Officiel) »), le premier
+    tiret, comme avant.
+
+    Jamais dans un groupe fermé : le tiret d'« ATLiens (Bad Boy Remix -
+    Instrumental) » appartient à la parenthèse (2026-12-19). Une parenthèse jamais
+    refermée ne protège rien. Une captation nommée (« X - Bercy 2008 (Live) »)
+    reste un descripteur entier."""
+    tirets = []
     for m in _TIRET_RE.finditer(titre):
         avant, apres = titre[: m.start()], titre[m.end() :]
         if not any(avant.count(o) > avant.count(f) and f in apres for o, f in ("()", "[]")):
-            return [avant, apres]
-    return [titre]
+            tirets.append(m)
+    if not tirets:
+        return [titre]
+    premier = [titre[: tirets[0].start()], titre[tirets[0].end() :]]
+    if _porte_vocabulaire(premier[0]):
+        # « Throw It In The Bag Remix - Digital 45 - Explicit Version » : la version
+        # est déjà dans le titre, la suite n'en est que le support.
+        return premier
+    for m, suivant in zip(tirets, [*tirets[1:], None], strict=True):
+        segment = titre[m.end() : suivant.start() if suivant else len(titre)]
+        # « X - (Demo V2) » : le segment n'est QUE son groupe.
+        if _porte_vocabulaire(_PREMIER_GROUPE.sub("", segment).strip() or segment):
+            return [titre[: m.start()], titre[m.end() :]]
+    final = titre[titre.rstrip().rfind(_OUVRANTES.get(titre.rstrip()[-1:], " ")) :]
+    if final[:1] in "([" and _porte_vocabulaire(final) and not _CAPTATION.search(premier[1]):
+        return [titre]
+    return premier
 
 
 def _sans_edition_au_tiret(contenu: str) -> list[str]:

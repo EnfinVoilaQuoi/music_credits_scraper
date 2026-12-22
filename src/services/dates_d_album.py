@@ -18,15 +18,8 @@ from src.persistence import brut
 from src.utils.dates_parutions import date_d_album
 
 _PARUTIONS = """
-SELECT r.id, r.artist_id, r.title, substr(r.release_date, 1, 10), r.deezer_album_id,
-       (SELECT group_concat(i.external_id) FROM release_identifiers i
-        WHERE i.release_id = r.id AND i.source = 'genius')
-FROM releases r
-WHERE r.status = 'confirmed' AND r.release_date IS NOT NULL
-  AND EXISTS (SELECT 1 FROM release_tracks x JOIN tracks t ON t.id = x.track_id
-              WHERE x.release_id = r.id
-                AND substr(t.release_date, 1, 10) = substr(r.release_date, 1, 10))
-ORDER BY r.id
+SELECT id, artist_id, title, substr(release_date, 1, 10), deezer_album_id FROM releases
+WHERE status = 'confirmed' AND release_date IS NOT NULL ORDER BY id
 """
 
 
@@ -85,12 +78,17 @@ def dates_dementies(
         "JOIN tracks t ON t.id = x.track_id WHERE t.release_date IS NOT NULL"
     ):
         fiches[rid].append(jour)
+    genius: dict[int, list[str]] = defaultdict(list)
+    for rid, album_id in base.execute(
+        "SELECT release_id, external_id FROM release_identifiers WHERE source = 'genius'"
+    ):
+        genius[rid].append(str(album_id))
     trouvees = []
     with closing(sqlite3.connect(f"file:{Path(chemin).as_posix()}?mode=ro", uri=True)) as lu:
-        for rid, artiste, titre, jour, album, genius in base.execute(_PARUTIONS).fetchall():
-            if artistes is not None and artiste not in artistes:
+        for rid, artiste, titre, jour, album in base.execute(_PARUTIONS).fetchall():
+            if jour not in fiches[rid] or (artistes is not None and artiste not in artistes):
                 continue
-            g = date_genius(lu, genius)
+            g = date_genius(lu, ",".join(genius[rid]))
             d = (
                 lire_au_brut(lu, "deezer", f"https://api.deezer.com/album/{album}").get(
                     "release_date"

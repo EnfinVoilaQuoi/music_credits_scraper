@@ -317,6 +317,23 @@ class TestCodeRefuse:
         assert "Lot refusé" in capsys.readouterr().out
 
 
+def test_la_base_du_lot_est_sauvegardee(tmp_path):
+    import sqlite3
+
+    (tmp_path / "data").mkdir()
+    base = tmp_path / "data" / "music_credits.db"
+    assert lot_runs.sauvegarder_avant_lot(tmp_path) is None  # pas de base : rien à protéger
+    base.write_bytes(b"pas une base" * 100)
+    assert "impossible" in lot_runs.sauvegarder_avant_lot(tmp_path)
+    base.unlink()
+    conn = sqlite3.connect(base)
+    conn.execute("CREATE TABLE artists (id INTEGER)")
+    conn.commit()
+    conn.close()
+    assert lot_runs.sauvegarder_avant_lot(tmp_path) is None
+    assert len(list((tmp_path / "data" / "backups").glob("backup_before_lot_*.db.zst"))) == 1
+
+
 def _depot_git(tmp_path):
     """Un petit dépôt : un module, un fichier suivi sous `data/`, la « base » et
     un `.env` non suivis."""
@@ -354,6 +371,25 @@ class TestCodeFige:
     def _verdicts_a_jour(self, monkeypatch):
         # Le contrôle des verdicts (`TestVerdictsAJour`) lancerait le vrai script.
         monkeypatch.setattr(lot_runs, "controler_verdicts", lambda code: None)
+        # La « base » du petit dépôt n'est pas une base SQLite.
+        self.sauvegardes = []
+        monkeypatch.setattr(
+            lot_runs, "sauvegarder_avant_lot", lambda racine: self.sauvegardes.append(racine)
+        )
+
+    def test_le_lot_ne_part_pas_sans_sauvegarde(self, tmp_path, monkeypatch, capsys):
+        """2026-12-22 : `identite` fusionne des fiches sans copie à elle."""
+        depot, _ = _depot_git(tmp_path)
+        lot = tmp_path / "lot.txt"
+        lot.write_text("identite Booba --fiches 1\n", encoding="utf-8")
+        monkeypatch.setattr(lot_runs, "RACINE", depot)
+        monkeypatch.setattr(sys, "argv", ["lot_runs", str(lot), "--sortie", str(tmp_path / "s")])
+        monkeypatch.setattr(sys.stdout, "reconfigure", lambda **_: None, raising=False)
+        monkeypatch.setattr(lot_runs, "sauvegarder_avant_lot", lambda racine: "disque trop plein")
+        lance = []
+        monkeypatch.setattr(lot_runs, "executer_lot", lambda *a, **k: lance.append(a))
+        assert lot_runs.main() == 2 and not lance
+        assert "Lot refusé : disque trop plein" in capsys.readouterr().out
 
     def test_le_code_fige_ne_suit_pas_une_fusion(self, tmp_path):
         depot, git = _depot_git(tmp_path)
@@ -399,6 +435,7 @@ class TestCodeFige:
         assert lot_runs.main() == 0
         assert vus["existait"] and vus["code"].parent == depot / lot_runs.DOSSIER_FIGES
         assert "figé au commit" in vus["code_libelle"]
+        assert self.sauvegardes == [depot]
         assert not vus["code"].exists()  # retiré à la fin
         assert (depot / "data" / "music_credits.db").exists()
 

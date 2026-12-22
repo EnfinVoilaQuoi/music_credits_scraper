@@ -12,7 +12,7 @@ import json
 
 from sqlalchemy import text
 
-from src.models import Artist, Track
+from src.models import Artist, Credit, CreditRole, Track
 
 
 def _fiche(dm, artiste, titre, **kw):
@@ -108,3 +108,29 @@ def test_l_edition_notee_peut_absorber_sa_page(data_manager):
     dm.record_track_edition(socle.id, "Clean", title=edition.title, genius_id=99)
 
     assert dm.merge_tracks(socle.id, edition.id)
+
+
+def _lignes(dm):
+    with dm.engine.connect() as conn:
+        return [
+            conn.execute(text(f"SELECT COUNT(*) FROM {t}")).scalar()
+            for t in ("tracks", "credits", "observations")
+        ]
+
+
+def test_une_fusion_sans_ses_deux_fiches_est_refusee(data_manager):
+    """Revue du 2026-12-22 (A6) : avec elle-même, la fiche disparaissait ; dans
+    une fiche absente, l'absorbée était supprimée et ses lignes orphelines."""
+    dm = data_manager
+    a = Artist(name="Aketo")
+    a.id = dm.save_artist(a)
+    t = Track(title="Mon titre", artist=a, genius_id=1, duration=180)
+    t.add_credit(Credit(name="Beat", role=CreditRole.PRODUCER, source="genius"))
+    t.id = dm.save_track(t)
+    avant = _lignes(dm)
+    assert avant[:2] == [1, 1]
+
+    assert dm.merge_tracks(t.id, t.id) is False
+    assert dm.merge_tracks(99999999, t.id) is False
+    assert dm.merge_tracks(t.id, 99999999) is False
+    assert _lignes(dm) == avant

@@ -67,14 +67,14 @@ def lire_memoire(path) -> dict:
     pour qu'on puisse le réparer à la main)."""
     chemin = Path(path)
     try:
-        texte = chemin.read_text(encoding="utf-8")
+        brut = chemin.read_bytes()
     except FileNotFoundError:
         return {}
     except OSError as e:
         raise MemoireIllisible(f"{chemin} : {e}") from e
     try:
-        return json.loads(texte)
-    except ValueError as e:
+        return json.loads(brut.decode("utf-8"))
+    except ValueError as e:  # JSON invalide ou octets qui ne sont pas de l'UTF-8
         copie = chemin.with_name(f"{chemin.name}.illisible-{datetime.now():%Y%m%d_%H%M%S}")
         with contextlib.suppress(OSError):
             shutil.copy2(chemin, copie)

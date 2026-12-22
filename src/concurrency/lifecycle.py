@@ -17,15 +17,17 @@ Le contrat, en trois pièces :
     purement sync sans lien avec la boucle : export SVG, santé des sources…) ;
   · les boucles par-morceau testent `stop_requested()` ENTRE deux unités de
     travail — jamais au milieu d'une écriture ;
-  · `_on_closing` appelle `shutdown_workers()` : drapeau levé, annulation des
-    tasks de la boucle, puis join des threads avec un budget de temps global —
-    le morceau en cours finit proprement, les threads réellement bloqués sont
-    abandonnés au processus (comme avant).
+  · `_on_closing` appelle `shutdown_workers()` : drapeau levé, join des threads
+    (le morceau en cours finit et l'étape sauve), PUIS annulation des tasks de
+    la boucle pour ceux qui attendent encore une page, et un second join qui
+    leur laisse le temps de sauver — le tout dans un budget global ; les threads
+    réellement bloqués sont abandonnés au processus.
 """
 
 import asyncio
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import Future
 
 from src.concurrency import async_loop
@@ -36,6 +38,9 @@ logger = get_logger(__name__)
 _stop_event = threading.Event()
 _workers: list[threading.Thread] = []
 _lock = threading.Lock()
+
+#: Part du budget de fermeture gardée pour l'annulation et la sauvegarde qui suit.
+_RESERVE_ANNULATION = 3.0
 
 
 def _register_daemon(target, name: str) -> threading.Thread:
@@ -106,8 +111,32 @@ def request_stop() -> None:
     _stop_event.set()
 
 
-def shutdown_workers(total_timeout: float = 8.0) -> list[str]:
+def _joindre(
+    workers: list[threading.Thread], fin: float, entre_temps: Callable[[], None] | None
+) -> list[threading.Thread]:
+    """Attend `workers` jusqu'à l'instant `fin` ; rend ceux qui vivent encore."""
+    vivants = [w for w in workers if w.is_alive()]
+    while vivants and (reste := fin - time.monotonic()) > 0:
+        if entre_temps is not None:
+            entre_temps()
+            reste = min(reste, 0.02)
+        vivants[0].join(timeout=reste)
+        vivants = [w for w in vivants if w.is_alive()]
+    return vivants
+
+
+def shutdown_workers(
+    total_timeout: float = 8.0, entre_temps: Callable[[], None] | None = None
+) -> list[str]:
     """Lève le drapeau d'arrêt puis attend la fin des workers enregistrés.
+
+    Les workers D'ABORD, la boucle ensuite (revue du 2026-12-22, G5) : l'inverse
+    annulait la page en vol, l'exception remontait sans passer par la sauvegarde
+    finale et jusqu'à dix minutes de crédits lus étaient perdues.
+
+    Args:
+        entre_temps: appelé souvent pendant l'attente, sur le fil appelant (la
+            fenêtre Tk y sert les `root.after` des workers, qui bloqueraient).
 
     Returns:
         Noms des threads encore vivants après épuisement du budget (ils seront
@@ -115,28 +144,22 @@ def shutdown_workers(total_timeout: float = 8.0) -> list[str]:
     """
     _stop_event.set()
     deadline = time.monotonic() + total_timeout
-    # Boucle asyncio d'abord (garde-fou Phase F : annuler les tasks AVANT de
-    # fermer les ressources qu'elles utilisent) ; no-op immédiat si jamais
-    # démarrée. Budget global partagé avec le join des threads.
-    async_loop.shutdown(timeout=total_timeout)
     with _lock:
         workers = [w for w in _workers if w.is_alive()]
-    if not workers:
-        return []
-
-    logger.info(f"⏳ Fermeture : attente de {len(workers)} worker(s) en cours…")
-    survivors = []
-    for thread in workers:
-        remaining = deadline - time.monotonic()
-        if remaining > 0:
-            thread.join(timeout=remaining)
-        if thread.is_alive():
-            survivors.append(thread.name)
+    if workers:
+        logger.info(f"⏳ Fermeture : attente de {len(workers)} worker(s) en cours…")
+    reserve = min(_RESERVE_ANNULATION, total_timeout / 3)
+    vivants = _joindre(workers, deadline - reserve, entre_temps)
+    # Qui reste attend une page : l'annulation le rend à sa boucle, qui voit le
+    # drapeau et sauve. Avant de fermer les ressources que les tasks utilisent
+    # (garde-fou Phase F) ; no-op immédiat si la boucle n'a jamais démarré.
+    async_loop.shutdown(timeout=max(0.1, deadline - time.monotonic() - reserve / 2))
+    survivors = [w.name for w in _joindre(vivants, deadline, entre_temps)]
     if survivors:
         logger.warning(
             f"⚠️ Workers toujours actifs après {total_timeout}s : {survivors} — abandonnés"
         )
-    else:
+    elif workers:
         logger.info("✅ Tous les workers se sont arrêtés proprement")
     return survivors
 

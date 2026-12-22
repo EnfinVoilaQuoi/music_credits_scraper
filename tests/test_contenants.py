@@ -229,11 +229,11 @@ class TestEtapeCredits:
         lus = []
 
         class _Genius:
-            def scrape_multiple_tracks(self, tracks, progress_callback=None):
+            def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None):
                 lus.extend(t.title for t in tracks)
                 return {"success": len(tracks), "failed": 0, "errors": []}
 
-            def scrape_lyrics_batch(self, tracks, progress_callback=None):
+            def scrape_lyrics_batch(self, tracks, progress_callback=None, should_stop=None):
                 lus.extend(f"paroles:{t.title}" for t in tracks)
                 return {"success": len(tracks), "failed": 0, "errors": []}
 
@@ -275,11 +275,11 @@ class TestSansPageGenius:
         recus = []
 
         class _Genius:
-            def scrape_multiple_tracks(self, tracks, progress_callback=None):
+            def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None):
                 recus.extend(t.title for t in tracks)
                 return {"success": len(tracks), "failed": 0, "errors": []}
 
-            def scrape_lyrics_batch(self, tracks, progress_callback=None):
+            def scrape_lyrics_batch(self, tracks, progress_callback=None, should_stop=None):
                 recus.extend(f"paroles:{t.title}" for t in tracks)
                 return {"success": len(tracks), "failed": 0, "errors": []}
 

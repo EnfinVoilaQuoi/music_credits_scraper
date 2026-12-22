@@ -60,7 +60,7 @@ class Runtime:
 def fermer(runtime: Runtime) -> None:
     """La fermeture d'un processus qui a construit un `Runtime` — UN ordre pour
     la CLI et la GUI PyQt6 (celui de `MainWindow._on_closing`) : workers et
-    boucle asyncio d'abord (drapeau, annulation, join à budget), puis les
+    boucle asyncio d'abord (drapeau, join à budget, annulation), puis les
     ressources SYNC des providers et Playwright sur le fil principal."""
     lifecycle.shutdown_workers()
     try:

@@ -8,7 +8,7 @@ from pathlib import Path
 from src.config import DATA_DIR
 from src.utils import donnees_lues
 from src.utils.donnees_lues import DonneesAbsentes
-from src.utils.fichiers_json import ecrire_atomique
+from src.utils.fichiers_json import MemoireIllisible, ecrire_atomique, lire_memoire
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -73,7 +73,15 @@ class DisabledTracksManager:
         motifs: dict[int, dict] | None = None,
     ) -> bool:
         """
-        Sauvegarde les morceaux désactivés pour un artiste
+        Sauvegarde la liste COMPLÈTE des morceaux désactivés d'un artiste.
+
+        Jamais depuis une IHM (revue du 2026-12-22, G2) : sa liste date de
+        l'ouverture de l'artiste, et la réécrire réactivait — en les notant
+        « à la main », donc à vie — les pages qu'une règle avait désactivées
+        entre-temps. Elle passe par `desactiver_a_la_main` et
+        `reactiver_a_la_main`, qui repartent du fichier.
+
+        Un fichier illisible n'est JAMAIS réécrit (`lire_memoire`) : rend False.
 
         Args:
             artist_name: Nom de l'artiste
@@ -85,6 +93,7 @@ class DisabledTracksManager:
         self._exiger_ecriture()
         try:
             file_path = self._get_artist_file(artist_name)
+            lire_memoire(file_path)  # lève si le fichier existe sans se relire
 
             # Le motif d'une page qui reste désactivée la suit ; celui d'une
             # page réactivée part avec elle (l'IHM ne connaît que les IDs).
@@ -122,7 +131,7 @@ class DisabledTracksManager:
             )
             return True
 
-        except (OSError, json.JSONDecodeError, TypeError) as e:
+        except (OSError, MemoireIllisible, TypeError) as e:
             logger.error(
                 f"Erreur lors de la sauvegarde des morceaux désactivés pour {artist_name}: {e}"
             )
@@ -169,7 +178,7 @@ class DisabledTracksManager:
                 )
                 return set()
 
-        except (OSError, json.JSONDecodeError, TypeError) as e:
+        except (OSError, ValueError, TypeError) as e:
             logger.error(
                 f"Erreur lors du chargement des morceaux désactivés pour {artist_name}: {e}"
             )
@@ -194,7 +203,7 @@ class DisabledTracksManager:
                 return {}
             with open(file_path, encoding="utf-8") as f:
                 data = json.load(f)
-        except (OSError, json.JSONDecodeError) as e:
+        except (OSError, ValueError) as e:
             logger.error(f"Désactivations illisibles pour {artist_name} ({cle}): {e}")
             return {}
         valeurs = data.get(cle) if isinstance(data, dict) else None
@@ -203,6 +212,23 @@ class DisabledTracksManager:
         return {
             int(tid): m for tid, m in valeurs.items() if str(tid).isdigit() and isinstance(m, dict)
         }
+
+    def desactiver_a_la_main(self, artist_name: str, track_ids: Iterable[int]) -> set[int]:
+        """Le geste d'une IHM : désactive CES pages, sans toucher aux autres.
+        Rend la liste telle qu'elle est maintenant au fichier (un run a pu la
+        changer depuis l'ouverture de l'artiste) : c'est elle qu'on affiche."""
+        self.save_disabled_tracks(
+            artist_name, self.load_disabled_tracks(artist_name) | set(track_ids)
+        )
+        return self.load_disabled_tracks(artist_name)
+
+    def reactiver_a_la_main(self, artist_name: str, track_ids: Iterable[int]) -> set[int]:
+        """Le geste inverse. Une page qu'une RÈGLE avait désactivée est notée
+        réactivée à la main : la règle ne la désactivera plus."""
+        self.save_disabled_tracks(
+            artist_name, self.load_disabled_tracks(artist_name) - set(track_ids)
+        )
+        return self.load_disabled_tracks(artist_name)
 
     def desactiver(
         self, artist_name: str, track_ids: Iterable[int], motif: str, origine: str

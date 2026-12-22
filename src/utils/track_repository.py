@@ -1804,13 +1804,36 @@ class TrackRepository:
         ceux déjà présents à l'identique sur le morceau conservé) et les erreurs
         de scraping, puis supprime la ligne en doublon. Même mécanique que
         scripts/merge_duplicates.py + dédup. Le BACKUP est à faire par l'appelant
-        AVANT (règle projet : backup avant toute opération destructive)."""
+        AVANT (règle projet : backup avant toute opération destructive).
+
+        Refusée (False, rien d'écrit) si les deux identifiants sont le même ou
+        si l'une des fiches n'existe pas : la première forme effaçait la fiche
+        avec ses crédits, la seconde supprimait l'absorbée en laissant ses
+        lignes orphelines (revue du 2026-12-22, A6 — des fusions en chaîne,
+        A→B puis B→C, y mènent)."""
+        if keep_id == delete_id:
+            logger.warning(f"Fusion refusée : {keep_id} ne se fusionne pas avec elle-même")
+            return False
         try:
             # Chantier A (décision utilisateur 2026-10-12 : un total YTM vaut
             # TOUJOURS la somme des vidéos mesurées) : la fiche gardée et ses
             # sœurs sont rematérialisées au commit. `_ytm_apres_fusion` ne
             # décide plus que pour une fiche sans aucune vidéo mesurée.
             with self._ecrire() as conn:
+                presentes = {
+                    r[0]
+                    for r in conn.execute(
+                        text("SELECT id FROM tracks WHERE id IN (:garde, :absorbee)"),
+                        {"garde": keep_id, "absorbee": delete_id},
+                    )
+                }
+                absentes = {keep_id, delete_id} - presentes
+                if absentes:
+                    logger.warning(
+                        f"Fusion refusée ({delete_id} dans {keep_id}) : "
+                        f"fiche(s) absente(s) de la base {sorted(absentes)}"
+                    )
+                    return False
                 self._toucher(conn, keep_id)
                 # Les AUTRES fiches de l'artiste de la fiche absorbée qui
                 # portaient ses vidéos les voient cesser d'être partagées, comme

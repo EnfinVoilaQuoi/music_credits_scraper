@@ -46,7 +46,7 @@ _SEULES_CREDITS = dict(
 class _GeniusTue(_Genius):
     """Lit les pages une à une, puis le processus est tué avant la dernière."""
 
-    def scrape_multiple_tracks(self, tracks, progress_callback=None):
+    def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None):
         for i, t in enumerate(tracks[:-1], 1):
             t.lyrics.text = "lu"
             progress_callback(i, len(tracks), t.title)
@@ -181,7 +181,7 @@ class TestRejeuGenius:
         class _GeniusRejeu(_Genius):
             health_key = "genius_scrape"
 
-            def scrape_multiple_tracks(self, tracks, progress_callback=None):
+            def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None):
                 vus["rejeu"], vus["lues"] = brut.rejeu_actif(), [t.title for t in tracks]
                 return super().scrape_multiple_tracks(tracks, progress_callback)
 

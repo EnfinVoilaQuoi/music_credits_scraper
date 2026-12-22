@@ -31,7 +31,26 @@ APPELS_MIN = 10
 
 #: Voies dont le silence rend l'étape incomplète même quand la source répond
 #: ailleurs. Une voie y entre après avoir été lue sur un lot entier.
-VOIES_EPROUVEES: frozenset[tuple[str, str]] = frozenset({("spotify_embed", "recherche d'ID")})
+#: 2026-12-22 : dix voies ajoutées, sans aucune alerte dans les 29 lots du 15 au
+#: 22/12 alors que le brut montre au moins 400 réponses de chacune. Restent à
+#: l'essai les voies trop peu appelées pour atteindre `APPELS_MIN` dans une étape,
+#: et celles qui ont un REPLI (`spotify_pathfinder`, dont les pages prennent la
+#: suite) : leur silence ne perd rien.
+VOIES_EPROUVEES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("spotify_embed", "recherche d'ID"),
+        ("deezer", "recherche d'album"),
+        ("deezer", "album"),
+        ("deezer", "piste"),
+        ("deezer", "recherche de titre"),
+        ("deezer", "pistes d'un album"),
+        ("deezer", "disques d'un artiste"),
+        ("discogs", "recherche de titre"),
+        ("discogs", "disque"),
+        ("genius_api", "détail d'une page"),
+        ("musicbrainz", "code-barres"),
+    }
+)
 
 
 @dataclass(frozen=True)

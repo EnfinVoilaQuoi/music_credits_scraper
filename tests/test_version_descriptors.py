@@ -172,6 +172,60 @@ def test_une_fermante_en_trop_ne_cache_pas_la_version():
     assert parse_variant("Durag (Live)").socle == "Durag"
 
 
+@pytest.mark.parametrize(
+    "titre",
+    [
+        "Shake That (Album Version Edited - SUPERCLEAN)",
+        "Godzilla (Super Clean)",
+        "Beautiful (Super Clean Radio Edit)",
+        "Beautiful (Extra Clean)",
+    ],
+)
+def test_une_version_super_censuree_est_une_edition(titre):
+    v = parse_variant(titre)
+    assert v.kind == Kind.NONE and v.edition
+
+
+@pytest.mark.parametrize(
+    "titre",
+    [
+        "Guilty Conscience (Radio Extra Clean W/New Hook)",  # un autre refrain
+        "X (Super Version)",  # sans « clean », « super » nomme une version
+        "Any Man (Radio Clean Acapella)",
+    ],
+)
+def test_le_degre_de_censure_ne_vaut_qu_avec_clean_seul(titre):
+    assert parse_variant(titre).kind != Kind.NONE
+
+
+class TestInstrumentalDuRemixeur:
+    """KNEECAP « H.O.O.D » (2026-12-07) : l'ID Spotify juste était refusé."""
+
+    REMIX = "H.O.O.D (Sam Interface Remix Instrumental)"
+
+    def test_la_plateforme_omet_le_mot_remix(self):
+        spotify = "H.O.O.D - Sam Interface Instrumental"
+        assert titres_equivalents(self.REMIX, spotify)
+        assert titres_equivalents(spotify, self.REMIX)
+
+    @pytest.mark.parametrize(
+        "autre",
+        [
+            "H.O.O.D (Instrumental)",
+            "H.O.O.D (Piano Instrumental)",
+            "H.O.O.D (Original Instrumental)",
+            "H.O.O.D (Sam Interface Live Instrumental)",
+        ],
+    )
+    def test_un_autre_instrumental_reste_refuse(self, autre):
+        assert not titres_equivalents(self.REMIX, autre)
+
+    def test_le_remix_chante_n_est_pas_son_instrumental(self):
+        assert not titres_equivalents(
+            "H.O.O.D (Sam Interface Remix)", "H.O.O.D - Sam Interface Instrumental"
+        )
+
+
 def test_socle_normalise_rapproche_les_formes():
     assert (
         socle_normalise("Heartless (Remix)") == socle_normalise("Heartless - Remix") == "heartless"

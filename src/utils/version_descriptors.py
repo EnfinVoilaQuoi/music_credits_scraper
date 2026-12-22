@@ -194,6 +194,7 @@ DIFFUSION_FORTS = frozenset(
     {
         "radio",
         "clean",
+        "superclean",  # Eminem « Shake That (Album Version Edited - SUPERCLEAN) »
         "explicit",
         "dirty",
         "album",
@@ -215,6 +216,9 @@ DIFFUSION_FORTS = frozenset(
     }
 )
 _DIFFUSION_COMPAGNONS = frozenset({"version", "edit", "mix", "the", "track"})
+#: Le degré d'une version CENSURÉE (« Super Clean », « Extra Clean ») : seulement
+#: à côté de « clean », sinon ces mots gardent leur sens (2026-12-22).
+_DEGRES_DE_CENSURE = frozenset({"super", "extra", "squeaky"})
 #: Le jubilé d'un REMASTER (« 30 Years Remaster », « 25th Anniversary
 #: Remaster ») n'en fait pas une autre prise ; sans lui, « 25 Year Remix » et
 #: « 30 Years » gardent leur sens (House of Pain, 2026-11-25).
@@ -547,10 +551,12 @@ def est_edition_de_diffusion(descripteur: str) -> bool:
     if not mots or not any(t in DIFFUSION_FORTS for t in mots):
         return False
     jubile = bool(_REMASTERS & set(mots))
+    censure = "clean" in mots
     return all(
         t in DIFFUSION_FORTS
         or t in _DIFFUSION_COMPAGNONS
         or (jubile and _JUBILE_RE.fullmatch(t) is not None)
+        or (censure and t in _DEGRES_DE_CENSURE)
         for t in mots
     )
 
@@ -960,6 +966,19 @@ def _numero_de_remix(v: Variant) -> str | None:
     return m.group(1).lower() if m else None
 
 
+def _instrumental_du_remixeur(remix: Variant, autre: Variant) -> bool:
+    """« Sam Interface Instrumental » est l'instrumental du « Sam Interface Remix
+    Instrumental » : la plateforme omet le mot « Remix » (KNEECAP « H.O.O.D »,
+    2026-12-07, ID Spotify juste refusé). Le nom doit être EXACTEMENT celui du
+    remixeur : « Piano Instrumental », « Original Instrumental » ne nomment
+    personne, la taxonomie ne les lit donc pas comme des remix."""
+    if remix.kind != Kind.REMIX_NAMED or autre.kind != Kind.RENDITION:
+        return False
+    if _prises(remix) != {"instrumental"}:
+        return False
+    return _tokens(autre.descriptor or "") == [*_tokens(remix.remixer or ""), "instrumental"]
+
+
 def meme_famille(a: Variant, b: Variant, *, compter_qualificatifs: bool = True) -> bool:
     """Deux titres désignent-ils la même VERSION d'un morceau ?
 
@@ -988,7 +1007,7 @@ def meme_famille(a: Variant, b: Variant, *, compter_qualificatifs: bool = True) 
             )
         return True
     if a.kind != b.kind:
-        return False
+        return _instrumental_du_remixeur(a, b) or _instrumental_du_remixeur(b, a)
     if a.kind == Kind.RENDITION:
         # Le MÊME descripteur des deux côtés est la même version, même hors du
         # vocabulaire des familles : « Intro (Black Album) » face à lui-même

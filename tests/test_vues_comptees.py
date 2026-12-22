@@ -325,3 +325,84 @@ def test_la_duree_contraire_garde_le_refus(monkeypatch):
 def test_sans_fusion_consignee_le_score_seul_juge(monkeypatch):
     fiche = _salam(monkeypatch, fusions=False)
     assert not vue_comptee(fiche, "n" * 11, "Je vous passe", "search_auto", set(), SALAM, 132)
+
+
+PSY4 = {"titre": "Inaya", "artistes": ["Psy 4 De La Rime"], "album": "Les Cités D'Or"}
+
+
+def _inaya(groupes=("Psy 4 de la Rime",), durees=None):
+    fiche = Track(title="Inaya", artist=Artist(name="Soprano"), genius_id=214817)
+    fiche.groupes_artiste = groupes
+    fiche.durations_observees = {"spotify_web": 301} if durees is None else durees
+    return fiche
+
+
+def test_la_video_du_groupe_compte_chez_son_membre():
+    """« Inaya » chez Soprano : la recherche a vu « Psy 4 De La Rime », son groupe
+    (décision utilisateur 2026-12-22)."""
+    assert vue_comptee(_inaya(), "p" * 11, "Inaya", "search_auto", set(), PSY4, 302)
+
+
+def test_la_video_du_groupe_exige_la_duree_et_le_titre():
+    fiche = _inaya()
+    assert not vue_comptee(fiche, "p" * 11, "Inaya", "search_auto", set(), PSY4, 320)
+    assert not vue_comptee(fiche, "p" * 11, "Inaya", "search_auto", set(), PSY4, None)
+    assert not vue_comptee(
+        _inaya(durees={"ytmusic": 302}), "p" * 11, "Inaya", "search_auto", set(), PSY4, 302
+    )
+    autre = {**PSY4, "titre": "Le son des bandits"}
+    assert not vue_comptee(fiche, "p" * 11, "Inaya", "search_auto", set(), autre, 302)
+
+
+def test_sans_groupe_confirme_la_video_reste_refusee():
+    assert not vue_comptee(_inaya(()), "p" * 11, "Inaya", "search_auto", set(), PSY4, 302)
+
+
+def test_seul_un_groupe_confirme_entre_dans_groupes_artiste(data_manager):
+    """Un collectif n'apporte que les morceaux où le membre est présent, une
+    formation proposée n'est pas prouvée : ni l'un ni l'autre ne compte. Le total
+    écrit et le chargement lisent les mêmes groupes."""
+    from sqlalchemy import text
+
+    from src.enrichment.observation import Observation
+
+    a = Artist(name="Soprano")
+    a.id = data_manager.save_artist(a)
+    t = Track(title="Inaya", artist=a, genius_id=214817)
+    data_manager.save_track(t)
+    data_manager.upsert_observations(t.id, [Observation("duration", "301", "spotify_web")])
+
+    def relier(nom, formation, status):
+        with data_manager.engine.begin() as conn:
+            conn.execute(text("DELETE FROM artist_relations"))
+            conn.execute(
+                text(
+                    "INSERT INTO artist_relations "
+                    "(artist_id, related_name, kind, source, formation, status, created_at) "
+                    "VALUES (:a, :n, 'member_of', 'musicbrainz', :f, :s, '2026-12-22 00:00:00')"
+                ),
+                {"a": a.id, "n": nom, "f": formation, "s": status},
+            )
+
+    data_manager.record_track_videos(
+        t.id,
+        [
+            TrackVideo(
+                video_id="p" * 11,
+                title="Inaya",
+                source="search_auto",
+                views=6_333_880,
+                duration=302,
+                recherche=PSY4,
+            )
+        ],
+    )
+    for formation, status, attendu in (
+        ("collectif", "confirmed", None),
+        ("groupe", "proposed", None),
+        ("groupe", "confirmed", 6_333_880),
+    ):
+        relier("Psy 4 de la Rime", formation, status)
+        (fiche,) = data_manager.get_artist_tracks(a.id)
+        assert bool(fiche.groupes_artiste) is (attendu is not None)
+        assert data_manager.recalculer_vues_ytm(t.id) == attendu

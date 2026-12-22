@@ -49,13 +49,24 @@ CATALOGUES_TEMOINS = ("deezer", "spotify_web", "apple_music", "reccobeats")
 ECART_DUREE_S = 2
 
 
-def _score_suffit(fiche, recherche: dict, titre: str) -> bool:
+#: Les groupes CONFIRMÉS d'un artiste, pour `fiche.groupes_artiste` : un groupe
+#: apporte tous ses morceaux au membre, un collectif non (principe fondateur).
+#: Partagé par le chargement des fiches, le verdict de la colonne et l'audit.
+SQL_GROUPES = (
+    "SELECT DISTINCT artist_id, related_name FROM artist_relations "
+    "WHERE kind = 'member_of' AND formation = 'groupe' AND status = 'confirmed' "
+    "AND related_name IS NOT NULL"
+)
+
+
+def _score_suffit(fiche, recherche: dict, titre: str, noms=None) -> bool:
     from src.config import YOUTUBE_CONFIDENCE_THRESHOLD
     from src.youtube.youtube_searcher import relevance_score
 
-    noms = [
-        n for n in (fiche.artist.name if fiche.artist else None, fiche.primary_artist_name) if n
-    ]
+    if noms is None:
+        noms = [
+            n for n in (fiche.artist.name if fiche.artist else None, fiche.primary_artist_name) if n
+        ]
     return any(
         relevance_score(
             recherche["titre"],
@@ -99,13 +110,22 @@ def recherche_valide(fiche, recherche: dict | None, duree: int | None = None) ->
     recherche avait trouvé sous le titre de l'absorbée — la vidéo est jugée
     contre ce titre-là, et sa durée (`duree`) doit être à ± 2 s d'un catalogue
     de la fiche lu par identifiant (« Je vous passe le salam » dans « Salam » ;
-    simulée : 26 vidéos, 24 rendues, 2 que la durée dément)."""
+    simulée : 26 vidéos, 24 rendues, 2 que la durée dément).
+
+    Un GROUPE confirmé de l'artiste vaut son nom, à la même condition de durée
+    (décision utilisateur 2026-12-22 : « Inaya » chez Soprano, l'audio de
+    « Psy 4 De La Rime - Topic » était refusé, et son retrait par règle aurait
+    valu aussi pour la ligne de Psy 4). `fiche.groupes_artiste` : `SQL_GROUPES`."""
     if not recherche:
         return True  # faits inconnus : on ne conclut pas
     if _score_suffit(fiche, recherche, fiche.title):
         return True
     if not duree_au_catalogue(fiche, duree):
         return False
+    if fiche.groupes_artiste and _score_suffit(
+        fiche, recherche, fiche.title, noms=fiche.groupes_artiste
+    ):
+        return True
     from src.utils.corrections_fiches import titres_absorbes
 
     return any(_score_suffit(fiche, recherche, t) for t in titres_absorbes(fiche))

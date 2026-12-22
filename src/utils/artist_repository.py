@@ -58,8 +58,16 @@ def _signe_par_une_formation(track, formations: set[str]) -> bool:
 #: - `identite_spotify` : profils attendus par le gate (`ids_spotify_connus` :
 #:   `artists.spotify_id`, `artist_spotify_ids`, ID des alias confirmés) ;
 #: - `identite_deezer` : `artists.deezer_id`, noms acceptés (alias, formations) ;
-#: - `identite_discogs` : `artists.discogs_id` (oracle `discogs_identity`).
-PORTIERS_DE_L_ARTISTE = ("certifs", "identite_spotify", "identite_deezer", "identite_discogs")
+#: - `identite_discogs` : `artists.discogs_id` (oracle `discogs_identity`) ;
+#: - `recherche_youtube` : la vidéo d'un GROUPE confirmé compte chez son membre
+#:   (`vues_comptees.recherche_valide`, 2026-12-22).
+PORTIERS_DE_L_ARTISTE = (
+    "certifs",
+    "identite_spotify",
+    "identite_deezer",
+    "identite_discogs",
+    "recherche_youtube",
+)
 #: Une relation confirmée change les noms et les profils sous lesquels on le juge.
 _PAR_LES_RELATIONS = ("certifs", "identite_spotify", "identite_deezer")
 #: Un RETRAIT (lien décoché, profil ou ID effacé) n'invalide que les certifs :
@@ -67,6 +75,12 @@ _PAR_LES_RELATIONS = ("certifs", "identite_spotify", "identite_deezer")
 #: rend aucune fiche trouvable sur Spotify / Deezer — expirer les constats
 #: d'identité coûterait des recherches réseau pour rien (décision 2026-10-20).
 _PAR_UN_RETRAIT = ("certifs",)
+
+
+def _vues_du_groupe(kind: str) -> tuple[str, ...]:
+    """Le portier des vidéos, pour un lien d'APPARTENANCE seulement (posé, retiré
+    ou de nature changée) : un alias ne fait compter aucune vidéo de plus."""
+    return ("recherche_youtube",) if kind == "member_of" else ()
 
 
 class ArtistRepository:
@@ -129,6 +143,9 @@ class ArtistRepository:
             if "certifs" in portiers:
                 regles.marquer_a_rejouer(conn, nom, "certifs")
                 faits.append("certifs rejouées au prochain run")
+            if "recherche_youtube" in portiers:
+                regles.marquer_a_rejouer(conn, nom, "recherche_youtube")
+                faits.append("vues des vidéos recomptées au prochain run")
             for portier, (id_col, constat) in self._CONSTATS_D_IDENTITE.items():
                 if portier in portiers:
                     n = conn.execute(
@@ -709,6 +726,7 @@ class ArtistRepository:
             with self._ecrire_artiste() as conn:
                 self._invalider(conn, artist_id, *_PAR_LES_RELATIONS)
                 for rel in relations:
+                    self._invalider(conn, artist_id, *_vues_du_groupe(rel.kind))
                     lie = rel.related_artist_id or self._id_par_nom(conn, rel.related_name)
                     deja = self._id_relation(conn, artist_id, rel.related_name, rel.kind)
                     params = {
@@ -854,6 +872,8 @@ class ArtistRepository:
                 avant = conn.execute(
                     text("SELECT status FROM artist_relations WHERE id = :rid"), {"rid": rid}
                 ).scalar()
+                if "confirmed" in (status, avant):
+                    self._invalider(conn, artist_id, *_vues_du_groupe(kind))
                 if status == "confirmed" and avant != "confirmed":
                     self._invalider(conn, artist_id, *_PAR_LES_RELATIONS)
                 elif avant == "confirmed" and status != "confirmed":
@@ -968,7 +988,7 @@ class ArtistRepository:
                     text("SELECT status FROM artist_relations WHERE id = :rid"), {"rid": rid}
                 ).scalar()
                 if avant == "confirmed":
-                    self._invalider(conn, artist_id, *_PAR_UN_RETRAIT)
+                    self._invalider(conn, artist_id, *_PAR_UN_RETRAIT, *_vues_du_groupe(kind))
                 conn.execute(text("DELETE FROM artist_relations WHERE id = :rid"), {"rid": rid})
             return True
         except SQLAlchemyError as e:

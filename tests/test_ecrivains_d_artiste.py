@@ -350,3 +350,41 @@ class TestIdentiteDeLArtiste:
         data_manager.update_artist_spotify_id(artiste.id, "SP2")
 
         assert self._colonnes(data_manager, artiste.id)[1] == "SP2"
+
+
+def test_un_groupe_confirme_ou_retire_recompte_les_videos(data_manager):
+    """La vidéo d'un groupe confirmé compte chez son membre (2026-12-22) : poser,
+    changer de nature ou retirer ce lien rejoue les vues, un alias non."""
+    from sqlalchemy import text
+
+    from src.models import Artist
+    from src.services import regles
+
+    artiste = Artist(name="Soprano")
+    artiste.id = data_manager.save_artist(artiste)
+    with data_manager.engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO artist_relations "
+                "(artist_id, related_name, kind, source, status, created_at) VALUES "
+                "(:a, 'Psy 4 de la Rime', 'member_of', 'musicbrainz', 'proposed', '2026-12-22')"
+            ),
+            {"a": artiste.id},
+        )
+
+    def perime_apres(geste) -> bool:
+        regles.marquer(data_manager, artiste.name, "recherche_youtube")
+        geste()
+        return "recherche_youtube" in regles.perimes(data_manager, artiste.name)
+
+    def statuer(nature):
+        return lambda: data_manager.set_relation_status(
+            artiste.id, "Psy 4 de la Rime", "member_of", "confirmed", nature
+        )
+
+    assert perime_apres(statuer("groupe"))
+    assert perime_apres(statuer("collectif"))
+    assert perime_apres(
+        lambda: data_manager.forget_artist_relation(artiste.id, "Psy 4 de la Rime", "member_of")
+    )
+    assert not perime_apres(lambda: data_manager.record_artist_relations(artiste.id, [_alias()]))

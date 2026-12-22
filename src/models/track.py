@@ -830,6 +830,10 @@ class Track:
     # chargement : `participation` y lit qu'un disque cosigné avec l'une d'elles est
     # celui du collectif, même pour un appelant qui ne les lui passe pas (2026-11-10).
     formations_artiste: tuple = field(default=(), repr=False)
+    #: Les seuls GROUPES confirmés parmi elles (jamais un collectif), posés au même
+    #: chargement : une vidéo au nom du groupe peut être celle de la fiche de son
+    #: membre (`vues_comptees.recherche_valide`, 2026-12-22).
+    groupes_artiste: tuple = field(default=(), repr=False)
     #: Alias CONFIRMÉS de l'artiste trop courts pour être un nom de recherche
     #: (« Ye » de Kanye West, « Em » d'Eminem : `ALIAS_LETTRES_MIN`), posés au
     #: chargement : ils ne valent que par ÉGALITÉ avec l'interprète de la fiche.

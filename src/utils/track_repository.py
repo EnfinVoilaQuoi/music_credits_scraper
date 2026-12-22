@@ -915,7 +915,17 @@ class TrackRepository:
                     )
                 )
 
+                from src.services.vues_comptees import SQL_GROUPES
                 from src.utils.artist_repository import ALIAS_LETTRES_MIN
+
+                groupes_artiste = tuple(
+                    sorted(
+                        ligne.related_name
+                        for ligne in conn.execute(
+                            text(f"{SQL_GROUPES} AND artist_id = :artiste"), {"artiste": artist_id}
+                        )
+                    )
+                )
 
                 alias_courts = tuple(
                     sorted(
@@ -969,6 +979,7 @@ class TrackRepository:
                         track.credits = credits_by_track.get(row["id"], [])
                         track.signatures_disque = signatures_by_track.get(row["id"], [])
                         track.formations_artiste = formations_artiste
+                        track.groupes_artiste = groupes_artiste
                         track.alias_courts = alias_courts
 
                         result.append(track)
@@ -2230,7 +2241,7 @@ class TrackRepository:
         from types import SimpleNamespace
 
         from src.persistence.schema import revue_verdicts
-        from src.services.vues_comptees import DETECTEUR, videos_exclues
+        from src.services.vues_comptees import DETECTEUR, SQL_GROUPES, videos_exclues
 
         ligne = (
             conn.execute(
@@ -2254,6 +2265,10 @@ class TrackRepository:
             primary_artist_name=ligne["primary_artist_name"],
             featured_artists=ligne["featured_artists"],
             artist=SimpleNamespace(name=ligne["artiste"]),
+            groupes_artiste=tuple(
+                r.related_name
+                for r in conn.execute(text(f"{SQL_GROUPES} AND artist_id = :a"), {"a": artist_id})
+            ),
             # Règle A (2026-11-19) : la durée d'une vidéo contre les catalogues.
             durations_observees={
                 r[0]: int(float(r[1]))

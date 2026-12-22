@@ -142,6 +142,36 @@ def known_genius_ids_pour_maj(tracks: list[Track]) -> set:
     }
 
 
+def details_lus_recemment(tracks: list[Track], a_relire=()) -> set:
+    """Mode MàJ : pages dont le détail Genius a été lu dans le délai des constats
+    (`runtime.constat_perime` : 30 j si la sortie a moins d'un an, 180 j sinon —
+    décision utilisateur 2026-12-22). Le constat vit en base : jugé sur les fiches
+    NEUVES de la liste, qui ne le portent pas, `Track.detail_genius_a_lire` faisait
+    relire toutes les pages incomplètes à chaque MàJ (Kanye West : 2 824 pages,
+    98 min, 7 % de changées). `a_relire` : les fiches (id) lues quand même. Le mode
+    complet, lui, relit tout."""
+    from src.services.runtime import constat_perime
+
+    return {
+        t.genius_id
+        for t in tracks
+        if t.genius_id
+        and t.id not in a_relire
+        and not constat_perime(t.genius_detail_checked_at, t.release_date)
+    }
+
+
+def _pages_vides_desactivees(runtime: Runtime, artist: Artist) -> set[int]:
+    """Les fiches désactivées parce que leur page était vide : leur détail se relit
+    à chaque run, c'est lui qui les fait revenir (`pages_vides`)."""
+    from src.services.pages_vides import MOTIF_PAGE_VIDE
+
+    if runtime.disabled is None:
+        return set()
+    motifs = runtime.disabled.load_motifs(artist.name)
+    return {tid for tid, m in motifs.items() if m.get("motif") == MOTIF_PAGE_VIDE}
+
+
 def fusionner(
     nouveaux: list[Track], existants: list[Track], *, should_stop=lambda: False
 ) -> Fusion:
@@ -239,6 +269,10 @@ def fusionner(
             track.credits = unir_credits(existant.credits, track.credits)
         if not track.certs.entries and existant.certs.entries:
             track.certs.entries = existant.certs.entries
+        # Celles d'ALBUM viennent des projets, reposées une fois en fin d'étape
+        # (`regrouper_projets`) : d'ici là, la fiche garde celles de la base.
+        if not track.certs.album_entries and existant.certs.album_entries:
+            track.certs.album_entries = existant.certs.album_entries
         # L'album de la base, quand la page n'a pas été relue (MàJ : pas de
         # prefill des fiches connues). `save_track` le garde déjà (COALESCE),
         # mais la pose des certifs, AVANT le save, lit l'objet : sans album,
@@ -528,7 +562,11 @@ def _traiter_lot(runtime: Runtime, artist: Artist, lot: list[Track], options, ho
 def _poser_les_certifs(runtime: Runtime, artist: Artist, tracks: list[Track], bilan) -> None:
     """E7h : rematch des certifications depuis les CSV clean AVANT l'écriture.
     Autorité = les CSV clean ; écrase la préservation de la fusion (certifs =
-    données dérivées, pas saisies). Défensif : n'interrompt pas la récupération."""
+    données dérivées, pas saisies). Défensif : n'interrompt pas la récupération.
+
+    Les certifs d'ALBUM ne se posent pas ici : elles vivent sur les projets, que
+    `regrouper_projets` refait puis recertifie en fin d'étape. Les recalculer pour
+    tout l'artiste à chaque lot coûtait ~45 s × 21 lots à Kanye West (2026-12-22)."""
     try:
         from src.utils.cert_matcher import get_cert_matcher
         from src.utils.certification_enricher import apply_certifications
@@ -538,12 +576,9 @@ def _poser_les_certifs(runtime: Runtime, artist: Artist, tracks: list[Track], bi
         # retirait les certifs d'album d'un groupe que l'étape certifs venait de
         # poser (Casseurs Flowters chez OrelSan, 2026-11-22).
         from src.services.certifs import options_de_pose
-        from src.utils import certifs_projets
 
         options = options_de_pose(dm, artist.id, artist.name)
         apply_certifications(artist, tracks, get_cert_matcher(), **options)
-        # Les certifs d'ALBUM viennent des projets (e72) : la fiche hérite.
-        certifs_projets.poser(dm, artist, tracks, get_cert_matcher(), **options)
     except Exception:
         logger.exception("Rematch certifications échoué")
         bilan.erreurs.append("rematch certifications")
@@ -671,8 +706,12 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
         n_retry = sum(1 for t in existants if t.genius_id) - len(known_genius_ids)
         logger.info(
             f"🔄 MàJ : {len(known_genius_ids)} titres complets exclus du prefill API, "
-            f"{n_retry} connus mais incomplets (album/Spotify/YouTube) à re-tenter"
+            f"{n_retry} connus mais incomplets (album/Spotify/YouTube)"
         )
+        recents = details_lus_recemment(existants, _pages_vides_desactivees(runtime, artist))
+        recents -= known_genius_ids
+        logger.info(f"🔄 MàJ : {len(recents)} incomplets au détail Genius déjà lu dans le délai")
+        known_genius_ids |= recents
 
     # La LISTE seule : le détail de chaque page (prefill) se lit ci-dessous, par
     # lots écrits au fil de l'eau — sinon tout le travail réseau précédait la

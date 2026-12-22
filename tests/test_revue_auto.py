@@ -443,6 +443,111 @@ def test_deezer_fiche_absente_creee_puis_retablie(data_manager, artiste, monkeyp
     assert revue_auto.corriger(data_manager, artiste).appliquees == []
 
 
+class TestRetablirNeSupprimeQueSaFiche:
+    """« Rétablir » une création Deezer supprimait la fiche qui porte son ID
+    Deezer AUJOURD'HUI : la page Genius, si la fiche créée y a été fusionnée
+    depuis (126 corrections exposées, revue du 2026-12-22, B1)."""
+
+    def _creer(self, dm, artiste, monkeypatch):
+        from src.services import ecarts_deezer as ed
+
+        monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
+        piste = ed.PisteDeezer(id=9, title="Inédit", duration=200, isrc="FRX1")
+        _ecarts_deezer(dm, artiste, piste)
+        _charger(dm, artiste)
+        assert len(revue_auto.corriger(dm, artiste).appliquees) == 1
+        (correction,) = dm.corrections_revue(artiste.id)
+        return _charger(dm, artiste)["Inédit"], correction
+
+    @staticmethod
+    def _ancienne(correction):
+        """La même, comme elle s'écrivait avant : l'ID Deezer seul."""
+        return {**correction, "annulation": {"type": "fiche_deezer", "deezer_id": 9}}
+
+    def test_l_annulation_note_la_fiche_creee(self, data_manager, artiste, monkeypatch):
+        fiche, correction = self._creer(data_manager, artiste, monkeypatch)
+        assert correction["annulation"]["creee"] == fiche.id
+        assert revue.fiches_creees_par_regle([correction], [fiche]).keys() == {fiche.id}
+
+    @pytest.mark.parametrize("ancienne", [False, True])
+    def test_la_page_genius_ou_elle_a_ete_fusionnee_reste(
+        self, data_manager, artiste, monkeypatch, ancienne
+    ):
+        fiche, correction = self._creer(data_manager, artiste, monkeypatch)
+        page = Track(title="Make Her Say", artist=artiste, genius_id=3819)
+        data_manager.save_track(page)
+        assert data_manager.merge_tracks(page.id, fiche.id)
+        gardee = _charger(data_manager, artiste)["Make Her Say"]
+        assert gardee.deezer_id == 9  # l'ID de la fiche absorbée : le piège
+
+        correction = self._ancienne(correction) if ancienne else correction
+        with pytest.raises(LookupError):
+            revue_auto.retablir(data_manager, artiste, correction)
+        assert "Make Her Say" in _charger(data_manager, artiste)
+        assert data_manager.corrections_revue(artiste.id)  # toujours en vigueur
+
+    @pytest.mark.parametrize("ancienne", [False, True])
+    def test_la_page_genius_adoptee_depuis_reste(
+        self, data_manager, artiste, monkeypatch, ancienne
+    ):
+        fiche, correction = self._creer(data_manager, artiste, monkeypatch)
+        fiche.genius_id = 77
+        data_manager.save_track(fiche)
+        correction = self._ancienne(correction) if ancienne else correction
+        with pytest.raises(LookupError, match="page Genius"):
+            revue_auto.retablir(data_manager, artiste, correction)
+        assert "Inédit" in _charger(data_manager, artiste)
+
+    def test_une_fiche_d_avant_la_correction_reste(self, data_manager, artiste, monkeypatch):
+        from datetime import timedelta
+
+        fiche, correction = self._creer(data_manager, artiste, monkeypatch)
+        correction = self._ancienne(correction)
+        correction["applied_at"] = fiche.created_at + timedelta(hours=1)
+        with pytest.raises(LookupError, match="existait avant"):
+            revue_auto.retablir(data_manager, artiste, correction)
+        assert "Inédit" in _charger(data_manager, artiste)
+
+    def test_une_fiche_qui_en_a_absorbe_une_autre_reste(self, data_manager, artiste, monkeypatch):
+        from src.utils.corrections_fiches import memoriser_fusion
+
+        _fiche, correction = self._creer(data_manager, artiste, monkeypatch)
+        memoriser_fusion(artiste.name, {"titre": "Inedit"}, {"titre": "Inédit"})
+        with pytest.raises(LookupError, match="fusionnée"):
+            revue_auto.retablir(data_manager, artiste, correction)
+        assert "Inédit" in _charger(data_manager, artiste)
+
+    def test_une_ancienne_correction_juste_se_defait_encore(
+        self, data_manager, artiste, monkeypatch
+    ):
+        _fiche, correction = self._creer(data_manager, artiste, monkeypatch)
+        revue_auto.retablir(data_manager, artiste, self._ancienne(correction))
+        assert "Inédit" not in _charger(data_manager, artiste)
+
+    def test_rien_de_cree_rien_de_supprime(self, data_manager, artiste, monkeypatch):
+        fiche, correction = self._creer(data_manager, artiste, monkeypatch)
+        correction["annulation"]["creee"] = None
+        assert "rien n'est supprimé" in revue_auto.retablir(data_manager, artiste, correction)
+        assert "Inédit" in _charger(data_manager, artiste)
+
+    def test_kworb_une_fiche_retrouvee_n_est_pas_creee(self, data_manager, artiste):
+        """La décision Kworb peut tomber sur une fiche déjà en base."""
+        t = Track(title="Heartless (Remix)", artist=artiste, genius_id=5)
+        data_manager.save_track(t)
+        avant = data_manager.dernier_id_de_fiche()
+        annulation = revue_auto._annulation_kworb(
+            data_manager, artiste, "Heartless - Remix", t.id, avant
+        )
+        assert annulation["creee"] is None
+        cas = _cas_kworb("Heartless - Remix", {})
+        data_manager.journaliser_correction(
+            artiste.id, cas, "regle:kworb_version", "rattaché", annulation
+        )
+        (correction,) = data_manager.corrections_revue(artiste.id)
+        revue_auto.retablir(data_manager, artiste, correction)
+        assert t.title in _charger(data_manager, artiste)
+
+
 def test_deux_editions_rejoignent_la_meme_fiche_en_une_passe(data_manager, artiste, monkeypatch):
     """La Fouine, « Aller retour (Intro) » sur *Aller Retour* et sa Digital
     Deluxe (2026-12-21) : la première rattachée, la seconde suit par l'ISRC."""
@@ -1215,7 +1320,12 @@ def test_version_kworb_creee_par_regle_puis_retablie(data_manager, artiste, monk
     compte_rendu, annulation = revue_auto._kworb_version(data_manager, None, cas, artiste=artiste)
     fiches = _charger(data_manager, artiste)
     creee = fiches[titre]
-    assert annulation == {"type": "fiche_kworb", "kworb_title": titre, "creee": creee.id}
+    assert annulation == {
+        "type": "fiche_kworb",
+        "kworb_title": titre,
+        "creee": creee.id,
+        "genius_id": None,
+    }
     assert not creee.is_featuring
     assert [(r["type"], r["title"]) for r in creee.relationships] == [("version_of", remix.title)]
 

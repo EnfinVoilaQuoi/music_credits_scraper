@@ -32,6 +32,7 @@ from __future__ import annotations
 import functools
 import json
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 
 from src.services.revue import (
     CODES_FORMELS,
@@ -614,6 +615,20 @@ def _confirmer_formation(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
     )
 
 
+def _annulation_kworb(dm, artiste, titre: str, track_id, avant: int) -> dict:
+    """L'annulation d'une fiche venue de Kworb. `creee` est None quand la décision
+    a retrouvé une fiche déjà en base (`kworb_decisions._morceau_existant`) :
+    « Rétablir » n'a alors rien à supprimer."""
+    nees = {f["id"]: f for f in dm.fiches_nees_apres(artiste.id, avant)}
+    creee = nees.get(track_id)
+    return {
+        "type": "fiche_kworb",
+        "kworb_title": titre,
+        "creee": track_id if creee else None,
+        "genius_id": creee["genius_id"] if creee else None,
+    }
+
+
 def _kworb_tiers(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
     """Crée la fiche d'un remix par un tiers — la décision du panneau, telle
     quelle (`kworb_decisions.appliquer`, page Spotify lue). Rétablir supprime
@@ -622,16 +637,13 @@ def _kworb_tiers(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
     from src.utils.title_matching import normalize_title
 
     ctx = _contexte_action(dm, artiste)
+    avant = dm.dernier_id_de_fiche()
     compte_rendu = revue_actions._kworb_decision("tiers")(ctx, cas)
     titre = cas.preuves["kworb_title"]
     decision = (
         revue_actions._kworb_links().load(artiste.name)["decisions"].get(normalize_title(titre), {})
     )
-    return compte_rendu, {
-        "type": "fiche_kworb",
-        "kworb_title": titre,
-        "creee": decision.get("track_id"),
-    }
+    return compte_rendu, _annulation_kworb(dm, artiste, titre, decision.get("track_id"), avant)
 
 
 def _kworb_version(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
@@ -641,16 +653,13 @@ def _kworb_version(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
     from src.utils.title_matching import normalize_title
 
     ctx = _contexte_action(dm, artiste)
+    avant = dm.dernier_id_de_fiche()
     compte_rendu = revue_actions._kworb_decision("version")(ctx, cas)
     titre = cas.preuves["kworb_title"]
     decision = (
         revue_actions._kworb_links().load(artiste.name)["decisions"].get(normalize_title(titre), {})
     )
-    return compte_rendu, {
-        "type": "fiche_kworb",
-        "kworb_title": titre,
-        "creee": decision.get("track_id"),
-    }
+    return compte_rendu, _annulation_kworb(dm, artiste, titre, decision.get("track_id"), avant)
 
 
 def _kworb_sommer(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
@@ -796,6 +805,7 @@ def _deezer_appliquer(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
 
     ctx = _contexte_action(dm, artiste)
     piste = cas.preuves["ecart"]["piste"]
+    avant = dm.dernier_id_de_fiche()
     compte_rendu = revue_actions._deezer_appliquer(ctx, cas)
     if cas.detecteur == "deezer_link_candidate":
         return compte_rendu, {
@@ -803,7 +813,22 @@ def _deezer_appliquer(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
             "track_id": cas.track_id,
             "ecart": cas.preuves["ecart"],
         }
-    return compte_rendu, {"type": "fiche_deezer", "deezer_id": piste.get("id")}
+    # La fiche CRÉÉE, ou None : la piste pouvait être déjà en base. « Rétablir »
+    # ne supprime que celle-là (`_fiche_a_supprimer`).
+    creee = next(
+        (
+            f
+            for f in dm.fiches_nees_apres(artiste.id, avant)
+            if str(f["deezer_id"] or "") == str(piste.get("id"))
+        ),
+        None,
+    )
+    return compte_rendu, {
+        "type": "fiche_deezer",
+        "deezer_id": piste.get("id"),
+        "creee": creee["id"] if creee else None,
+        "genius_id": creee["genius_id"] if creee else None,
+    }
 
 
 def _deezer_rattacher_isrc(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
@@ -1419,6 +1444,58 @@ def _fiche_du_membre(dm, lien: dict) -> tuple[object, object]:
     return membre, fiche
 
 
+#: Entre la naissance d'une fiche et la ligne de journal de la règle qui la crée
+#: (page Spotify lue, lignes des invités écrites). Plus tôt, elle existait déjà.
+_DELAI_DE_CREATION = timedelta(minutes=5)
+
+
+def _fiche_a_supprimer(correction: dict, tracks):
+    """La fiche que CETTE correction a créée, ou None si elle n'en a créé aucune.
+
+    Lève quand la fiche retrouvée n'est plus, ou n'a jamais été, la sienne : avant
+    le 2026-12-22, l'annulation Deezer ne gardait que l'ID Deezer, et une fiche
+    créée puis FUSIONNÉE dans la page Genius lui avait donné cet ID — « Rétablir »
+    supprimait la page Genius (126 corrections exposées ; Kid Cudi « Make Her
+    Say », 73 crédits). Dans le doute, rien n'est supprimé."""
+    from src.utils.corrections_fiches import est_cible_de_fusion
+
+    annulation = correction["annulation"]
+    # Les annulations d'avant ne disent ni la page Genius de la fiche créée, ni —
+    # pour Deezer — si une fiche a été créée.
+    ancienne = "genius_id" not in annulation
+    if "creee" in annulation:
+        if not annulation["creee"]:
+            return None
+        fiche = next((t for t in tracks if t.id == annulation["creee"]), None)
+    else:
+        did = str(annulation.get("deezer_id") or "")
+        fiche = next((t for t in tracks if did and str(t.deezer_id or "") == did), None)
+    if fiche is None:
+        raise LookupError("la fiche créée n'est plus là")
+    refus = None
+    if ancienne:
+        ne_avec_sa_page = "page Genius accrochée" in (correction.get("compte_rendu") or "")
+        page_gagnee = bool(fiche.genius_id) and not ne_avec_sa_page
+        applique = correction.get("applied_at")
+        if not isinstance(applique, datetime):
+            applique = datetime.fromisoformat(str(applique)) if applique else None
+        if (
+            fiche.created_at is None
+            or applique is None
+            or fiche.created_at < applique - _DELAI_DE_CREATION
+        ):
+            refus = "elle existait avant la correction"
+    else:
+        page_gagnee = bool(fiche.genius_id) and fiche.genius_id != annulation["genius_id"]
+    if page_gagnee:
+        refus = "elle porte une page Genius que la création n'avait pas"
+    elif refus is None and est_cible_de_fusion(fiche):
+        refus = "une autre fiche y a été fusionnée depuis"
+    if refus:
+        raise LookupError(f"« {fiche.title} » (#{fiche.id}) n'est pas supprimée : {refus}")
+    return fiche
+
+
 def retablir(dm, artiste, correction: dict) -> str:
     """Défait une correction du journal et marque son cas « normal » (sinon la
     passe suivante la referait). Lève si la fiche n'est plus là."""
@@ -1519,21 +1596,18 @@ def retablir(dm, artiste, correction: dict) -> str:
         oublier_id_refuse(track, annulation["spotify_id"])
         compte_rendu = f"refus de l'ID {annulation['spotify_id']} levé pour « {track.title} »"
     elif annulation.get("type") == "fiche_deezer":
-        creee = next(
-            (
-                t
-                for t in dm.get_artist_tracks(artiste.id)
-                if t.deezer_id and int(t.deezer_id) == int(annulation["deezer_id"])
-            ),
-            None,
-        )
+        creee = _fiche_a_supprimer(correction, dm.get_artist_tracks(artiste.id))
         if creee is None:
-            raise LookupError("la fiche créée n'est plus là")
-        from src.services.lignes_tiers import retirer_lignes_donnees
+            compte_rendu = (
+                f"« {correction['morceau']} » : la règle n'avait créé aucune fiche, "
+                "rien n'est supprimé"
+            )
+        else:
+            from src.services.lignes_tiers import retirer_lignes_donnees
 
-        retirer_lignes_donnees(dm, creee, artiste)
-        dm.delete_track(creee.id)
-        compte_rendu = f"fiche « {creee.title} » (créée par règle) supprimée"
+            retirer_lignes_donnees(dm, creee, artiste)
+            dm.delete_track(creee.id)
+            compte_rendu = f"fiche « {creee.title} » (créée par règle) supprimée"
     elif annulation.get("type") == "lien_deezer" and annulation.get("membres"):
         compte_rendu = " ; ".join(
             _delier_lien_deezer(dm, *_fiche_du_membre(dm, m), annulation["ecart"])
@@ -1568,10 +1642,15 @@ def retablir(dm, artiste, correction: dict) -> str:
     elif annulation.get("type") == "fiche_kworb":
         from src.services import revue_actions
 
-        if annulation.get("creee"):
-            dm.delete_track(annulation["creee"])
+        creee = _fiche_a_supprimer(correction, dm.get_artist_tracks(artiste.id))
+        if creee is not None:
+            dm.delete_track(creee.id)
         revue_actions._kworb_links().oublier_decision(artiste.name, annulation["kworb_title"])
-        compte_rendu = f"« {annulation['kworb_title']} » : fiche retirée, proposition rendue"
+        compte_rendu = (
+            f"« {annulation['kworb_title']} » : "
+            + ("fiche retirée" if creee is not None else "aucune fiche n'avait été créée")
+            + ", proposition rendue"
+        )
     elif annulation.get("type") == "somme_kworb":
         from src.services import revue_actions
         from src.utils.spotify_audit import rejeter_spotify_id

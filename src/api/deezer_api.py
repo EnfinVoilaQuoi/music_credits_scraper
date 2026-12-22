@@ -36,10 +36,11 @@ _SOURCE = "deezer"
 #: Codes d'erreur de l'ENVELOPPE JSON (`notes/scraper/api/deezer-api.md` du studio, § Codes
 #: d'erreur) → verdict. 800 (DATA_NOT_FOUND) est une vraie absence : aucune
 #: tentative en échec. Code inconnu ⇒ PARSE (notre requête ou l'API a bougé).
+_DONNEE_INTROUVABLE = 800  # DATA_NOT_FOUND
 _KIND_ERREUR_DEEZER: dict[int, IssueKind | None] = {
     4: IssueKind.THROTTLED,  # QUOTA
     700: IssueKind.UNREACHABLE,  # SERVICE_BUSY
-    800: None,  # DATA_NOT_FOUND
+    _DONNEE_INTROUVABLE: None,
 }
 
 
@@ -62,6 +63,9 @@ class DeezerAPI:
         """Initialise le client Deezer API"""
         self.session = requests.Session()
         self.request_times = []
+        #: Requêtes sync restées SANS RÉPONSE (réseau, quota, JSON) : un None rendu
+        #: sans échec est une absence, un None avec échec ne prouve rien.
+        self.echecs = 0
 
     def _check_rate_limit(self):
         """
@@ -78,7 +82,7 @@ class DeezerAPI:
         if len(self.request_times) >= self.RATE_LIMIT:
             sleep_time = self.RATE_LIMIT_WINDOW - (current_time - self.request_times[0])
             if sleep_time > 0:
-                logger.warning(f"Rate limit atteint. Attente de {sleep_time:.2f}s")
+                logger.info(f"Rate limit atteint. Attente de {sleep_time:.2f}s")
                 time.sleep(sleep_time)
                 self.request_times = []
 
@@ -131,9 +135,13 @@ class DeezerAPI:
             brut.consigner(
                 _SOURCE, url, response.status_code, getattr(response, "content", None), params
             )
-            return self._payload_or_none(response.json())
+            data = response.json()
+            if "error" in data and data["error"].get("code") != _DONNEE_INTROUVABLE:
+                self.echecs += 1
+            return self._payload_or_none(data)
 
         except requests.exceptions.RequestException as e:
+            self.echecs += 1
             # Le `record_response` ci-dessus a déjà qualifié les codes HTTP ;
             # ici on ne capte que ce qui n'a pas atteint le serveur.
             if not isinstance(e, requests.exceptions.HTTPError):
@@ -141,6 +149,7 @@ class DeezerAPI:
             logger.error(f"Erreur de requête: {e}")
             return None
         except ValueError as e:
+            self.echecs += 1
             source_usage.note_failure(_SOURCE, e, detail=f"JSON illisible : {e}")
             logger.error(f"Erreur de parsing JSON: {e}")
             return None

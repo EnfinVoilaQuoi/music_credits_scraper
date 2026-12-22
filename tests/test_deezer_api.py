@@ -341,6 +341,15 @@ class TestRequeteHttp:
             client.session, "get", lambda *a, **k: self._Reponse(ValueError("pas du JSON"))
         )
         assert client._make_request("search") is None
+        assert client.echecs == 1
+
+    @pytest.mark.parametrize(("code", "echecs"), [(4, 1), (700, 1), (800, 0)])
+    def test_seule_une_absence_de_reponse_compte_en_echec(self, client, monkeypatch, code, echecs):
+        """Quota (4) et service occupé (700) ne disent rien ; « introuvable » (800) répond."""
+        charge = {"error": {"type": "X", "message": "m", "code": code}}
+        monkeypatch.setattr(client.session, "get", lambda *a, **k: self._Reponse(charge))
+        assert client._make_request("track/1") is None
+        assert client.echecs == echecs
 
 
 class TestRateLimit:

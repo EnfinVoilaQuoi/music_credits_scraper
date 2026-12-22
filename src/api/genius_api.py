@@ -697,10 +697,11 @@ class GeniusAPI:
 
                     tracks.append(track)
 
+                    # Aucune pause ici : le morceau vient de la page déjà lue, et
+                    # `lyricsgenius` attend entre deux requêtes (`GENIUS_SLEEP_TIME`).
+                    # Une seconde par morceau coûtait 65 min à Kanye West (2026-12-22).
                     if max_songs is not None and len(tracks) >= max_songs:
                         break
-
-                    time.sleep(DELAY_BETWEEN_REQUESTS)
 
                 # Pagination : SEUL `next_page` fait foi. Genius sert des pages
                 # COURTES EN PLEIN MILIEU de la liste (SCH : 50, 50, 49, 49, 48,

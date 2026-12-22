@@ -15,9 +15,12 @@ plafond inatteignable en pratique n'en est pas moins muet le jour où le site
 change de pagination — et c'est le propre de ce défaut de ne se voir qu'après.
 """
 
+from datetime import date, timedelta
+
 import pytest
 
 import src.utils.update_bpi as u
+from src.utils import cert_store
 
 
 @pytest.fixture
@@ -187,3 +190,23 @@ class TestUneCollecteEntiereReste_un_succes:
     def test_fetch_periode_rend_True(self, bpi_tmp, poser_scraper):
         poser_scraper([_ligne()], tronque=False)
         assert u.fetch_periode("2020-01-01", "2020-12-31") is True
+
+
+class TestFenetreAutomatique:
+    """La fenêtre fixe de 31 jours a laissé BPI presque vide du 31/08 au 11/10."""
+
+    def _lancer(self, monkeypatch):
+        vus = []
+        monkeypatch.setattr(u, "fetch_periode", lambda d, f, amorce: vus.append((d, f)) or True)
+        u.update_auto()
+        return vus[0]
+
+    def test_repart_du_dernier_jour_lu(self, bpi_tmp, monkeypatch):
+        repere = date.today() - timedelta(days=60)
+        cert_store.avancer_couverture(u.BPI_META, repere, repere, amorce=True)
+        depart = repere - timedelta(days=cert_store.RECOUVREMENT_JOURS)
+        assert self._lancer(monkeypatch) == (depart.isoformat(), date.today().isoformat())
+
+    def test_jamais_moins_que_la_fenetre_demandee(self, bpi_tmp, monkeypatch):
+        cert_store.avancer_couverture(u.BPI_META, date.today(), date.today(), amorce=True)
+        assert self._lancer(monkeypatch)[0] == (date.today() - timedelta(days=31)).isoformat()

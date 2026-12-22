@@ -4,12 +4,14 @@ Les fonctions de update_riaa écrivent dans des fichiers module-niveau : on
 monkeypatch les chemins vers tmp_path pour tester sans toucher aux vraies données.
 """
 
-from datetime import datetime, timedelta
+import json
+from datetime import date, datetime, timedelta
 
 import pandas as pd
 import pytest
 
 import src.utils.update_riaa as u
+from src.utils import cert_store
 
 
 @pytest.fixture
@@ -308,72 +310,13 @@ class TestLectureDuClean:
         stats = updater.get_statistics()
         assert stats == {"total": 0, "by_level": {}, "top_artists": [], "last_updated": None}
 
-    def test_accumulation_depuis_un_scrape(self, updater, riaa_tmp):
-        ajoutees, _ = updater.update_from_scraped_data(
-            [
-                {
-                    "artist": "DRAKE",
-                    "title": "VIEWS",
-                    "format": "ALBUM",
-                    "certification_level": "Diamond",
-                    "certification_date": "January 5, 2018",
-                }
-            ]
-        )
-        assert ajoutees == 1
-        assert u.CERTIF_CSV.exists()
+
+# ─────────────────────────────── la mise à jour automatique (sans réseau)
 
 
-# ─────────────────────────────── les boucles de période (sans réseau)
-
-
-class _FakeScraper:
-    """Remplace RIAAScraperV2 : compte les appels, sert des résultats par période.
-
-    `resultats` est une liste consommée période par période ; un élément peut
-    être une exception, levée à la place du résultat.
-    """
-
-    def __init__(self, resultats=None, echec_init=False):
-        self.resultats = list(resultats or [])
-        self.echec_init = echec_init
-        self.periodes = []
-        self.init_count = 0
-        self.close_count = 0
-
-    def init_driver(self):
-        self.init_count += 1
-        if self.echec_init:
-            raise RuntimeError("navigateur indisponible")
-
-    def close_driver(self):
-        self.close_count += 1
-
-    def scrape_by_date_range(self, start, end, kind):
-        self.periodes.append((start, end))
-        if not self.resultats:
-            return []
-        item = self.resultats.pop(0)
-        if isinstance(item, Exception):
-            raise item
-        return item
-
-
-@pytest.fixture
-def scraper_factory(monkeypatch):
-    """Injecte un `_FakeScraper` à la place du scraper patchright."""
-
-    def _install(fake):
-        monkeypatch.setattr(u, "RIAAScraper", lambda *a, **k: fake)
-        monkeypatch.setattr(u.time, "sleep", lambda *_: None)
-        return fake
-
-    return _install
-
-
-def _certif(artist="DRAKE", title="VIEWS", date="January 5, 2018"):
+def _certif(title="VIEWS", date="2018-01-05"):
     return {
-        "artist": artist,
+        "artist": "DRAKE",
         "title": title,
         "format": "ALBUM",
         "certification_level": "Gold",
@@ -381,122 +324,119 @@ def _certif(artist="DRAKE", title="VIEWS", date="January 5, 2018"):
     }
 
 
-class TestUpdateRecentCertifications:
-    def test_succes_ferme_le_navigateur(self, updater, riaa_tmp, scraper_factory):
-        fake = scraper_factory(_FakeScraper([[_certif()]]))
+class _FakeScraper:
+    """Remplace RIAAScraperV2. `reponses`, consommée appel par appel : une liste
+    de lignes, « non lue », ou une exception. Épuisée : une certif par appel."""
 
-        assert updater.update_recent_certifications(months_back=1) is True
-        assert fake.close_count == 1
-        assert u.CERTIF_CSV.exists()
+    def __init__(self, *reponses):
+        self.reponses = list(reponses)
+        self.periodes = []
+        self.tronque = self.lecture_echouee = False
 
-    def test_periode_demandee_couvre_les_mois_voulus(self, updater, riaa_tmp, scraper_factory):
-        fake = scraper_factory(_FakeScraper([[]]))
-        updater.update_recent_certifications(months_back=3)
-
-        debut, fin = fake.periodes[0]
-        ecart = datetime.strptime(fin, "%m/%d/%Y") - datetime.strptime(debut, "%m/%d/%Y")
-        assert ecart.days == 90  # 3 tranches de 30 jours
-
-    def test_echec_de_scrape_rend_false_sans_lever(self, updater, riaa_tmp, scraper_factory):
-        fake = scraper_factory(_FakeScraper([RuntimeError("page cassée")]))
-
-        assert updater.update_recent_certifications() is False
-        assert fake.close_count == 1  # le `finally` ferme malgré l'erreur
+    def scrape_by_date_range(self, debut, fin, kind):
+        self.periodes.append((date.fromisoformat(debut), date.fromisoformat(fin)))
+        reponse = self.reponses.pop(0) if self.reponses else [_certif(date=fin)]
+        if isinstance(reponse, Exception):
+            raise reponse
+        self.lecture_echouee = reponse == "non lue"
+        return [] if self.lecture_echouee else reponse
 
 
-class TestUpdateMissingMonths:
-    """Comblement des trous : la boucle découpe en tranches de 30 jours depuis la
-    dernière certif connue. Deux régressions y sont déjà documentées (l'écart
-    calculé en jours et non en mois ; `now` figé avant la boucle)."""
+@pytest.fixture
+def poser(monkeypatch):
+    def _install(*reponses):
+        fake = _FakeScraper(*reponses)
+        monkeypatch.setattr(u, "RIAAScraper", lambda *a, **k: fake)
+        return fake
 
-    def _figer_derniere_date(self, updater, monkeypatch, date):
-        monkeypatch.setattr(updater, "get_last_update_date", lambda: date)
+    return _install
 
-    def test_deja_a_jour_horodate_quand_meme(self, updater, riaa_tmp, monkeypatch):
-        """Rien à récupérer, mais la fraîcheur est une date de VÉRIFICATION :
-        sans écriture du sidecar la GUI afficherait une MàJ périmée."""
-        self._figer_derniere_date(updater, monkeypatch, datetime.now() + timedelta(days=1))
 
-        assert updater.update_missing_months() is True
-        assert u.RIAA_META.exists()
+def _repere(jours: int) -> date:
+    """Pose le repère de couverture à il y a `jours` jours."""
+    jour = date.today() - timedelta(days=jours)
+    cert_store.avancer_couverture(u.RIAA_META, jour, jour, amorce=True)
+    return jour
 
-    def test_trou_inferieur_a_un_mois_declenche_la_recup(
-        self, updater, riaa_tmp, monkeypatch, scraper_factory
-    ):
-        """Le `//30` d'origine arrondissait à 0 et concluait « déjà à jour »,
-        laissant le mois courant non scrapé."""
-        fake = scraper_factory(_FakeScraper([[_certif(title="A")]]))
-        self._figer_derniere_date(updater, monkeypatch, datetime.now() - timedelta(days=10))
 
-        assert updater.update_missing_months() is True
-        assert len(fake.periodes) == 1
+class TestMiseAJourAutomatique:
+    """Trois défauts du 2026-12-22 : le départ avançait avec les recherches par
+    artiste, une page non lue comptait comme lue, une tranche tronquée aussi."""
 
-    def test_decoupage_en_tranches_de_30_jours(
-        self, updater, riaa_tmp, monkeypatch, scraper_factory
-    ):
-        fake = scraper_factory(_FakeScraper())
-        self._figer_derniere_date(updater, monkeypatch, datetime.now() - timedelta(days=95))
-
-        updater.update_missing_months()
-        assert len(fake.periodes) == 4  # 30 + 30 + 30 + 5
-
-    def test_le_navigateur_est_ouvert_une_fois_pour_toutes_les_periodes(
-        self, updater, riaa_tmp, monkeypatch, scraper_factory
-    ):
-        fake = scraper_factory(_FakeScraper())
-        self._figer_derniere_date(updater, monkeypatch, datetime.now() - timedelta(days=95))
-
-        updater.update_missing_months()
-        assert fake.init_count == 1 and fake.close_count == 1
-
-    def test_une_periode_en_erreur_ne_stoppe_pas_les_suivantes(
-        self, updater, riaa_tmp, monkeypatch, scraper_factory
-    ):
-        """Boucle résiliente : un trou de 3 mois ne doit pas être perdu parce
-        que la 1re tranche a échoué."""
-        fake = scraper_factory(
-            _FakeScraper([RuntimeError("timeout"), [_certif(title="A")], [_certif(title="B")]])
+    def test_une_recherche_par_artiste_ne_deplace_pas_le_depart(self, updater, riaa_tmp, poser):
+        repere = _repere(40)
+        u._merge_certif_csv(
+            [_row(date=(date.today() - timedelta(days=2)).isoformat())], source="ARTIST"
         )
-        self._figer_derniere_date(updater, monkeypatch, datetime.now() - timedelta(days=95))
+        fake = poser()
 
         assert updater.update_missing_months() is True
-        assert len(fake.periodes) == 4
-        assert u.CERTIF_CSV.exists()
 
-    def test_boucle_terminee_horodate_la_verification(
-        self, updater, riaa_tmp, monkeypatch, scraper_factory
-    ):
-        scraper_factory(_FakeScraper([[_certif(title="A")], [_certif(title="B")]]))
-        self._figer_derniere_date(updater, monkeypatch, datetime.now() - timedelta(days=40))
+        assert min(d for d, _ in fake.periodes) == repere - timedelta(
+            days=cert_store.RECOUVREMENT_JOURS
+        )
+        assert max(f for _, f in fake.periodes) == date.today()
+        assert cert_store.lire_couverture(u.RIAA_META) == date.today()
 
-        updater.update_missing_months()
-        assert u.RIAA_META.exists()
+    def test_sans_repere_recule_avant_la_derniere_date(self, updater, riaa_tmp, poser):
+        derniere = date.today() - timedelta(days=3)
+        u._merge_certif_csv([_row(date=derniere.isoformat())])
+        fake = poser()
 
-    def test_aucune_ligne_vue_n_horodate_PAS_la_fraicheur(
-        self, updater, riaa_tmp, monkeypatch, scraper_factory
-    ):
-        """La régression de juillet 2026, tenue par un test.
+        assert updater.update_missing_months() is True
 
-        Le site RIAA a été refait, le scraper rendait 0 ligne pour TOUTE requête,
-        et la MàJ concluait « 0 ajoutée » puis horodatait la fraîcheur : la GUI
-        affichait une base à jour alors que deux mois de certifications
-        manquaient. « 0 ajoutée » est le régime normal d'un ré-run ; « 0 VUE »
-        sur un mois entier ne l'est jamais — la RIAA certifie chaque semaine.
-        """
-        scraper_factory(_FakeScraper())  # toutes les périodes rendent []
-        self._figer_derniere_date(updater, monkeypatch, datetime.now() - timedelta(days=40))
+        assert min(d for d, _ in fake.periodes) == derniere - timedelta(
+            days=cert_store.RECUL_SANS_REPERE_JOURS
+        )
+        assert cert_store.lire_couverture(u.RIAA_META) == date.today()
+
+    def test_une_tranche_non_lue_garde_le_repere_et_se_dit(self, updater, riaa_tmp, poser):
+        """Lue comme vide, elle n'était jamais redemandée."""
+        repere = _repere(400)
+        poser([_certif()], *["non lue"] * u._ESSAIS_PAR_TRANCHE)
 
         assert updater.update_missing_months() is False
-        assert not u.RIAA_META.exists()
 
-    def test_echec_douverture_du_navigateur_rend_false(
-        self, updater, riaa_tmp, monkeypatch, scraper_factory
-    ):
-        fake = scraper_factory(_FakeScraper(echec_init=True))
-        self._figer_derniere_date(updater, monkeypatch, datetime.now() - timedelta(days=40))
+        assert cert_store.lire_couverture(u.RIAA_META) == repere
+        assert "non lue" in json.loads(u.RIAA_META.read_text(encoding="utf-8"))["partial"]["GLOBAL"]
+
+    @pytest.mark.parametrize("reponse", ["non lue", [], RuntimeError("navigateur absent")])
+    def test_rien_vu_n_horodate_pas(self, updater, riaa_tmp, poser, reponse):
+        """La panne de juillet 2026 : 0 ligne VUE sur un mois n'est jamais normal."""
+        _repere(20)
+        poser(*[reponse] * 10)
 
         assert updater.update_missing_months() is False
-        assert fake.periodes == []
+
+        assert "updates" not in json.loads(u.RIAA_META.read_text(encoding="utf-8"))
+
+    def test_les_derniers_mois(self, updater, riaa_tmp, poser):
+        fake = poser()
+
+        assert updater.update_recent_certifications(months_back=3) is True
+
+        assert fake.periodes == [(date.today() - timedelta(days=90), date.today())]
+        assert cert_store.lire_couverture(u.RIAA_META) is None  # n'amorce pas
+
+
+class TestFraicheurParArtiste:
+    def test_un_artiste_ne_touche_pas_la_fraicheur_globale(self, riaa_tmp, monkeypatch):
+        cert_store.ecrire_fraicheur(u.RIAA_META, "GLOBAL", partial="balayage en cours")
+        avant = json.loads(u.RIAA_META.read_text(encoding="utf-8"))["updates"]["GLOBAL"]
+
+        class _Scraper:
+            def __init__(self, headless=True):
+                pass
+
+            def scrape_by_artist(self, artist, get_details=False):
+                return [_certif()]
+
+        monkeypatch.setattr("src.scrapers.riaa_scraper_v2.RIAAScraperV2", _Scraper)
+        u.fetch_artist("Drake")
+
+        meta = json.loads(u.RIAA_META.read_text(encoding="utf-8"))
+        assert meta["updates"]["GLOBAL"] == avant and "ARTIST" in meta["updates"]
+        assert meta["partial"] == {"GLOBAL": "balayage en cours"}
 
 
 class TestProgrammeEtUnites:

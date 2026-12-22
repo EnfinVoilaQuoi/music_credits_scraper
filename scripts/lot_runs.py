@@ -362,6 +362,17 @@ def fiches_a_rematerialiser(sortie: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def environnement_du_code(code: Path) -> dict[str, str]:
+    """L'environnement qui fait importer le `src` de `code` à TOUT processus du lot.
+
+    `python -m src.cli` prend le dossier courant, mais `python <script>.py` met en
+    tête celui du SCRIPT : `import src` tombait alors sur le dépôt principal,
+    installé en `-e`. Un lot « figé » lançait ainsi le contrôle des verdicts et les
+    mises à jour de certifs avec le code vivant (revue du 2026-12-22, H1)."""
+    chemins = [str(code.resolve()), os.environ.get("PYTHONPATH", "")]
+    return {**os.environ, "PYTHONPATH": os.pathsep.join(c for c in chemins if c)}
+
+
 def controler_verdicts(
     code: Path, lancer: Callable[..., subprocess.CompletedProcess] = subprocess.run
 ) -> str | None:
@@ -371,6 +382,7 @@ def controler_verdicts(
     fini = lancer(
         [sys.executable, "scripts/rematerialiser.py"],
         cwd=code,
+        env=environnement_du_code(code),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -468,7 +480,10 @@ def executer_lot(
                     cwd=code,
                     stdout=f,
                     stderr=subprocess.STDOUT,
-                    env={"FENETRE_VISIBLE_MAX_S": str(FENETRE_VISIBLE_MAX_S), **os.environ},
+                    env={
+                        "FENETRE_VISIBLE_MAX_S": str(FENETRE_VISIBLE_MAX_S),
+                        **environnement_du_code(code),
+                    },
                 )
                 statut = None
                 while proc.poll() is None:

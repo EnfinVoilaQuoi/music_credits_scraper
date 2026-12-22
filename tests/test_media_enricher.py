@@ -27,6 +27,7 @@ class FakeDeezer:
         self.track_cover = track_cover
         self.contributeurs = contributeurs or {}
         self.profils = profils or {}
+        self.echecs = 0  # comme `DeezerAPI` : les requêtes sans réponse
         self.search_artist_calls = []
         self.search_track_calls = []
         self.track_calls = []

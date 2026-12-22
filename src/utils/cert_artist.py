@@ -32,6 +32,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from src.utils.cert_normalize import RANG_PALIERS, palier_effectif
+from src.utils.credit_normalize import display_name
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -58,7 +59,9 @@ def noms_de_recherche(principal: str, alias: Iterable[str] = ()) -> list[str]:
 
     Dédoublonné SANS tenir compte de la casse ni des espaces de bord, mais la
     forme CONSERVÉE est la première rencontrée — c'est elle qui part dans l'URL,
-    et le SNEP comme la RIAA cherchent sur le libellé.
+    et le SNEP comme la RIAA cherchent sur le libellé. Le suffixe de Genius
+    (« DA Uzi (FRA) ») n'est écrit par aucun organisme : cherché tel quel, il
+    rendait « aucune certification », recherche aboutie (2026-12-22).
 
     L'ordre est stable et le principal vient toujours en tête : les rapports se
     lisent dans cet ordre, et un ordre qui bouge d'un run à l'autre rendrait
@@ -67,7 +70,7 @@ def noms_de_recherche(principal: str, alias: Iterable[str] = ()) -> list[str]:
     sortie: list[str] = []
     vus: set[str] = set()
     for brut in (principal, *alias):
-        nom = (brut or "").strip()
+        nom = display_name(brut)
         if not nom:
             continue
         cle = nom.casefold()
@@ -108,7 +111,7 @@ def noms_d_audit_de(nom: str, relations: Iterable) -> tuple[list[str], list[str]
     Raisons : `certifs.noms_d_audit_pour`, qui l'appelle."""
     relations = list(relations)
     ecartes = {
-        rel.related_name
+        display_name(rel.related_name)
         for rel in relations
         if rel.kind == "member_of" and rel.formation != "groupe" and rel.related_name
     }

@@ -50,6 +50,11 @@ class OptionsStreams:
     ytm: bool = True
     ytm_channel: str = ""
     track_ids: frozenset[int] | None = None
+    #: `track_ids` est l'ensemble des morceaux ACTIFS (l'artiste a une page
+    #: désactivée), pas une sélection : les totaux de l'artiste restent entiers.
+    #: Confondus, plus aucun total d'album YouTube Music ne s'écrivait pour les
+    #: 71 artistes concernés (2026-12-22).
+    tous_les_actifs: bool = False
     #: Les fiches NOMMÉES (`--fiches`), à part de `track_ids` : celui-ci est
     #: aussi l'ensemble des actifs dès qu'un artiste a une page désactivée, et
     #: ne dit donc pas « ces seules fiches ». Restreint le crawl Spotify à
@@ -132,12 +137,17 @@ def run(
                     if options.ytm_channel:
                         _epingler_canal_ytm(runtime, artist, options.ytm_channel)
                     ids = set(options.track_ids) if options.track_ids is not None else None
+                    artiste_entier = ids is None or options.tous_les_actifs
                     results["ytm"] = provider.fetch_ytm(
-                        artist, dm, track_ids=ids, stop_requested=hooks.should_stop
+                        artist,
+                        dm,
+                        track_ids=ids,
+                        totaux_d_album=artiste_entier,
+                        stop_requested=hooks.should_stop,
                     )
                     if results["ytm"].get("interrompu"):
                         bilan.interrompu("arrêt demandé pendant YouTube Music")
-                    elif ids is None and (results["ytm"].get("identity") or {}).get(
+                    elif artiste_entier and (results["ytm"].get("identity") or {}).get(
                         "status"
                     ) not in ("aborted", None):
                         # Tous les totaux de l'artiste viennent du verdict ACTUEL

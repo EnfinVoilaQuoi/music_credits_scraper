@@ -40,6 +40,7 @@ l'artiste principal par la preuve de la certif (même décision).
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 from collections import Counter, defaultdict
@@ -225,12 +226,19 @@ def rapprocher(matcher, d: DonneesArtiste) -> CertifsDesProjets:
         for i in sorted({i for n in noms_artiste for i in index.get(n, ())})
         if _signe(df.at[i, "artist_name"], signeurs, formations)
     ]
+
+    # Mêmes noms, mêmes titres d'un projet à l'autre : chaque couple se juge une
+    # fois (Kanye West : 402 333 appels pour 61 129 couples, 91 s → 22 s).
+    @functools.cache
+    def au_nom(nom: str, titre: str | None) -> bool:
+        return meme_titre(norm, nom, titre)
+
     out = CertifsDesProjets()
     for pid, eds in par_projet.items():
         noms_du_disque = [e.titre for e in eds] + [d.titres.get(pid) or ""]
 
         def au_titre(i, noms_du_disque=noms_du_disque) -> bool:
-            return any(meme_titre(norm, n, df.at[i, "title"]) for n in noms_du_disque if n)
+            return any(au_nom(n, df.at[i, "title"]) for n in noms_du_disque if n)
 
         trouvees: dict[tuple, dict] = {}
         preuves: dict[tuple, str] = {}

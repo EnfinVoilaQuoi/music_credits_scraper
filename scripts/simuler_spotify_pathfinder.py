@@ -35,6 +35,7 @@ from src.observability.issues import SansReponse
 from src.persistence import brut
 from src.scrapers.spotify_pathfinder_scraper import SpotifyPathfinderScraper
 from src.utils.title_matching import normalize_title
+from src.utils.update_spotify_streams import compteurs_sans_doublon
 
 GRAINE = 20261120
 
@@ -141,7 +142,7 @@ async def _simuler(pistes, artistes, albums) -> dict:
                             normalize_title(titre_piste), album["playcounts"].get(track_id)
                         )
                 if all(v is not None for v in par_titre.values()):
-                    recalcule = sum(par_titre.values())
+                    recalcule = sum(compteurs_sans_doublon(list(par_titre.values())))
             res["albums"].append(
                 {
                     "titre": titre,

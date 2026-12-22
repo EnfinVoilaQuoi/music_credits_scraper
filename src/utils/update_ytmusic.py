@@ -494,7 +494,12 @@ def _durees_video_declarees(fiche) -> set:
 
 
 def update_ytmusic_streams(
-    artist, data_manager, api=None, track_ids=None, should_stop=None
+    artist,
+    data_manager,
+    api=None,
+    track_ids=None,
+    should_stop=None,
+    totaux_d_album: bool | None = None,
 ) -> dict:
     """Met à jour les streams YouTube Music des morceaux et albums de l'artiste.
 
@@ -508,13 +513,16 @@ def update_ytmusic_streams(
             Pendant la lecture des albums, rien n'est écrit : le gate d'identité
             a besoin du canal entier. Pendant les recherches audio, ce qui est
             trouvé est écrit (`result["interrompu"]`).
+        totaux_d_album: écrire les totaux d'album. Par défaut, seulement sans
+            `track_ids` ; True quand `track_ids` réunit tous les morceaux ACTIFS
+            (artiste à pages désactivées), qui n'est pas une sélection.
 
     Le PARCOURS du canal reste entier même sous sélection : le gate d'identité
     confronte la discographie COMPLÈTE du canal à la base, et le restreindre lui
     ôterait ce qui lui permet de conclure. Seul le coûteux — les compteurs de
     vues — est restreint.
 
-    Sous sélection, les TOTAUX D'ALBUM ne sont pas écrits : ils s'additionnent
+    Sous une vraie sélection, les TOTAUX D'ALBUM ne sont pas écrits : ils s'additionnent
     sur tous les morceaux du disque, dont les compteurs ne sont justement plus
     demandés. Les écrire donnerait un total silencieusement amputé, plus faux
     que pas de total du tout.
@@ -549,6 +557,8 @@ def update_ytmusic_streams(
         "interrompu": False,
     }
     should_stop = should_stop or (lambda: False)
+    if totaux_d_album is None:
+        totaux_d_album = track_ids is None
 
     if api is None:
         api = YTMusicAPI()
@@ -747,7 +757,7 @@ def update_ytmusic_streams(
         }
         all_video_ids = [v for v in all_video_ids if v in interessantes]
         logger.info(
-            f"🎯 Sélection : {len(track_ids)} morceau(x) coché(s), "
+            f"🎯 {len(track_ids)} morceau(x) retenu(s) (actifs ou cochés), "
             f"{len(all_video_ids)} vidéo(s) du canal à mesurer"
         )
 
@@ -1134,7 +1144,7 @@ def update_ytmusic_streams(
     # Totaux d'ALBUM : les morceaux tels qu'écrits ci-dessus + les clips doubles
     # (décision utilisateur 2026-10-10). Sous SÉLECTION, rien : un total qui
     # s'additionne sur des compteurs non relus serait amputé.
-    if track_ids is None:
+    if totaux_d_album:
         from src.utils.streams_calculator import totaux_albums_ytm
 
         for titres, total in totaux_albums_ytm(data_manager.get_artist_tracks(artist.id)).values():

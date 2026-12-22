@@ -158,6 +158,36 @@ def test_le_total_d_album_ne_rouvre_aucune_piste():
     assert result["albums_totalises"] == 1
 
 
+def test_deux_pistes_au_meme_compteur_comptent_une_fois():
+    """« Ms. Jackson » et « Ms. Jackson - Radio Mix » servent le même compteur :
+    *Stankonia* valait 4,71 Md au lieu de 2,48 (revue du 2026-12-22, E1)."""
+    dm = _DataManager()
+    album = {
+        "title": None,
+        "tracks": [(_ID_A, "Dior"), (_ID_B, "Dior - Bonus"), ("z" * 22, "Interlude")],
+        "track_ids": [_ID_A, _ID_B, "z" * 22],
+        "announced": 3,
+        "indisponibles": 0,
+        "durations": {},
+        "playcounts": {_ID_A: 1_335_785_082, _ID_B: 1_335_785_082, "z" * 22: 300},
+    }
+    scraper = _Scraper(
+        _page_artiste(albums={"album00000000000000000x": "Mon Album"}),
+        album_pages={"album00000000000000000x": album},
+    )
+    _run(dm, scraper)
+    assert dm.album_calls[0]["streams"] == 1_335_785_382
+
+
+def test_compteurs_sans_doublon():
+    from src.utils.update_spotify_streams import COMPTEUR_PARTAGE_MIN, compteurs_sans_doublon
+
+    n = COMPTEUR_PARTAGE_MIN
+    assert compteurs_sans_doublon([n, n + 1, n, n]) == [n, n + 1]
+    # Petits compteurs : une égalité peut être un hasard.
+    assert compteurs_sans_doublon([0, 0, 412, 412]) == [0, 0, 412, 412]
+
+
 def test_les_compteurs_de_l_album_vont_aussi_aux_fiches():
     """2026-12-06 : la passe des albums lisait le compteur de chaque piste et ne
     s'en servait que pour le total. Une fiche connue reçoit désormais le sien ;

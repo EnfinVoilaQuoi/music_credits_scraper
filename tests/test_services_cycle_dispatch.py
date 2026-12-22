@@ -152,6 +152,19 @@ class TestExecuterEtape:
         cycle.executer_etape(_rt([]), _artist([]), "streams", opts, Hooks())
         assert vus["o"].track_ids is None and not vus["o"].kworb and vus["o"].ytm_channel == "@x"
 
+    def test_streams_dit_si_les_ids_sont_tous_les_actifs_ou_une_selection(self, monkeypatch):
+        vus = {}
+        monkeypatch.setattr(
+            cycle.streams, "track_ids_actifs", lambda rt, a, ids, **k: frozenset({1, 2})
+        )
+        monkeypatch.setattr(cycle.streams, "run", lambda rt, a, o, h: vus.update(o=o) or Bilan())
+        cycle.executer_etape(_rt([]), _artist([]), "streams", cycle.OptionsCycle(), Hooks())
+        assert vus["o"].tous_les_actifs
+        nommee = streams.OptionsStreams(track_ids=frozenset({2}), fiches=frozenset({2}))
+        opts = cycle.OptionsCycle(streams=nommee)
+        cycle.executer_etape(_rt([]), _artist([]), "streams", opts, Hooks())
+        assert not vus["o"].tous_les_actifs
+
     def test_certifs_recherche_puis_applique_sur_la_disco_rechargee(self, monkeypatch):
         journal = []
         monkeypatch.setattr(cycle.certifs, "noms_de_recherche_pour", lambda rt, a: ["Swing"])

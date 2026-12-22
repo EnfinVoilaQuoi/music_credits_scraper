@@ -14,6 +14,7 @@ action marquée `reseau` (lancée en fond).
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import nullcontext
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
@@ -312,9 +313,8 @@ class FenetreDecisions(QDialog):
         self.modifie.emit()
 
     def _executer(self, action, c: Cas) -> str:
-        if not action.resout:  # un renvoi : il ouvre une fenêtre, qui écrira elle-même
-            return revue_actions.executer(action, self.ctx_action, c)
-        with geste(self.dm.db_path, self.nom_artiste):
+        # Un renvoi n'écrit pas : il ouvre une fenêtre, qui prendra la base elle-même.
+        with geste(self.dm.db_path, self.nom_artiste) if action.resout else nullcontext():
             return revue_actions.executer(action, self.ctx_action, c)
 
     def agir(self, action, c: Cas) -> None:

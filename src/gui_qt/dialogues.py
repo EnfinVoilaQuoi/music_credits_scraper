@@ -28,6 +28,7 @@ from PyQt6.QtWidgets import (
 )
 
 from src.gui_qt import icones
+from src.gui_qt.ecriture import ecrire
 from src.gui_qt.pont import en_fond
 from src.gui_qt.theme import TOKENS
 from src.presentation.artistes import ResumeArtiste, correspondance_exacte, suggestions
@@ -175,7 +176,9 @@ class DialogueAjout(QDialog):
         if item is None:
             return
         artiste = item.data(Qt.ItemDataRole.UserRole)
-        self.runtime.data_manager.save_artist(artiste)
+        dm = self.runtime.data_manager
+        if not ecrire(self, dm.db_path, artiste.name, lambda: dm.save_artist(artiste)):
+            return
         logger.info(f"✅ Artiste ajouté : {artiste.name} (ID Genius {artiste.genius_id})")
         self.ajoute.emit(artiste.name)
         self.accept()

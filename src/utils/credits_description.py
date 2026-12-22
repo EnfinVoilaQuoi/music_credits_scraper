@@ -77,6 +77,16 @@ def est_description_topic(text: str | None, channel: str | None = None) -> bool:
     return bool(text) and text.lstrip().lower().startswith("provided to youtube")
 
 
+#: Ce qui joint les interprètes d'un nom composé (« Josman feat. Eazy Dew & Soleil Noir »).
+_JOINT_INTERPRETES = re.compile(r"\s+(?:feat\.?|ft\.?|featuring|&|et|x)\s+|\s*,\s*", re.IGNORECASE)
+
+
+def _deja_nommes(name: str, interpretes: set[str]) -> bool:
+    """Le nom, ou CHAQUE nom d'un composé, est un interprète déjà nommé."""
+    name = name.casefold()
+    return name in interpretes or all(n in interpretes for n in _JOINT_INTERPRETES.split(name))
+
+
 def parse_description_topic(text: str) -> list[Credit] | None:
     """Parse une description Topic (canal « - Topic »).
 
@@ -141,7 +151,7 @@ def parse_description_topic(text: str) -> list[Credit] | None:
         found_role_line = True
         # « Associated Performer » n'apprend rien d'un interprète déjà nommé, ni
         # d'une personne dont la ligne dit aussi le travail.
-        if name.casefold() in interpretes or not all(map(est_libelle_d_interprete, role_labels)):
+        if _deja_nommes(name, interpretes) or not all(map(est_libelle_d_interprete, role_labels)):
             role_labels = [r for r in role_labels if not est_libelle_d_interprete(r)]
         for label in role_labels:
             for role, detail in roles_topic(label):

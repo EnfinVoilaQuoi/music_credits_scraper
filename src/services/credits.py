@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from src.models import Artist, Track
-from src.models.track import _PRODUCER_ROLES, _WRITER_ROLES, CreditRole
+from src.models.track import _PRODUCER_ROLES, _WRITER_ROLES
 from src.observability import source_usage
 from src.services.runtime import (
     ABSENCE_CREDITS_GENIUS,
@@ -380,15 +380,10 @@ def _cle_youtube(credit, artiste: str | None = None) -> tuple[str, str]:
     la fiche ne l'a pas déjà SOUS UNE AUTRE GRAPHIE (« Lucci » contre
     « Lucci’ (FRA) » : 55 doublons mesurés le 2026-11-03). Même clé que l'audit
     `credit_doublon` (`credit_normalize.cle_de_doublon`)."""
-    from src.utils.credit_normalize import cle_de_doublon
+    from src.utils.credit_normalize import cle_de_doublon, role_et_libelle
 
-    role = credit.role.value
-    cle = cle_de_doublon(credit.name, role, credit.source, artiste)
-    # Deux « Other » de libellés différents sont deux rôles (« Recorder » et
-    # « Sound Designer »), comme dans la clé de la table.
-    if credit.role is CreditRole.OTHER and credit.role_detail:
-        role = f"{role}|{credit.role_detail.lower()}"
-    return (cle or credit.name.lower().strip(), role)
+    cle = cle_de_doublon(credit.name, credit.role.value, credit.source, artiste)
+    return (cle or credit.name.lower().strip(), role_et_libelle(credit))
 
 
 def _phase_youtube(

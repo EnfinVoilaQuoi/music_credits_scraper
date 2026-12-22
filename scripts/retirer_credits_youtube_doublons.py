@@ -30,6 +30,13 @@ class Ligne:
     name: str
     role: str
     source: str | None
+    role_detail: str | None = None
+
+    @property
+    def cle(self) -> tuple:
+        """`(nom, rôle, source)`, et le libellé d'un « Other »."""
+        base = (self.name, self.role, self.source)
+        return (*base, self.role_detail) if self.role == "Other" and self.role_detail else base
 
 
 def plan_de_la_fiche(lignes: list[Ligne]) -> tuple[list[tuple], list[tuple]]:
@@ -45,17 +52,17 @@ def plan_de_la_fiche(lignes: list[Ligne]) -> tuple[list[tuple], list[tuple]]:
             else []
         )
         if x.source in SOURCES_YOUTUBE and noms != [x.name]:
-            retirer.append((x.name, x.role, x.source))
+            retirer.append(x.cle)
             for nom in noms:
-                part = Ligne(nom, x.role, x.source)
+                part = Ligne(nom, x.role, x.source, x.role_detail)
                 virtuelles.append(part)
                 nouvelles.append(part)
         else:
             virtuelles.append(x)
     en_double = credits_youtube_en_double(virtuelles)
     doubles = {id(x) for x in en_double}
-    retirer += [(x.name, x.role, x.source) for x in en_double if not _est_nouvelle(x, nouvelles)]
-    ajouter = [(x.name, x.role, x.source) for x in nouvelles if id(x) not in doubles]
+    retirer += [x.cle for x in en_double if not _est_nouvelle(x, nouvelles)]
+    ajouter = [x.cle for x in nouvelles if id(x) not in doubles]
     return retirer, ajouter
 
 
@@ -75,11 +82,11 @@ def lire(dm) -> dict[int, tuple[dict, list[Ligne]]]:
             )
         }
         par_fiche: dict[int, list[Ligne]] = {}
-        for tid, nom, role, source in conn.execute(
-            text("SELECT track_id, name, role, source FROM credits ORDER BY id")
+        for tid, nom, role, source, detail in conn.execute(
+            text("SELECT track_id, name, role, source, role_detail FROM credits ORDER BY id")
         ):
             if tid in fiches:
-                par_fiche.setdefault(tid, []).append(Ligne(nom, role, source))
+                par_fiche.setdefault(tid, []).append(Ligne(nom, role, source, detail))
     return {tid: (fiches[tid], lignes) for tid, lignes in par_fiche.items()}
 
 
@@ -99,9 +106,9 @@ def rapport(a_faire) -> None:
     )
     for fiche, retirer, ajouter in sorted(a_faire, key=lambda x: (x[0]["artiste"], x[0]["title"])):
         print(f"  [{fiche['artiste']}] #{fiche['id']} « {fiche['title']} »")
-        for nom, role, source in retirer:
+        for nom, role, source, *_ in retirer:
             print(f"      − {role} « {nom} » ({source})")
-        for nom, role, source in ajouter:
+        for nom, role, source, *_ in ajouter:
             print(f"      + {role} « {nom} » ({source})")
 
 

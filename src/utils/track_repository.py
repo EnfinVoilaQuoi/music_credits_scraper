@@ -3443,6 +3443,19 @@ class TrackRepository:
             logger.error(f"Erreur ajouter_confirmations_credits: {e}")
             return 0
 
+    def ids_de_credit(self, track_id: int, name: str, role: str, detail: str | None) -> list[int]:
+        """Les lignes de la fiche à ce nom, ce rôle et ce libellé. Lecture."""
+        with self.engine.connect() as conn:
+            return list(
+                conn.execute(
+                    text(
+                        "SELECT id FROM credits WHERE track_id = :t AND name = :n AND role = :r "
+                        "AND COALESCE(role_detail, '') = COALESCE(:d, '')"
+                    ),
+                    {"t": track_id, "n": name, "r": role, "d": detail},
+                ).scalars()
+            )
+
     def fiches_a_graphies_a_fondre(self) -> dict[int, list[tuple]]:
         """`{track_id: [(gagnant, perdants)]}` : les crédits sous deux graphies
         que l'écrivain fondrait (`credit_normalize.graphies_a_fondre`). Lecture."""
@@ -3555,9 +3568,11 @@ class TrackRepository:
             return 0
 
     def remplacer_credits_youtube(self, track_id: int, retirer, ajouter=()) -> tuple[int, int]:
-        """Retire des crédits YOUTUBE précis `(nom, rôle, source)` et ajoute
-        `ajouter` (`(nom, rôle, source)`) — sur la fiche ET ses lignes sœurs, que
+        """Retire des crédits YOUTUBE précis `(nom, rôle, source[, libellé])` et
+        ajoute `ajouter` (même forme) — sur la fiche ET ses lignes sœurs, que
         `synchroniser_soeurs` unit (un crédit laissé chez une sœur reviendrait).
+        Un « Other » se désigne avec son libellé : sans, c'est celui qui n'en a
+        pas (`scripts/reprendre_credits_topic.py`).
         Réparation des doublons et des noms composés (audit `credit_doublon`,
         `scripts/retirer_credits_youtube_doublons.py`). Rend `(retirés, ajoutés)`."""
         from src.utils.credit_normalize import SOURCES_YOUTUBE
@@ -3570,32 +3585,42 @@ class TrackRepository:
                 ).scalar()
                 jumelles, _ = ids_soeurs(conn, track_id, gid)
                 for tid in [track_id, *jumelles]:
-                    for nom, role, source in retirer:
+                    for nom, role, source, *libelle in retirer:
                         if source not in SOURCES_YOUTUBE:
                             continue
                         retires += conn.execute(
                             text(
                                 "DELETE FROM credits WHERE track_id = :t AND name = :n "
-                                "AND role = :r AND source = :s"
+                                "AND role = :r AND source = :s "
+                                "AND (role != 'Other' OR "
+                                "COALESCE(role_detail, '') = COALESCE(:d, ''))"
                             ),
-                            {"t": tid, "n": nom, "r": role, "s": source},
+                            {
+                                "t": tid,
+                                "n": nom,
+                                "r": role,
+                                "s": source,
+                                "d": libelle[0] if libelle else None,
+                            },
                         ).rowcount
-                    for nom, role, source in ajouter:
+                    for nom, role, source, *libelle in ajouter:
+                        detail = libelle[0] if libelle else None
                         deja = conn.execute(
                             text(
                                 "SELECT 1 FROM credits WHERE track_id = :t AND name = :n "
-                                "AND role = :r"
+                                "AND role = :r AND (role != 'Other' OR "
+                                "COALESCE(role_detail, '') = COALESCE(:d, ''))"
                             ),
-                            {"t": tid, "n": nom, "r": role},
+                            {"t": tid, "n": nom, "r": role, "d": detail},
                         ).first()
                         if deja:
                             continue
                         conn.execute(
                             text(
-                                "INSERT INTO credits (track_id, name, role, source) "
-                                "VALUES (:t, :n, :r, :s)"
+                                "INSERT INTO credits (track_id, name, role, role_detail, source) "
+                                "VALUES (:t, :n, :r, :d, :s)"
                             ),
-                            {"t": tid, "n": nom, "r": role, "s": source},
+                            {"t": tid, "n": nom, "r": role, "d": detail, "s": source},
                         )
                         ajoutes += 1
             return retires, ajoutes

@@ -399,6 +399,7 @@ class TestLibellesDesDistributeurs:
         "Additionalproducer: Prod A\n"
         "Associated Performer: Booba\n"
         "Associated Performer: Choriste\n"
+        "Associated Performer: Booba feat. Damso\n"
         "Featured Artist: Damso\n"
         "Sound Designer, Recorder: Bruiteur\n"
     )

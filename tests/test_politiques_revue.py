@@ -849,7 +849,11 @@ class TestRegleA1:
         }
         cas = _cas(detecteur, None, {"ecart": ecart})
         return pol.arbitrage_deezer(
-            cas, None, SimpleNamespace(pages_supprimees={}, disco=list(fiches)), {}, {7}
+            cas,
+            None,
+            SimpleNamespace(pages_supprimees={}, disco=list(fiches), desactivees=[]),
+            {},
+            {7},
         )
 
     def test_meme_isrc_et_duree_lue_par_id_rattache(self):
@@ -953,7 +957,7 @@ class TestRegleA1:
             }
             cas = _cas("deezer_absent", None, {"ecart": ecart})
             return pol.arbitrage_deezer(
-                cas, None, SimpleNamespace(pages_supprimees={}, disco=[]), {}, {7}
+                cas, None, SimpleNamespace(pages_supprimees={}, disco=[], desactivees=[]), {}, {7}
             )
 
         assert juger("Le tour de la question").action == "deezer_appliquer"
@@ -983,7 +987,7 @@ class TestRegleA1:
             + (["autre enregistrement : ISRC FR9W1 ≠ FR0001, 300 s contre deezer 240 s"] * motif),
         }
         cas = _cas("deezer_version", None, {"ecart": ecart})
-        ctx = SimpleNamespace(pages_supprimees={}, disco=[socle, *(disco or [])])
+        ctx = SimpleNamespace(pages_supprimees={}, disco=[socle, *(disco or [])], desactivees=[])
         return pol.arbitrage_deezer(cas, None, ctx, {}, {7})
 
     def test_autre_enregistrement_d_un_disque_live_cree_la_prise(self, monkeypatch):

@@ -22,6 +22,7 @@ from src.utils.title_matching import (
     normalize_title,
 )
 from src.utils.version_descriptors import (
+    NUMERO_DE_PARTIE,
     meme_disque,
     meme_version_publiee,
     partie_finale,
@@ -29,6 +30,7 @@ from src.utils.version_descriptors import (
     titre_sans_son_disque,
     titre_sans_sous_titre,
     titre_sans_support,
+    valeur_de_partie,
 )
 from src.utils.version_heritage import remixeur_etranger
 
@@ -300,21 +302,9 @@ def _titre_compare(titre: str) -> str:
 
 _MARQUEUR_DE_PARTIE = re.compile(
     r"\b(?:part|pt|partie|vol|volume|episode|épisode|ep|chapitre|chapter|n°|no)\b\.?\s*"
-    r"(\d{1,3}|[ivx]{1,4})\b|#\s*(\d{1,3})\b",
+    r"(" + NUMERO_DE_PARTIE + r")\b|#\s*(\d{1,3})\b",
     re.IGNORECASE,
 )
-_ROMAINS = {
-    "i": 1,
-    "ii": 2,
-    "iii": 3,
-    "iv": 4,
-    "v": 5,
-    "vi": 6,
-    "vii": 7,
-    "viii": 8,
-    "ix": 9,
-    "x": 10,
-}
 
 
 def numeros_de_partie(titre: str, artistes=()) -> frozenset[int]:
@@ -331,10 +321,9 @@ def numeros_de_partie(titre: str, artistes=()) -> frozenset[int]:
     for nom in artistes:
         if nom:
             texte = re.sub(rf"(?i)(?<!\w){re.escape(nom)}(?!\w)", " ", texte)
-    numeros = set()
-    for m in _MARQUEUR_DE_PARTIE.finditer(texte):
-        brut = (m.group(1) or m.group(2)).lower()
-        numeros.add(_ROMAINS[brut] if brut in _ROMAINS else int(brut))
+    numeros = {
+        valeur_de_partie(m.group(1) or m.group(2)) for m in _MARQUEUR_DE_PARTIE.finditer(texte)
+    }
     if (n := partie_finale(texte)) is not None:
         numeros.add(n)
     return frozenset(numeros)

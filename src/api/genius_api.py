@@ -628,7 +628,12 @@ class GeniusAPI:
                     # constater serait une information perdue ; un marqueur
                     # qu'on garde dans le titre en fabrique un doublon à chaque
                     # run. Il faut les deux gestes, au même endroit.
-                    titre_brut = song.get("title", "")
+                    titre_brut = song.get("title") or ""
+                    if not titre_sans_marqueur(titre_brut).strip():
+                        # Page sans titre (Drake, `genius.com/Drake--lyrics`) :
+                        # aucune fiche à en faire (2026-12-22).
+                        logger.warning(f"Page Genius sans titre, ignorée : {song.get('url')}")
+                        continue
                     track = Track(
                         title=titre_sans_marqueur(titre_brut),
                         artist=artist,

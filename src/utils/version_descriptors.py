@@ -698,6 +698,9 @@ _FAMILLES_RENDITION = {
 }
 
 
+_VITESSES = frozenset({"sped", "slowed"})
+
+
 def _mots_de_rendition(v: Variant) -> set[str]:
     mots = set()
     for t in _tokens(v.descriptor or ""):
@@ -913,7 +916,9 @@ def qualificatifs_incompatibles(a: Variant, b: Variant, *, compter: bool = True)
       le mix d'un DJ non), ou deux versions NOMMÉES autrement
       (Kanye « Hurricane (Big Sean Version) » ≠ « (Sunday Service Choir
       Version) », « Heads Off (Version 2) » ≠ « (Version 3) ») — règle revue
-      le 2026-10-13, mesurée sur le corpus : 44 paires de fiches basculées.
+      le 2026-10-13, mesurée sur le corpus : 44 paires de fiches basculées ;
+    - deux NUMÉROS de version (« [V3] » ≠ « [V10] »), ou accéléré face à
+      ralenti (« Sped Up » ≠ « Slowed »), 2026-12-22.
     """
     da, db = a.descriptor or "", b.descriptor or ""
     if bool(_EXTENDED.search(da)) != bool(_EXTENDED.search(db)):
@@ -922,6 +927,13 @@ def qualificatifs_incompatibles(a: Variant, b: Variant, *, compter: bool = True)
         return True
     ya, yb = set(_ANNEE.findall(da)), set(_ANNEE.findall(db))
     if ya and yb and ya != yb:
+        return True
+    ta, tb = set(_tokens(da)), set(_tokens(db))
+    va = {t for t in ta if _NUMERO_DE_VERSION.match(t)}
+    vb = {t for t in tb if _NUMERO_DE_VERSION.match(t)}
+    if va and vb and va != vb:
+        return True
+    if {_VITESSES & ta, _VITESSES & tb} == {frozenset({"sped"}), frozenset({"slowed"})}:
         return True
     if (
         "live" in _familles_de_rendition(a)
@@ -1068,22 +1080,25 @@ def meme_famille(a: Variant, b: Variant, *, compter_qualificatifs: bool = True) 
 #: paroles. (La garde de la recherche YouTube, `youtube_searcher.
 #: numeros_de_partie`, est plus large à dessein : elle compare un titre de
 #: VIDÉO à une fiche, où « Vol. 2 » distingue deux vidéos.)
+#: Un numéro de partie : des chiffres, ou un romain BIEN FORMÉ de 1 à 39. La
+#: classe « [ivx]{1,4} » laissait passer « XII » et « VIX », que la table (1 à
+#: 10) ne connaissait pas : `cle_titre("Chapitre XII")` levait (2026-12-22).
+NUMERO_DE_PARTIE = r"\d{1,3}|x{1,3}(?:ix|iv|v?i{0,3})|ix|iv|vi{0,3}|i{1,3}"
+
 _PARTIE_DU_MORCEAU = re.compile(
-    r"\b(?:part|pt|partie|chapitre|chapter|episode|épisode)\b\.?\s*(\d{1,3}|[ivx]{1,4})\b",
+    r"\b(?:part|pt|partie|chapitre|chapter|episode|épisode)\b\.?\s*(" + NUMERO_DE_PARTIE + r")\b",
     re.IGNORECASE,
 )
-_ROMAINS = {
-    "i": 1,
-    "ii": 2,
-    "iii": 3,
-    "iv": 4,
-    "v": 5,
-    "vi": 6,
-    "vii": 7,
-    "viii": 8,
-    "ix": 9,
-    "x": 10,
-}
+
+
+def valeur_de_partie(numero: str) -> int:
+    """PUR. La valeur d'un `NUMERO_DE_PARTIE` : « 12 », « XII » → 12."""
+    if numero.isdigit():
+        return int(numero)
+    valeurs = [{"i": 1, "v": 5, "x": 10}[c] for c in numero.lower()]
+    return sum(
+        -v if v < suivant else v for v, suivant in zip(valeurs, [*valeurs[1:], 0], strict=True)
+    )
 
 
 #: Chiffre romain FINAL, en capitales et d'au moins deux lettres : « Solaar
@@ -1105,7 +1120,7 @@ def partie_finale(texte: str | None) -> int | None:
     if m := re.search(r"\s(\d{1,3})$", principal):
         return int(m.group(1))
     if m := _ROMAIN_FINAL.search(principal):
-        return _ROMAINS[m.group(1).lower()]
+        return valeur_de_partie(m.group(1))
     return None
 
 
@@ -1115,10 +1130,7 @@ def parties_du_morceau(titre: str | None) -> frozenset[int]:
     compris —, plus un nombre ou un chiffre romain isolé en FIN de titre
     principal (« Le chill 2 », « Solaar Pleure II » : `partie_finale`)."""
     texte = titre or ""
-    numeros = set()
-    for m in _PARTIE_DU_MORCEAU.finditer(texte):
-        brut = m.group(1).lower()
-        numeros.add(_ROMAINS[brut] if brut in _ROMAINS else int(brut))
+    numeros = {valeur_de_partie(m.group(1)) for m in _PARTIE_DU_MORCEAU.finditer(texte)}
     if (n := partie_finale(texte)) is not None:
         numeros.add(n)
     return frozenset(numeros)
@@ -1268,10 +1280,29 @@ def premiere_partie(titres: Sequence[str]) -> int | None:
     return numeros.index(min(numeros))
 
 
+def _partie_ecrite(m: re.Match) -> str:
+    """« Pt. XII », « Partie 12 » → « part 12 » : une seule graphie."""
+    mot = normalize_title(m.group(0))
+    genre = "part" if mot.startswith(("part", "pt")) else mot[:4]
+    return f" {genre} {valeur_de_partie(m.group(1))} "
+
+
+def _souche_ecrite(k: CleTitre) -> str:
+    """La souche telle qu'écrite, toutes écritures : casse, espaces et
+    ponctuation retirées, sauf quand elle n'est QUE ponctuation."""
+    texte = _PARTIE_DU_MORCEAU.sub(_partie_ecrite, k.variant.socle or k.titre)
+    texte = unicodedata.normalize("NFKC", texte).casefold()
+    return "".join(c for c in texte if c.isalnum()) or "".join(texte.split())
+
+
 def meme_enregistrement(a: CleTitre, b: CleTitre) -> bool:
     """Le MÊME morceau dans la MÊME version (voir `titres_equivalents`)."""
     if not a.titre or not b.titre:
         return False
+    if not a.socle and not b.socle:
+        # Rien ne reste des deux souches (« 愛 », « ??? », « Chapitre 1 ») : deux
+        # vides ne sont pas une égalité (2026-12-22), les titres écrits jugent.
+        return _souche_ecrite(a) == _souche_ecrite(b) and meme_famille(a.variant, b.variant)
     if a.norme and a.norme == b.norme:
         return True
     # Apple masque les gros mots (« F****d Up 3 ») que Deezer et Genius

@@ -6,6 +6,7 @@ La table est faite des titres RÉELS rencontrés sur les pages Kworb et en base 
 
 import pytest
 
+import src.utils.version_descriptors as vd
 from src.utils.title_matching import normalize_title, strip_featuring
 from src.utils.version_descriptors import (
     Kind,
@@ -900,3 +901,50 @@ class TestTiretDuDescripteur:
         david, jihad = (f"Enfant du destin - {n} - Acoustic" for n in ("David", "Jihad"))
         assert not titres_equivalents(david, jihad)
         assert titres_equivalents(david, "Enfant du destin - David (Acoustic)")
+
+
+class TestRevueDu20261222:
+    @pytest.mark.parametrize(
+        ("a", "b"),
+        [
+            ("née-nah (sped up)", "née-nah (slowed down)"),  # C2
+            ("Dark Fantasy [V5]", "Dark Fantasy [V6]"),
+            ("Vent [V14] (Crown Demo)", "Vent [V7]"),
+            ("愛", "死"),  # C6 : deux souches vides
+            ("Обновить", "Ярик и Лёня"),
+            ("愛 (Remix)", "死 (Remix)"),
+            ("???", "!!!"),
+            ("Chapitre 1", "Part. 1"),
+        ],
+    )
+    def test_deux_enregistrements(self, a, b):
+        assert not vd.titres_equivalents(a, b)
+
+    @pytest.mark.parametrize(
+        ("a", "b"),
+        [
+            ("née-nah (sped up)", "née-nah - Sped Up"),
+            ("Dark Fantasy [V5]", "Dark Fantasy (V5)"),
+            ("SMUCKERS [V3]", "SMUCKERS (Alternate)"),
+            ("Обновить", "обновить"),
+            ("愛 (Remix)", "愛 - Remix"),
+            ("Chapitre XII", "Chapitre 12"),  # C5
+        ],
+    )
+    def test_le_meme(self, a, b):
+        assert vd.titres_equivalents(a, b)
+
+    @pytest.mark.parametrize(
+        ("titre", "parties"),
+        [
+            ("Chapitre XII", {12}),
+            ("Part XI", {11}),
+            ("Episode XV", {15}),
+            ("Pt. XXXIX", {39}),
+            ("Pt. IV", {4}),
+            ("Part VIX", set()),  # mal formé : pas un numéro
+        ],
+    )
+    def test_les_parties_en_romains(self, titre, parties):
+        assert vd.parties_du_morceau(titre) == parties
+        vd.cle_titre(titre)  # levait ValueError au-delà de X

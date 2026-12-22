@@ -698,7 +698,7 @@ class GeniusAPI:
                                 source="genius",
                                 external_release_id=album_data.get("id"),
                                 external_track_id=track.genius_id,
-                                release_date=self.date_de_l_album(album_data) or track.release_date,
+                                release_date=self.date_de_l_album(album_data),
                                 scope="appearance" if is_feat else "own",
                                 confidence="identified" if album_data.get("id") else "suggested",
                             )
@@ -1104,7 +1104,7 @@ class GeniusAPI:
                     source="genius",
                     external_release_id=album_id,
                     external_track_id=track.genius_id,
-                    release_date=self.date_de_l_album(album) or track.release_date,
+                    release_date=self.date_de_l_album(album),
                     scope="appearance" if track.is_featuring else "own",
                     confidence="identified" if album_id else "suggested",
                 )
@@ -1569,7 +1569,9 @@ class GeniusAPI:
         précision (« December 24, 2021 », « 2011 »). L'observation de parution
         portait la date du MORCEAU, et la parution garde la plus ancienne vue :
         *C.P.C.D.M.C, Vol. 2* de Swift Guad (2021) restait datée du 23/09/2012,
-        date de distributeur d'un de ses morceaux (2026-11-26)."""
+        date de distributeur d'un de ses morceaux (2026-11-26). Sans date
+        d'album, la parution reste sans date : celle du morceau ne la remplace
+        jamais (décision utilisateur 2026-12-22)."""
         if not isinstance(album, dict):
             return None
         return GeniusAPI._precision_du_detail(

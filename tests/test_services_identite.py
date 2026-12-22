@@ -707,7 +707,8 @@ class TestAppleMusic:
             900,
         )
         assert (parution.disc_number, parution.track_number) == (1, 3)
-        assert parution.release_date == "2007-09-11"
+        # La date de la piste n'est pas celle de l'album (2026-12-22).
+        assert parution.release_date is None
         assert list(dm.parutions) == [1]
         # Déjà vérifié : pas redemandé, sauf à forcer.
         assert client.demandes == {"11", "22"}

@@ -1,24 +1,24 @@
-"""Rattrapage : les dates de parution que Genius ET Deezer démentent.
+"""Rattrapage : les dates de parution que Genius ou Deezer démentent.
 
     python scripts/corriger_dates_parutions.py                  # à blanc (défaut)
     python scripts/corriger_dates_parutions.py --base copie.db  # à blanc sur une copie
     python scripts/corriger_dates_parutions.py --apply          # backup + écriture
 
-Juge : `utils.dates_parutions.date_juste`. Les deux témoins sont lus hors ligne
-dans le brut (`/albums/{id}` de Genius, `/album/{id}` de Deezer).
+Deux juges de `utils.dates_parutions` : `date_d_album` (la parution porte la
+date d'une de ses pistes, 2026-12-22) et `date_juste` (une année que Genius ET
+Deezer démentent). Les témoins sont lus hors ligne dans le brut.
 """
 
 import argparse
-import json
 import sqlite3
 import sys
-import zlib
 from contextlib import closing
 
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from src.persistence import brut
+from src.services.dates_d_album import date_genius, dates_dementies, lire_au_brut
 from src.utils.dates_parutions import date_juste
 
 _PARUTIONS = """
@@ -37,34 +37,6 @@ ORDER BY a.name, r.title
 """
 
 
-def _lire(conn, source: str, url: str) -> dict:
-    ligne = conn.execute(
-        "SELECT corps FROM brut WHERE source = ? AND requete = ? "
-        "ORDER BY derniere_lecture DESC LIMIT 1",
-        (source, url),
-    ).fetchone()
-    try:
-        return json.loads(zlib.decompress(ligne[0])) if ligne else {}
-    except (zlib.error, ValueError):
-        return {}
-
-
-def _date_genius(conn, ids: str | None) -> str | None:
-    dates = []
-    for album_id in (ids or "").split(","):
-        reponse = _lire(conn, "genius_api", f"https://api.genius.com/albums/{album_id}")
-        album = (reponse.get("response") or {}).get("album") or {}
-        c = album.get("release_date_components") or {}
-        if c.get("year"):
-            morceaux = [f"{c['year']:04d}"]
-            for cle in ("month", "day"):
-                if not c.get(cle):
-                    break
-                morceaux.append(f"{c[cle]:02d}")
-            dates.append("-".join(morceaux))
-    return min(dates, default=None)
-
-
 def corrections(chemin_base, chemin_brut) -> list[tuple[int, str, str, str, str]]:
     """`(parution, artiste, titre, date en base, date juste)`."""
     trouvees = []
@@ -73,10 +45,17 @@ def corrections(chemin_base, chemin_brut) -> list[tuple[int, str, str, str, str]
         closing(sqlite3.connect(f"file:{chemin_brut}?mode=ro", uri=True)) as lu,
     ):
         for rid, artiste, titre, date, album, genius, fiches in base.execute(_PARUTIONS):
-            deezer = _lire(lu, "deezer", f"https://api.deezer.com/album/{album}")
-            juste = date_juste(date, _date_genius(lu, genius), deezer.get("release_date"), fiches)
+            deezer = lire_au_brut(lu, "deezer", f"https://api.deezer.com/album/{album}")
+            juste = date_juste(date, date_genius(lu, genius), deezer.get("release_date"), fiches)
             if juste:
                 trouvees.append((rid, artiste, titre, date, juste))
+        noms = dict(base.execute("SELECT id, name FROM artists"))
+        vues = {t[0] for t in trouvees}
+        trouvees += [
+            (d.release_id, noms[d.artist_id], d.titre, d.date, d.juste)
+            for d in dates_dementies(base, chemin_brut)
+            if d.release_id not in vues
+        ]
     return trouvees
 
 
@@ -94,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     trouvees = corrections(args.base or dm.db_path, brut.chemin_lu())
     for rid, artiste, titre, date, juste in trouvees:
         print(f"   #{rid} {artiste} — {titre} : {date} → {juste}")
-    print(f"{len(trouvees)} date(s) de parution démenties par Genius et Deezer")
+    print(f"{len(trouvees)} date(s) de parution démenties")
     if not args.apply:
         print("À blanc : rien n'est écrit (--apply pour appliquer).")
         return 0

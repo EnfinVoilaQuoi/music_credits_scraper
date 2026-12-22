@@ -9717,15 +9717,18 @@ class TrackRepository:
             logger.error(f"Erreur record_variant_streams (track_id={track_id}): {e}")
             return False
 
-    def update_album_ytm_streams(self, artist_id: int, title: str, streams: int) -> bool:
+    def update_album_ytm_streams(
+        self, artist_id: int, title: str, streams: int, updated_at=None
+    ) -> bool:
         """Le total YouTube Music d'un album, posé sur l'édition que nomme le
-        titre et sur son PROJET (e68, `poser_streams_ytm`). False sans disque."""
+        titre et sur son PROJET (e68, `poser_streams_ytm`). False sans disque.
+        `updated_at` : la date de la lecture, pour un recalcul hors ligne."""
         try:
             with self.engine.begin() as conn:
                 projet = projet_de(conn, artist_id, titre=title)
                 if projet is None:
                     return False
-                poser_streams_ytm(conn, projet, streams, titre=title)
+                poser_streams_ytm(conn, projet, streams, updated_at, titre=title)
             return True
         except SQLAlchemyError as e:
             logger.error(

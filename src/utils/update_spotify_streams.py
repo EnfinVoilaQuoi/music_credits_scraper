@@ -757,6 +757,30 @@ def albums_a_totaliser(groupes: dict, totaux: dict, now: datetime) -> list[str]:
     return sorted(restants, key=anciennete)
 
 
+#: Au-dessous, deux morceaux d'un disque peuvent avoir le même compteur par hasard.
+COMPTEUR_PARTAGE_MIN = 10_000
+
+
+def compteurs_sans_doublon(compteurs: list[int]) -> list[int]:
+    """PUR. Les compteurs des pistes d'un disque, chacun compté UNE fois.
+
+    Spotify sert le même compteur à toutes les parutions d'un enregistrement :
+    « Ms. Jackson » et « Ms. Jackson - Radio Mix », deux titres du même projet,
+    additionnaient deux fois 1,73 Md (*Stankonia* : 4,71 Md au lieu de 2,48). Deux
+    compteurs ÉGAUX À L'UNITÉ, à partir de `COMPTEUR_PARTAGE_MIN`, sont le même —
+    mesuré le 2026-12-22 sur 1 283 projets : 72 égalités, 72 fois le même morceau
+    (radio edit, remaster, censuré, bonus, instrumental, autre graphie)."""
+    vus: set[int] = set()
+    gardes = []
+    for n in compteurs:
+        if n >= COMPTEUR_PARTAGE_MIN:
+            if n in vus:
+                continue
+            vus.add(n)
+        gardes.append(n)
+    return gardes
+
+
 async def _totaliser_albums(
     sess,
     scraper,
@@ -1010,11 +1034,16 @@ async def _totaliser_albums(
             logger.warning(f"Album '{connus[cle]}' : piste illisible — total NON écrit")
             continue
 
-        total = sum(releves[tid] for tid in par_enregistrement.values())
+        comptes = compteurs_sans_doublon([releves[tid] for tid in par_enregistrement.values()])
+        total = sum(comptes)
         # Détail PAR ÉDITION conservé à part : c'est une donnée en soi, et sans
         # elle on ne pourrait plus reconstituer ce que chaque pressage a fait.
         detail = {
-            album_id: sum(releves[tid] for tid, _ in album["tracks"] if tid in releves)
+            album_id: sum(
+                compteurs_sans_doublon(
+                    [releves[tid] for tid, _ in album["tracks"] if tid in releves]
+                )
+            )
             for album_id, album in compositions.items()
         }
         data_manager.upsert_album(
@@ -1039,7 +1068,7 @@ async def _totaliser_albums(
             detail_txt += f" — {indisponibles} ligne(s) indisponible(s) sur Spotify, hors total"
         logger.info(
             f"Album '{connus[cle]}' : {total:,} streams sur "
-            f"{len(par_enregistrement)} enregistrements{detail_txt}".replace(",", " ")
+            f"{len(comptes)} enregistrements{detail_txt}".replace(",", " ")
         )
     # Les streams des IDs résolus, quand la passe les a lus (pistes visitées
     # pour un total) ; sinon le prochain run les visite (file par péremption).

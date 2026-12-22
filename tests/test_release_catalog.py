@@ -636,6 +636,75 @@ def test_une_autre_page_deezer_devient_une_edition(data_manager):
     assert (edition["label"], edition["deezer_id"], edition["duration"]) == ("Single", 2, 232)
 
 
+def _classer_en_base(dm, artist, album):
+    ecarts, _ = ed.classer(
+        [album],
+        dm.get_artist_tracks(artist.id),
+        [],
+        artist.deezer_id,
+        liens_connus=dm.get_deezer_release_links(artist.id),
+        editions_connues=dm.get_artist_edition_deezer_ids(artist.id),
+        pages_rattachees=dm.pages_deezer_rattachees(artist.id),
+    )
+    return ecarts
+
+
+def _rattacher_page(dm, artist, track, album, preuve):
+    relue = next(t for t in dm.get_artist_tracks(artist.id) if t.id == track.id)
+    (piste,) = album.pistes
+    ecart = ed.Ecart("link", album, piste, existing_track=relue, matched_by=preuve)
+    assert "rattaché" in ed.creer_une_ligne(dm, artist, ecart)
+
+
+def test_une_page_rattachee_ne_ressort_pas_quand_son_edition_s_est_perdue(data_manager):
+    """Eminem « Steve Berman » (2026-12-23) : trois pages Deezer du même titre
+    de disque, une seule édition par libellé. La troisième, retenue par sa
+    parution seulement, ressortait absente et se rattachait à chaque run."""
+    artist = _artist(data_manager)
+    fiche = _track(data_manager, artist, title="Steve Berman (Skit) [2000]", deezer_id=1)
+    data_manager.record_duration_observation(fiche.id, 54, "deezer")
+    disques = [
+        _album(alb, "The Marshall Mathers LP", [_piste(pid, "Steve Berman", duration=54)], artist)
+        for alb, pid in ((10, 2), (11, 3))
+    ]
+    assert [e.nature for e in _classer_en_base(data_manager, artist, disques[1])] == [
+        "album_absent"
+    ]
+    for disque in disques:
+        _rattacher_page(data_manager, artist, fiche, disque, "meme_disque")
+
+    assert data_manager.get_artist_edition_deezer_ids(artist.id) == {2}
+    assert data_manager.pages_deezer_rattachees(artist.id) == {2, 3}
+    assert _classer_en_base(data_manager, artist, disques[1]) == []
+
+    # Déliée, la page ressort : rien n'est tu pour toujours.
+    release = data_manager.get_release_id_for_deezer_album(artist.id, 11)
+    assert data_manager.unlink_track_from_release(release, fiche.id) == "removed"
+    assert len(_classer_en_base(data_manager, artist, disques[1])) == 1
+
+
+def test_une_page_rattachee_chez_un_membre_ne_ressort_pas_chez_la_formation(data_manager):
+    """IAM, *Monde N.YC* : la page va par l'ISRC à la fiche solo d'Akhenaton,
+    qu'aucune lecture de la formation ne voyait (7 fois de suite). Une page
+    reliée chez le membre par une AUTRE preuve n'y suffit pas."""
+    from src.models import ArtistRelation
+
+    iam = _artist(data_manager, name="IAM", deezer_id=48)
+    akh = _artist(data_manager, name="Akhenaton", deezer_id=49)
+    data_manager.record_artist_relations(
+        iam.id, [ArtistRelation(related_name="Akhenaton", kind="has_member")]
+    )
+    solo = _track(data_manager, akh, title="Un brin de haine", isrc="FRY689701170")
+    par_isrc = _album(20, "Monde N.YC", [_piste(5, solo.title, isrc="FRY689701170")], iam)
+    par_titre = _album(21, "Monde Asie", [_piste(6, solo.title)], iam)
+    _rattacher_page(data_manager, akh, solo, par_isrc, "isrc")
+    _rattacher_page(data_manager, akh, solo, par_titre, "title")
+
+    assert data_manager.pages_deezer_rattachees(iam.id) == {5}
+    assert _classer_en_base(data_manager, iam, par_isrc) == []
+    assert len(_classer_en_base(data_manager, iam, par_titre)) == 1
+
+
 def test_une_page_deezer_d_une_autre_fiche_n_est_jamais_rattachee(data_manager):
     """R3 (2026-10-27) : « La Gamberge - Live 2006 » (#8199) a reçu en édition
     3437202 (ID principal de l'EP, #12092) et 3113153 (son édition Collector),

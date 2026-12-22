@@ -584,6 +584,9 @@ class TestDetecterAsync:
         def get_artist_edition_deezer_ids(self, aid):
             return frozenset()
 
+        def pages_deezer_rattachees(self, aid):
+            return frozenset()
+
         def get_albums_for_artist(self, aid):
             return []
 

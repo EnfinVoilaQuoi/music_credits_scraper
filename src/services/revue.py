@@ -4562,8 +4562,8 @@ def _signalement_deezer_resolu(
     revoir » n'a plus de durée indépendante qui le contredise (« Pardonne
     moi » : la durée SongBPM, d'un autre morceau, a été retirée).
 
-    Une page notée en ÉDITION d'une fiche (`editions_deezer`) n'est plus
-    orpheline non plus ; et un rattachement PROPOSÉ à une fiche tombe quand
+    Une page notée en ÉDITION d'une fiche ou rattachée à une parution
+    (`editions_deezer`) n'est plus orpheline non plus ; et un rattachement PROPOSÉ à une fiche tombe quand
     la page est déjà à une AUTRE (R3, 2026-10-27 : les pages de #12092,
     rattachées à #8199 par la règle du panneau le 2026-10-26)."""
     preuves = s["preuves"] or {}
@@ -4899,7 +4899,8 @@ def analyser(data_manager, artiste, ctx: Contexte | None = None) -> Revue:
         data_manager.signalements_revue(artiste.id),
         {t.id for t in tracks},
         tracks,
-        data_manager.get_artist_edition_deezer_ids(artiste.id),
+        data_manager.get_artist_edition_deezer_ids(artiste.id)
+        | data_manager.pages_deezer_rattachees(artiste.id),
         _decisions_kworb(artiste),
         frozenset(disques_refuses(artiste.name)),
     )

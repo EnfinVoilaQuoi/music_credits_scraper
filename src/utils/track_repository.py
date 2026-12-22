@@ -9086,6 +9086,39 @@ class TrackRepository:
             return frozenset()
         return frozenset(int(d) for (d,) in rows)
 
+    def pages_deezer_rattachees(self, artist_id: int) -> frozenset[int]:
+        """Les pages Deezer déjà rattachées à une PARUTION d'une fiche de
+        l'artiste, ou d'une fiche d'un MEMBRE de la formation par l'ISRC.
+
+        L'ID principal et les éditions ne les retiennent pas toutes : une
+        édition a pour clé (fiche, libellé), et trois pages d'*The Marshall
+        Mathers LP* portent le même — la troisième se perdait, « Steve Berman »
+        ressortait absent et se rattachait à chaque run (13 fois, 2026-12-23).
+        Chez un membre, seule la preuve `isrc` compte : c'est celle que pose
+        `revue_actions._rattacher_aux_fiches_des_membres` (IAM, *Monde N.YC*)."""
+        membres = [
+            int(r.related_artist_id)
+            for r in self.get_artist_relations(artist_id)
+            if r.kind == "has_member" and r.related_artist_id is not None
+        ]
+        try:
+            with self.engine.connect() as conn:
+                rows = conn.execute(
+                    text(
+                        "SELECT DISTINCT s.external_track_id FROM release_track_sources s "
+                        "JOIN release_tracks rt ON rt.id = s.release_track_id "
+                        "JOIN tracks t ON t.id = rt.track_id "
+                        "WHERE s.source = 'deezer' AND s.external_track_id IS NOT NULL "
+                        "AND (t.artist_id = :a OR (s.matched_by = 'isrc' AND t.artist_id IN "
+                        f"({', '.join(map(str, membres)) or 'NULL'})))"
+                    ),
+                    {"a": artist_id},
+                ).scalars()
+                return frozenset(int(d) for d in rows)
+        except SQLAlchemyError as e:
+            logger.error(f"Erreur pages_deezer_rattachees({artist_id}): {e}")
+            return frozenset()
+
     def get_artist_edition_isrcs(self, artist_id: int) -> dict[int, dict[str, str]]:
         """`{track_id: {libellé: ISRC}}` des éditions à ISRC des fiches de l'artiste."""
         try:

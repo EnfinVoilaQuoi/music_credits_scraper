@@ -9,6 +9,7 @@ Tout se joue sur des bases SQLite jetables en `tmp_path` — aucun accès à
 data/music_credits.db.
 """
 
+import io
 import os
 import sqlite3
 from pathlib import Path
@@ -31,6 +32,10 @@ def _make_db(path, artists=("Jul",)):
 
 
 def _read_artists(path):
+    if path.suffix == db_mod.COMPRESSE:
+        ouverte = path.with_name(path.name + ".lue")
+        db_mod.decompresser(path, ouverte)
+        path = ouverte
     conn = sqlite3.connect(path)
     try:
         return [r[0] for r in conn.execute("SELECT name FROM artists ORDER BY id")]
@@ -55,7 +60,7 @@ class TestCreation:
         assert path is not None
         assert path.exists()
         assert path.name.startswith("backup_before_fetch_")
-        assert path.suffix == ".db"
+        assert path.name.endswith(".db.zst")
         assert _read_artists(path) == ["Jul"]
 
     def test_operation_par_defaut(self, manager):
@@ -163,7 +168,7 @@ class TestPlaceSurLeDisque:
 
     def test_la_reserve_et_la_copie_suffisent(self, manager, monkeypatch):
         taille = manager.db_path.stat().st_size
-        self._libre(monkeypatch, db_mod.RESERVE_LIBRE + taille)
+        self._libre(monkeypatch, db_mod.RESERVE_LIBRE + 2 * taille)
         assert manager.create_backup("x") is not None
 
 
@@ -214,7 +219,7 @@ class TestRotation:
         self._semer(manager, 12)
         manager.create_backup("nouveau")
         # 12 semés + 1 créé = 13, ramenés à 10 par le nettoyage automatique.
-        assert len(list(manager.backup_dir.glob("backup_*.db"))) == 10
+        assert len(db_mod.fichiers_de_sauvegarde(manager.backup_dir)) == 10
 
     def test_erreur_de_nettoyage_silencieuse(self, manager):
         """Un nettoyage qui échoue ne doit pas faire perdre le backup tout juste créé."""
@@ -235,16 +240,23 @@ class TestRetentionParAge:
         dates = self._jours(*([0] * 15), 3, 6.9)
         assert db_mod.a_garder(dates, self.MAINTENANT) == set(range(17))
 
-    def test_au_dela_de_7_jours_la_derniere_de_chaque_jour(self):
-        # trois le même jour (il y a 10 j), une il y a 20 j
-        d = self.MAINTENANT - db_mod.timedelta(days=10)
-        dates = [d, d.replace(hour=8), d.replace(hour=18), self.MAINTENANT - db_mod.timedelta(20)]
+    def test_au_dela_de_30_jours_la_derniere_de_chaque_jour(self):
+        # trois le même jour (il y a 40 j), une il y a 50 j
+        d = self.MAINTENANT - db_mod.timedelta(days=40)
+        dates = [d, d.replace(hour=8), d.replace(hour=18), self.MAINTENANT - db_mod.timedelta(50)]
         assert db_mod.a_garder(dates, self.MAINTENANT, plancher=0) == {2, 3}
 
-    def test_au_dela_de_30_jours_la_derniere_de_chaque_semaine(self):
-        lundi = db_mod.datetime(2026, 8, 3, 12)  # > 30 j
+    def test_au_dela_de_60_jours_la_derniere_de_chaque_semaine(self):
+        lundi = db_mod.datetime(2026, 7, 6, 12)  # > 60 j
         dates = [lundi, lundi + db_mod.timedelta(days=2), lundi + db_mod.timedelta(days=7)]
         assert db_mod.a_garder(dates, self.MAINTENANT, plancher=0) == {1, 2}
+
+    def test_les_etapes_48_h_puis_une_par_jour_le_reste_30_jours(self):
+        """Décision utilisateur 2026-12-22 : large pour ce qui précède une fusion."""
+        dates = self._jours(1.9, 5, 5.01, 5, 5.01, 29.9)
+        gardes = db_mod.a_garder(dates, self.MAINTENANT, plancher=0, etapes={0, 1, 2})
+        # Étapes de J-5 : seule la dernière du jour ; réparations de J-5 : toutes.
+        assert gardes == {0, 1, 3, 4, 5}
 
     def test_le_plancher_garde_les_plus_recentes_quel_que_soit_leur_age(self):
         vieux = db_mod.datetime(2025, 1, 6, 12)
@@ -252,14 +264,25 @@ class TestRetentionParAge:
         assert db_mod.a_garder(dates, self.MAINTENANT) == set(range(2, 12))
 
     def test_nettoyage_sur_disque(self, manager):
-        for nom, age in (("recente", 1), ("j10_matin", 10.2), ("j10_soir", 10), ("an", 400)):
+        for nom, age in (
+            ("recente", 1),
+            ("before_fetch_tracks_20261000_100000", 10.2),
+            ("before_fetch_tracks_20261000_120000", 10),
+            ("before_repair_x_20261000_090000", 10.3),
+            ("an", 400),
+        ):
             p = manager.backup_dir / f"backup_{nom}.db"
             _make_db(p)
             t = (self.MAINTENANT - db_mod.timedelta(days=age)).timestamp()
             os.utime(p, (t, t))
         manager._cleanup_old_backups(plancher=0, maintenant=self.MAINTENANT)
         restants = sorted(p.name for p in manager.backup_dir.glob("backup_*.db"))
-        assert restants == ["backup_an.db", "backup_j10_soir.db", "backup_recente.db"]
+        assert restants == [
+            "backup_an.db",
+            "backup_before_fetch_tracks_20261000_120000.db",
+            "backup_before_repair_x_20261000_090000.db",
+            "backup_recente.db",
+        ]
 
 
 class TestRestauration:
@@ -313,6 +336,55 @@ class TestRestauration:
             staticmethod(lambda src, dest: (_ for _ in ()).throw(OSError("io"))),
         )
         assert manager.restore_backup(path) is False
+
+
+class TestCompression:
+    """2026-12-22 : 800 → 223 Mo ; une sauvegarde qu'on ne rouvre pas ne vaut rien."""
+
+    def test_rien_d_autre_que_la_sauvegarde_ne_reste(self, manager):
+        path = manager.create_backup("x")
+        assert list(manager.backup_dir.iterdir()) == [path]
+
+    def test_une_ancienne_sauvegarde_non_compressee_se_restaure(self, manager):
+        vieille = _make_db(manager.backup_dir / "backup_x_20260901_120000.db", ("Oxmo",))
+        assert manager.restore_backup(vieille) is True
+        assert _read_artists(manager.db_path) == ["Oxmo"]
+
+    @pytest.mark.parametrize("abime", ["tronquee", "octet"])
+    def test_une_sauvegarde_abimee_ne_touche_pas_la_base(self, manager, abime):
+        path = manager.create_backup("x")
+        octets = bytearray(path.read_bytes())
+        if abime == "tronquee":
+            octets = octets[: len(octets) // 2]
+        else:
+            octets[len(octets) // 2] ^= 0xFF
+        path.write_bytes(octets)
+        assert manager.restore_backup(path) is False
+        assert _read_artists(manager.db_path) == ["Jul"]
+        assert not manager.db_path.with_suffix(".db.before_restore").exists()
+        assert list(manager.backup_dir.iterdir()) == [path]
+
+    def test_une_compression_infidele_leve(self, manager, monkeypatch):
+        """La relecture compare les octets : le contrôle ne se croit pas sur parole."""
+        vrai = db_mod.zstandard.ZstdDecompressor
+
+        class _Menteur:
+            def stream_reader(self, f):
+                return vrai().stream_reader(io.BytesIO(db_mod.zstandard.compress(b"autre")))
+
+        monkeypatch.setattr(db_mod.zstandard, "ZstdDecompressor", _Menteur)
+        with pytest.raises(SauvegardeImpossible, match="ne se relit pas"):
+            manager.create_backup("x")
+        assert list(manager.backup_dir.iterdir()) == []
+
+    def test_un_reste_de_copie_tuee_part_le_lendemain(self, manager):
+        for nom, age in (("backup_vieux.db.part", 2), ("backup_neuf.db.part", 0)):
+            p = manager.backup_dir / nom
+            p.write_bytes(b"x")
+            t = (db_mod.datetime.now() - db_mod.timedelta(days=age)).timestamp()
+            os.utime(p, (t, t))
+        manager._cleanup_old_backups()
+        assert [p.name for p in manager.backup_dir.iterdir()] == ["backup_neuf.db.part"]
 
 
 class TestInventaire:

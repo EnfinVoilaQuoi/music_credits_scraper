@@ -31,6 +31,8 @@ EXCEPTIONS: dict[str, str] = {
     # Copie les fichiers de `data/backups/` vers un autre disque : ne touche pas
     # la base, ne fait que dupliquer ses sauvegardes.
     "scripts/copier_sauvegardes_hors_disque.py": "copie des sauvegardes, pas d'écriture en base",
+    # Compresse et purge les fichiers de `data/backups/` : la base n'est pas ouverte.
+    "scripts/compresser_sauvegardes.py": "traite les sauvegardes elles-mêmes, pas la base",
     # Réécrit le brut CSV RIAA (`data/certifications/riaa/`), avec SA copie du
     # CSV avant (`_backup()`, `--revert`) ; la base n'est pas ouverte.
     "scripts/mark_latin_awards.py": "écrit le CSV brut RIAA (copie propre avant), pas la base",

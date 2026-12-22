@@ -10,7 +10,7 @@ sauvegardes complètes et vérifiées (`DatabaseBackupManager`) :
 - la DERNIÈRE de chaque semaine ISO, sur `SEMAINES` semaines.
 
 Le dossier externe est un MIROIR de cette sélection : ce qui en sort y est
-retiré (seulement des fichiers `backup_*.db` : rien d'autre n'y est touché).
+retiré (seulement des fichiers `backup_*.db[.zst]` : rien d'autre n'y est touché).
 La sélection se fait sur l'union des deux dossiers : une sauvegarde que la
 rotation du disque principal a déjà chassée reste dehors tant qu'elle est
 sélectionnée.
@@ -24,13 +24,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from src.utils.database_backup import COMPRESSE, fichiers_de_sauvegarde
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
 JOURS = 7
 SEMAINES = 4
-_MOTIF = "backup_*.db"
 
 
 def selection(dates: list[datetime], maintenant: datetime) -> set[int]:
@@ -62,15 +62,23 @@ class Plan:
 
 
 def planifier(source: Path, dest: Path, maintenant: datetime) -> Plan:
-    """Ce que la synchronisation ferait. Lecture seule."""
+    """Ce que la synchronisation ferait. Lecture seule.
+
+    Une sauvegarde est la même compressée ou non (`x.db`, `x.db.zst`) : celle
+    déjà dehors n'est pas recopiée parce que l'autre disque l'a compressée."""
+
+    def par_nom(dossier: Path) -> dict[str, Path]:
+        if not dossier.exists():
+            return {}
+        return {p.name.removesuffix(COMPRESSE): p for p in fichiers_de_sauvegarde(dossier)}
+
     fichiers: dict[str, Path] = {}
     for dossier in (Path(dest), Path(source)):  # la source l'emporte (même nom)
-        if dossier.exists():
-            fichiers.update({p.name: p for p in dossier.glob(_MOTIF)})
+        fichiers.update(par_nom(dossier))
     noms = sorted(fichiers)
     dates = [datetime.fromtimestamp(fichiers[n].stat().st_mtime) for n in noms]
     voulus = {noms[i] for i in selection(dates, maintenant)}
-    presents = {p.name: p for p in Path(dest).glob(_MOTIF)} if Path(dest).exists() else {}
+    presents = par_nom(Path(dest))
     return Plan(
         a_copier=[fichiers[n] for n in sorted(voulus - set(presents))],
         a_retirer=[presents[n] for n in sorted(set(presents) - voulus)],

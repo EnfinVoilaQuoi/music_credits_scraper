@@ -406,7 +406,7 @@ class TestBackupAvantUpgrade:
     """
 
     def _backups(self, dossier: Path) -> list[Path]:
-        return sorted(dossier.glob("*.db"))
+        return sorted(dossier.glob("*.db.zst"))
 
     def test_une_base_a_jour_ne_declenche_rien(self, tmp_path, monkeypatch):
         """No-op au démarrage normal : c'est ce qui rend l'appel gratuit."""

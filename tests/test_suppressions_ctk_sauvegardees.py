@@ -30,7 +30,7 @@ def app(tmp_path, monkeypatch):
 
     def delete_track(ident):
         # La copie existe DÉJÀ quand la suppression part.
-        supprimes.append((ident, len(list((tmp_path / "backups").glob("backup_*.db")))))
+        supprimes.append((ident, len(list((tmp_path / "backups").glob("backup_*.db.zst")))))
 
     monkeypatch.setattr(tracks_table.messagebox, "askyesno", lambda *a, **k: True)
     monkeypatch.setattr(tracks_table, "populate_tracks_table", lambda _app: None)
@@ -64,7 +64,7 @@ def test_sans_sauvegarde_rien_n_est_supprime(app, monkeypatch):
 
 def test_un_nom_d_artiste_a_barre_oblique_se_sauvegarde(app, tmp_path):
     assert report.sauvegarder_avant(app, "suppression_artiste_AC/DC : live")
-    (copie,) = (tmp_path / "backups").glob("backup_*.db")
+    (copie,) = (tmp_path / "backups").glob("backup_*.db.zst")
     assert copie.name.startswith("backup_suppression_artiste_AC_DC _ live_")
 
 

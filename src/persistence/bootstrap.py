@@ -174,6 +174,9 @@ def backup_before_upgrade(db_path: str) -> "Path | None":
 
     N'est PAS appelé depuis la branche « connexion injectée » d'`env.py` : les
     tests passent par là, et ils n'ont pas à semer des fichiers de backup.
+
+    None = rien à protéger (déjà à head, ou base vierge). Une sauvegarde RATÉE
+    lève `SauvegardeImpossible`, qui arrête la migration : ne pas l'attraper.
     """
     if _current_revision(db_path) == _head_revision():
         return None

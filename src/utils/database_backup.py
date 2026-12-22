@@ -4,6 +4,7 @@ Crée des backups avant les opérations critiques
 """
 
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -50,6 +51,14 @@ def a_garder(dates: list[datetime], maintenant: datetime, plancher: int = PLANCH
     return gardes
 
 
+class SauvegardeImpossible(RuntimeError):
+    """La base existe et n'a pas pu être sauvegardée : l'appelant n'écrit PAS.
+
+    Levée, jamais rendue : un `None` se perdait chez 21 scripts, la migration et
+    la discographie, qui continuaient sans filet (revue du 2026-12-22, A3).
+    """
+
+
 class DatabaseBackupManager:
     """Gestionnaire de backups de la base de données"""
 
@@ -82,11 +91,19 @@ class DatabaseBackupManager:
             operation_name: Nom de l'opération (ex: "before_fetch_tracks")
 
         Returns:
-            Path du fichier de backup créé ou None en cas d'erreur
+            Path du fichier de backup créé, ou None s'il n'y a RIEN à protéger
+            (base absente, ou sans aucune table)
+
+        Raises:
+            SauvegardeImpossible: la base a un contenu et sa copie a échoué
         """
+        partielle: Path | None = None
         try:
             if not self.db_path.exists():
                 logger.warning(f"Base de données {self.db_path} n'existe pas encore")
+                return None
+            if not self._a_des_tables(self.db_path):
+                logger.warning(f"Base de données {self.db_path} sans table : rien à sauvegarder")
                 return None
 
             # Nom du backup avec timestamp
@@ -94,25 +111,39 @@ class DatabaseBackupManager:
             backup_name = f"backup_{operation_name}_{timestamp}.db"
             backup_path = self.backup_dir / backup_name
 
-            # Copier la base de données (API backup SQLite — safe à chaud)
-            self._sqlite_copy(self.db_path, backup_path)
+            # Copier la base de données (API backup SQLite — safe à chaud), sous un
+            # autre nom tant qu'elle n'est pas complète et vérifiée : une copie
+            # interrompue n'est jamais prise pour une sauvegarde.
+            partielle = backup_path.with_name(backup_path.name + ".part")
+            self._sqlite_copy(self.db_path, partielle)
+            if not self._verify_backup(partielle):
+                raise SauvegardeImpossible(f"copie illisible ou corrompue : {backup_path.name}")
+            partielle.replace(backup_path)
 
-            # Vérifier l'intégrité du backup
-            if self._verify_backup(backup_path):
-                logger.info(f"✅ Backup créé avec succès: {backup_path}")
+        except (OSError, sqlite3.Error, SauvegardeImpossible) as e:
+            if partielle is not None:
+                self._retirer(partielle)
+            message = f"Sauvegarde de {self.db_path} impossible, rien n'est écrit : {e}"
+            logger.error(f"❌ {message}")
+            raise SauvegardeImpossible(message) from e
 
-                # Nettoyer les anciens backups (rétention par âge)
-                self._cleanup_old_backups()
+        logger.info(f"✅ Backup créé avec succès: {backup_path}")
+        # Nettoyer les anciens backups (rétention par âge)
+        self._cleanup_old_backups()
+        return backup_path
 
-                return backup_path
-            else:
-                logger.error(f"❌ Backup corrompu: {backup_path}")
-                backup_path.unlink()
-                return None
+    @staticmethod
+    def _retirer(chemin: Path) -> None:
+        """Retire une copie ratée, sans masquer l'erreur qui l'a fait rater."""
+        try:
+            chemin.unlink(missing_ok=True)
+        except OSError as e:
+            logger.warning(f"Copie ratée laissée sur le disque : {chemin} ({e})")
 
-        except (OSError, sqlite3.Error) as e:
-            logger.error(f"❌ Erreur lors de la création du backup: {e}")
-            return None
+    @staticmethod
+    def _a_des_tables(chemin: Path) -> bool:
+        with closing(sqlite3.connect(chemin)) as conn:
+            return conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()[0] > 0
 
     def _verify_backup(self, backup_path: Path) -> bool:
         """Vérifie l'intégrité d'un backup"""

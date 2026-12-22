@@ -15,7 +15,7 @@ import sqlite3
 import pytest
 
 from src.utils import database_backup as db_mod
-from src.utils.database_backup import DatabaseBackupManager
+from src.utils.database_backup import DatabaseBackupManager, SauvegardeImpossible
 
 
 def _make_db(path, artists=("Jul",)):
@@ -91,8 +91,9 @@ class TestCreation:
             dest.write_bytes(b"ceci n'est pas une base SQLite")
 
         monkeypatch.setattr(DatabaseBackupManager, "_sqlite_copy", staticmethod(_copie_pourrie))
-        assert manager.create_backup("x") is None
-        assert list(manager.backup_dir.glob("backup_*.db")) == []
+        with pytest.raises(SauvegardeImpossible):
+            manager.create_backup("x")
+        assert list(manager.backup_dir.iterdir()) == []
 
     def test_integrite_compromise(self, manager, monkeypatch):
         """Un PRAGMA integrity_check qui ne répond pas « ok » invalide le backup.
@@ -122,12 +123,25 @@ class TestCreation:
         monkeypatch.setattr(db_mod.sqlite3, "connect", lambda path: _Conn())
         assert manager._verify_backup(manager.db_path) is False
 
-    def test_erreur_de_copie_rend_none(self, manager, monkeypatch):
+    def test_une_copie_ratee_leve_et_ne_laisse_rien(self, manager, monkeypatch):
+        """A3 (2026-12-22) : le None rendu ici se perdait chez l'appelant, qui
+        écrivait sans filet. Le début de copie ne doit pas rester non plus."""
+
         def _boom(src, dest):
+            dest.write_bytes(b"debut")
             raise OSError("disque plein")
 
         monkeypatch.setattr(DatabaseBackupManager, "_sqlite_copy", staticmethod(_boom))
-        assert manager.create_backup("x") is None
+        with pytest.raises(SauvegardeImpossible, match="disque plein"):
+            manager.create_backup("x")
+        assert list(manager.backup_dir.iterdir()) == []
+
+    def test_une_base_illisible_leve(self, tmp_path):
+        """Une base corrompue n'est pas « rien à protéger »."""
+        abimee = tmp_path / "abimee.db"
+        abimee.write_bytes(b"ceci n'est pas une base SQLite" * 100)
+        with pytest.raises(SauvegardeImpossible):
+            DatabaseBackupManager(str(abimee), str(tmp_path / "backups")).create_backup("x")
 
 
 class TestRotation:

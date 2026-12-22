@@ -53,6 +53,33 @@ def _runtime(dm, nouveaux, deleted=frozenset(), journal=None):
     )
 
 
+def test_une_sauvegarde_ratee_arrete_l_etape(tmp_path, monkeypatch):
+    """A3 (2026-12-22) : l'étape continuait sur un simple None, sans filet."""
+    import sqlite3
+
+    from src.utils.database_backup import DatabaseBackupManager, SauvegardeImpossible
+
+    base = tmp_path / "b.db"
+    with sqlite3.connect(base) as conn:
+        conn.execute("CREATE TABLE artists (id INTEGER)")
+    conn.close()
+
+    def _boom(src, dest):
+        raise OSError("disque plein")
+
+    monkeypatch.setattr(DatabaseBackupManager, "_sqlite_copy", staticmethod(_boom))
+    monkeypatch.setattr(
+        "src.utils.database_backup.get_backup_manager",
+        lambda: DatabaseBackupManager(str(base), str(tmp_path / "backups")),
+    )
+    # Ni Genius ni la base : y toucher lèverait AttributeError.
+    runtime = Runtime(
+        data_manager=None, genius_api=None, data_enricher=None, deleted=None, disabled=None
+    )
+    with pytest.raises(SauvegardeImpossible, match="disque plein"):
+        disco.run(runtime, _artist(), disco.OptionsDisco(), Hooks())
+
+
 class TestGidInt:
     def test_genius_id_non_numerique_ne_casse_pas_le_filtre(self):
         assert disco._gid_int(_t("x", gid="abc")) is None

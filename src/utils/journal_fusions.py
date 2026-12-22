@@ -82,13 +82,13 @@ class JournalDeFusion:
     def ouvrir(self, conn: sqlite3.Connection) -> None:
         # Sans lui, un `INSERT OR REPLACE` supprime sans déclencheur.
         conn.execute("PRAGMA recursive_triggers = ON")
-        conn.execute(
-            "CREATE TEMP TABLE journal_fusion (t TEXT, r INTEGER, PRIMARY KEY (t, r)) WITHOUT ROWID"
-        )
+        # Sans clé unique : un UPSERT impose SA règle de conflit aux déclencheurs
+        # (`OR IGNORE` y est ignoré) et la fusion tombait. Dédoublonné à la lecture.
+        conn.execute("CREATE TEMP TABLE journal_fusion (t TEXT, r INTEGER)")
         for table in _tables(conn):
             for geste, cotes in (("INSERT", "new"), ("DELETE", "old"), ("UPDATE", "old new")):
                 corps = " ".join(
-                    f"INSERT OR IGNORE INTO journal_fusion VALUES ('{table}', {c}.rowid);"
+                    f"INSERT INTO journal_fusion VALUES ('{table}', {c}.rowid);"
                     for c in cotes.split()
                 )
                 conn.execute(
@@ -105,7 +105,9 @@ class JournalDeFusion:
         lignes = []
         uri = f"file:{self.db_path.resolve().as_posix()}?mode=ro"
         with closing(sqlite3.connect(uri, uri=True)) as avant:
-            for table, rowid in conn.execute("SELECT t, r FROM journal_fusion").fetchall():
+            for table, rowid in conn.execute(
+                "SELECT DISTINCT t, r FROM journal_fusion ORDER BY t, r"
+            ).fetchall():
                 a, b = _ligne(avant, table, rowid), _ligne(conn, table, rowid)
                 if a != b:
                     lignes.append(

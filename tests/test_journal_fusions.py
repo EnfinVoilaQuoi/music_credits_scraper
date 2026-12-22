@@ -124,6 +124,32 @@ def test_une_fusion_refusee_ne_laisse_pas_de_journal(fiches):
     assert not jf.dossier_du_journal(dm.db_path).exists()
 
 
+def test_un_upsert_et_un_replace_repetes_se_journalisent(tmp_path):
+    """Essai sur une copie de la vraie base (2026-12-22) : l'UPSERT d'un compteur
+    YTM faisait échouer toute fusion."""
+    base = tmp_path / "b.db"
+    with closing(sqlite3.connect(base)) as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("CREATE TABLE o (id INTEGER PRIMARY KEY, c TEXT UNIQUE, v INTEGER)")
+        conn.execute("INSERT INTO o VALUES (1, 'a', 1), (2, 'b', 1)")
+        conn.commit()
+        journal = jf.JournalDeFusion(base, 1, 2)
+        journal.ouvrir(conn)
+        for v in (2, 3):
+            conn.execute(
+                "INSERT INTO o (c, v) VALUES ('a', ?) ON CONFLICT(c) DO UPDATE SET v = excluded.v",
+                (v,),
+            )
+            conn.execute("INSERT OR REPLACE INTO o (c, v) VALUES ('b', ?)", (v,))
+        journal.clore(conn)
+        conn.commit()
+        contenu = jf.lire(journal.chemin)
+        plan = jf.planifier(conn, contenu)
+        assert not plan.ecarts and not plan.bloquants
+        jf.appliquer(conn, plan.a_appliquer())
+        assert conn.execute("SELECT * FROM o ORDER BY id").fetchall() == [(1, "a", 1), (2, "b", 1)]
+
+
 def test_un_blob_traverse_le_journal():
     assert jf._decoder(jf._coder(b"\x00\xff")) == b"\x00\xff"
     assert jf._decoder(jf._coder(1.1)) == 1.1

@@ -12,7 +12,12 @@ import re
 from typing import TYPE_CHECKING
 
 from src.models.track import Credit, CreditRole
-from src.utils.credit_roles import map_role, nom_tronque, valeur_vide
+from src.utils.credit_roles import (
+    est_libelle_d_interprete,
+    nom_tronque,
+    roles_topic,
+    valeur_vide,
+)
 
 if TYPE_CHECKING:
     pass
@@ -88,6 +93,7 @@ def parse_description_topic(text: str) -> list[Credit] | None:
 
     credits: list[Credit] = []
     found_role_line = False
+    interpretes: set[str] = set()  # ceux de « Titre · Artiste · Artiste »
     # La ligne qui SUIT « Titre · Artiste » est le titre du DISQUE : avec un
     # deux-points (« The Blueprint 2: The Gift & The Curse », « Old School : Rap
     # français ») elle sortait en crédit Other (14 Topic sur 745, 2026-10-10).
@@ -107,6 +113,7 @@ def parse_description_topic(text: str) -> list[Credit] | None:
                 continue
         if "·" in line:
             apres_titre = True
+            interpretes.update(n.strip().casefold() for n in line.split("·")[1:])
             continue
         if m_label:
             for nom in labels_d_une_ligne(m_label.group(1)):
@@ -132,8 +139,15 @@ def parse_description_topic(text: str) -> list[Credit] | None:
             continue
 
         found_role_line = True
+        # « Associated Performer » n'apprend rien d'un interprète déjà nommé, ni
+        # d'une personne dont la ligne dit aussi le travail.
+        if name.casefold() in interpretes or not all(map(est_libelle_d_interprete, role_labels)):
+            role_labels = [r for r in role_labels if not est_libelle_d_interprete(r)]
         for label in role_labels:
-            credits.append(Credit(name=name, role=map_role(label), source="youtube_topic"))
+            for role, detail in roles_topic(label):
+                credit = Credit(name=name, role=role, role_detail=detail, source="youtube_topic")
+                if credit not in credits:
+                    credits.append(credit)
 
     return credits if found_role_line else None
 

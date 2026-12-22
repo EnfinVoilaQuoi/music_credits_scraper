@@ -386,3 +386,41 @@ class TestNomsDUnCreditDeClip:
         assert noms_d_un_credit_de_clip(nom, "youtube_topic", "Label") == [nom]
         # Hors de la ligne ℗, une Topic ne se coupe pas.
         assert noms_d_un_credit_de_clip("A / B", "youtube_topic", "Composer") == ["A / B"]
+
+
+class TestLibellesDesDistributeurs:
+    """Un tiers des crédits Topic tombait en « Other » sans libellé (2026-12-22)."""
+
+    TEXTE = (
+        "Provided to YouTube by Universal Music Group\n\n"
+        "Titre · Booba · Damso\n\nUltra\n\n"
+        "Composer  Lyricist: Elie Yaffa\n"
+        "Mixer, Associated Performer: Jean Mix\n"
+        "Additionalproducer: Prod A\n"
+        "Associated Performer: Booba\n"
+        "Associated Performer: Choriste\n"
+        "Featured Artist: Damso\n"
+        "Sound Designer, Recorder: Bruiteur\n"
+    )
+
+    def test_roles_et_libelles(self):
+        rendus = [
+            (c.name, c.role.value, c.role_detail) for c in parse_description_topic(self.TEXTE)
+        ]
+        assert rendus == [
+            ("Elie Yaffa", "Composer", None),
+            ("Elie Yaffa", "Lyricist", None),
+            ("Jean Mix", "Mixing Engineer", None),
+            ("Prod A", "Additional Production", None),
+            ("Choriste", "Other", "Associated Performer"),
+            ("Damso", "Featured Artist", None),
+            ("Bruiteur", "Other", "Sound Designer"),
+            ("Bruiteur", "Other", "Recorder"),
+        ]
+
+    def test_deux_libelles_inconnus_sont_deux_credits(self):
+        """La clé « même personne, même rôle » perdait le second."""
+        from src.services.credits import _cle_youtube
+
+        autres = [c for c in parse_description_topic(self.TEXTE) if c.name == "Bruiteur"]
+        assert len({_cle_youtube(c) for c in autres}) == 2

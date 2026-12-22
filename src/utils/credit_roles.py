@@ -283,3 +283,86 @@ def map_role(label: str) -> CreditRole:
         return CreditRole.GUITAR
 
     return CreditRole.OTHER
+
+
+# ── Libellés des distributeurs (descriptions YouTube « Topic ») ───────────────
+#
+# Un tiers des crédits Topic tombait en OTHER (2026-12-22 : 4 370 en base). Table
+# À PART de `_EXACT` : Genius et Discogs gardent leurs lignes « Other / libellé »,
+# qu'un rôle nouveau dédoublerait. Clé : `_compact`, les distributeurs écrivent
+# « Additionalproducer », « A& R », « Re- Mixer ».
+
+_TOPIC: dict[str, tuple[CreditRole, ...]] = {
+    "composerlyricist": (CreditRole.COMPOSER, CreditRole.LYRICIST),
+    "author": (CreditRole.LYRICIST,),
+    "featuredartist": (CreditRole.FEATURED,),
+    "beatmaker": (CreditRole.PRODUCER,),
+    "musicproduction": (CreditRole.PRODUCER,),
+    "production": (CreditRole.PRODUCER,),
+    "additionalproducer": (CreditRole.ADDITIONAL_PRODUCTION,),
+    "programming": (CreditRole.PROGRAMMER,),
+    "keyboardsprogramming": (CreditRole.PROGRAMMER,),
+    "keyboardsprogrammer": (CreditRole.PROGRAMMER,),
+    "synthesizerprogramming": (CreditRole.PROGRAMMER,),
+    "drumprogrammer": (CreditRole.DRUM_PROGRAMMER,),
+    "rhythmprogrammer": (CreditRole.DRUM_PROGRAMMER,),
+    "recordingarranger": (CreditRole.ARRANGER,),
+    "workarranger": (CreditRole.ARRANGER,),
+    "stringarranger": (CreditRole.ARRANGER,),
+    "rhythmarranger": (CreditRole.ARRANGER,),
+    "coarranger": (CreditRole.ARRANGER,),
+    "mixer": (CreditRole.MIXING_ENGINEER,),
+    "assistantmixer": (CreditRole.ASSISTANT_MIXING_ENGINEER,),
+    "additionalmixer": (CreditRole.ADDITIONAL_MIXING,),
+    "masterer": (CreditRole.MASTERING_ENGINEER,),
+    "recordingassistant": (CreditRole.ASSISTANT_RECORDING_ENGINEER,),
+    "studiopersonnel": (CreditRole.STUDIO_PERSONNEL,),
+    "remixer": (CreditRole.REMIXER,),
+    "rap": (CreditRole.VOCALS,),
+    "rapvocalist": (CreditRole.VOCALS,),
+    "bassvocalist": (CreditRole.VOCALS,),
+    "spokenword": (CreditRole.VOCALS,),
+    "spokenvoice": (CreditRole.VOCALS,),
+    "additionalvocalist": (CreditRole.ADDITIONAL_VOCALS,),
+    "choirmember": (CreditRole.CHOIR,),
+    "keyboards": (CreditRole.KEYBOARD,),
+    "additionalkeyboards": (CreditRole.KEYBOARD,),
+    "additionalsynthesizer": (CreditRole.SYNTHESIZER,),
+    "viola": (CreditRole.VIOLA,),
+    "organ": (CreditRole.ORGAN,),
+    "doublebass": (CreditRole.BASS,),
+    "electricbass": (CreditRole.BASS,),
+    "tenorsaxophone": (CreditRole.SAXOPHONE,),
+    "musicpublisher": (CreditRole.PUBLISHER,),
+    "a&r": (CreditRole.A_AND_R,),
+    "aandr": (CreditRole.A_AND_R,),
+    "a&rdirection": (CreditRole.A_AND_R,),
+    "a&rdirector": (CreditRole.A_AND_R,),
+    "a&rmanager": (CreditRole.A_AND_R,),
+    "coverdesign": (CreditRole.ARTWORK,),
+    "artdirector": (CreditRole.ART_DIRECTION,),
+    "graphicartist": (CreditRole.GRAPHIC_DESIGN,),
+}
+
+#: « X interprète » : ne dit rien de plus que la ligne « Titre · Artiste ».
+_INTERPRETE = frozenset({"associatedperformer", "mainartist", "artist", "performer", "performance"})
+
+
+def _compact(label: str) -> str:
+    return re.sub(r"[^a-z0-9&]", "", label.lower())
+
+
+def est_libelle_d_interprete(label: str) -> bool:
+    """« Associated Performer », « Main Artist »… : une présence, pas un travail."""
+    return _compact(label) in _INTERPRETE
+
+
+def roles_topic(label: str) -> list[tuple[CreditRole, str | None]]:
+    """PUR. Les `(rôle, détail)` d'un libellé Topic. Un rôle inconnu garde son
+    libellé en détail, comme chez Genius et Discogs."""
+    label = " ".join(label.split())
+    role = map_role(label)
+    if role is not CreditRole.OTHER:
+        return [(role, None)]
+    connus = _TOPIC.get(_compact(label))
+    return [(r, None) for r in connus] if connus else [(CreditRole.OTHER, label)]

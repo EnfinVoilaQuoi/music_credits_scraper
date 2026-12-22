@@ -41,6 +41,7 @@ from types import SimpleNamespace
 
 from src.config import IMAGES_DIR
 from src.observability.issues import requalification_du_message
+from src.observability.repository import PREFIXE_VIDEO_MORTE
 from src.services import vues_comptees
 from src.services.revue import (
     DECISION,
@@ -211,6 +212,8 @@ FAMILLES = {
     "id_spotify_sans_compteur": "ID Spotify posé, aucun compteur (plafond de pages du run)",
     "fiche_sans_participation": "morceau d'un autre sur le disque de l'artiste, hors de ses totaux",
     "lien_jamais_mesure": "lien YouTube sans ligne `track_videos` : vues jamais relevées",
+    "video_morte_sans_preuve": "vues comptées d'une vidéo disparue de YouTube, dont le titre gardé "
+    "manque ou ne nomme pas le morceau",
     "date_ancienne": "date de sortie avant 1950 (juste pour une œuvre ancienne, sinon douteuse)",
     "editions_separees": "deux éditions d'apparition au même nom de disque restées en deux "
     "projets (aucun morceau commun, et l'hôte absent ou qui les sépare aussi)",
@@ -247,7 +250,11 @@ FAMILLES = {
 #: du panneau (`revue:meme_enregistrement`), la famille ne garde que l'information.
 #: `hors_du_disque` non plus (2026-11-11) : sortir une fiche de son disque se
 #: décide au panneau (`revue:hors_du_disque`), qui a l'action et la mémoire.
-FAMILLES_DECISION: tuple[str, ...] = ("soeur_non_reliee", "disque_en_bloc")
+FAMILLES_DECISION: tuple[str, ...] = (
+    "soeur_non_reliee",
+    "disque_en_bloc",
+    "video_morte_sans_preuve",
+)
 
 #: Les familles de l'audit dont AUCUN cas n'est une erreur (« à faire par un
 #: run », « pour information ») : hors du bloc des erreurs du tableau, où elles
@@ -2952,6 +2959,39 @@ def liens_jamais_mesures(c, pistes) -> list[Cas]:
     return cas
 
 
+def videos_mortes_sans_preuve(c, pistes) -> list[Cas]:
+    """Les vues d'une vidéo DISPARUE restent au total (`revue.video_morte`) : la page
+    ne se rouvre plus, seul ce qu'on en avait lu prouve qu'elle était celle du
+    morceau. Son titre est la preuve (chaîne et durée quand on les a) ; absent, ou
+    s'il ne nomme pas le morceau, à l'humain. Une fiche sans total n'est pas jugée :
+    la vidéo n'y compte pas (demande utilisateur 2026-12-22 ; 52 prouvées, 0 cas)."""
+    par_id = {t["id"]: t for t in pistes}
+    cas = []
+    for r in c.execute(
+        "SELECT v.track_id, v.video_id, v.title, v.source, v.channel, v.duration, v.views "
+        "FROM track_videos v JOIN source_track_absences a ON a.track_id = v.track_id "
+        "AND a.source_key = ? || v.video_id WHERE v.views > 0",
+        (PREFIXE_VIDEO_MORTE,),
+    ):
+        t = par_id.get(r["track_id"])
+        if t is None or not t["ytm_streams"]:
+            continue
+        fiche = SimpleNamespace(title=t["title"], album=t["album"], durations_observees={})
+        video = SimpleNamespace(**dict(r))
+        if r["title"] and video_nomme(fiche, video):
+            continue
+        cas.append(
+            Cas(
+                "video_morte_sans_preuve",
+                t["artiste"],
+                [t["id"]],
+                f"{_lib(t)} {r['video_id']} ({r['views']} vues) — « {r['title'] or 'sans titre'} »",
+                DECISION,
+            )
+        )
+    return cas
+
+
 def couverture_des_durees(c, pistes) -> dict[str, int]:
     """Combien de durées en colonne n'ont AUCUNE source qui fait foi
     (`SOURCES_DUREE_PLATEFORME`) — une mesure de couverture, pas une famille :
@@ -3555,6 +3595,9 @@ def auditer(
                 "fiche_sans_participation", lambda: fiches_sans_participation(c, pistes)
             )
             audit.cas += etape("lien_jamais_mesure", lambda: liens_jamais_mesures(c, pistes))
+            audit.cas += etape(
+                "video_morte_sans_preuve", lambda: videos_mortes_sans_preuve(c, pistes)
+            )
             audit.cas += etape("date_ancienne", lambda: dates_anciennes(c, pistes))
             audit.cas += etape("editions_separees", lambda: editions_separees(c, pistes))
             if not noms:

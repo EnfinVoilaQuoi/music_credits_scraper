@@ -53,7 +53,8 @@ def constats_frais(engine) -> dict[int, set[str]]:
 
 
 def liens_sans_ligne(engine) -> dict[str, list[dict]]:
-    """`{video_id: [fiches]}` : les liens sans ligne `track_videos` de leur vidéo."""
+    """`{video_id: [fiches]}` : les liens dont la vidéo n'a aucune VUE relevée —
+    pas de ligne `track_videos`, ou une ligne vide (`revue.video_morte`)."""
     with engine.connect() as conn:
         fiches = (
             conn.execute(
@@ -67,7 +68,10 @@ def liens_sans_ligne(engine) -> dict[str, list[dict]]:
             .all()
         )
         lignes = {
-            tuple(r) for r in conn.execute(text("SELECT track_id, video_id FROM track_videos"))
+            tuple(r)
+            for r in conn.execute(
+                text("SELECT track_id, video_id FROM track_videos WHERE views > 0")
+            )
         }
     par_video: dict[str, list[dict]] = {}
     for f in fiches:

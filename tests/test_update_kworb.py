@@ -2425,3 +2425,44 @@ class TestMemeCompteurQuUneFicheReliee:
         assert compteur_d_une_fiche_reliee("Venom (Live)", 12_000_000, reliees) is None
         assert compteur_d_une_fiche_reliee("Rap God", 984_069_450, reliees) is None
         assert compteur_d_une_fiche_reliee("Venomous", 984_069_450, reliees) is None
+
+    def test_une_provenance_au_titre_exact_tolere_un_pour_cent(self):
+        """2026-12-22 : les deux compteurs sont lus à des semaines d'écart."""
+        from src.utils.update_kworb import compteur_d_une_fiche_reliee
+
+        for titre, fiche, ligne, lu in (
+            ("Venom - Music From The Motion Picture", "Venom", 988_431_907, 984_069_450),
+            ("Real Gangstaz - studio", "Real Gangstaz", 237_651, 236_742),
+            (
+                "It's On Again (feat. Kendrick Lamar) - From The Amazing Spider-Man 2 Soundtrack",
+                "It’s On Again",
+                88_356_129,
+                87_870_430,
+            ),
+        ):
+            f = self._f(fiche)
+            assert compteur_d_une_fiche_reliee(titre, ligne, [(f, lu)]) is f
+
+    def test_sans_provenance_ou_a_plus_d_un_pour_cent(self):
+        from src.utils.update_kworb import compteur_d_une_fiche_reliee
+
+        venom = [(self._f("Venom"), 984_069_450)]
+        assert compteur_d_une_fiche_reliee("Venom - Live", 988_431_907, venom) is None
+        troublesome = [(self._f("Troublesome"), 285_123)]
+        assert compteur_d_une_fiche_reliee("Troublesome - studio", 268_316, troublesome) is None
+
+
+def test_le_generique_remasterise_n_est_pas_l_intro_d_un_autre_disque():
+    """Oxmo « Intro - Remasterisé » (165 k) allait à l'« Intro » de *Lafiya
+    Sessions*, qui a son propre ID (2026-12-22)."""
+    from types import SimpleNamespace
+
+    from src.utils.update_kworb import _generique_d_un_autre_disque
+
+    def fiche(titre, sid):
+        return SimpleNamespace(title=titre, spotify_id=sid, spotify_id_entries=[])
+
+    assert _generique_d_un_autre_disque("b", fiche("Intro", "a"))
+    assert not _generique_d_un_autre_disque("a", fiche("Intro", "a"))
+    assert not _generique_d_un_autre_disque("b", fiche("Intro", None))
+    assert not _generique_d_un_autre_disque("b", fiche("Balance la sauce", "a"))

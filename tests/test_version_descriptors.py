@@ -198,6 +198,13 @@ def test_le_degre_de_censure_ne_vaut_qu_avec_clean_seul(titre):
     assert parse_variant(titre).kind != Kind.NONE
 
 
+@pytest.mark.parametrize("mot", ["Remasterisé", "Remasterisée", "Version remasterisée"])
+def test_le_remaster_en_francais_est_une_edition(mot):
+    # Oxmo « Le tango des belles dames - Remasterisé » (1,16 M, 2026-12-22).
+    v = parse_variant(f"Le tango des belles dames - {mot}")
+    assert (v.socle, v.kind, v.edition) == ("Le tango des belles dames", Kind.NONE, mot)
+
+
 class TestInstrumentalDuRemixeur:
     """KNEECAP « H.O.O.D » (2026-12-07) : l'ID Spotify juste était refusé."""
 

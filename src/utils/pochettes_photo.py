@@ -67,6 +67,48 @@ def pages_a_photo(chemin_brut: Path) -> set[int]:
     return pages
 
 
+#: Écart (sur 256 bits) sous lequel deux images sont la même, à l'encodage et à
+#: la couleur près : les six couples sous ce seuil, vérifiés à l'œil le
+#: 2026-12-22, sont justes ; la pochette suivante est à 24, et n'en est pas une.
+ECART_MEME_IMAGE = 18
+#: Une image presque unie n'a pas d'empreinte (la pochette noire de *Donda*).
+RELIEF_MIN = 24
+
+
+def empreinte_visuelle(fichier: Path) -> int | None:
+    """256 bits : chaque pixel d'une réduction 17 x 16 est-il plus clair que son
+    voisin ? None si l'image est illisible ou presque unie."""
+    from PIL import Image
+
+    try:
+        with Image.open(fichier) as image:
+            pixels = image.convert("RGBA").convert("L").resize((17, 16)).tobytes()
+    except (OSError, ValueError):
+        return None
+    bits = 0
+    for y in range(16):
+        for x in range(16):
+            bits = bits << 1 | (pixels[y * 17 + x] > pixels[y * 17 + x + 1])
+    return bits if bits.bit_count() >= RELIEF_MIN else None
+
+
+def photos_reconnues(fichiers, photos) -> dict[Path, Path]:
+    """`{pochette: photo d'artiste}` : les fichiers qui SONT une de nos photos
+    d'artiste. À n'appeler que sur des pages dont Genius sert la photo d'un
+    artiste (`pages_a_photo`) : ailleurs, une photo de profil peut être la
+    pochette d'un single."""
+    connues = [(p, e) for p in photos if (e := empreinte_visuelle(p)) is not None]
+    trouvees = {}
+    for fichier in fichiers:
+        empreinte = empreinte_visuelle(fichier)
+        if empreinte is None or not connues:
+            continue
+        photo, e = min(connues, key=lambda c: (c[1] ^ empreinte).bit_count())
+        if (e ^ empreinte).bit_count() <= ECART_MEME_IMAGE:
+            trouvees[fichier] = photo
+    return trouvees
+
+
 def pochettes_a_photo(lignes, dossier: Path | None = None) -> tuple[dict, dict]:
     """`(prouvés, laissés)` : `{fichier: [ligne…]}` des morceaux isolés `lignes`
     (`(artiste, titre, page, …)`, pages déjà jugées par `pages_a_photo`).

@@ -172,6 +172,10 @@ def run(
                     logger.exception("YouTube Music en échec")
                     results["ytm"] = {"error": str(e)}
 
+        # Après YouTube Music, que sauterait un bilan déjà incomplet.
+        if reste := reste_du_plafond(results.get("spotify_web") or {}):
+            bilan.signaler(f"Spotify : plafond de lectures atteint, {reste}")
+
         # Rapprochements INCERTAINS Kworb (ex. « Matrix » ≈ « Matrix (Intro) ») :
         # à faire confirmer par un humain — le hook décide comment.
         spotify = results.get("spotify") or {}
@@ -181,6 +185,18 @@ def run(
     finally:
         provider.close()
     return bilan
+
+
+def reste_du_plafond(resultat: dict) -> str:
+    """PUR. Ce que le plafond de lectures Spotify a laissé, ou une chaîne vide.
+    L'étape se disait complète (2026-12-22 : Future, 359 morceaux lus sur 1 035)."""
+    morceaux, albums = resultat.get("non_lus") or 0, resultat.get("albums_reportes") or 0
+    parties = []
+    if morceaux:
+        parties.append(f"{morceaux} morceau(x) non lu(s)")
+    if albums:
+        parties.append(f"{albums} total(aux) d'album reporté(s)")
+    return " et ".join(parties)
 
 
 def _signalements_kworb(dm, artist: Artist, resultat: dict) -> None:
@@ -397,6 +413,8 @@ def build_summary(results: dict, *, spotify_full_crawl: bool) -> str:
                     "   ⚠️ requêtes internes en échec de suite : le reste du run est passé "
                     "par les pages du navigateur"
                 )
+            if reste := reste_du_plafond(r):
+                lines.append(f"   ⚠️ plafond de lectures atteint : {reste} — relancer")
             for ligne in r.get("chrono") or []:
                 lines.append(f"   ⏱️ {ligne}")
             if r.get("sans_stream"):

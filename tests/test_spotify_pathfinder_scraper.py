@@ -337,20 +337,7 @@ class TestPlafonds:
         artiste = sp.ArtisteSpotify("artistid", "ISHA", 10, 1, (), ())
         client = _FauxClient(artiste=artiste, pistes={_ID_A: _piste(_ID_A), _ID_B: _piste(_ID_B)})
         scraper = _scraper(client)
-        result = {
-            "recorded": 0,
-            "harvested_foreign": 0,
-            "unknown_ids": 0,
-            "albums_totalises": 0,
-            "durees": 0,
-            "ids_resolus": 0,
-            "pages": 0,
-            "sans_stream": 0,
-            "monthly_listeners": None,
-            "artist_name": None,
-            "spotify_artist_id": None,
-            "aborted": None,
-        }
+        result = uss.resultat_vide()
         asyncio.run(uss._crawl(_Artist(), dm, scraper, "artistid", None, result))
         # Page artiste + UNE piste : sous le plafond des pages (1000), il en
         # aurait lu deux.
@@ -508,7 +495,7 @@ def _piste_d_album(id_, compteur, artiste_id, place):
 
 
 def _run_albums(pistes_album):
-    from src.utils.update_spotify_streams import _totaliser_albums
+    from src.utils.update_spotify_streams import _totaliser_albums, resultat_vide
 
     dm = _DataManagerProjets([_projet("Guernica", pistes=("p1", "p2"))])
     client = _FauxClient(
@@ -517,15 +504,7 @@ def _run_albums(pistes_album):
     )
     for p in client.pistes.values():
         object.__setattr__(p, "album_id", "albG")
-    result = {
-        "pages": 0,
-        "albums_totalises": 0,
-        "durees": 0,
-        "ids_resolus": 0,
-        "recorded": 0,
-        "harvested_foreign": 0,
-        "unknown_ids": 0,
-    }
+    result = resultat_vide()
     artiste = _Artist()
     artiste.spotify_id = _ARTISTE_SPOTIFY
     asyncio.run(

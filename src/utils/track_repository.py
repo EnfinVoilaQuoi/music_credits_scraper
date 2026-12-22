@@ -8676,6 +8676,20 @@ class TrackRepository:
                 ).rowcount
         return n
 
+    def corriger_dates_de_parutions(self, dates: dict[int, str]) -> int:
+        """Remplace `releases.release_date` `{release_id: date}` — la seule voie
+        qui RAJEUNIT une parution (`_complete_release` garde la plus ancienne date
+        vue). Le juge est `utils.dates_parutions.date_juste`. Rend le nombre de
+        lignes changées."""
+        n = 0
+        with self.engine.begin() as conn:
+            for release_id, date in dates.items():
+                n += conn.execute(
+                    text("UPDATE releases SET release_date = :d, updated_at = :now WHERE id = :r"),
+                    {"d": date, "now": datetime.now(), "r": release_id},
+                ).rowcount
+        return n
+
     def parutions_pour_live(self) -> list[dict]:
         """Les parutions et ce qui désigne leur code-barres : `[{id, upc,
         deezer_album_ids, mb_live}]` (`utils.parutions_live`)."""

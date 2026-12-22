@@ -27,7 +27,8 @@ if sys.platform == "win32":
 
 from src.config import IMAGES_DIR
 from src.persistence import brut
-from src.utils.pochettes_photo import pages_a_photo, pochettes_a_photo
+from src.utils.image_downloader import IMAGE_EXTENSIONS
+from src.utils.pochettes_photo import pages_a_photo, photos_reconnues, pochettes_a_photo
 
 
 def candidats(dm, pages: set[int]) -> tuple[list[Path], list[Path]]:
@@ -43,7 +44,14 @@ def candidats(dm, pages: set[int]) -> tuple[list[Path], list[Path]]:
             .where(tracks.c.genius_id.in_(sorted(pages)), tracks.c.album.is_(None))
         ).fetchall()
     prouves, laisses = pochettes_a_photo(lignes)
-    return sorted(prouves), sorted(laisses)
+    # Un JPEG unique qui EST une de nos photos d'artiste est prouvé aussi (2026-12-22).
+    photos = sorted(
+        p for p in (IMAGES_DIR / "artistes").glob("*") if p.suffix.lower() in IMAGE_EXTENSIONS
+    )
+    reconnues = photos_reconnues(sorted(laisses), photos)
+    for fichier, photo in reconnues.items():
+        print(f"   {fichier.name} = photo de {photo.stem}")
+    return sorted({*prouves, *reconnues}), sorted(set(laisses) - set(reconnues))
 
 
 def main(argv: list[str] | None = None) -> int:

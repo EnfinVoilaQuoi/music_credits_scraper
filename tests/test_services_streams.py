@@ -156,6 +156,31 @@ class TestCanalYtmIntrouvable:
         assert bilan.erreurs == ["YouTube Music : aucun canal lisible"]
 
 
+class TestPlafondSpotify:
+    def _bilan(self, resultat):
+        p = _Provider({"matched": 0})
+        p.fetch_spotify_web = lambda *a, **k: resultat
+        ytm = []
+        p.fetch_ytm = lambda *a, **k: ytm.append(1) or {"matched": 0}
+        dm = SimpleNamespace(get_artist_tracks=lambda aid: [])
+        rt = Runtime(
+            data_manager=dm, genius_api=None, data_enricher=None, deleted=None, disabled=None
+        )
+        a = _artist()
+        a.id = 1
+        options = streams.OptionsStreams(kworb=False)
+        return streams.run(rt, a, options, Hooks(), provider=p), ytm, options
+
+    def test_le_reste_rend_l_etape_incomplete_sans_sauter_ytm(self):
+        bilan, ytm, options = self._bilan({"non_lus": 676, "albums_reportes": 3})
+        assert not bilan.complete and "676 morceau(x) non lu(s)" in bilan.motif
+        assert ytm == [1]
+        assert "676" in streams.resume(bilan, options)
+
+    def test_tout_lu_l_etape_est_complete(self):
+        assert self._bilan({"non_lus": 0, "albums_reportes": 0})[0].complete
+
+
 class TestArretPendantYtm:
     def test_l_arret_en_route_rend_le_bilan_incomplet(self):
         """2026-12-06 : YouTube Music s'arrête en route ; le run ne se dit pas complet."""

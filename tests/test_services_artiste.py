@@ -94,6 +94,28 @@ class TestResoudre:
         genius = _FakeGenius([], chansons=[{"id": 1}, {"id": 501}])
         assert artiste.resoudre(_runtime(_FakeDM(), genius), "Swing").genius_id == 7
 
+    @pytest.mark.parametrize(
+        ("chansons", "attendu"),
+        [
+            ([{"id": 1, "primary_artists": [{"id": 7}], "featured_artists": [{"id": 42}]}], True),
+            ([{"id": 1, "primary_artist": {"id": 42}}], True),
+            # Le faux halfBREED (2026-12-18) : personne de la base.
+            ([{"id": 1, "primary_artist": {"id": 7}, "featured_artists": [{"id": 8}]}], False),
+            ([], False),
+            (None, True),  # sans réponse, rien n'est prouvé : le slug est cru
+        ],
+    )
+    def test_slug_sans_page_connue_juge_aux_collaborateurs(self, monkeypatch, chansons, attendu):
+        from types import SimpleNamespace
+
+        monkeypatch.setattr(artiste, "pages_qui_le_creditent", lambda dm, nom: set())
+        monkeypatch.setattr(artiste, "ids_genius_des_artistes", lambda dm: {42, 43})
+        rt = SimpleNamespace(
+            data_manager=None, genius_api=SimpleNamespace(chansons_brutes=lambda gid: chansons)
+        )
+        trouve = SimpleNamespace(genius_id=6503)
+        assert artiste._slug_confirme(rt, trouve, "halfBREED") is attendu
+
     def test_slug_d_un_homonyme_rend_ambigu(self, monkeypatch):
         """« halfBREED » menait à l'ID 6503, un autre artiste (2026-12-18) : le
         slug n'est pas cru si l'artiste ne porte aucune page où la base crédite

@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
-from src.utils.update_spotify_streams import _build_queue, _crawl
+from src.utils.update_spotify_streams import _build_queue, _crawl, resultat_vide
 
 _NOUS = 1
 _AUTRE = 2
@@ -134,19 +134,7 @@ def _page_artiste(nom="ISHA", auditeurs=387860, playcounts=None, albums=None):
 
 
 def _run(dm, scraper, artist=None, stop=None, fiches=None):
-    result = {
-        "recorded": 0,
-        "harvested_foreign": 0,
-        "unknown_ids": 0,
-        "albums_totalises": 0,
-        "durees": 0,
-        "ids_resolus": 0,
-        "pages": 0,
-        "monthly_listeners": None,
-        "artist_name": None,
-        "spotify_artist_id": None,
-        "aborted": None,
-    }
+    result = resultat_vide()
     return asyncio.run(
         _crawl(artist or _Artist(), dm, scraper, "artistid", stop, result, fiches=fiches)
     )
@@ -293,6 +281,43 @@ def test_le_plafond_de_pages_est_respecte(monkeypatch):
     _run(dm, scraper)
     # La page artiste consomme le budget : aucune page titre.
     assert scraper.visited == []
+
+
+class TestCeQueLePlafondLaisse:
+    """Future, 2026-12-04 : 359 morceaux lus sur 1 035, étape dite complète."""
+
+    def _deux(self, monkeypatch, plafond, **kw):
+        from src.config import settings
+
+        monkeypatch.setattr(settings, "spotify_web_max_pages_per_run", plafond)
+        dm = _DataManager(tracks=[_Track(10, _ID_A), _Track(11, _ID_B)], **kw)
+        page = {"playcounts": {}}
+        return dm, _Scraper(_page_artiste(), track_pages={_ID_A: page, _ID_B: page})
+
+    def test_les_morceaux_non_lus_sont_comptes(self, monkeypatch, caplog):
+        dm, scraper = self._deux(monkeypatch, 2)
+        assert _run(dm, scraper)["non_lus"] == 1
+        assert "1 morceau(x) non lu(s)" in caplog.text
+
+    def test_rien_a_dire_quand_tout_est_lu(self, monkeypatch):
+        dm, scraper = self._deux(monkeypatch, 3)
+        result = _run(dm, scraper)
+        assert (result["non_lus"], result["albums_reportes"]) == (0, 0)
+
+    def test_les_albums_jamais_ouverts_sont_comptes(self, monkeypatch):
+        dm, scraper = self._deux(monkeypatch, 3, albums=[{"title": "Disque A"}])
+        scraper.page_artiste = None
+        monkeypatch.setattr(
+            scraper, "afetch_artist", _rend(_page_artiste(albums={_ID_ALBUM: "Disque A"}))
+        )
+        assert _run(dm, scraper)["albums_reportes"] == 1
+
+
+def _rend(valeur):
+    async def lire(*_a, **_k):
+        return valeur
+
+    return lire
 
 
 def test_l_arret_est_teste_entre_deux_morceaux():
@@ -584,6 +609,10 @@ class TestRefusDeBudgetDeSuite:
         assert ouverts == ["album0", "album1", "album2"]
         assert dm.album_calls == []
 
+    def test_les_albums_refuses_et_jamais_ouverts_sont_comptes(self, monkeypatch):
+        dm, scraper, _ = self._monter(monkeypatch, 7, [10, 10, 10, 10, 10])
+        assert _run(dm, scraper)["albums_reportes"] == 5
+
     def test_un_album_totalise_remet_le_compte_a_zero(self, monkeypatch):
         # Le troisième disque (une piste, déjà récoltée) passe après deux refus.
         dm, scraper, ouverts = self._monter(monkeypatch, 9, [10, 10, 1, 10, 10, 10, 10])
@@ -676,17 +705,7 @@ def test_mode_leger_n_ouvre_que_la_page_artiste():
             scraper,
             "artistid",
             None,
-            {
-                "recorded": 0,
-                "harvested_foreign": 0,
-                "unknown_ids": 0,
-                "albums_totalises": 0,
-                "pages": 0,
-                "monthly_listeners": None,
-                "artist_name": None,
-                "spotify_artist_id": None,
-                "aborted": None,
-            },
+            resultat_vide(),
             False,
         )
     )

@@ -90,6 +90,8 @@ RENDITION_WORDS = frozenset(
         "bonus",
         "remaster",
         "remastered",
+        "remasterise",  # Oxmo « Le tango des belles dames - Remasterisé »
+        "remasterisee",
         "sped",
         "slowed",
         "chopped",
@@ -202,6 +204,8 @@ DIFFUSION_FORTS = frozenset(
         "edited",
         "remaster",
         "remastered",
+        "remasterise",
+        "remasterisee",
         "remast",  # abréviation du SNEP (« JE DANSE LE MIA REMAST 2016 »)
         # « (Bonus Track) » : le même enregistrement rangé en fin de disque
         # (décision utilisateur 2026-10-15). Mesuré le 2026-10-14 : Deezer et
@@ -222,7 +226,7 @@ _DEGRES_DE_CENSURE = frozenset({"super", "extra", "squeaky"})
 #: Le jubilé d'un REMASTER (« 30 Years Remaster », « 25th Anniversary
 #: Remaster ») n'en fait pas une autre prise ; sans lui, « 25 Year Remix » et
 #: « 30 Years » gardent leur sens (House of Pain, 2026-11-25).
-_REMASTERS = frozenset({"remaster", "remastered"})
+_REMASTERS = frozenset({"remaster", "remastered", "remasterise", "remasterisee"})
 _JUBILE_RE = re.compile(r"years?|anniversary|\d+(?:st|nd|rd|th)")
 
 _VOCABULAIRE = RENDITION_WORDS | frozenset(REMIX_WORDS) | DIFFUSION_FORTS
@@ -655,7 +659,7 @@ _FAMILLES_RENDITION = {
     # ou « chopped » avec elles faisait de « Jesus Walks - Live Version » la
     # même prise que « Jesus Walks (Demo) ».
     "edition": frozenset({"radio", "edit", "edited", "version", "bonus", "extended", "mixed"}),
-    "remaster": frozenset({"remaster", "remastered"}),
+    "remaster": _REMASTERS,
     "vitesse": frozenset({"sped", "slowed"}),
     "chopped": frozenset({"chopped", "screwed", "crewed"}),
 }

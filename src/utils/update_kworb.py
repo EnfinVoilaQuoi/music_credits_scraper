@@ -342,6 +342,17 @@ def somme_connue(valeurs) -> int | None:
 #: Écart relatif sous lequel deux compteurs Spotify sont le MÊME compteur (lus
 #: à quelques heures d'intervalle).
 ECART_MEME_COMPTEUR = 0.001
+#: Le même, quand le titre de la ligne est EXACTEMENT celui de la fiche, suivi
+#: d'une provenance (« - From <film> », « - Music From… », « - studio ») :
+#: Kworb et Spotify sont alors lus à des semaines d'écart (2026-12-22 : 0,3 à
+#: 0,8 % sur les neuf lignes de ce type).
+ECART_MEME_COMPTEUR_AU_TITRE_EXACT = 0.01
+#: Ce qui suit le titre et dit d'où vient la parution, pas quelle version c'est.
+_PROVENANCE = re.compile(
+    r"\s+-\s+(?:music\s+)?from\b.*$|\s+-\s+studio$|"
+    r"\s*\([^()]*\b(?:soundtrack|motion picture)\b[^()]*\)$",
+    re.IGNORECASE,
+)
 
 
 def compteur_d_une_fiche_reliee(titre: str, streams, reliees) -> object | None:
@@ -351,15 +362,22 @@ def compteur_d_une_fiche_reliee(titre: str, streams, reliees) -> object | None:
     Spotify montre le compteur (« Last One Standing … - From Venom » 226 M,
     « Venom - Music From The Motion Picture » 984 M, « Costa Rica (with Bas &
     JID …) » 240 M ; décision utilisateur 2026-11-14). Rien n'y manque : ce
-    n'est pas un cas `kworb_non_relie`. `reliees` = `[(fiche, streams)]`."""
+    n'est pas un cas `kworb_non_relie`. `reliees` = `[(fiche, streams)]`.
+    À 1 % près quand seule une provenance suit le titre exact de la fiche."""
     from src.utils.title_matching import contains_as_words, normalize_title, strip_featuring
     from src.utils.version_descriptors import titre_de_base
 
     if not streams:
         return None
     ligne = normalize_title(strip_featuring(titre or ""))
+    sans_provenance, n = _PROVENANCE.subn("", titre or "")
+    nu = normalize_title(strip_featuring(sans_provenance)) if n else None
     for fiche, compteur in reliees:
-        if not compteur or abs(compteur - streams) > ECART_MEME_COMPTEUR * max(compteur, streams):
+        if not compteur:
+            continue
+        exact = nu is not None and nu == normalize_title(strip_featuring(fiche.title or ""))
+        ecart = ECART_MEME_COMPTEUR_AU_TITRE_EXACT if exact else ECART_MEME_COMPTEUR
+        if abs(compteur - streams) > ecart * max(compteur, streams):
             continue
         base = normalize_title(titre_de_base(fiche.title) or fiche.title or "")
         if base and contains_as_words(base, ligne):
@@ -1102,6 +1120,14 @@ def _revient_au_titre(entry, fiche, page) -> bool:
     )
 
 
+def _generique_d_un_autre_disque(sid: str | None, fiche) -> bool:
+    """PUR. L'édition d'un titre GÉNÉRIQUE va-t-elle à une fiche qui a déjà son
+    propre ID ? Chaque disque a son intro : « Intro - Remasterisé » (Oxmo) allait
+    à l'« Intro » de *Lafiya Sessions*, seule fiche à ce titre nu (2026-12-22)."""
+    propres = {fiche.spotify_id, *(e.spotify_id for e in fiche.spotify_id_entries or [])} - {None}
+    return titre_generique(fiche.title) and bool(propres) and sid not in propres
+
+
 def rapprocher(
     entry, index: Index, artist, decisions: dict, lire_identite, page=()
 ) -> Rapprochement:
@@ -1158,7 +1184,7 @@ def rapprocher(
         socle_ed = socle_de(entry["title"], index.tracks) or _socle_au_sous_titre(
             entry["title"], index.tracks
         )
-        if socle_ed is not None:
+        if socle_ed is not None and not _generique_d_un_autre_disque(sid, socle_ed):
             return Rapprochement(track=socle_ed, via="edition")
     if sid and sid in index.by_rendition_id:
         devenue = index.by_title.get(norm) or []
@@ -1247,7 +1273,7 @@ def rapprocher(
             return Rapprochement(track=cand, via="duree", score=score)
         # Le titre de la fiche sous une autre graphie (2026-11-06).
         equivalente = _fiche_equivalente(entry, index, lire_identite)
-        if equivalente is not None:
+        if equivalente is not None and not _generique_d_un_autre_disque(sid, equivalente):
             return Rapprochement(track=equivalente, via="equivalent")
         if verdict == "autre":
             return Rapprochement(motif="autre_duree")
@@ -2029,6 +2055,13 @@ def update_kworb_streams(artist, data_manager, scraper=None, lire_identite=None)
         (index.by_id[tid], agg["streams"])
         for tid, agg in agg_by_track.items()
         if tid in index.by_id
+    ]
+    # Une fiche que Kworb ne liste que sous sa bande originale (« Venom ») n'a de
+    # compteur que celui des pages Spotify.
+    reliees += [
+        (index.by_id[tid], lu)
+        for tid, lu in lus_web.items()
+        if tid in index.by_id and tid not in agg_by_track
     ]
     for titre, streams in result["unmatched_details"]:
         meme = compteur_d_une_fiche_reliee(titre, streams, reliees)

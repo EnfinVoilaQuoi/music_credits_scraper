@@ -108,8 +108,8 @@ def resoudre(runtime: Runtime, nom: str, *, genius_id: int | None = None) -> Art
         if _slug_confirme(runtime, artist, nom):
             return artist
         logger.warning(
-            f"⚠️ {url} désigne {artist.name} (ID Genius {artist.genius_id}), qui ne "
-            f"porte aucune des pages où la base crédite « {nom} » : homonyme ?"
+            f"⚠️ {url} désigne {artist.name} (ID Genius {artist.genius_id}), qui n'a "
+            f"aucun morceau en commun avec la base : homonyme de « {nom} » ?"
         )
     try:
         candidats = runtime.genius_api.search_artist_candidates(nom)
@@ -146,22 +146,42 @@ def _slug_confirme(runtime: Runtime, artist: Artist, nom: str) -> bool:
     autre artiste ; « Soleil Noir » aussi (2026-12-18, 2 slugs faux sur les 161
     artistes de la base ; la recherche Genius ne montrait aucun des deux
     homonymes). Quand la base crédite `nom` sur des pages, l'artiste doit en
-    porter au moins une dans sa liste Genius. Sans page connue, rien ne se
-    compare : le slug est cru, et le journal le dit."""
+    porter au moins une dans sa liste Genius. Sans page connue, l'artiste doit
+    partager un morceau avec un artiste de la base (`_partage_un_morceau`), sinon
+    l'humain choisit parmi les candidats."""
     connues = pages_qui_le_creditent(runtime.data_manager, nom)
-    if not connues:
-        logger.warning(
-            f"Aucune page de la base ne crédite « {nom} » : ID Genius {artist.genius_id} "
-            "pris sur la foi du slug, non vérifié"
-        )
-        return True
     chansons = runtime.genius_api.chansons_brutes(artist.genius_id)
     if chansons is None:
         # Sans réponse, rien n'est prouvé dans un sens ni dans l'autre : le slug
         # garde le crédit qu'il avait avant la vérification.
         logger.warning(f"Liste Genius de l'artiste {artist.genius_id} illisible : slug non vérifié")
         return True
-    return any(s.get("id") in connues for s in chansons)
+    if connues:
+        return any(s.get("id") in connues for s in chansons)
+    return _partage_un_morceau(chansons, ids_genius_des_artistes(runtime.data_manager))
+
+
+def ids_genius_des_artistes(dm) -> set[int]:
+    from sqlalchemy import text
+
+    with dm.engine.connect() as conn:
+        lignes = conn.execute(text("SELECT genius_id FROM artists WHERE genius_id IS NOT NULL"))
+        return {int(gid) for (gid,) in lignes}
+
+
+def _partage_un_morceau(chansons: list[dict], de_la_base: set[int]) -> bool:
+    """PUR. Un de ces morceaux Genius crédite-t-il (principal ou invité) un
+    artiste de la base ? Simulé le 2026-12-18 sur les 165 ID justes : 164
+    confirmés, le faux halfBREED écarté ; deux homonymes tous deux liés à la base
+    (« Soleil Noir ») ne se départagent pas ainsi."""
+    return any(
+        a.get("id") in de_la_base
+        for s in chansons
+        for a in (
+            *(s.get("primary_artists") or [s.get("primary_artist") or {}]),
+            *(s.get("featured_artists") or []),
+        )
+    )
 
 
 def charger_ou_ajouter(runtime: Runtime, nom: str, *, genius_id: int | None = None) -> Artist:

@@ -51,6 +51,21 @@ def a_garder(dates: list[datetime], maintenant: datetime, plancher: int = PLANCH
     return gardes
 
 
+def dossier_des_sauvegardes(db_path: str | Path) -> Path:
+    """PUR. Où vont les sauvegardes de CETTE base : à côté d'elle, `backups/`.
+
+    Le dossier valait `data/backups` pour toute base : la copie d'une base de
+    test y est entrée le 2026-12-22 et sa purge a retiré 7 vraies sauvegardes
+    (A5). Une autre base posée dans `data/` a son dossier à elle."""
+    base = Path(db_path)
+    reelle = Path(_DEFAULT_DB_PATH)
+    if base.resolve() == reelle.resolve():
+        return Path(_DEFAULT_BACKUP_DIR)
+    if base.resolve().parent == reelle.resolve().parent:
+        return base.parent / f"backups_{base.stem}"
+    return base.parent / "backups"
+
+
 class SauvegardeImpossible(RuntimeError):
     """La base existe et n'a pas pu être sauvegardée : l'appelant n'écrit PAS.
 
@@ -62,9 +77,9 @@ class SauvegardeImpossible(RuntimeError):
 class DatabaseBackupManager:
     """Gestionnaire de backups de la base de données"""
 
-    def __init__(self, db_path: str = _DEFAULT_DB_PATH, backup_dir: str = _DEFAULT_BACKUP_DIR):
+    def __init__(self, db_path: str = _DEFAULT_DB_PATH, backup_dir: str | None = None):
         self.db_path = Path(db_path)
-        self.backup_dir = Path(backup_dir)
+        self.backup_dir = Path(backup_dir or dossier_des_sauvegardes(db_path))
         self.backup_dir.mkdir(parents=True, exist_ok=True)
 
     @staticmethod

@@ -11,6 +11,7 @@ data/music_credits.db.
 
 import os
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -142,6 +143,30 @@ class TestCreation:
         abimee.write_bytes(b"ceci n'est pas une base SQLite" * 100)
         with pytest.raises(SauvegardeImpossible):
             DatabaseBackupManager(str(abimee), str(tmp_path / "backups")).create_backup("x")
+
+
+class TestDossierDeLaBase:
+    """A5 (2026-12-22) : sauvegarder une base de test écrivait dans le vrai
+    `data/backups` et y déclenchait la purge (7 vraies sauvegardes perdues)."""
+
+    def test_une_autre_base_se_sauvegarde_a_cote_d_elle(self, tmp_path, monkeypatch):
+        vrai = tmp_path / "vrai"
+        monkeypatch.setattr(db_mod, "_DEFAULT_DB_PATH", str(vrai / "music_credits.db"))
+        monkeypatch.setattr(db_mod, "_DEFAULT_BACKUP_DIR", vrai / "backups")
+        ailleurs = tmp_path / "essai"
+        ailleurs.mkdir()
+        chemin = DatabaseBackupManager(str(_make_db(ailleurs / "t.db"))).create_backup("x")
+        assert chemin.parent == ailleurs / "backups"
+        assert not (vrai / "backups").exists()
+
+    def test_la_vraie_base_garde_son_dossier(self):
+        assert db_mod.dossier_des_sauvegardes(db_mod._DEFAULT_DB_PATH) == Path(
+            db_mod._DEFAULT_BACKUP_DIR
+        )
+
+    def test_une_autre_base_dans_data_ne_partage_pas_le_dossier(self):
+        voisine = Path(db_mod._DEFAULT_DB_PATH).with_name("essai.db")
+        assert db_mod.dossier_des_sauvegardes(voisine).name == "backups_essai"
 
 
 class TestRotation:

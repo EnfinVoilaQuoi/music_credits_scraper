@@ -773,9 +773,9 @@ def disable_track_with_refresh(app, index: int, item):
     app.tree.tag_configure("disabled", foreground="gray", background="#2a2a2a")
 
     # Sauvegarder
-    if app.current_artist:
-        app.disabled_tracks_manager.save_disabled_tracks(
-            app.current_artist.name, app.disabled_tracks
+    if app.current_artist and track_id is not None:
+        app.disabled_tracks = app.disabled_tracks_manager.desactiver_a_la_main(
+            app.current_artist.name, {track_id}
         )
 
     update_selection_count(app)
@@ -801,9 +801,9 @@ def enable_track_with_refresh(app, index: int, item):
     app.tree.item(item, text="☐", values=current_values, tags=(str(index),))
 
     # Sauvegarder
-    if app.current_artist:
-        app.disabled_tracks_manager.save_disabled_tracks(
-            app.current_artist.name, app.disabled_tracks
+    if app.current_artist and track_id is not None:
+        app.disabled_tracks = app.disabled_tracks_manager.reactiver_a_la_main(
+            app.current_artist.name, {track_id}
         )
 
     update_selection_count(app)
@@ -827,8 +827,8 @@ def disable_selected_tracks(app):
 
         # Sauvegarder
         if app.current_artist:
-            app.disabled_tracks_manager.save_disabled_tracks(
-                app.current_artist.name, app.disabled_tracks
+            app.disabled_tracks = app.disabled_tracks_manager.desactiver_a_la_main(
+                app.current_artist.name, track_ids_to_disable
             )
 
         # Vider la sélection
@@ -867,13 +867,15 @@ def enable_all_tracks(app):
         return
 
     try:
-        # Vider complètement les morceaux désactivés
+        # Ceux que l'utilisateur a vus et confirmés, pas ceux qu'un run aurait
+        # désactivés depuis l'ouverture de l'artiste.
+        a_reactiver = set(app.disabled_tracks)
         app.disabled_tracks.clear()
 
-        # Sauvegarder l'état vide
+        # Sauvegarder
         if app.current_artist:
-            app.disabled_tracks_manager.save_disabled_tracks(
-                app.current_artist.name, app.disabled_tracks
+            app.disabled_tracks = app.disabled_tracks_manager.reactiver_a_la_main(
+                app.current_artist.name, a_reactiver
             )
 
         # Rafraîchir l'affichage

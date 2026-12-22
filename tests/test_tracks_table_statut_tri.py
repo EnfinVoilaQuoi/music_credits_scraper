@@ -68,7 +68,10 @@ def _app(tracks, valeurs, disabled=()):
         tree=_Arbre(valeurs),
         selected_tracks=set(),
         disabled_tracks=set(disabled),
-        disabled_tracks_manager=SimpleNamespace(save_disabled_tracks=lambda *a: True),
+        disabled_tracks_manager=SimpleNamespace(
+            desactiver_a_la_main=lambda nom, ids: set(disabled) | set(ids),
+            reactiver_a_la_main=lambda nom, ids: set(disabled) - set(ids),
+        ),
         _get_track_id_from_index=lambda i: tracks[i].id,
         sort_column=None,
         sort_reverse=False,

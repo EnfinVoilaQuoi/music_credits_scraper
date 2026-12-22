@@ -187,6 +187,51 @@ def test_un_album_apple_retire_ne_revient_pas(data_manager):
     assert bilan.rattaches == 1
 
 
+def test_un_album_apple_refuse_ne_revient_pas_par_la_piste(data_manager):
+    """Future (2026-12-22) : la parution, NÉE de l'album Apple *FUTURE* 2017,
+    avait été adoptée par la compilation Deezer de 2013. L'album Apple retiré
+    et refusé, la fiche iTunes d'une piste le reposait par la clé d'identité."""
+    artiste = Artist(name="Future")
+    artiste.id = data_manager.save_artist(artiste)
+    scrape = Track(title="Scrape", artist=artiste)
+    scrape.id = data_manager.save_track(scrape)
+    zoom = Track(title="Zoom", artist=artiste)
+    zoom.id = data_manager.save_track(zoom)
+
+    def apple(numero):
+        return ReleaseObservation(
+            title="FUTURE",
+            source="apple_music",
+            external_release_id=1253125650,
+            release_date="2017-02-17",
+            track_number=numero,
+            confidence="identified",
+        )
+
+    data_manager.record_release_observations(scrape.id, [apple(10)])
+    data_manager.record_release_observations(
+        zoom.id,
+        [ReleaseObservation(title="FUTURE", source="deezer", external_release_id=7211489)],
+    )
+    (compilation,) = data_manager.get_track_releases(scrape.id)
+    assert [p["id"] for p in data_manager.get_track_releases(zoom.id)] == [compilation["id"]]
+    assert data_manager.oublier_parution_apple(compilation["id"], 1253125650)
+    data_manager.unlink_track_from_release(compilation["id"], scrape.id, clear_reference=True)
+
+    data_manager.record_release_observations(scrape.id, [apple(10)])
+    data_manager.record_release_observations(zoom.id, [apple(3)])
+
+    (album,) = data_manager.get_track_releases(scrape.id)
+    assert album["id"] != compilation["id"]
+    assert data_manager.etat_parution_apple(compilation["id"])[0] is None
+    assert data_manager.etat_parution_apple(album["id"])[0] == "1253125650"
+    # La piste suivante rejoint la même parution, sans en ouvrir une autre.
+    assert {p["id"] for p in data_manager.get_track_releases(zoom.id)} == {
+        compilation["id"],
+        album["id"],
+    }
+
+
 def test_ambigu_ou_inconnu_est_date_sans_rattacher(data_manager):
     artiste = Artist(name="OrelSan")
     artiste.id = data_manager.save_artist(artiste)

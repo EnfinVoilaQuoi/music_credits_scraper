@@ -39,13 +39,13 @@ class _Genius:
         self.credits_calls = 0
         self.lyrics_calls = 0
 
-    def scrape_multiple_tracks(self, tracks, progress_callback=None):
+    def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None):
         self.credits_calls += 1
         for t in tracks:
             t.credits.append(Credit(name="Beat", role=CreditRole.PRODUCER, source="genius"))
         return {"success": len(tracks), "failed": 0, "errors": []}
 
-    def scrape_lyrics_batch(self, tracks, progress_callback=None):
+    def scrape_lyrics_batch(self, tracks, progress_callback=None, should_stop=None):
         self.lyrics_calls += 1
         for t in tracks:
             if not t.lyrics.text:
@@ -187,7 +187,7 @@ class TestForcer:
 
     def test_force_paroles_sans_reponse_garde_le_texte(self):
         class _GeniusMuet(_Genius):
-            def scrape_lyrics_batch(self, tracks, progress_callback=None):
+            def scrape_lyrics_batch(self, tracks, progress_callback=None, should_stop=None):
                 self.lyrics_calls += 1
                 return {"success": 0, "failed": len(tracks), "errors": []}
 
@@ -346,7 +346,7 @@ def test_le_run_ne_passe_au_scraper_que_les_pages_a_relire():
     lues = []
 
     class _GeniusTrace(_Genius):
-        def scrape_multiple_tracks(self, tracks, progress_callback=None):
+        def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None):
             lues.extend(t.title for t in tracks)
             return super().scrape_multiple_tracks(tracks, progress_callback)
 
@@ -375,7 +375,7 @@ class TestPagesGeniusUtiles:
         lues = []
 
         class _GeniusTrace(_Genius):
-            def scrape_multiple_tracks(self, tracks, progress_callback=None):
+            def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None):
                 lues.extend(t.title for t in tracks)
                 return super().scrape_multiple_tracks(tracks, progress_callback)
 
@@ -440,7 +440,7 @@ class TestPagesLuesSansCredit:
         vide, pleine = _track("Vide"), _track("Pleine")
 
         class _GeniusVide(_Genius):
-            def scrape_multiple_tracks(self, tracks, progress_callback=None):
+            def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None):
                 for t in tracks:
                     t.last_scraped = datetime.now()
                     if t is pleine:

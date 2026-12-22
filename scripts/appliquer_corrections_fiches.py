@@ -169,7 +169,9 @@ def appliquer(ctx: _Contexte, artiste: str, entree: dict, lire_identite, journal
             )
             return
         if apply:
-            dm.merge_tracks(garde.id, track.id)
+            if not dm.merge_tracks(garde.id, track.id):
+                journal.append(f"   ⚠️ {nom} : fusion refusée ou en échec (voir le journal)")
+                return
             ctx.fiches.pop(artiste, None)
         fait(f"fusionnée dans « {garde.title} » ({garde.id})")
         return

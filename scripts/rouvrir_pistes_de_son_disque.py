@@ -18,7 +18,6 @@ d'aujourd'hui. Le disque d'un tiers (R1, décision utilisateur 2026-11-13 :
 """
 
 import argparse
-import json
 import sys
 from collections import Counter
 from pathlib import Path
@@ -27,13 +26,10 @@ DETECTEURS = ("deezer_absent", "deezer_album_absent")
 
 
 def album_de(correction: dict) -> dict:
-    """L'album Deezer des preuves, rangées dans la clé du cas."""
-    cle = correction["cle"]
-    try:
-        preuves = json.loads(cle[cle.index("|{") + 1 :])
-    except (ValueError, json.JSONDecodeError):
-        return {}
-    return (preuves.get("ecart") or {}).get("album") or {}
+    """L'album Deezer des preuves du cas, rangées au journal."""
+    from src.services.revue_auto import preuves_de_la_correction
+
+    return (preuves_de_la_correction(correction).get("ecart") or {}).get("album") or {}
 
 
 def ids_deezer_de(dm, artiste) -> set[int]:

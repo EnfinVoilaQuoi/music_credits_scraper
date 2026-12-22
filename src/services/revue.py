@@ -4504,8 +4504,13 @@ def enregistrer_homonymes_spotify(data_manager, artiste, homonymes) -> int:
 
 
 def cas_de_run(detecteur: str, track, morceau: str, motif: str, preuves, impact=0) -> Cas:
-    """Un cas trouvé par un RUN, avec la même clé stable que les autres."""
-    if track is None:
+    """Un cas trouvé par un RUN, avec la même clé stable que les autres.
+
+    L'empreinte prime aussi SANS fiche (2026-12-22) : toute la réponse de Deezer
+    était dans la clé, et « Schoolboy Q » devenu « ScHoolboy Q » chez elle
+    suffisait à perdre un « ne pas créer » (19 décisions reprises deux fois).
+    Les clés d'avant : migration e75."""
+    if track is None and "empreinte" not in preuves:
         cle = f"artiste|{morceau}|" + json.dumps(preuves, sort_keys=True, default=str)
     else:
         cle = cle_du_cas(track, preuves)

@@ -45,6 +45,10 @@ class TestBpmAgree:
         assert bpm_agree(71, 142)
         assert bpm_agree(142, 71)
 
+    def test_le_double_d_un_tempo_arrondi(self):
+        assert bpm_agree(80, 164) and bpm_agree(176, 90)
+        assert not bpm_agree(80, 165)
+
     def test_tempos_differents(self):
         assert not bpm_agree(100, 150)
 
@@ -180,6 +184,20 @@ class TestVoixDuVote:
         )
         assert bpm == 133
         assert src == "getsongbpm+deezer"
+
+    @pytest.mark.parametrize(
+        ("mesures", "attendu"),
+        [
+            # « King's Dead » : même tempo à l'octave près, deux voix contre une
+            ({"reccobeats": 137, "songbpm": 137, "getsongbpm": 82, "deezer": 164}, 82),
+            # Everlast « Saving Grace », La Smala « Un cri dans le silence »
+            ({"reccobeats": 74, "songbpm": 74, "getsongbpm": 80, "deezer": 164}, 80),
+            ({"reccobeats": 117, "getsongbpm": 90, "deezer": 176}, 90),
+        ],
+    )
+    def test_deux_voix_a_l_octave_battent_une_voix(self, mesures, attendu):
+        """Décision utilisateur 2026-12-22 (I1 à I8), 14 fiches de la base."""
+        assert _reconcile(list(mesures.items()))[0] == attendu
 
     def test_a_egalite_de_voix_la_taille_puis_la_fiabilite(self):
         # Kanye « Uncle Rahiem » : {GetSongBPM 113, SongBPM 114} deux voix ;

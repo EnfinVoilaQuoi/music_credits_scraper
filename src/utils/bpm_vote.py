@@ -39,8 +39,9 @@ def sanitize_bpm(value):
 
 
 def bpm_agree(a: int, b: int, tol: int = 3) -> bool:
-    """Concordance à la tolérance près, demi/double inclus (71 ≡ 142)."""
-    return abs(a - b) <= tol or abs(a - 2 * b) <= tol or abs(2 * a - b) <= tol
+    """Concordance à la tolérance près, demi/double inclus (71 ≡ 142). Le double
+    d'un tempo arrondi s'écarte d'un de plus : 80 et 164, 90 et 176."""
+    return abs(a - b) <= tol or min(abs(a - 2 * b), abs(2 * a - b)) <= tol + 1
 
 
 #: ReccoBeats et SongBPM donnent la MÊME donnée (99,4 % d'accord) : une seule
@@ -105,6 +106,9 @@ def reconcile_bpm(candidates):
     nombreux, puis celui de la source la plus fiable — Booba « Futur » :
     Deezer et GetSongBPM 133 contre ReccoBeats et SongBPM 89, deux voix contre
     une (2026-10-31 ; avant, deux sources contre deux, la fiabilité donnait 89).
+    À égalité de voix à une même octave, le cluster que le plus de voix
+    mesurent, octaves confondues (« King's Dead » : Deezer 164 et GetSongBPM 82
+    contre ReccoBeats et SongBPM 137, décision utilisateur 2026-12-22).
     Puis l'octave :
       1. Deux octaves dans le cluster (74 + 145 + 72) → celle du CONSENSUS
          INDÉPENDANT — ReccoBeats et SongBPM ne font qu'une voix, Deezer seul ne
@@ -133,7 +137,14 @@ def reconcile_bpm(candidates):
         bas = min(v for _, v in cl)
         octaves = ([s for s, v in cl if v < bas * 1.5], [s for s, v in cl if v >= bas * 1.5])
         voix = max(len({voix_de(s) for s in octave}) for octave in octaves)
-        return (voix, len(cl), max(BPM_SOURCE_RANK.get(s, 0) for s, _ in cl))
+        # À égalité, deux voix à l'octave l'une de l'autre valent mieux qu'une
+        # seule : c'est le même tempo (décision utilisateur 2026-12-22).
+        return (
+            voix,
+            len({voix_de(s) for s, _ in cl}),
+            len(cl),
+            max(BPM_SOURCE_RANK.get(s, 0) for s, _ in cl),
+        )
 
     best = max(clusters, key=rank)
     conf = len(best)

@@ -6,6 +6,8 @@ Aucun écrivain ne remplaçait cette date. Module PUR."""
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Collection
 from datetime import date
 
 from src.utils.dates import completer
@@ -13,6 +15,57 @@ from src.utils.dates import completer
 #: Au-delà, deux dates de la même année ne disent pas la même sortie (*Idlewild* :
 #: avril chez Genius, août chez Deezer).
 ECART_DES_TEMOINS_JOURS = 45
+
+#: Une date d'album à moins de ça du témoin est la même sortie (fuseau, vendredi).
+MEME_SORTIE_JOURS = 7
+
+#: Fiches qu'il faut au disque pour que leur date commune appuie Deezer seul.
+FICHES_MIN_APPUI = 4
+
+
+def _jours(a: str, b: str) -> int:
+    """`a` - `b`, en jours."""
+    return (date.fromisoformat(completer(a) or a) - date.fromisoformat(completer(b) or b)).days
+
+
+def _date_commune(fiches: Collection[str]) -> str | None:
+    """La date qu'au moins la moitié des fiches du disque portent."""
+    if len(fiches) < FICHES_MIN_APPUI:
+        return None
+    jour, n = Counter(fiches).most_common(1)[0]
+    return jour if n * 2 >= len(fiches) else None
+
+
+def date_d_album(
+    parution: str | None, genius: str | None, deezer: str | None, fiches: Collection[str]
+) -> str | None:
+    """La date d'album à poser quand la parution porte celle d'une de ses
+    PISTES (un single paru avant le disque), ou None (décision utilisateur
+    2026-12-22). `fiches` : la date de chaque fiche du disque.
+
+    Genius date l'album plus tard : il fait foi, ou Deezer s'il est plus tôt que
+    lui (sauf un 1er janvier de la même année : une année seule). Deezer seul
+    peut dater une arrivée tardive : il lui faut la date d'au moins la moitié
+    des fiches. Quand cette moitié porte la date de la parution, c'est le
+    témoin qui date une réédition : rien. Un témoin imprécis (année seule, ou
+    1er janvier chez Genius) ne dit rien."""
+    fiches = [f[:10] for f in fiches if f]
+    genius, deezer = (d if d and len(d) == 10 else None for d in (genius, deezer))
+    if genius and genius.endswith("-01-01"):
+        genius = None
+    if not parution or parution[:10] not in fiches or not (genius or deezer):
+        return None
+    parution, commune = parution[:10], _date_commune(fiches)
+    if commune == parution:
+        return None
+    if genius:
+        annee_seule = deezer and deezer[:4] == genius[:4] and deezer.endswith("-01-01")
+        juste = genius if not deezer or annee_seule else min(genius, deezer)
+    elif commune and abs(_jours(commune, deezer)) <= MEME_SORTIE_JOURS:
+        juste = deezer
+    else:
+        return None
+    return juste if _jours(juste, parution) > MEME_SORTIE_JOURS else None
 
 
 def date_juste(parution: str, genius: str | None, deezer: str | None, fiches: str) -> str | None:

@@ -30,7 +30,6 @@ marque le cas « normal » : la passe suivante ne la refait pas.
 from __future__ import annotations
 
 import functools
-import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -1421,19 +1420,23 @@ def corriger_apres_run(dm, artiste) -> BilanCorrections:
 # ── Rétablir ────────────────────────────────────────────────────────────────
 
 
+def preuves_de_la_correction(correction: dict) -> dict:
+    """Les preuves d'un cas SANS fiche, rangées au journal (`{}` sans elles)."""
+    return (correction.get("annulation") or {}).get("preuves") or {}
+
+
 def rouvrir_normal_de_regle(dm, correction: dict) -> str:
     """Rouvre un « ✓ Normal » posé par une RÈGLE qui ne vaut plus (DV1 levée
     par la règle C, 2026-11-19) : le verdict part, la correction est marquée
-    défaite, le signalement revient (ses preuves sont dans la clé) — le cas
+    défaite, le signalement revient (ses preuves sont au journal) — le cas
     retourne au correcteur, qui l'arbitre selon les règles d'aujourd'hui.
     Contrairement à `retablir`, il n'est PAS rendu à l'humain."""
     if correction["action"] != f"{PREFIXE_REGLE}normal":
         raise ValueError(f"pas un « ✓ Normal » de règle : {correction['action']}")
     cle = correction["cle"]
-    try:
-        preuves = json.loads(cle[cle.index("|{") + 1 :])
-    except (ValueError, json.JSONDecodeError) as e:
-        raise ValueError(f"preuves illisibles dans la clé : {cle[:80]}") from e
+    preuves = preuves_de_la_correction(correction)
+    if not preuves:
+        raise ValueError(f"preuves absentes du journal : {cle[:80]}")
     dm.annuler_verdict(correction["artist_id"], correction["detecteur"], cle)
     dm.ajouter_signalement(
         correction["artist_id"],

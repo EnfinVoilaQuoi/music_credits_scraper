@@ -1981,12 +1981,12 @@ class TestConsensusDesVoix:
         # A2H « Recalage » : une voix contre une.
         t, ctx = self._cas(deezer=168, songbpm=78)
         assert revue.bpm_desaccord(t, ctx) is not None
-        # Booba « Bienvenue dans le Texas » : Deezer 162 n'est que l'octave de
-        # GetSongBPM 80 — une seule voix MESURE 80, contre ReccoBeats et
-        # SongBPM 104 ; le verdict garde 104 (fiabilité, à voix égales).
+        # Booba « Bienvenue dans le Texas » : Deezer 162 et GetSongBPM 80 sont le
+        # même tempo, deux voix contre une (décision utilisateur 2026-12-22 ;
+        # à l'humain jusque-là).
         t, ctx = self._cas(deezer=162, getsongbpm=80, reccobeats=104, songbpm=104)
-        assert t.audio.bpm == 104
-        assert revue.bpm_desaccord(t, ctx) is not None
+        assert t.audio.bpm == 80
+        assert revue.bpm_desaccord(t, ctx) is None
 
     def test_deezer_seul_contre_reccobeats_et_songbpm_reste_explique(self):
         # Une voix contre une, mais Deezer est la voix isolée de 49 des 88

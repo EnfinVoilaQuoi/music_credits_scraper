@@ -175,11 +175,91 @@ def reunies_par_regle(conn, artist_id: int, editions: list[Edition]) -> frozense
     return frozenset(paires)
 
 
-def reunies_des_apparitions(conn, artist_id: int, editions: list[Edition]) -> frozenset:
-    """Les paires forcées des éditions d'apparition : par l'hôte, puis par la règle."""
+#: Les éditions qui portent le MÊME identifiant de disque (Genius, Deezer,
+#: Apple, Spotify) qu'un disque PROPRE d'un autre artiste. Bornée par `{filtre}`.
+SQL_DISQUES_PARTAGES = """
+SELECT DISTINCT m.artist_id AS artiste, m.id AS edition, m.title AS titre, m.projet_id AS projet,
+       h.artist_id AS hote, h.id AS edition_hote, h.projet_id AS projet_hote
+FROM release_identifiers mi
+JOIN releases m ON m.id = mi.release_id AND m.status = 'confirmed'
+JOIN release_identifiers hi ON hi.source = mi.source AND hi.external_id = mi.external_id
+     AND hi.artist_id != mi.artist_id
+JOIN releases h ON h.id = hi.release_id AND h.status = 'confirmed' AND h.scope = 'own'
+WHERE {filtre}
+"""
+
+
+def disques_divergents(lignes) -> list[tuple[int, int, dict[int, str]]]:
+    """PUR. `[(artiste, hôte, {édition: titre})]` : les éditions que l'hôte a dans
+    UN projet et l'artiste dans plusieurs (`lignes` : `SQL_DISQUES_PARTAGES`)."""
+    groupes: dict[tuple, dict[int, tuple]] = {}
+    for artiste, edition, titre, projet, hote, _, projet_hote in lignes:
+        if projet is not None and projet_hote is not None:
+            groupes.setdefault((artiste, hote, projet_hote), {})[edition] = (titre, projet)
+    return [
+        (artiste, hote, {e: titre for e, (titre, _) in sorted(eds.items())})
+        for (artiste, hote, _), eds in sorted(groupes.items())
+        if len({projet for _, projet in eds.values()}) > 1
+    ]
+
+
+def _reunies_sans_partage(conn, artist_id: int, editions: list[Edition]) -> frozenset:
+    """Les paires forcées hors identifiant : par l'hôte, puis par la règle."""
     return reunies_par_l_hote(conn, artist_id, editions) | reunies_par_regle(
         conn, artist_id, editions
     )
+
+
+def reunies_par_identifiant(
+    conn, artist_id: int, editions: list[Edition], deja: frozenset = frozenset()
+) -> frozenset:
+    """Les éditions que l'artiste dont c'est le disque réunit, reconnues par leur
+    IDENTIFIANT (décision utilisateur 2026-12-22).
+
+    `reunies_par_l_hote` cherche l'hôte par le nom du crédit et du disque : un
+    crédit à deux noms lui échappe (« ISHA & Limsa D'aulnay », *Bitume Caviar*
+    chez JeanJass), comme un titre écrit autrement (*ZushiBoyz* / *Zushiboyz,
+    volume 1*) ou une édition `own` chez les deux. Le même identifiant est le
+    même disque : les interdits de nom (`_jamais_ensemble`), déjà jugés chez
+    l'hôte, n'ont plus d'objet. Mesuré le jour même : 96 réunions, relues une à
+    une. L'hôte n'est cru que sur un disque à lui (`own`).
+
+    Ses projets sont RECALCULÉS sans cette règle : deux artistes qui se copient
+    garderaient sinon une réunion que plus rien ne justifie. Seulement pour les
+    disques qu'il réunit en base et que `deja` laisse séparés ici (0,2 s par
+    hôte, et le regroupement se rejoue à chaque parution neuve)."""
+    lignes = conn.execute(
+        text(SQL_DISQUES_PARTAGES.format(filtre="mi.artist_id = :a")), {"a": artist_id}
+    ).all()
+    if not lignes:
+        return frozenset()
+    groupe = {i: n for n, ids in enumerate(regrouper(editions, deja).projets) for i in ids}
+    hotes = {
+        hote
+        for _, hote, eds in disques_divergents(
+            (a, e, t, groupe.get(e), h, eh, ph) for a, e, t, _, h, eh, ph in lignes
+        )
+    }
+    paires = set()
+    for hote in sorted(hotes):
+        liens: dict[int, set[int]] = {}
+        for _, edition, _, _, h, edition_hote, _ in lignes:
+            if h == hote:
+                liens.setdefault(edition_hote, set()).add(edition)
+        siennes = _editions(conn, hote)
+        forcees = reunies_a_la_main(conn, hote) | _reunies_sans_partage(conn, hote, siennes)
+        for ids in regrouper(siennes, forcees).projets:
+            miennes = sorted(set().union(*(liens.get(i, set()) for i in ids)))
+            paires |= {frozenset(p) for p in zip(miennes, miennes[1:], strict=False)}
+    return frozenset(paires)
+
+
+def reunies_des_apparitions(conn, artist_id: int, editions: list[Edition]) -> frozenset:
+    """Les paires forcées des disques partagés : par l'hôte, par la règle, puis par
+    l'identifiant du disque."""
+    paires = _reunies_sans_partage(conn, artist_id, editions)
+    deja = paires | reunies_a_la_main(conn, artist_id)
+    return paires | reunies_par_identifiant(conn, artist_id, editions, deja)
 
 
 def reunies_par_l_hote(conn, artist_id: int, editions: list[Edition]) -> frozenset:

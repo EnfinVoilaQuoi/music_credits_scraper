@@ -225,7 +225,12 @@ class RevueRepository:
         compte_rendu: str,
         annulation: dict,
     ) -> int:
-        """Consigne une correction faite SANS l'utilisateur. Rend son id."""
+        """Consigne une correction faite SANS l'utilisateur. Rend son id.
+
+        Un cas sans fiche y range ses PREUVES (`preuves_de_la_correction`) : sa
+        clé n'en garde plus que l'empreinte (e75)."""
+        if cas.cle.startswith("artiste|") and cas.preuves:
+            annulation = {**annulation, "preuves": cas.preuves}
         with self.engine.begin() as conn:
             return conn.execute(
                 insert(revue_corrections).values(

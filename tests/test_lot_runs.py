@@ -4,6 +4,7 @@ tests sont de petits `python -c`, jamais la CLI ; aucune base réelle."""
 
 import importlib.util
 import itertools
+import os
 import sys
 from pathlib import Path
 
@@ -524,3 +525,54 @@ class TestVerdictsAJour:
     def test_lecture_de_la_sortie(self):
         assert lot_runs.fiches_a_rematerialiser("[log]\n12 fiche(s) changent : {}") == 12
         assert lot_runs.fiches_a_rematerialiser("") is None
+
+
+class TestUnScriptDuLotLitLeCodeDuLot:
+    """`python <script>.py` met le dossier du script en tête du chemin : `import
+    src` tombait sur le dépôt principal, installé en `-e` (contrôle des verdicts,
+    mises à jour de certifs ; revue du 2026-12-22, H1)."""
+
+    @staticmethod
+    def _code(tmp_path):
+        code = tmp_path / "fige"
+        (code / "src").mkdir(parents=True)
+        (code / "scripts").mkdir()
+        (code / "src" / "__init__.py").write_text("N = 7\n", encoding="utf-8")
+        return code
+
+    def test_un_run_et_ses_sous_processus(self, tmp_path):
+        code = self._code(tmp_path)
+        vu = tmp_path / "vu.txt"
+        (code / "scripts" / "petit.py").write_text(
+            f"import pathlib, src\npathlib.Path({str(vu)!r}).write_text(src.__file__)\n",
+            encoding="utf-8",
+        )
+        (code / "scripts" / "run.py").write_text(
+            "import subprocess, sys\nsubprocess.run([sys.executable, 'scripts/petit.py'])\n",
+            encoding="utf-8",
+        )
+        lot = lot_runs.executer_lot(
+            [["scripts/run.py"]],
+            sortie=tmp_path / "sortie",
+            data=tmp_path / "data",
+            code=code,
+            commande=lambda a: [sys.executable, *a],
+            intervalle_s=0.2,
+            anti_veille=False,
+            processus=lambda: [],
+            ecrire=lambda _: None,
+        )
+        assert lot.code == 0
+        assert Path(vu.read_text()).resolve().is_relative_to(code.resolve())
+
+    def test_le_controle_des_verdicts(self, tmp_path):
+        code = self._code(tmp_path)
+        (code / "scripts" / "rematerialiser.py").write_text(
+            "import src\nprint(f'{src.N} fiche(s) changent : ici')\n", encoding="utf-8"
+        )
+        assert lot_runs.controler_verdicts(code).startswith("7 fiche(s) changent")
+
+    def test_un_chemin_deja_pose_reste_derriere(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("PYTHONPATH", "ailleurs")
+        chemins = lot_runs.environnement_du_code(tmp_path)["PYTHONPATH"].split(os.pathsep)
+        assert chemins == [str(tmp_path.resolve()), "ailleurs"]

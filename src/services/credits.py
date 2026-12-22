@@ -713,7 +713,9 @@ def run(
                 a_lire = gardees
             with _rejeu_si(options.rejeu_genius_depuis):
                 bilan.genius = scraper.scrape_multiple_tracks(
-                    a_lire, progress_callback=au_fil.rappel(a_lire, hooks, "Genius")
+                    a_lire,
+                    progress_callback=au_fil.rappel(a_lire, hooks, "Genius"),
+                    should_stop=hooks.should_stop,
                 )
             au_fil.sauver()
             # « Page not found » : une RÉPONSE, constat daté ; une page LUE lève
@@ -796,8 +798,9 @@ def run(
                     logger.exception(f"Erreur Discogs pour {t.title}")
                     ko += 1
                 au_fil.fiche_finie(t)
-            if bilan.complete:  # sinon `_sauver` suit, qui écrit tout
-                au_fil.sauver()
+            # Même arrêté : à la fermeture de l'app le temps est compté, ce qui
+            # vient d'être lu passe avant `_sauver`, qui réécrit tout.
+            au_fil.sauver()
             bilan.discogs = {"success": ok, "failed": ko}
             if not bilan.complete:
                 return _sauver(runtime, artist, tracks, bilan)
@@ -831,7 +834,10 @@ def run(
                         progress_callback=lambda c, tot, nom: hooks.progress(
                             c, tot, nom, "Paroles (Genius)"
                         ),
+                        should_stop=hooks.should_stop,
                     )
+                    if hooks.should_stop():
+                        bilan.interrompu("arrêt demandé pendant les paroles Genius")
                     introuvables = bilan.paroles.get("introuvables") or ()
                     pages_mortes |= set(introuvables)
                     bilan.genius_introuvables += constater_pages_supprimees(
@@ -926,6 +932,8 @@ def run(
                             logger.warning("Fermeture provider paroles échouée", exc_info=True)
 
             _retablir_sans_reponse(runtime, tracks, options, avant, synchro_obtenue)
+            if not bilan.complete:
+                au_fil.sauver()  # les fiches finies d'abord (voir Discogs)
             if bilan.paroles is None:
                 n_ok = sum(1 for t in tracks if t.lyrics.present and t.lyrics.text)
                 n_instru = sum(1 for t in tracks if t.lyrics.instrumental)

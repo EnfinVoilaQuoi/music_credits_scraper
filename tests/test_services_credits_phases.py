@@ -177,7 +177,8 @@ class TestPhaseDiscogs:
             Hooks(should_stop=stop),
             _clients_discogs(disc),
         )
-        assert len(disc.appels) == 1 and dm.saved == ["A", "B"]
+        # A, lu, est sauvé d'abord (la fermeture compte le temps), puis tout.
+        assert len(disc.appels) == 1 and dm.saved == ["A", "A", "B"]
         assert not bilan.complete and "Discogs" in bilan.motif
 
 

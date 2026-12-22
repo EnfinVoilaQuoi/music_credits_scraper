@@ -1,5 +1,6 @@
 """Interface graphique principale de l'application - VERSION AMÉLIORÉE"""
 
+import _tkinter
 from tkinter import filedialog, messagebox, ttk
 
 import customtkinter as ctk
@@ -902,8 +903,16 @@ class MainWindow:
             return False
         return track.id in self.disabled_tracks
 
+    def _servir_les_workers(self) -> None:
+        """Pendant l'attente de la fermeture : un worker qui appelle `root.after`
+        reste BLOQUÉ tant que ce fil ne sert pas l'appel, et ne sauverait jamais.
+        `FILE_EVENTS` sert ces appels sans dérouler les minuteries ni les clics
+        (aucune fenêtre de bilan ne s'ouvre, aucune seconde fermeture)."""
+        while self.root.tk.dooneevent(_tkinter.FILE_EVENTS | _tkinter.DONT_WAIT):
+            pass
+
     def _on_closing(self):
-        """Gère la fermeture de l'application en sauvegardant les morceaux désactivés"""
+        """Fermeture : les runs finissent leur morceau et sauvent, puis tout se ferme."""
         # 1) Arrêt PROPRE des workers AVANT tout le reste : drapeau levé, puis
         # join avec budget de temps — un save_track en cours se termine au lieu
         # d'être tué net (AUDIT §4 « threads démons sans arrêt propre »).
@@ -915,19 +924,12 @@ class MainWindow:
                 self.root.update_idletasks()
             except Exception:
                 pass  # feedback best-effort, la fermeture prime
-            shutdown_workers()
+            shutdown_workers(entre_temps=self._servir_les_workers)
         except Exception as e:
             logger.error(f"Arrêt des workers à la fermeture: {e}")
 
-        try:
-            # Sauvegarder les morceaux désactivés avant de fermer
-            if self.current_artist and self.disabled_tracks:
-                self.disabled_tracks_manager.save_disabled_tracks(
-                    self.current_artist.name, self.disabled_tracks
-                )
-                logger.info(f"Morceaux désactivés sauvegardés pour {self.current_artist.name}")
-        except Exception as e:
-            logger.error(f"Erreur lors de la sauvegarde à la fermeture: {e}")
+        # Les morceaux désactivés ne se resauvent PAS ici : chaque geste l'a déjà
+        # fait, et la liste de la fenêtre date de l'ouverture de l'artiste (G2).
 
         # Fermer les navigateurs Playwright AVANT de tuer le process : si on laisse
         # faire DataEnricher.__del__ pendant l'arrêt de l'interpréteur, un browser

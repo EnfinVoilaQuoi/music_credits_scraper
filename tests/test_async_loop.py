@@ -135,4 +135,4 @@ def test_shutdown_workers_shuts_the_app_loop(monkeypatch):
         lifecycle.shutdown_workers(total_timeout=1.0)
     finally:
         lifecycle.reset()
-    assert calls == [1.0]
+    assert len(calls) == 1 and 0 < calls[0] <= 1.0  # dans le budget

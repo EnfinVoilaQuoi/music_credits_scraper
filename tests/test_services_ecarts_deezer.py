@@ -643,6 +643,28 @@ class TestCreerLignes:
         assert set(fiches) == {"Come Again", "Come Again (Live)"}, compte
         assert fiches["Come Again (Live)"].genius_id is None
 
+    def test_une_creation_n_ecrase_pas_la_fiche_au_meme_titre(self, data_manager):
+        """Paco, 2026-12-21 : l'« Outro » de *Pacman* s'écrivait sur celle de
+        *Balafrés* (clé (artiste, titre) d'une fiche sans page)."""
+        artist = self._artiste(data_manager)
+        outro = Track(title="Outro", artist=artist, album="Balafrés")
+        outro.isrc, outro.duration, outro.deezer_id = "FR0001", 145, 1
+        outro.id = data_manager.save_track(outro)
+        piste = dataclasses.replace(_piste(2, "Outro", isrc="FR0002"), duration=114)
+        ed.creer_lignes(
+            data_manager, artist, [ed.Ecart("absent", _album(7, "Pacman", [piste]), piste)]
+        )
+        fiches = {t.title: t for t in data_manager.get_artist_tracks(artist.id)}
+        assert set(fiches) == {"Outro", "Outro (Pacman)"}
+        assert (fiches["Outro"].deezer_id, fiches["Outro"].duration) == (1, 145)
+        # Une troisième prise du même disque : ni écrasée, ni créée.
+        autre = dataclasses.replace(_piste(3, "Outro", isrc="FR0003"), duration=60)
+        (compte,) = ed.creer_lignes(
+            data_manager, artist, [ed.Ecart("absent", _album(7, "Pacman", [autre]), autre)]
+        )
+        assert "rien créé" in compte
+        assert len(data_manager.get_artist_tracks(artist.id)) == 2
+
     def test_le_live_d_un_autre_concert_n_existe_pas_deja(self):
         """2026-11-26 : « C'est clair (Live au Zénith de Paris 1995) » de NTM
         se croyait déjà en base sous « (Live au Bataclan 1995) » — autre ISRC,

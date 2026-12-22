@@ -35,6 +35,7 @@ EXCEPTIONS: dict[str, str] = {
     "clear_artist_ytm_channel": "idem `set_artist_ytm_channel` (ré-inférée au run suivant)",
     "update_artist_kworb_totals": "totaux du récapitulatif Kworb : affichage seul",
     "update_artist_monthly_listeners": "auditeurs mensuels et leur historique : affichage seul",
+    "oublier_auditeurs_ytm": "idem `update_artist_monthly_listeners`",
     "delete_artist": (
         "un RETRAIT : ses fiches partent avec lui, et les liens des autres vers "
         "lui restent (par nom) — rien ne devient trouvable"

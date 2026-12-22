@@ -2925,8 +2925,10 @@ def video_morte(track, ctx=None):
     """Le lien `youtube_url` d'une vidéo que YouTube a RÉPONDU ne pas avoir
     (`videos_mortes`, constat daté du relevé des vues) : supprimée ou privée.
     Mesuré le 2026-11-06 : 1 126 vidéos sur 1 232 liens sans ligne `track_videos`,
-    aucun lot sans réponse. Une vidéo qui a sa ligne (vues relevées autrefois,
-    comptées au total) n'est pas jugée ici : le lien seul ne compte rien."""
+    aucun lot sans réponse. Une vidéo aux VUES relevées autrefois reste, comptée au
+    total : elle part pour mille raisons (droits, label), aucune n'annule ses vues
+    (décision utilisateur 2026-12-22). Une ligne sans vue ne compte rien : son lien
+    part (74 épargnés jusque-là par leur seule ligne)."""
     from src.utils.youtube_utils import extract_video_id
 
     if ctx is None:
@@ -2934,7 +2936,7 @@ def video_morte(track, ctx=None):
     vid = extract_video_id(track.youtube_url)
     if not vid or vid not in ctx.videos_mortes.get(track.id, ()):
         return None
-    if any(v.video_id == vid for v in track.videos or []):
+    if any(v.video_id == vid and v.views for v in track.videos or []):
         return None
     return (
         f"lien {vid} : YouTube répond qu'il n'a plus cette vidéo",

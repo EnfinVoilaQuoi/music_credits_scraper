@@ -894,6 +894,158 @@ def _prises(v: Variant) -> set[str]:
     return familles - {"edition", "remaster"}
 
 
+#: Prises qu'un NOM distingue : qui la chante (démo, « reference »), où (live).
+_PRISES_NOMMEES = ("demo", "reference", "live")
+#: Mots d'un tel descripteur qui ne nomment ni personne ni lieu.
+_MOTS_SANS_NOM = (
+    RENDITION_WORDS
+    | _MOTS_NEUTRES
+    | _MOTS_DU_SUPPORT
+    | _MOTS_DU_MONTAGE
+    | _MOTS_DE_LIAISON
+    | _MOTS_DE_CAPTATION
+    | frozenset(
+        [
+            "at",
+            "from",
+            "in",
+            "on",
+            "au",
+            "aux",
+            "en",
+            "par",
+            "by",
+            "with",
+            "avec",
+            "feat",
+            "ft",
+            "for",
+            "pour",
+            "et",
+            "l",
+            "d",
+            "un",
+            "une",
+            "concert",
+            "concerts",
+            "show",
+            "performance",
+            "freestyle",
+            "studios",
+            "arena",
+            "stadium",
+            "stade",
+            "hall",
+            "theatre",
+            "theater",
+            "opera",
+            "house",
+            "club",
+            "festival",
+            "tournee",
+            "tour",
+            "room",
+            "salle",
+            "scene",
+            "early",
+            "old",
+            "new",
+            "first",
+            "second",
+            "third",
+            "rough",
+            "alternative",
+            "unreleased",
+            "leak",
+            "leaked",
+            "cdq",
+            "audio",
+            "officiel",
+            "officielle",
+            "lyrics",
+            "hd",
+            "hq",
+            "take",
+            "part",
+            "pt",
+            "vol",
+            "demos",
+            "references",
+            "rare",
+            "movie",
+            "film",
+            "special",
+            "lounge",
+            "public",
+            "publique",
+            "direct",
+            "enregistre",
+        ]
+    )
+)
+#: Le même concert sous deux noms : la salle et le quartier, la salle et
+#: l'événement, la salle et le disque. Lus à la simulation du 2026-12-22.
+_MEMES_CONCERTS = (
+    frozenset({"apollo", "harlem"}),
+    frozenset({"kia", "pop"}),  # The Pop Out, Kendrick Lamar, au Kia Forum
+    frozenset({"manchester", "days"}),  # Demon Days Live, à l'opéra de Manchester
+)
+_ORDINAL = re.compile(r"^(\d{1,2})(?:st|nd|rd|th|er|e|eme)$")
+_ROMAINS_DE_PRISE = {"i": "1", "ii": "2", "iii": "3", "iv": "4"}
+
+
+def _mots_bruts(texte: str) -> list[str]:
+    """`_tokens`, l'apostrophe recollée (« Noodle’s » = « Noodle's »)."""
+    return _tokens(re.sub(r"[’'`´]", "", texte))
+
+
+def _noms_de_prise(v: Variant) -> tuple[frozenset[str], frozenset[str]]:
+    """PUR. `(mots, numéros)` qui NOMMENT une démo, une « reference » ou un live :
+    « Live at Abbey Road Studios » → abbey, road ; « 2nd KIRBY Reference » →
+    kirby, 2. Une année n'est pas un nom (« Live 2006 » ≈ « Live au Zénith »)."""
+    noms, numeros = set(), set()
+    mots = _mots_bruts(_qualificatif(v))
+    if ("reference", "track") in zip(mots, mots[1:], strict=False):
+        return frozenset(), frozenset()  # « Drake Reference Track » : POUR Drake, pas par lui
+    for m in mots:
+        ordinal = _ORDINAL.match(m)
+        if ordinal or m in _ROMAINS_DE_PRISE or (m.isdigit() and len(m) < 3):
+            numeros.add(ordinal[1] if ordinal else _ROMAINS_DE_PRISE.get(m, m))
+        elif not (len(m) < 2 or m.isdigit() or m in _MOTS_SANS_NOM or _NUMERO_DE_VERSION.match(m)):
+            noms.add(m)
+    return frozenset(noms), frozenset(numeros)
+
+
+def _prises_nommees_autrement(a: Variant, b: Variant) -> bool:
+    """PUR. Deux démos, deux « references » ou deux lives NOMMÉS des deux côtés
+    (décision utilisateur 2026-12-22) sont deux enregistrements :
+      · un autre numéro (« Demo 1 » / « Demo 2 ») ;
+      · aucun nom de l'un nulle part dans l'autre titre — un titre de vidéo dit le
+        nom hors de la parenthèse, un sigle vaut ses mots (« SNL ») ;
+      · deux lieux d'une même enseigne : deux mots au moins de chaque côté
+        (« Movistar Arena Bogota, Colombia » / « … Santiago, Chile ») ; un seul
+        serait une graphie (« Allianz Park » / « Parque »)."""
+    communes = _familles_de_rendition(a) & _familles_de_rendition(b)
+    if not communes.intersection(_PRISES_NOMMEES):
+        return False
+    (na, ia), (nb, ib) = _noms_de_prise(a), _noms_de_prise(b)
+    if ia and ib and ia != ib:
+        return True
+    if not (na and nb) or any(na & c and nb & c for c in _MEMES_CONCERTS):
+        return False
+    mots_a = _mots_bruts(f"{a.socle} {a.descriptor or ''}")
+    mots_b = _mots_bruts(f"{b.socle} {b.descriptor or ''}")
+    communs = {n for n in na if _dit(n, mots_b)} | {n for n in nb if _dit(n, mots_a)}
+    if not communs:
+        return True
+    return "live" in communes and len(na - communs) > 1 and len(nb - communs) > 1
+
+
+def _dit(nom: str, mots: list[str]) -> bool:
+    """`nom` est l'un de ces mots, ou le sigle de plusieurs (« snl »)."""
+    return nom in mots or (len(nom) > 2 and nom in "".join(m[0] for m in mots))
+
+
 def qualificatifs_incompatibles(a: Variant, b: Variant, *, compter: bool = True) -> bool:
     """PUR. Deux descripteurs d'une même famille qui désignent pourtant deux
     enregistrements — décisions utilisateur du 2026-10-12, chacune mesurée
@@ -918,7 +1070,10 @@ def qualificatifs_incompatibles(a: Variant, b: Variant, *, compter: bool = True)
       Version) », « Heads Off (Version 2) » ≠ « (Version 3) ») — règle revue
       le 2026-10-13, mesurée sur le corpus : 44 paires de fiches basculées ;
     - deux NUMÉROS de version (« [V3] » ≠ « [V10] »), ou accéléré face à
-      ralenti (« Sped Up » ≠ « Slowed »), 2026-12-22.
+      ralenti (« Sped Up » ≠ « Slowed »), 2026-12-22 ;
+    - deux démos, deux « references » ou deux lives aux NOMS différents
+      (« KayCyy Reference » ≠ « Pusha T Reference », « Bataclan » ≠ « Zénith »,
+      décision utilisateur 2026-12-22) ; un seul côté nommé ne sépare rien.
     """
     da, db = a.descriptor or "", b.descriptor or ""
     if bool(_EXTENDED.search(da)) != bool(_EXTENDED.search(db)):
@@ -932,6 +1087,8 @@ def qualificatifs_incompatibles(a: Variant, b: Variant, *, compter: bool = True)
     va = {t for t in ta if _NUMERO_DE_VERSION.match(t)}
     vb = {t for t in tb if _NUMERO_DE_VERSION.match(t)}
     if va and vb and va != vb:
+        return True
+    if _prises_nommees_autrement(a, b):
         return True
     if {_VITESSES & ta, _VITESSES & tb} == {frozenset({"sped"}), frozenset({"slowed"})}:
         return True

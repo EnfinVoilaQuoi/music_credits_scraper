@@ -948,3 +948,60 @@ class TestRevueDu20261222:
     def test_les_parties_en_romains(self, titre, parties):
         assert vd.parties_du_morceau(titre) == parties
         vd.cle_titre(titre)  # levait ValueError au-delà de X
+
+
+class TestPrisesNommeesAutrement:
+    """Démos, « references » et lives aux noms différents : deux enregistrements
+    (décision utilisateur 2026-12-22). Simulé sur la base : 281 paires séparées,
+    dont 45 des 74 aux durées connues à plus de 10 s."""
+
+    @pytest.mark.parametrize(
+        ("a", "b"),
+        [
+            ("Highlights (Madonna Demo)", "Highlights (Young Thug Demo)"),
+            ("Nightcrawler (Demo 1)", "Nightcrawler (Demo 2)"),
+            ("Praise God (KayCyy Reference)", "Praise God (Pusha T Reference)"),
+            ("Bad People [Malik Yusef Reference 1]", "Bad People [Malik Yusef Reference 2]"),
+            ("New Angels (1st KIRBY Reference)", "New Angels (2nd KIRBY Reference)"),
+            ("YUKON (LIVE FROM COACHELLA - Weekend I)", "YUKON (LIVE FROM COACHELLA - Weekend II)"),
+            (
+                "Pour un nouveau massacre (Live au Bataclan 1995)",
+                "Pour un nouveau massacre (Live au Zénith de Paris 1995)",
+            ),
+            (
+                "Unbreakable (Live from Movistar Arena Bogota, Colombia)",
+                "Unbreakable (Live from Movistar Arena Santiago, Chile)",
+            ),
+        ],
+    )
+    def test_deux_enregistrements(self, a, b):
+        assert not vd.titres_equivalents(a, b) and not vd.titres_equivalents(b, a)
+
+    @pytest.mark.parametrize(
+        ("a", "b"),
+        [
+            # Un seul côté nommé, ou un nom de plus d'un seul côté.
+            ("LIFESTYLE (Demo)", "LIFESTYLE (Kanye Demo)"),
+            ("Waves (Demo)", "Waves (Original Demo)"),
+            ("Freeee (Demo)", "Freeee (Demo 2)"),
+            ("DJ (Live au Zénith)", "DJ (Live au Zénith de Paris)"),
+            # L'année d'un côté, le lieu de l'autre (décision du 2026-10-12).
+            ("DJ - Live 2006", "DJ (Live au Zénith)"),
+            # Des graphies.
+            ("Feel Good Inc. (Noodle’s Demo)", "Feel Good Inc. (Noodle's Demo)"),
+            (
+                "Plentiful (Live from Allianz Park Sao Paulo Brazil)",
+                "Plentiful (Live From Allianz Parque Sao Paulo Brazil)",
+            ),
+            ("Power (Saturday Night Live Version)", "Power (Live on SNL)"),
+            ("Cosmo (Live; Version public)", "Cosmo - L'Everest à l'Orange Vélodrome; Live"),
+            # Le même concert, sous la salle et sous le quartier.
+            ("Feel Good Inc. (Live from the Apollo Theater)", "Feel Good Inc. - Live in Harlem"),
+        ],
+    )
+    def test_le_meme(self, a, b):
+        assert vd.titres_equivalents(a, b) and vd.titres_equivalents(b, a)
+
+    def test_pour_qui_est_la_maquette_ne_dit_pas_qui_la_chante(self):
+        a, b = "Tell Me (Drake Reference)", "Tell Me (Detox Reference Track)"
+        assert vd.titres_equivalents(a, b)

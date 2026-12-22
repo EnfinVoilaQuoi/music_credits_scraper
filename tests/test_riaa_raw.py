@@ -44,6 +44,21 @@ def test_merge_accumule_brut_et_derive_clean(riaa_tmp):
     assert total == 2
 
 
+def test_un_award_ecrit_avec_et_sans_ses_invites_est_un_seul(riaa_tmp):
+    """« LOVE GALORE » (import) et « LOVE GALORE (FEAT. TRAVIS SCOTT) » (site) :
+    152 paliers en double sur des fiches (2026-12-22)."""
+    u._merge_certif_csv(
+        [
+            {**_row("SZA", "LOVE GALORE"), "Release_Date": "2017-04-28"},
+            {**_row("SZA", "LOVE GALORE (FEAT. TRAVIS SCOTT)"), "Award_Family": "DI"},
+            _row("SZA", "LOVE GALORE (REMIX)"),
+        ]
+    )
+    clean = pd.read_csv(riaa_tmp / "certif_riaa.csv").fillna("")
+    assert len(clean) == 2  # le remix reste un autre award
+    assert (clean.iloc[0]["Award_Family"], clean.iloc[0]["Release_Date"]) == ("DI", "2017-04-28")
+
+
 def test_clean_retire_les_vides(riaa_tmp):
     u._merge_certif_csv([_row("A", "T"), _row("A", "")])  # titre vide
     raw = pd.read_csv(riaa_tmp / "riaa_raw.csv").fillna("")

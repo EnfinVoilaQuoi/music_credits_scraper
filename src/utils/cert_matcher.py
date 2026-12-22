@@ -569,12 +569,24 @@ class CertMatcher:
         mise à jour globale y cherche les certifs nouvelles)."""
         return [] if self.df.empty else self._format(self.df)
 
+    def _lignes_de_l_artiste(self, artiste: str) -> pd.DataFrame:
+        """Les lignes créditant cet artiste (nom BRUT), en mot entier.
+
+        Un nom fait de symboles se cherche tel qu'écrit : « ¥$ » se normalise en
+        « S » et ramenait 415 certifs d'autres artistes (Destiny's Child, S Club
+        7…), 2026-12-22."""
+        nom = (artiste or "").strip()
+        if self.df.empty or not nom:
+            return self.df.iloc[0:0]
+        if not any(ch.isalnum() for ch in nom):
+            return self.df[self.df["artist_name"].str.contains(nom, regex=False)]
+        a = self._norm(nom)
+        return self._sous_ensemble_artiste(a) if a else self.df.iloc[0:0]
+
     def get_artist_certifications(self, artist: str) -> list[dict[str, Any]]:
         """Toutes les certifs (tous pays) de l'artiste (artiste en MOT ENTIER)."""
-        a = self._norm(artist)
-        if self.df.empty or not a:
-            return []
-        return self._format(self._sous_ensemble_artiste(a))
+        lignes = self._lignes_de_l_artiste(artist)
+        return [] if lignes.empty else self._format(lignes)
 
     def audit_artist_certifications(
         self,
@@ -619,10 +631,7 @@ class CertMatcher:
         # accesseurs de garder la sous-chaîne nue jusqu'au 2026-09-06.
         certs, vus = [], set()
         for nom in [artist_name, *autres_noms]:
-            cle = self._norm(nom)
-            if not cle:
-                continue
-            sous = self._sous_ensemble_artiste(cle)
+            sous = self._lignes_de_l_artiste(nom)
             for idx, r in sous[sous["body"] == "SNEP"].iterrows():
                 if idx not in vus:
                     vus.add(idx)

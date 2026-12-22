@@ -404,6 +404,11 @@ def _write_riaa_raw(df: pd.DataFrame, backup: bool = True) -> None:
     df.to_csv(RIAA_RAW, index=False, encoding="utf-8-sig")
 
 
+def _cle_du_titre(titre: str) -> str:
+    """Le titre d'un award, normalisé et sans ses invités."""
+    return normalize_text(strip_featuring(str(titre))) or normalize_text(titre)
+
+
 def _clean_from_raw(raw_df: pd.DataFrame, report: dict | None = None) -> pd.DataFrame:
     """Dérive le CLEAN depuis le brut : retire artiste/titre vides, normalise le
     Format, dédoublonne (Artist|Title|Format|niveau normalisé|date).
@@ -458,10 +463,13 @@ def _clean_from_raw(raw_df: pd.DataFrame, report: dict | None = None) -> pd.Data
     # DAKOTA) » et « FAST CAR FEAT. DAKOTA » sont la même certification écrite
     # par l'import et par le site (mesuré le 2026-09-15 : 3 clés, 6 lignes, et
     # rien d'autre ne bouge sur 48 254). Format et niveau restent en upper.
+    # Le titre SANS ses invités (2026-12-22) : le site écrit « LOVE GALORE
+    # (FEAT. TRAVIS SCOTT) » là où l'import écrit « LOVE GALORE » ; 106 lignes
+    # en trop sur 47 573, une seule famille d'award dans chaque groupe.
     df["_k"] = (
         df["Artist"].map(normalize_text)
         + "|"
-        + df["Title"].map(normalize_text)
+        + df["Title"].map(_cle_du_titre)
         + "|"
         + df["Format_Type"].map(norm)
         + "|"
@@ -546,7 +554,7 @@ def _ecarter_paliers_mal_dates(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataF
     cle = (
         df["Artist"].map(normalize_text)
         + "|"
-        + df["Title"].map(lambda t: normalize_text(strip_featuring(str(t))) or normalize_text(t))
+        + df["Title"].map(_cle_du_titre)
         + "|"
         + df["Format_Type"].astype(str).str.upper()
         + "|"

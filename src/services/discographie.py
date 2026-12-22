@@ -95,6 +95,8 @@ class BilanDisco(Bilan):
     #: Lots écrits au fil de l'eau, et les fiches qu'ils ont traitées.
     lots: int = 0
     traitees: list = field(default_factory=list, repr=False)
+    #: Fiches de l'artiste AVANT l'étape (les autres sont nées d'elle, `sorties`).
+    ids_avant: frozenset = field(default_factory=frozenset, repr=False)
 
 
 @dataclass
@@ -662,6 +664,7 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     )
     existants = list(artist.tracks or [])
     logger.info(f"📦 {len(existants)} morceaux déjà en base avant récupération")
+    bilan.ids_avant = frozenset(t.id for t in existants if t.id is not None)
 
     known_genius_ids = None
     roles_connus = None

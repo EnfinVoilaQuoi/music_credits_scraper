@@ -132,7 +132,12 @@ class FileTaches(QObject):
             from src.config import BASE_DIR
 
             racine = Path(BASE_DIR)
-        en_attente = len(stockage.lister([Etat.EN_ATTENTE]))
+        maintenant = datetime.now()
+        # Planifiée plus tard, elle n'est pas à rattraper et ne retient pas la file.
+        en_attente = sum(
+            t.pas_avant is None or t.pas_avant <= maintenant
+            for t in stockage.lister([Etat.EN_ATTENTE])
+        )
         orphelines = stockage.lister(ACTIFS)
         hote = Hote(Superviseur(stockage, Reglages(racine=racine)))
         try:

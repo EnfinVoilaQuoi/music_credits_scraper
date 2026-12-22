@@ -64,7 +64,7 @@ from src.presentation.artistes import ResumeArtiste, suggestions
 from src.presentation.filtres import Filtre
 from src.presentation.pied import Portee
 from src.presentation.runs import PorteeFlux
-from src.taches.modele import A_REGARDER, artiste_de
+from src.taches.modele import A_REGARDER, Origine, artiste_de
 from src.taches.superviseur import Fermeture
 from src.utils.logger import get_logger
 
@@ -1132,6 +1132,8 @@ class FenetrePrincipale(QMainWindow):
             self._relire_l_artiste()
             if tache.args[:1] in (("disco",), ("cycle",)):
                 self._verifier_nouveautes(force=True)
+        if tache.origine is Origine.REGLE and tache.etat not in A_REGARDER:
+            return  # lancée par une règle : la liste de tâches suffit
         etat = LIBELLES.get(tache.etat, tache.etat.value)
         icone = (
             QMessageBox.Icon.Warning if tache.etat in A_REGARDER else QMessageBox.Icon.Information

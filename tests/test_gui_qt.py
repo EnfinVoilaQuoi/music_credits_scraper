@@ -948,3 +948,45 @@ def test_la_file_detruite_avant_la_fenetre_des_certifs(qtbot, fenetre, monkeypat
     sip.delete(fenetre.file)
     sip.delete(d)  # une exception ici fait échouer le test (pytest-qt)
     fenetre.file = FileTaches(stockage, None)  # pour la fermeture de la fixture
+
+
+def test_une_tache_planifiee_ne_retient_pas_la_file(qtbot, tmp_path):
+    from datetime import timedelta
+
+    chemin = tmp_path / "taches.db"
+    Stockage(chemin).ajouter(
+        taches_modele.Tache(
+            args=("sorties", "X", "--fiches", "1", "--passage", "1"),
+            titre="Sortie — X",
+            pas_avant=datetime.now() + timedelta(days=3),
+        )
+    )
+    from src.taches.superviseur import Fermeture
+
+    file = FileTaches.ouvrir(chemin, tmp_path)
+    try:
+        assert file.rattrapage.vide
+        assert len(file.sections()["planifiees"]) == 1
+    finally:
+        file.fermer_minuterie()
+        file.hote.fermer(Fermeture.APRES_COURANTE)
+        assert file.hote.fini.wait(5)
+
+
+@pytest.mark.parametrize("etat,boites", [("OK", 0), ("ERREUR", 1)])
+def test_un_run_de_regle_ne_dit_que_ce_qui_est_a_regarder(
+    qtbot, fenetre, monkeypatch, etat, boites
+):
+    from PyQt6.QtWidgets import QMessageBox
+
+    vues = []
+    monkeypatch.setattr(QMessageBox, "show", lambda self: vues.append(self))
+    fenetre._sur_fin_tache(
+        taches_modele.Tache(
+            args=("streams", "X", "--fiches", "1"),
+            titre="Streams X",
+            etat=taches_modele.Etat[etat],
+            origine=taches_modele.Origine.REGLE,
+        )
+    )
+    assert len(vues) == boites

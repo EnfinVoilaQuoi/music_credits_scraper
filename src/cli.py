@@ -387,6 +387,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     taches_client.ajouter_parser(sub)
 
+    so = sub.add_parser(
+        "sorties",
+        help="nouveaux morceaux : relit leur date, met en file leurs runs ciblés (tâche planifiée)",
+    )
+    so.add_argument("nom")
+    so.add_argument("--fiches", required=True, help="ID de base séparés par des virgules")
+    so.add_argument("--passage", type=int, choices=(1, 2), default=1)
+
     sub.add_parser(
         "fin-de-run",
         help="export des décisions, sauvegarde du brut, copie hors disque (une fois par lot)",
@@ -666,6 +674,66 @@ def executer(a: argparse.Namespace, runtime: Runtime) -> int:
     return code
 
 
+def _executer_sorties(a: argparse.Namespace, runtime: Runtime, hooks: Hooks) -> int:
+    """La tâche planifiée d'une sortie : dates RELUES, puis la file."""
+    from src.services import sorties as service
+    from src.taches import sorties
+    from src.taches.stockage import Stockage, chemin_par_defaut
+
+    art = _charger(runtime, a, creer=False)
+    lien = lien_run.depuis_l_environnement()
+    stockage = lien.stockage if lien else Stockage(chemin_par_defaut())
+    voulues = {int(i) for i in _liste(a.fiches)}
+    ecartees = runtime.disabled.load_disabled_tracks(art.name)
+    # Fusionnée, supprimée ou désactivée depuis : elle n'attend plus rien.
+    tracks = [t for t in art.tracks if t.id in voulues and t.id not in ecartees]
+    dates = service.dates_de_sortie(runtime, tracks, relire=True, should_stop=hooks.should_stop)
+    if hooks.should_stop():
+        print("⏹️ Arrêt demandé : rien n'est mis en file")
+        return PARTIEL
+    plan = sorties.planifier(dates, datetime.now(), passage=a.passage)
+    _dire_les_sorties(art, tracks, plan)
+    sorties.mettre_en_file(stockage, art.name, plan)
+    return COMPLET
+
+
+def _planifier_les_sorties(runtime: Runtime, art, etapes: dict, hooks: Hooks) -> None:
+    """Après une discographie lancée par le gestionnaire de tâches : les morceaux
+    qu'elle a créés reçoivent leur run ciblé, tout de suite ou à leur sortie."""
+    from src.services import sorties as service
+    from src.taches import sorties
+
+    lien = lien_run.depuis_l_environnement()
+    disco = etapes.get("disco")
+    if lien is None or disco is None or art is None:
+        return
+    tracks = service.fiches_creees(
+        art, disco.ids_avant, runtime.disabled.load_disabled_tracks(art.name)
+    )
+    if not tracks:
+        return
+    if hooks.should_stop():
+        print(f"⏹️ Arrêt demandé : {len(tracks)} nouveau(x) morceau(x) sans run planifié")
+        return
+    plan = sorties.planifier(
+        service.dates_de_sortie(runtime, tracks),
+        datetime.now(),
+        deja_traites=all(e in etapes for e in sorties.ETAPES),
+    )
+    _dire_les_sorties(art, tracks, plan)
+    sorties.mettre_en_file(lien.stockage, art.name, plan)
+
+
+def _dire_les_sorties(art, tracks, plan) -> None:
+    titres = {t.id: t.title for t in tracks}
+    lignes = [f"{len(tracks)} morceau(x), {len(plan.maintenant)} à traiter maintenant"]
+    if plan.a_dater:
+        lignes.append(
+            "À dater (aucun run planifié) : " + ", ".join(titres[i] for i in plan.a_dater)
+        )
+    _imprimer_bilan(f"Nouveaux morceaux — {art.name}", "\n".join(lignes))
+
+
 def _executer_commande(a: argparse.Namespace, runtime: Runtime) -> tuple[int, object]:
     """Rend (code, artiste à auditer ou None)."""
     hooks = _hooks()
@@ -678,6 +746,9 @@ def _executer_commande(a: argparse.Namespace, runtime: Runtime) -> tuple[int, ob
         return ERREUR, None
     if a.commande == "fin-de-run":
         return COMPLET, None  # tout est dans le `finally` de `main`
+
+    if a.commande == "sorties":
+        return _executer_sorties(a, runtime, hooks), None
 
     if a.commande == "artiste":
         art = _charger(runtime, a, creer=True)
@@ -725,6 +796,7 @@ def _executer_commande(a: argparse.Namespace, runtime: Runtime) -> tuple[int, ob
         for etape, b in bilan.etapes.items():
             _imprimer_bilan(etape, cycle.resume_etape(etape, b, options, art))
         _imprimer_bilan("Cycle", cycle.resume(bilan, options))
+        _planifier_les_sorties(runtime, art, bilan.etapes, hooks)
         ambigu = _deezer_ambigu(bilan.etapes.get("identite"))
         return (AMBIGU if ambigu else code_de(bilan)), art
 
@@ -734,6 +806,7 @@ def _executer_commande(a: argparse.Namespace, runtime: Runtime) -> tuple[int, ob
     art = _charger(runtime, a, creer=(etape == "disco"))
     b = cycle.executer_etape_seule(runtime, art, etape, options, hooks)
     _imprimer_bilan(etape, cycle.resume_etape(etape, b, options, art))
+    _planifier_les_sorties(runtime, art, {etape: b}, hooks)
     if etape == "identite" and _deezer_ambigu(b):
         return AMBIGU, art
     return code_de(b), art

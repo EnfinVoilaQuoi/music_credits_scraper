@@ -233,6 +233,22 @@ class Stockage:
         with self.moteur.connect() as cx:
             return [_tache(r) for r in cx.execute(requete).mappings()]
 
+    def redefinir(self, tache_id: int, args: tuple[str, ...], titre: str) -> Tache:
+        """Change ce que fera une tâche encore EN ATTENTE (fiches ajoutées)."""
+        with self.moteur.begin() as cx:
+            n = cx.execute(
+                taches.update()
+                .where(taches.c.id == tache_id, taches.c.etat == Etat.EN_ATTENTE.value)
+                .values(
+                    args=json.dumps(list(args), ensure_ascii=False),
+                    titre=titre,
+                    maj_le=self._maintenant(),
+                )
+            )
+        if n.rowcount == 0:
+            raise TacheInconnue(tache_id)
+        return self.tache(tache_id)
+
     def changer_etat(self, tache_id: int, etat: Etat, **suivi: object) -> Tache:
         """Change l'état ; `suivi` pose aussi `commit`, `debut`, `fin`, `pid`,
         `journal`, `code` (réservé au superviseur)."""

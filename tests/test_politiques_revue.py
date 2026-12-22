@@ -327,6 +327,7 @@ class TestPlaceRestante:
         cas, interlude = self._cas(ctx)
         arb = pol.politique_liens_deezer(cas, interlude, ctx)
         assert arb.action == "deezer_rattacher_fiche" and "#900" in arb.raison
+        assert arb.cible_id == 900
 
     def test_une_place_tenue_par_une_fiche_d_un_autre_support_compte(self):
         """Cinq fiches de *HLM Rezidants* affichent leur maxi vinyle comme album
@@ -961,9 +962,9 @@ class TestRegleA1:
             )
 
         assert juger("Le tour de la question").action == "deezer_appliquer"
-        assert juger("Le tour de la question (Live)") is None
+        assert juger("Le tour de la question (Live)") is pol.A_L_HUMAIN
         monkeypatch.setattr(deezer_identity, "fournisseur_albums_live", lambda: {43852})
-        assert juger("Le tour de la question") is None
+        assert juger("Le tour de la question") is pol.A_L_HUMAIN
 
     @staticmethod
     def _prise_du_disque(
@@ -1046,13 +1047,13 @@ class TestRegleA1:
         # Ni live ni acoustique, sur le disque d'un TIERS : l'humain.
         assert self._prise_du_disque("Best Of", artiste=99) is None
         # Pas un autre enregistrement : la règle ne s'en mêle pas.
-        assert self._prise_du_disque("Live à Bercy (Live)", motif=False) is None
+        assert self._prise_du_disque("Live à Bercy (Live)", motif=False) is pol.A_L_HUMAIN
         # Une fiche porte déjà la prise, ou l'ISRC est connu de la base.
         deja = _t("Come Again (Live)", 2, duration=300)
-        assert self._prise_du_disque("Live à Bercy (Live)", disco=[deja]) is None
-        assert self._prise_du_disque("Live à Bercy (Live)", isrc=None) is None
+        assert self._prise_du_disque("Live à Bercy (Live)", disco=[deja]) is pol.A_L_HUMAIN
+        assert self._prise_du_disque("Live à Bercy (Live)", isrc=None) is pol.A_L_HUMAIN
         # Une page Genius à elle : l'humain.
-        assert self._prise_du_disque("Live à Bercy (Live)", genius={"id": 777}) is None
+        assert self._prise_du_disque("Live à Bercy (Live)", genius={"id": 777}) is pol.A_L_HUMAIN
 
     def test_regles_listees(self):
         for regle in (

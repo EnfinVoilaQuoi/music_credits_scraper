@@ -1275,6 +1275,10 @@ def detecter(runtime, artist, *, deezer_id: int, should_stop=None, genius_api=No
 # ── Création (sur validation) ────────────────────────────────────────────────
 
 
+#: Fin du compte rendu d'un geste qui n'a RIEN changé (relu par `revue_auto`).
+SANS_EFFET = "— rien"
+
+
 def _deja_en_base(e: Ecart, base: list[Track]) -> tuple[Track | None, str | None]:
     """La piste est-elle CONNUE de la base telle qu'elle est AU MOMENT de créer ?
 
@@ -1777,7 +1781,7 @@ def creer_lignes(
             logger.warning(comptes[-1])
             continue
         if preuve == "title":
-            comptes.append(f"« {e.titre} » existe déjà (« {connue.title} ») — rien")
+            comptes.append(f"« {e.titre} » existe déjà (« {connue.title} ») {SANS_EFFET}")
             continue
         contributeurs = e.piste.contributors
         a_relire = False

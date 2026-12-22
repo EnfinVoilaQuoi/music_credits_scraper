@@ -86,6 +86,7 @@ def test_la_fusion_du_dialogue_est_consignee(monkeypatch):
         data_manager=SimpleNamespace(
             db_path="base.db",
             save_track=lambda _t: None,
+            get_artist_tracks=lambda _aid: [],
             merge_tracks=lambda garde, absorbe: fusions.append((garde, absorbe)) or True,
         ),
         deleted_tracks_manager=SimpleNamespace(
@@ -101,3 +102,40 @@ def test_la_fusion_du_dialogue_est_consignee(monkeypatch):
     assert fusions == [(10, 11)]
     assert consignees == [("X", {"genius_id": 2}, {"genius_id": 1})]
     assert artiste.tracks == [gardee]
+
+
+def test_un_id_refuse_ne_revient_pas_par_le_dialogue(data_manager, monkeypatch):
+    """Le dialogue recopiait l'ID AVANT la fusion, qui seule lit les refus (G3)."""
+    from types import SimpleNamespace
+
+    import src.utils.database_backup as database_backup
+    from src.gui.dialogs import merge_tracks
+    from src.utils.corrections_fiches import memoriser_id_refuse
+
+    monkeypatch.setattr(
+        database_backup,
+        "DatabaseBackupManager",
+        lambda **_: SimpleNamespace(create_backup=lambda _nom: None),
+    )
+    artiste = Artist(name="X")
+    artiste.id = data_manager.save_artist(artiste)
+    refuse, isrc = "A" * 22, "FRX762300001"
+    gardee = Track(title="Solo", artist=artiste, genius_id=1)
+    absorbee = Track(title="Solo (Clean)", artist=artiste, spotify_id=refuse, isrc=isrc)
+    for t in (gardee, absorbee):
+        t.id = data_manager.save_track(t)
+    artiste.tracks = [gardee, absorbee]
+    memoriser_id_refuse(gardee, refuse)
+    app = SimpleNamespace(
+        current_artist=artiste,
+        data_manager=data_manager,
+        selected_tracks=set(),
+        _populate_tracks_table=lambda: None,
+        _update_artist_info=lambda: None,
+    )
+
+    merge_tracks._do_merge(app, gardee, absorbee)
+
+    (reste,) = data_manager.get_artist_tracks(artiste.id)
+    assert reste.spotify_id is None and gardee.spotify_id is None
+    assert reste.isrc == isrc == gardee.isrc  # ce qui n'est pas refusé suit

@@ -48,7 +48,9 @@ class TestGetArtistSongs:
 
     def test_prefill_appele_seulement_si_demande(self, api, monkeypatch):
         vus = []
-        monkeypatch.setattr(api, "_get_artist_songs_manual", lambda *a, **k: ["t1", "t2"])
+        monkeypatch.setattr(
+            api, "_get_artist_songs_manual", lambda *a, **k: genius_api.MorceauxListes(["t1", "t2"])
+        )
         monkeypatch.setattr(
             api,
             "_prefill_via_song_api",
@@ -60,7 +62,9 @@ class TestGetArtistSongs:
         assert vus == [{5}]
 
     def test_bug_d_orchestration_rend_le_partiel(self, api, monkeypatch):
-        monkeypatch.setattr(api, "_get_artist_songs_manual", lambda *a, **k: ["t1"])
+        monkeypatch.setattr(
+            api, "_get_artist_songs_manual", lambda *a, **k: genius_api.MorceauxListes(["t1"])
+        )
 
         def casse(*a, **k):
             raise RuntimeError("bug")

@@ -13,15 +13,29 @@ options qui indexent tout (`-A`, `--all`, `-u`, `--update`,
 illisible (guillemets déséquilibrés) passe : le hook ne doit jamais bloquer
 autre chose que ce qu'il sait lire.
 
+Les NOTES partagées entre sessions (`est_une_note` : JOURNAL, CORRECTIFS…) ont
+un contrôle de plus (2026-12-22, demande utilisateur) : nommer le fichier ne
+suffit pas, une autre session peut y avoir écrit depuis la dernière lecture (un
+commit a emporté l'entrée de journal d'une autre). Un `git add` ou un
+`git commit … <note>` est refusé une première fois en MONTRANT les lignes qui
+partiraient ; relancé tel quel, il passe si le fichier n'a pas bougé. Il se
+lance seul : après une écriture ou un test dans la même commande, ce qui a été
+montré ne serait plus ce qui part. Non couvert : `git commit -a`.
+
     {"tool_input": {"command": "git add -A"}, "cwd": "..."}  →  refus (JSON)
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import shlex
+import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 #: Options de `git add` qui indexent tout l'arbre.
 _OPTIONS_GLOBALES = {"-A", "--all", "-u", "--update", "--no-ignore-removal"}
@@ -33,15 +47,34 @@ _SEPARATEURS = {";", "&&", "||", "|", "&", "(", ")"}
 _CHANGEMENTS_DE_DOSSIER = {"cd", "pushd", "set-location", "sl"}
 
 
+#: Le corps d'un heredoc (message de commit, script) n'est pas du shell.
+_HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n.*?(?:^[ \t]*\2[ \t]*$|\Z)", re.S | re.M)
+#: Fichiers de notes que plusieurs sessions écrivent, où qu'ils soient.
+_NOTES = {"JOURNAL.md", "CORRECTIFS.md", "WIP.md", "PROJET.md", "AUDIT.md", "HORS_AUDIT.md"}
+#: Commandes qui peuvent précéder l'indexation d'une note sans rien écrire.
+_SANS_ECRITURE = {"git", "git.exe", "export", "set", "echo", "printf", "true"}
+_LIGNES_MONTREES, _LARGEUR = 60, 200
+
+
+def _joindre(dossier: str, chemin: str) -> str:
+    """`os.path.join`, où « /c/Users » de Git Bash vaut « C:/Users » sous Windows
+    (sinon le dossier est introuvable et rien n'est contrôlé)."""
+    if os.name == "nt" and (m := re.match(r"^/([A-Za-z])(/|$)", chemin)):
+        chemin = f"{m.group(1).upper()}:/{chemin[3:]}"
+    return os.path.join(dossier, chemin)
+
+
 def _segments(commande: str) -> list[list[str]]:
-    """Les commandes simples d'une ligne shell, en jetons. Le corps d'un
-    heredoc (message de commit) n'est pas du shell : coupé au premier `<<`."""
-    commande = commande.split("<<", 1)[0]
-    lexer = shlex.shlex(commande, posix=True, punctuation_chars=";&|()")
+    """Les commandes simples d'un script shell, en jetons : une par ligne ou par
+    séparateur. Le corps d'un heredoc est retiré, ce qui le suit est lu."""
+    commande = _HEREDOC.sub(r"\3\n", commande)
+    commande = re.sub(r"^[ \t]*#[^\n]*", "", commande, flags=re.M).replace("\\\n", " ")
+    lexer = shlex.shlex(commande, posix=True, punctuation_chars=";&|()\n")
+    lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     segments, courant = [], []
     for jeton in lexer:
-        if jeton in _SEPARATEURS or set(jeton) <= set(";&|()"):
+        if jeton in _SEPARATEURS or set(jeton) <= set(";&|()\n"):
             if courant:
                 segments.append(courant)
             courant = []
@@ -52,16 +85,16 @@ def _segments(commande: str) -> list[list[str]]:
     return segments
 
 
-def _chemins_de_git_add(jetons: list[str], cwd: str) -> tuple[list[str], str] | None:
-    """Pour `git [-C d] add …` : (arguments de `add`, dossier où git tourne)."""
+def _arguments_de_git(jetons: list[str], cwd: str, voulue: str) -> tuple[list[str], str] | None:
+    """Pour `git [-C d] <voulue> …` : (ses arguments, dossier où git tourne)."""
     if not jetons or os.path.basename(jetons[0]).lower() not in ("git", "git.exe"):
         return None
     i, ici = 1, cwd
     while i < len(jetons) and jetons[i].startswith("-"):
         if jetons[i] == "-C" and i + 1 < len(jetons):
-            ici = os.path.join(ici, jetons[i + 1])
+            ici = _joindre(ici, jetons[i + 1])
         i += 2 if jetons[i] in _OPTIONS_GIT_A_VALEUR else 1
-    if i >= len(jetons) or jetons[i] != "add":
+    if i >= len(jetons) or jetons[i] != voulue:
         return None
     return jetons[i + 1 :], ici
 
@@ -76,9 +109,9 @@ def refus(commande: str, cwd: str) -> str | None:
     ici = cwd
     for jetons in segments:
         if jetons[0].lower() in _CHANGEMENTS_DE_DOSSIER and len(jetons) > 1:
-            ici = os.path.join(ici, jetons[-1])
+            ici = _joindre(ici, jetons[-1])
             continue
-        trouve = _chemins_de_git_add(jetons, ici)
+        trouve = _arguments_de_git(jetons, ici, "add")
         if trouve is None:
             continue
         arguments, dossier = trouve
@@ -99,9 +132,125 @@ def refus(commande: str, cwd: str) -> str | None:
                 return f"`git add {arg}` indexe depuis la racine"
             if arg.startswith(":"):
                 continue  # exclusion `:!fichier` : ne désigne rien à indexer
-            if os.path.isdir(os.path.join(dossier, arg)):
+            if os.path.isdir(_joindre(dossier, arg)):
                 return f"`git add {arg}` indexe un DOSSIER"
     return None
+
+
+def est_une_note(chemin: Path) -> bool:
+    """PUR. Un fichier de notes écrit par plusieurs sessions."""
+    return chemin.name in _NOTES or (chemin.suffix == ".md" and "notes" in chemin.parts)
+
+
+def notes_indexees(commande: str, cwd: str) -> tuple[list[Path], bool]:
+    """Les notes que la commande indexe ou commite par leur nom, et si une autre
+    commande (écriture, test) tourne avant elles."""
+    try:
+        segments = _segments(commande or "")
+    except ValueError:
+        return [], False
+    ici, notes, precede, avant = cwd, [], False, False
+    for jetons in segments:
+        while jetons and re.match(r"^\w+=", jetons[0]):
+            jetons = jetons[1:]
+        if not jetons:
+            continue
+        if jetons[0].lower() in _CHANGEMENTS_DE_DOSSIER:
+            ici = _joindre(ici, jetons[-1]) if len(jetons) > 1 else ici
+            continue
+        trouve = _arguments_de_git(jetons, ici, "add")
+        if trouve is None and (commit := _arguments_de_git(jetons, ici, "commit")):
+            # `git commit … -- <note>` prend le fichier tel qu'il est alors.
+            arguments, dossier = commit
+            debut = arguments.index("--") + 1 if "--" in arguments else len(arguments)
+            trouve = arguments[debut:], dossier
+        if trouve:
+            arguments, dossier = trouve
+            chemins = [
+                Path(_joindre(dossier, a)) for a in arguments if not a.startswith(("-", ":"))
+            ]
+            ici_notes = [c for c in chemins if est_une_note(c) and c.is_file()]
+            notes += [c for c in ici_notes if c not in notes]
+            precede = precede or (avant and bool(ici_notes))
+        elif os.path.basename(jetons[0]).lower() not in _SANS_ECRITURE:
+            avant = True
+    return notes, precede
+
+
+def _diff(note: Path) -> str:
+    """Ce qu'un commit de la note emporterait, contre HEAD ("" si illisible)."""
+    fini = subprocess.run(
+        ["git", "-C", str(note.parent), "diff", "HEAD", "--no-color", "-U0", "--", note.name],
+        capture_output=True,
+        timeout=8,
+    )
+    return fini.stdout.decode("utf-8", "replace") if fini.returncode == 0 else ""
+
+
+def _passage(ligne: str, autre: str | None) -> str:
+    """PUR. La ligne, réduite autour de ce qui la distingue de `autre` : les notes
+    ont des lignes de milliers de caractères, où couper au début cache tout."""
+    debut = fin = 0
+    if autre is not None:
+        debut = len(os.path.commonprefix([ligne, autre]))
+        reste = min(len(ligne), len(autre)) - debut
+        fin = len(os.path.commonprefix([ligne[::-1], autre[::-1]])[:reste])
+    de, a = max(0, debut - 40), len(ligne) - max(0, fin - 40)
+    vu = ligne[de:a]
+    if len(vu) > _LARGEUR:
+        vu, a = vu[:_LARGEUR], 0
+    return ("…" if de else "") + vu + ("…" if a < len(ligne) else "")
+
+
+def _lignes_changees(diff: str) -> list[str]:
+    """PUR. Les lignes retirées et ajoutées d'un `git diff -U0`, chacune réduite à
+    ce qui change quand un bloc en remplace autant qu'il en ajoute."""
+    sortie = []
+    for bloc in re.split(r"^@@[^\n]*\n", diff, flags=re.M)[1:]:
+        lignes = [li.rstrip("\r") for li in bloc.split("\n")]
+        moins = [li[1:] for li in lignes if li.startswith("-")]
+        plus = [li[1:] for li in lignes if li.startswith("+")]
+        paires = len(moins) == len(plus)
+        sortie += [f"-{_passage(m, plus[k] if paires else None)}" for k, m in enumerate(moins)]
+        sortie += [f"+{_passage(x, moins[k] if paires else None)}" for k, x in enumerate(plus)]
+    return sortie
+
+
+def refus_des_notes(commande: str, cwd: str, session: str, memoire: Path) -> str | None:
+    """Le refus qui MONTRE les lignes à relire, ou None si rien ne change ou si
+    cette session a déjà vu exactement ce contenu."""
+    notes, precede = notes_indexees(commande, cwd)
+    diffs = {str(n.resolve()): d for n in notes if (d := _diff(n))}
+    if precede:
+        return (
+            "Notes partagées entre sessions : `git add` / `git commit` de "
+            f"{', '.join(n.name for n in notes)} se lance SEUL, après l'écriture et les tests "
+            "(ce qui part doit être ce qui vient d'être relu)."
+        )
+    if not diffs:
+        return None
+    fichier = memoire / f"{hashlib.sha256(session.encode()).hexdigest()[:16]}.json"
+    try:
+        vus = json.loads(fichier.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        vus = {}
+    empreintes = {n: hashlib.sha256(d.encode()).hexdigest() for n, d in diffs.items()}
+    nouveaux = [n for n in diffs if vus.get(n) != empreintes[n]]
+    if not nouveaux:
+        return None
+    memoire.mkdir(parents=True, exist_ok=True)
+    fichier.write_text(json.dumps({**vus, **empreintes}), encoding="utf-8")
+    texte = []
+    for n in nouveaux:
+        lignes = _lignes_changees(diffs[n])
+        texte.append(f"== {n}")
+        texte += lignes[:_LIGNES_MONTREES]
+        if len(lignes) > _LIGNES_MONTREES:
+            texte.append(f"… {len(lignes) - _LIGNES_MONTREES} ligne(s) de plus : `git diff HEAD`")
+    return (
+        "Notes partagées entre sessions : voici ce qui partirait. Si TOUT est de cette session, "
+        "relancer la même commande ; sinon prévenir l'autre session d'abord.\n" + "\n".join(texte)
+    )
 
 
 def main() -> int:
@@ -113,18 +262,26 @@ def main() -> int:
     except ValueError:
         return 0
     commande = (entree.get("tool_input") or {}).get("command") or ""
-    motif = refus(commande, entree.get("cwd") or os.getcwd())
+    cwd = entree.get("cwd") or os.getcwd()
+    motif = refus(commande, cwd)
+    if motif:
+        motif += (
+            " — règle « Git » de PROJET.md : `git status`, puis indexer les fichiers un par "
+            "un (le travail d'une autre session passerait dans le commit)."
+        )
+    else:
+        memoire = Path(tempfile.gettempdir(), "garde_git_add_notes")
+        try:
+            motif = refus_des_notes(commande, cwd, str(entree.get("session_id") or ""), memoire)
+        except (OSError, subprocess.SubprocessError):
+            motif = None  # le hook ne bloque que ce qu'il sait lire
     if motif:
         json.dump(
             {
                 "hookSpecificOutput": {
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "deny",
-                    "permissionDecisionReason": (
-                        f"{motif} — règle « Git » de PROJET.md : `git status`, puis "
-                        "indexer les fichiers un par un (le travail d'une autre "
-                        "session passerait dans le commit)."
-                    ),
+                    "permissionDecisionReason": motif,
                 }
             },
             sys.stdout,

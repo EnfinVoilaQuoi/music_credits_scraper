@@ -3,6 +3,7 @@ Module de backup automatique de la base de données
 Crée des backups avant les opérations critiques
 """
 
+import re
 import shutil
 import sqlite3
 from contextlib import closing
@@ -130,7 +131,9 @@ class DatabaseBackupManager:
 
             # Nom du backup avec timestamp
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            backup_name = f"backup_{operation_name}_{timestamp}.db"
+            # Un nom d'artiste y entre (« AC/DC ») : pas de caractère interdit.
+            operation = re.sub(r'[<>:"/\\|?*]+', "_", operation_name)
+            backup_name = f"backup_{operation}_{timestamp}.db"
             backup_path = self.backup_dir / backup_name
 
             # Copier la base de données (API backup SQLite — safe à chaud), sous un

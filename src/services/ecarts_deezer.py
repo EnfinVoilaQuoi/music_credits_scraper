@@ -329,8 +329,7 @@ class Ecart:
         if self.nature != "version" or self.socle is None:
             return self.piste.title
         if self.generique_d_un_autre_disque and not album_live({"album": {"id": self.album.id}}):
-            disque = re.sub(r"\s*[\(\[].*$", "", self.album.title or "").strip()
-            return f"{self.piste.title} ({disque})" if disque else self.piste.title
+            return titre_au_nom_du_disque(self.piste.title, self.album.title)
         complete = titre_de_la_prise_du_disque(
             self.piste.title,
             self.album.title,
@@ -340,6 +339,13 @@ class Ecart:
             ),
         )
         return complete or self.piste.title
+
+
+def titre_au_nom_du_disque(titre: str, disque: str | None) -> str:
+    """PUR. « Intro (Moonrock) » : le titre suivi du nom du disque, sans ses
+    parenthèses, comme Genius nomme les génériques."""
+    nom = re.sub(r"\s*[\(\[].*$", "", disque or "").strip()
+    return f"{titre} ({nom})" if nom else titre
 
 
 @dataclass
@@ -1727,6 +1733,17 @@ def creer_lignes(
             # le juge de l'héritage le trouve, la fiche naît reliée (2026-11-25).
             e.socle = version_heritage.socle_parmi(e.titre, base)
         track = _ligne(artist, e, contributeurs)
+        if not track.genius_id and any(t.title == track.title for t in base):
+            # Sans page Genius, la clé d'une fiche est (artiste, titre) : sous le
+            # même titre, `save_track` écrirait SUR l'autre enregistrement
+            # (l'« Outro » de *Pacman* sur celle de *Balafrés*, Paco, 2026-12-21).
+            titre = titre_au_nom_du_disque(track.title, e.album.title)
+            if any(t.title == titre for t in base):
+                comptes.append(
+                    f"« {track.title} » : une autre fiche du disque a ce titre — rien créé"
+                )
+                continue
+            track.title = titre
         if e.socle is not None:
             # Le modèle se choisit par le juge de l'héritage et de son audit
             # (`socle_de_version`) : l'instrumental d'un remix hérite du REMIX,

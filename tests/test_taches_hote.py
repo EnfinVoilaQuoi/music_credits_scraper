@@ -153,3 +153,13 @@ def test_un_controle_interrompu_est_tue(tmp_path):
         [sys.executable, "-c", "print('ok')"], cwd=tmp_path, interrompre=lambda: False
     )
     assert fini.returncode == 0 and fini.stdout.strip() == "ok"
+
+
+def test_une_tache_qu_on_arretait_n_est_pas_a_rattraper(monde, stockage):
+    t = ajouter(stockage, "cycle", "X")
+    stockage.changer_etat(t.id, Etat.ARRET_DEMANDE, pid=4242)
+    hote = _hote(monde, stockage)
+    assert hote.demarrer(retenue=True) == []
+    assert stockage.tache(t.id).etat is Etat.ARRETEE
+    hote.fermer(Fermeture.APRES_COURANTE)
+    assert hote.fini.wait(5)

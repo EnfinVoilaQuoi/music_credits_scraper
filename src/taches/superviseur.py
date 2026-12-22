@@ -146,12 +146,15 @@ class Superviseur:
     def demarrer(self) -> list[Tache]:
         """Reprise : une tâche restée « en cours » d'un superviseur mort est
         INTERROMPUE (son run, s'il vit encore, n'est pas le nôtre : il bloque les
-        écrivains tant qu'il tient la base). Rend les tâches interrompues."""
+        écrivains tant qu'il tient la base). Rend les tâches interrompues. Celle dont
+        l'arrêt était demandé est ARRÊTÉE, pas à rattraper (2026-12-22)."""
         self.depuis = self.dep.maintenant()
         interrompues = []
         for t in self.stockage.lister(ACTIFS):
             orphelin = self.dep.vivant(t.pid)
-            self.stockage.changer_etat(t.id, Etat.INTERROMPUE, fin=self.dep.maintenant())
+            voulu = t.etat is Etat.ARRET_DEMANDE
+            etat = Etat.ARRETEE if voulu else Etat.INTERROMPUE
+            self.stockage.changer_etat(t.id, etat, fin=self.dep.maintenant())
             if t.debut is not None:
                 self.stockage.noter_execution(
                     Execution(
@@ -164,10 +167,11 @@ class Superviseur:
                     )
                 )
             logger.warning(
-                f"Tâche {t.id} « {t.titre} » interrompue"
+                f"Tâche {t.id} « {t.titre} » {etat.value}"
                 + (f" (son run, PID {t.pid}, tourne encore)" if orphelin else "")
             )
-            interrompues.append(t)
+            if not voulu:
+                interrompues.append(t)
         self._battre()
         return interrompues
 

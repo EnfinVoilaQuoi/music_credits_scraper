@@ -924,7 +924,11 @@ def test_fermer_sans_run_attend_que_la_session_soit_rangee(qtbot, fenetre):
     fenetre.show()
     fenetre.close()
     assert hote.fermetures == [Fermeture.APRES_COURANTE]
-    assert fenetre._attente_fermeture.isVisible() and not fenetre._fermeture_prete
+    attente = fenetre._attente_fermeture
+    assert attente.isVisible() and not fenetre._fermeture_prete
+    for fermer in (attente.close, attente.reject):  # la croix, Échap : elle se réduit
+        fermer()
+        assert attente.isVisible() and attente.isMinimized()
     hote.sup.session = None
     hote.fini.set()
     qtbot.waitUntil(lambda: fenetre._fermeture_prete, timeout=3000)

@@ -144,6 +144,27 @@ def _bouton_icone(nom: str, infobulle: str, *, actif: bool = True) -> QToolButto
     return b
 
 
+class _AttenteFermeture(QDialog):
+    """La petite fenêtre qui attend la fin des runs. C'est la dernière ouverte : la
+    fermer quittait l'app et laissait le run seul (2026-12-22) ; elle se réduit."""
+
+    def __init__(self) -> None:
+        super().__init__(None)
+        self.prete = False
+        self.setWindowTitle("théRAPie — fermeture")
+        self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, True)
+
+    def closeEvent(self, event) -> None:
+        if self.prete:
+            event.accept()
+        else:
+            event.ignore()
+            self.showMinimized()
+
+    def reject(self) -> None:  # Échap
+        self.close()
+
+
 class FenetrePrincipale(QMainWindow):
     def __init__(
         self, runtime, reglages: QSettings | None = None, file: FileTaches | None = None
@@ -1304,15 +1325,14 @@ class FenetrePrincipale(QMainWindow):
     def _attendre_la_fermeture(self, mode: Fermeture | None) -> None:
         """Une petite fenêtre reste jusqu'à la fin des runs (et de la fin de run),
         puis l'app se ferme. La fenêtre principale se cache."""
-        d = QDialog(None)
-        d.setWindowTitle("théRAPie — fermeture")
+        d = _AttenteFermeture()
         couche = QVBoxLayout(d)
         quoi = {
             None: "La file se range (quelques secondes)…",
             Fermeture.MAINTENANT: "Arrêt propre demandé (entre deux morceaux)…",
             Fermeture.APRES_COURANTE: "La tâche en cours va au bout, puis la fin de run…",
         }[mode]
-        texte = QLabel(f"{quoi}\nL'app se fermera ensuite.")
+        texte = QLabel(f"{quoi}\nL'app se fermera ensuite. La croix réduit cette fenêtre.")
         couche.addWidget(texte)
         if mode is Fermeture.APRES_COURANTE:
             b = QPushButton("Arrêter proprement maintenant")
@@ -1328,6 +1348,7 @@ class FenetrePrincipale(QMainWindow):
             if self.file.hote.fini.is_set():
                 minuterie.stop()
                 self._fermeture_prete = True
+                d.prete = True
                 d.close()
                 self.close()
 

@@ -677,16 +677,24 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     # La LISTE seule : le détail de chaque page (prefill) se lit ci-dessous, par
     # lots écrits au fil de l'eau — sinon tout le travail réseau précédait la
     # première écriture, et un run tué ne laissait rien (2026-12-06).
-    liste = runtime.genius_api.get_artist_songs(
-        artist,
-        max_songs=options.max_songs,
-        include_features=options.include_features,
-        prefill=False,
-        known_genius_ids=known_genius_ids,
-        include_secondary=options.include_secondary,
-        roles_connus=roles_connus,
-        include_prods=options.include_prods,
-    )
+    from src.api.genius_api import ListeInterrompue
+
+    try:
+        liste = runtime.genius_api.get_artist_songs(
+            artist,
+            max_songs=options.max_songs,
+            include_features=options.include_features,
+            prefill=False,
+            known_genius_ids=known_genius_ids,
+            include_secondary=options.include_secondary,
+            roles_connus=roles_connus,
+            include_prods=options.include_prods,
+            should_stop=hooks.should_stop,
+        )
+    except ListeInterrompue as arret:
+        bilan.interrompu("arrêt demandé pendant la liste Genius : rien d'écrit")
+        logger.info(f"⏹️ Arrêt demandé pendant la liste Genius — {arret}, rien d'écrit")
+        return bilan
     listees = {int(t.genius_id) for t in liste or () if t.genius_id}
     if not liste:
         bilan.interrompu("aucun morceau trouvé")

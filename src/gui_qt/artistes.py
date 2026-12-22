@@ -31,6 +31,7 @@ from PyQt6.QtWidgets import (
 
 from src.config import IMAGES_DIR
 from src.gui_qt import icones
+from src.gui_qt.ecriture import ecrire
 from src.gui_qt.theme import TOKENS
 from src.gui_qt.widgets import photo_arrondie
 from src.presentation import format as fmt
@@ -256,7 +257,11 @@ class FenetreArtistes(QDialog):
                 self, "Suppression annulée", "La sauvegarde de la base a échoué : rien n'est fait."
             )
             return
-        if not self.runtime.data_manager.delete_artist(nom):
+        dm = self.runtime.data_manager
+        fait: list[bool] = []
+        if not ecrire(self, dm.db_path, nom, lambda: fait.append(dm.delete_artist(nom))):
+            return
+        if not fait[0]:
             QMessageBox.critical(self, "Suppression", f"Impossible de supprimer « {nom} ».")
             return
         self.artistes = [a for a in self.artistes if a.nom != nom]

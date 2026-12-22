@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 
 _FENETRE = re.compile(r"^\s*(\d{1,2})(?:[:h](\d{2})?)?\s*-\s*(\d{1,2})(?:[:h](\d{2})?)?\s*$")
 
@@ -42,6 +42,13 @@ def dans_la_fenetre(fenetre: str | None, quand: datetime) -> bool:
     if debut < fin:
         return debut <= quand.time() < fin
     return quand.time() >= debut or quand.time() < fin  # à cheval sur minuit
+
+
+def prochaine_ouverture(fenetre: str, quand: datetime) -> datetime:
+    """La prochaine fois que la fenêtre s'ouvre, après `quand`."""
+    debut = time.fromisoformat(fenetre.split("-")[0])
+    ouverture = datetime.combine(quand.date(), debut)
+    return ouverture if ouverture > quand else ouverture + timedelta(days=1)
 
 
 @dataclass(frozen=True)

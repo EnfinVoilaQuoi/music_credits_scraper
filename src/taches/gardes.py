@@ -149,8 +149,14 @@ def autres_ecrivains(processus: Iterable[tuple[int, str]], exclus: set[int]) -> 
         if pid not in exclus
         and "lot_runs" not in cmd
         and "taches servir" not in cmd
-        and any(e in cmd for e in ECRIVAINS)
+        and (any(e in cmd for e in ECRIVAINS) or _script_qui_ecrit(cmd))
     ]
+
+
+def _script_qui_ecrit(cmd: str) -> bool:
+    """PUR. Une réparation (`python …\\passe_correcteur.py --apply`) écrit la base autant
+    qu'un run. La synchro des publications ne fait que la lire."""
+    return ".py" in cmd and "--apply" in cmd.split() and "synchro_publications" not in cmd
 
 
 def lanceurs(pid: int) -> set[int]:

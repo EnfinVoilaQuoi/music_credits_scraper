@@ -22,7 +22,7 @@ from pathlib import Path
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from sqlalchemy.exc import SQLAlchemyError
 
-from src.taches import client, estimation
+from src.taches import client, estimation, gardes
 from src.taches.modele import ACTIFS, Etat, Execution, Origine, Tache
 from src.taches.ordonnanceur import ordre_de_file
 from src.taches.planification import a_confirmer, dans_la_fenetre
@@ -31,6 +31,9 @@ from src.taches.stockage import Stockage, TacheInconnue, chemin_par_defaut, etat
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+#: Ce que le crawl écrit quand un défi attend un humain (`crawl4ai_scraper_base`).
+MARQUE_DE_DEFI = "fenêtre au premier plan, résous-le"
 
 #: Combien de tâches finies la liste garde à l'écran.
 FINIES_MONTREES = 40
@@ -72,6 +75,15 @@ def ordre_d_affichage(taches: list[Tache], maintenant: datetime) -> dict[str, li
     return {"actives": actives, "attente": attente, "planifiees": planifiees, "finies": finies}
 
 
+def args_des_echecs(args: tuple[str, ...]) -> tuple[str, ...] | None:
+    """PUR. `credits X …` → `credits X --echecs` ; None pour une étape sans suivi
+    d'échecs par morceau."""
+    if len(args) < 2 or args[0] not in ("credits", "enrich", "cycle"):
+        return None
+    marque = () if args[0] == "cycle" else (gardes.MARQUE_ARTISTE_ENTIER,)
+    return (args[0], args[1], "--echecs", *marque)
+
+
 def avant_pour(attente: list[Tache], tache_id: int, sens: str) -> tuple[bool, int | None]:
     """PUR. Pour `Stockage.deplacer` : (bouger ?, ID devant lequel la poser ;
     None = en fin). `sens` : « tete », « haut », « bas », « fin »."""
@@ -99,6 +111,8 @@ class FileTaches(QObject):
     changee = pyqtSignal()
     terminee = pyqtSignal(object)
     etape = pyqtSignal(object)
+    #: Un run en cours vient de mettre un défi Cloudflare au premier plan.
+    attend_humain = pyqtSignal(object)
 
     def __init__(
         self,
@@ -124,6 +138,8 @@ class FileTaches(QObject):
         self._prevues: dict[int, float | None] = {}
         #: Mises en pause : leur commande revient en tête quand le run s'est arrêté.
         self._en_pause: set[int] = set()
+        self._lus: dict[int, int] = {}  # journal des runs en cours : octets déjà lus
+        self._passages: tuple[object, list[estimation.Passage]] = (None, [])
         self._suivies: dict[int, str | None] = {}  # id → étape (None : en attente)
         self._minuterie = QTimer(self)
         self._minuterie.timeout.connect(self.relire)
@@ -149,7 +165,9 @@ class FileTaches(QObject):
         en_attente = sum(_peut_partir(t, maintenant) for t in stockage.lister([Etat.EN_ATTENTE]))
         orphelines = stockage.lister(ACTIFS)
         echues = tuple(p.titre for p in a_confirmer(stockage.planifications(), maintenant))
-        hote = Hote(Superviseur(stockage, Reglages(racine=racine, planifier=True)))
+        hote = Hote(
+            Superviseur(stockage, Reglages(racine=racine, planifier=True, budget_genius=True))
+        )
         try:
             interrompues = hote.demarrer(retenue=bool(en_attente or orphelines or echues))
         except SuperviseurDejaLance:
@@ -223,7 +241,62 @@ class FileTaches(QObject):
                         continue  # en pause, pas finie
                 if t.etat is not Etat.ANNULEE:
                     self.terminee.emit(t)
+        self._guetter_les_defis()
         self.changee.emit()
+
+    def _guetter_les_defis(self) -> None:
+        for t in self.actives():
+            if not t.journal:
+                continue
+            debut = self._lus.get(t.id, 0)
+            try:
+                with open(t.journal, "rb") as f:
+                    f.seek(debut)
+                    neuf = f.read()
+            except OSError:
+                continue
+            complet = neuf.rfind(b"\n") + 1  # la dernière ligne s'écrit peut-être encore
+            self._lus[t.id] = debut + complet
+            if MARQUE_DE_DEFI in neuf[:complet].decode("utf-8", errors="replace"):
+                self.attend_humain.emit(t)
+
+    # ── prévisions ──
+    def passages(self) -> list[estimation.Passage]:
+        """La file déroulée (`estimation.simuler`), refaite quand elle change, sinon
+        toutes les 30 s."""
+        maintenant = self.horloge()
+        cle = (
+            tuple((t.id, t.etat, t.rang, t.args) for t in self.taches if not t.finie),
+            maintenant.timestamp() // 30,
+        )
+        if self._passages[0] != cle:
+            vivantes = [t for t in self.taches if not t.finie or self._sert_a_une_autre(t)]
+            self._passages = (cle, estimation.simuler(vivantes, self.duree_prevue, maintenant))
+        return self._passages[1]
+
+    def _sert_a_une_autre(self, t: Tache) -> bool:
+        return any(t.id in x.depend_de for x in self.taches if x.etat is Etat.EN_ATTENTE)
+
+    def annonce_de_fin(self) -> str | None:
+        """« Fin vers 6 h 40 » pour ce qui tourne et ce qui attend (pas les planifiées)."""
+        maintenant = self.horloge()
+        siennes = {t.id for t in self.actives() + self.sections()["attente"]}
+        passages = [p for p in self.passages() if p.tache.id in siennes]
+        if not passages:
+            return None
+        fin = max(p.fin for p in passages)
+        inconnues = sum(self.duree_prevue(p.tache) is None for p in passages)
+        jour = "" if fin.date() == maintenant.date() else f"le {fin:%d/%m} "
+        n = len(passages)
+        texte = f"{n} tâche{'s' if n > 1 else ''}"
+        if inconnues == n:
+            return f"{texte}, durée inconnue"
+        if inconnues:
+            s = "s" if inconnues > 1 else ""
+            return (
+                f"{texte}, fin {jour}pas avant {fin:%H:%M} " f"({inconnues} durée{s} inconnue{s})"
+            )
+        return f"{texte}, fin {jour}vers {fin:%H:%M}"
 
     # ── actions ──
     def mettre_en_file(self, args: tuple[str, ...], titre: str) -> Tache | None:
@@ -299,6 +372,32 @@ class FileTaches(QObject):
         if nouvelle is not None and en_tete:
             self.deplacer(nouvelle.id, "tete")
         return nouvelle
+
+    def dupliquer(self, tache_id: int) -> Tache | None:
+        """La même demande, encore une fois, après celle qui tourne ou qui a fini."""
+        return self.remettre(tache_id)
+
+    def relancer_ses_echecs(self, tache_id: int) -> Tache | None:
+        """Les seuls morceaux en échec, pour les étapes qui savent les choisir."""
+        args = args_des_echecs(self.stockage.tache(tache_id).args)
+        if args is None:
+            return None
+        return self.mettre_en_file(args, f"Échecs {args[0]} — {args[1]}")
+
+    @property
+    def arret_apres(self) -> int | None:
+        return self.hote.sup.arret_apres if self.hote is not None else None
+
+    def arreter_apres(self, tache_id: int | None) -> None:
+        """La file s'arrête une fois cette tâche finie ; None l'annule."""
+        if self.hote is not None:
+
+            def poser(sup) -> None:
+                sup.arret_apres = tache_id
+
+            self.hote.demander(poser)
+            self.hote.sup.arret_apres = tache_id  # lu tout de suite par l'IHM
+        self._apres_action()
 
     def lancer_le_rattrapage(self) -> None:
         """« Lancer » du bandeau : les interrompues remises en tête, file relâchée."""

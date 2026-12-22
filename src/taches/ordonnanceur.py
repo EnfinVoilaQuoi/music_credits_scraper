@@ -16,7 +16,7 @@ Règles, dans l'ordre :
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -54,9 +54,14 @@ def _dependances(tache: Tache, etats: dict[int, Etat]) -> tuple[bool, str | None
     return True, None
 
 
-def choisir(taches: Iterable[Tache], maintenant: datetime) -> Choix:
+def choisir(
+    taches: Iterable[Tache],
+    maintenant: datetime,
+    retenir: Callable[[Tache], str | None] = lambda _: None,
+) -> Choix:
     """Le choix de l'ordonnanceur sur TOUTES les tâches connues (file, en cours,
-    finies : les finies servent aux dépendances)."""
+    finies : les finies servent aux dépendances). `retenir` : pourquoi une tâche
+    attend encore (quota d'une source…) ; elle ne réserve rien, la suite passe."""
     toutes = list(taches)
     etats = {t.id: t.etat for t in toutes if t.id is not None}
     tenues: set[str] = set()
@@ -73,6 +78,9 @@ def choisir(taches: Iterable[Tache], maintenant: datetime) -> Choix:
             continue
         if not dans_la_fenetre(tache.fenetre, maintenant):
             attente.append((tache, f"attend sa fenêtre {tache.fenetre}"))
+            continue
+        if (raison := retenir(tache)) is not None:
+            attente.append((tache, raison))
             continue
         prete, raison = _dependances(tache, etats)
         if not prete:

@@ -47,11 +47,13 @@ from src.gui_qt import icones
 from src.gui_qt.artistes import FenetreArtistes
 from src.gui_qt.centre_taches import LIBELLES, CentreTaches, fin_du_journal
 from src.gui_qt.dialogues import DialogueAjout
+from src.gui_qt.ecriture import ecrire
 from src.gui_qt.fenetres_windows import colorer_barre_titre
 from src.gui_qt.fiche import FenetreFiche, VueFiche
 from src.gui_qt.file_taches import FileTaches
 from src.gui_qt.formations import FenetreFormations
 from src.gui_qt.modele import ModeleMorceaux, ProxyMorceaux
+from src.gui_qt.notifications import Notifications
 from src.gui_qt.pont import Taches, en_fond
 from src.gui_qt.theme import TOKENS
 from src.gui_qt.vue_albums import VueAlbums
@@ -71,6 +73,8 @@ from src.taches.superviseur import Fermeture
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+_INFOBULLE_FILE = "Liste de tâches : runs en cours, planifiés, en attente"
 
 ROLE_NOM = Qt.ItemDataRole.UserRole + 10
 
@@ -237,6 +241,12 @@ class FenetrePrincipale(QMainWindow):
         self._sur_file()  # pastille et boutons dès l'ouverture, sans attendre la relecture
         QTimer.singleShot(0, self._charger_liste_artistes)
         QTimer.singleShot(0, self._compter_certifs)
+        self.notifications = Notifications(
+            self.file,
+            icones.icone("list-check", TOKENS["texte"]),
+            self._ouvrir_centre,
+            parent=self,
+        )
 
     # ── construction ─────────────────────────────────────────────────────────
     def _barre_artiste(self) -> QHBoxLayout:
@@ -272,9 +282,7 @@ class FenetrePrincipale(QMainWindow):
         self.b_sante = BoutonPastille(
             "activity", "Santé des sources — la pastille dit qu'une source est cassée"
         )
-        self.b_file = BoutonPastille(
-            "list-check", "Liste de tâches : runs en cours, planifiés, en attente"
-        )
+        self.b_file = BoutonPastille("list-check", _INFOBULLE_FILE)
         self.b_menu = BoutonPastille("settings", "Menu")
         self.b_menu.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.b_menu.setMenu(self._menu_general())
@@ -984,7 +992,14 @@ class FenetrePrincipale(QMainWindow):
             return
         actuels = set(c.ctx.desactives)
         actuels = actuels | set(ids) if desactiver else actuels - set(ids)
-        self.runtime.disabled.save_disabled_tracks(c.artist.name, actuels)
+        nom = c.artist.name
+        if not ecrire(
+            self,
+            self.runtime.data_manager.db_path,
+            nom,
+            lambda: self.runtime.disabled.save_disabled_tracks(nom, actuels),
+        ):
+            return
         self.modele.remplacer(c.avec_desactives(actuels))
         self.cartouche.afficher(c.cartouche, getattr(c.artist, "image_path", None))
         self._rafraichir_pied()
@@ -1123,6 +1138,7 @@ class FenetrePrincipale(QMainWindow):
                     b.setToolTip("Lancer toutes les étapes. La flèche choisit ce qui est relu.")
         self._etat_boutons()
         self._rafraichir_file()
+        self.b_file.setToolTip(self.file.annonce_de_fin() or _INFOBULLE_FILE)
         self.bandeau.setVisible(not self.file.rattrapage.vide)
 
     def _relire_l_artiste(self) -> None:
@@ -1247,6 +1263,7 @@ class FenetrePrincipale(QMainWindow):
     def _ouvrir_centre(self) -> None:
         if self._centre is None:
             self._centre = CentreTaches(self.file, self, self.reglages)
+            self._centre.ouvrir_artiste.connect(self.charger)
         self._centre.show()
         self._centre.raise_()
 

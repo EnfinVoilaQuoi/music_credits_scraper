@@ -35,8 +35,18 @@ from enum import StrEnum
 from pathlib import Path
 from typing import IO, Protocol
 
-from src.taches import gardes, lien_run
-from src.taches.modele import ACTIFS, Etat, Execution, Origine, Tache, artiste_de, issue_du_code
+from src.persistence.ecrivain import VerrouFichier
+from src.taches import budget, gardes, lien_run
+from src.taches.modele import (
+    ACTIFS,
+    ISSUES,
+    Etat,
+    Execution,
+    Origine,
+    Tache,
+    artiste_de,
+    issue_du_code,
+)
 from src.taches.ordonnanceur import choisir, ordre_de_file
 from src.taches.ressources import ECRITURE, ressources_de
 from src.taches.stockage import Stockage, battre
@@ -73,6 +83,7 @@ class Reglages:
     anti_veille: bool = True
     code: Path | None = None  # un code déjà prêt (`--code <dossier>` des lots) : ni figé, ni retiré
     sortie: Path | None = None  # dossier des journaux d'une session (défaut data/logs/lots/<date>)
+    budget_genius: bool = False  # retient les discographies quand le quota est épuisé
     planifier: bool = False  # met en file les planifications échues (l'app, `taches servir`)
     arreter_si_fige: bool = False  # un run figé ou hors délai ferme le superviseur
 
@@ -111,6 +122,7 @@ class Dependances:
     )
     anti_veille: Callable[[bool], None] = gardes.anti_veille
     navigateur: Callable[[], str | None] = gardes.avertissement_navigateur
+    budget: Callable[[Path, datetime], str | None] = budget.raison_d_attendre
     python: str = field(default_factory=lambda: sys.executable)
 
 
@@ -139,6 +151,10 @@ class Superviseur:
         #: File RETENUE : les runs en cours sont suivis, rien de nouveau ne part
         #: (bandeau de rattrapage de la GUI : « Plus tard »).
         self.retenue = False
+        #: « Arrêter après celle-ci » : rien de placé après elle ne part, puis la
+        #: file est retenue quand elle a fini.
+        self.arret_apres: int | None = None
+        self._budget: tuple[float, str | None] = (float("-inf"), None)
         self.message = ""
         #: Vrai = lâcher le contrôle des verdicts en cours (l'hôte : on ferme).
         self.interrompre: Callable[[], bool] = lambda: False
@@ -199,6 +215,7 @@ class Superviseur:
     # ── un tour ──
     def tour(self) -> None:
         self._suivre()
+        self._voir_arret_apres()
         if self.fermeture is None and self.sortie is not None:
             self._lire_arret()
         if self.fermeture is None and self.r.planifier:
@@ -208,6 +225,32 @@ class Superviseur:
         self._finir_la_session_si_vide()
         self._veille(bool(self.suivis))
         self._battre()
+
+    def _voir_arret_apres(self) -> None:
+        if self.arret_apres is None:
+            return
+        etat = self.stockage.etat(self.arret_apres)
+        if etat is None or etat in ISSUES:
+            self.arret_apres = None
+            self.retenue = True
+
+    def _retenir(self, taches: list[Tache]) -> Callable[[Tache], str | None]:
+        """Pourquoi une tâche prête attend quand même : après l'arrêt demandé, ou
+        quota Genius (relu au plus une fois par minute)."""
+        borne = next((t for t in taches if t.id == self.arret_apres), None)
+        quota = None
+        if self.r.budget_genius:
+            lu, quota = self._budget
+            if self.dep.horloge() - lu >= 60:
+                quota = self.dep.budget(self.r.data / "music_credits.db", self.dep.maintenant())
+                self._budget = (self.dep.horloge(), quota)
+
+        def raison(t: Tache) -> str | None:
+            if borne is not None and (borne.active or ordre_de_file(t) > ordre_de_file(borne)):
+                return f"arrêt demandé après #{borne.id}"
+            return quota if quota and budget.consomme(t.args) else None
+
+        return raison
 
     def _echoir(self) -> None:
         from src.taches.client import echoir  # le client importe le superviseur
@@ -302,11 +345,11 @@ class Superviseur:
 
     def _lancer_ce_qui_peut_partir(self) -> None:
         taches = self.stockage.lister()
-        choix = choisir(taches, self.dep.maintenant())
+        choix = choisir(taches, self.dep.maintenant(), self._retenir(taches))
         for tache, raison in choix.bloquees:
             self.stockage.changer_etat(tache.id, Etat.BLOQUEE)
             logger.warning(f"Tâche {tache.id} « {tache.titre} » {raison}")
-        self.message = ""
+        self.message = next((r for _, r in choix.attente if "Genius :" in r), "")
         a_lancer = list(choix.lancer)
         if not a_lancer or self.refus:
             return
@@ -388,6 +431,7 @@ class Superviseur:
             if not {artiste_de(t) for t in a_lancer} - self.artistes_controles:
                 return True
         qui = "toute la base" if noms is None else ", ".join(noms[:3]) + ("…" * (len(noms) > 3))
+        dit = self.message
         self.message = f"contrôle des verdicts ({qui})…"
         self._battre()
         try:
@@ -396,7 +440,7 @@ class Superviseur:
             self._noter("Contrôle des verdicts interrompu : on ferme")
             return False
         finally:
-            self.message = ""
+            self.message = dit
         if refus:
             return self._refuser(refus, 4)
         if noms is None:
@@ -449,7 +493,10 @@ class Superviseur:
         if self.suivis or self.session is None:
             return
         en_attente = self.stockage.lister([Etat.EN_ATTENTE])
-        pretes = choisir(en_attente, self.dep.maintenant()).lancer if not self.refus else ()
+        retenir = self._retenir(en_attente)
+        pretes = (
+            choisir(en_attente, self.dep.maintenant(), retenir).lancer if not self.refus else ()
+        )
         if pretes and self.fermeture is None:
             return
         if self.fin_due and self.code is not None:
@@ -530,47 +577,16 @@ class SuperviseurDejaLance(RuntimeError):
     pass
 
 
-class Verrou:
+class Verrou(VerrouFichier):
     """Un seul superviseur par `taches.db` : verrou d'OS sur un fichier voisin,
     rendu par l'OS si le processus meurt."""
 
     def __init__(self, base: Path) -> None:
-        self.chemin = Path(base).with_suffix(".superviseur.lock")
-        self._f: IO | None = None
+        super().__init__(Path(base).with_suffix(".superviseur.lock"))
 
     def prendre(self) -> None:
-        f = self.chemin.open("a+")
-        try:
-            if sys.platform == "win32":
-                import msvcrt
-
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            f.close()
-            raise SuperviseurDejaLance(f"un superviseur tient déjà {self.chemin}") from exc
-        self._f = f
-
-    def rendre(self) -> None:
-        if self._f is None:
-            return
-        try:
-            if sys.platform == "win32":
-                import msvcrt
-
-                self._f.seek(0)
-                msvcrt.locking(self._f.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(self._f.fileno(), fcntl.LOCK_UN)
-        finally:
-            self._f.close()
-            self._f = None
+        if not super().prendre():
+            raise SuperviseurDejaLance(f"un superviseur tient déjà {self.chemin}")
 
     def __enter__(self) -> Verrou:
         self.prendre()

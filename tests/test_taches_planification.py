@@ -173,9 +173,8 @@ class TestVeilles:
         a_faire = {("streams", "Isha"): [2, 1], ("credits", "Django"): [5]}
         veille.rattrapages(stockage, a_faire, MIDI, {"Isha", "Django"}, muet)
         assert _args(stockage) == [
-            ("streams", "Isha", "--fiches", "9"),
+            ("streams", "Isha", "--fiches", "1,2,9"),  # réunies à celle qui attendait
             ("credits", "Django", "--fiches", "5"),
-            ("streams", "Isha", "--fiches", "1,2"),
             ("cycle", "Nouveau"),
         ]
         assert not any(run_non_cible(a) for a in _args(stockage))

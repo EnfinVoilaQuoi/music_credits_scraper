@@ -29,8 +29,10 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from src.gui_qt.ecriture import geste_d_ecriture
 from src.gui_qt.pont import en_fond
 from src.gui_qt.theme import TOKENS
+from src.persistence.ecrivain import BaseOccupee, geste
 from src.presentation import decisions as presentation
 from src.presentation.decisions import Vue
 from src.services import revue_actions, revue_auto
@@ -256,6 +258,11 @@ class FenetreDecisions(QDialog):
         self.liste.addStretch()
 
     # ── gestes ──
+    @property
+    def nom_artiste(self) -> str:
+        return self.artiste.name
+
+    @geste_d_ecriture
     def normal(self, c: Cas) -> None:
         self.dm.trancher_cas(self.artiste.id, c.detecteur, c.cle, morceau=c.morceau, motif=c.motif)
         apres_verdict(self.dm, c)
@@ -263,6 +270,7 @@ class FenetreDecisions(QDialog):
         self.revue.masques.append(c)
         self._rafraichir()
 
+    @geste_d_ecriture
     def retablir(self, c: Cas) -> None:
         self.dm.annuler_verdict(self.artiste.id, c.detecteur, c.cle)
         apres_verdict(self.dm, c)
@@ -283,6 +291,10 @@ class FenetreDecisions(QDialog):
         )
         if r != QMessageBox.StandardButton.Yes:
             return
+        self._appliquer_les_surs()
+
+    @geste_d_ecriture
+    def _appliquer_les_surs(self) -> None:
         bilan = revue_auto.corriger(self.dm, self.artiste)
         self.recalculer()
         self.compte_rendu.setText(bilan.resume() or "Rien à corriger")
@@ -290,13 +302,20 @@ class FenetreDecisions(QDialog):
 
     def retablir_correction(self, correction: dict) -> None:
         try:
-            texte = revue_auto.retablir(self.dm, self.artiste, correction)
-        except (LookupError, ValueError) as e:
+            with geste(self.dm.db_path, self.nom_artiste):
+                texte = revue_auto.retablir(self.dm, self.artiste, correction)
+        except (LookupError, ValueError, BaseOccupee) as e:
             self._echec(str(e))
             return
         self.recalculer()
         self.compte_rendu.setText(f"↩ {texte} — le cas est marqué normal")
         self.modifie.emit()
+
+    def _executer(self, action, c: Cas) -> str:
+        if not action.resout:  # un renvoi : il ouvre une fenêtre, qui écrira elle-même
+            return revue_actions.executer(action, self.ctx_action, c)
+        with geste(self.dm.db_path, self.nom_artiste):
+            return revue_actions.executer(action, self.ctx_action, c)
 
     def agir(self, action, c: Cas) -> None:
         if action.confirmation:
@@ -306,14 +325,17 @@ class FenetreDecisions(QDialog):
         if action.reseau:
             self.compte_rendu.setText(f"⏳ {action.libelle} — « {c.morceau} »…")
             en_fond(
-                lambda: revue_actions.executer(action, self.ctx_action, c),
+                lambda: self._executer(action, c),
                 lambda texte: self._resolu(action, c, texte),
                 self._echec,
                 nom="qt:decision-action",
             )
             return
         try:
-            texte = revue_actions.executer(action, self.ctx_action, c)
+            texte = self._executer(action, c)
+        except BaseOccupee as e:
+            self._echec(str(e))
+            return
         except Exception as e:  # noqa: BLE001 - l'échec s'affiche, rien n'est retiré
             logger.exception("Action du panneau échouée")
             self._echec(str(e))

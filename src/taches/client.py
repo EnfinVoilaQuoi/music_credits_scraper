@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import argparse
 import signal
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -118,6 +118,24 @@ def _commande(brute: list[str]) -> list[str]:
     return brute[1:] if brute[:1] == ["--"] else brute
 
 
+def reunir_les_fiches(a: Sequence[str], b: Sequence[str]) -> tuple[str, ...] | None:
+    """PUR. Deux runs ciblés qui ne diffèrent que par leurs fiches (même étape, même
+    artiste, mêmes options) → un seul, sur les deux listes ; None sinon."""
+    if not a or a[0] not in gardes.ETAPES_CIBLABLES or "--fiches" not in a or "--fiches" not in b:
+        return None
+    i, j = a.index("--fiches"), b.index("--fiches")
+    reste_a, reste_b = [*a[:i], *a[i + 2 :]], [*b[:j], *b[j + 2 :]]
+    if reste_a[:2] != reste_b[:2] or sorted(reste_a[2:]) != sorted(reste_b[2:]):
+        return None
+    ids = sorted({int(x) for x in f"{a[i + 1]},{b[j + 1]}".split(",") if x.strip()})
+    return (*a[: i + 1], ",".join(map(str, ids)), *a[i + 2 :])
+
+
+def _titre_reuni(args: Sequence[str]) -> str:
+    n = len(args[args.index("--fiches") + 1].split(","))
+    return f"{args[0]} — {args[1]} ({n} fiches)"
+
+
 def mettre_en_file(
     stockage: Stockage,
     args: list[str],
@@ -138,10 +156,20 @@ def mettre_en_file(
             f"(ajouter {gardes.MARQUE_ARTISTE_ENTIER} si c'est voulu)"
         )
         return None
+    fenetre = fenetre or stockage.fenetre_heritee
     for t in stockage.lister([Etat.EN_ATTENTE]):
         if list(t.args) == list(args):
             ecrire(f"= Déjà en file : #{t.id} {' '.join(args)}")
             return None
+        # Un lot garde ses lignes (son fichier ARRET les nomme) ; une demande liée à
+        # d'autres tâches ou à une heure garde la sienne.
+        libre = origine is not Origine.LOT and t.origine is not Origine.LOT
+        libre = libre and not (depend_de or t.depend_de or pas_avant or t.pas_avant)
+        reunis = reunir_les_fiches(t.args, args) if libre and t.fenetre == fenetre else None
+        if reunis is not None:
+            t = stockage.redefinir(t.id, reunis, _titre_reuni(reunis))
+            ecrire(f"= #{t.id} complétée : {t.titre}")
+            return t
     tache = stockage.ajouter(
         Tache(
             args=tuple(args),
@@ -150,7 +178,7 @@ def mettre_en_file(
             pas_avant=pas_avant,
             depend_de=depend_de,
             groupe=groupe,
-            fenetre=fenetre or stockage.fenetre_heritee,
+            fenetre=fenetre,
             origine=origine,
             ressources=ressources_de(args),
         )
@@ -255,6 +283,7 @@ def servir(stockage: Stockage, a: argparse.Namespace, racine: Path) -> int:
         figer=not a.code_vivant,
         controler_verdicts=not a.sans_verdicts,
         planifier=not a.jusqu_a_vide,
+        budget_genius=not a.jusqu_a_vide,
     )
     try:
         verrou = Verrou(stockage.chemin)

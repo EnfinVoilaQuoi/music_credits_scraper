@@ -13,11 +13,14 @@ elles n'ont pas d'estimation. PUR : ni base, ni horloge.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
-from datetime import datetime
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from statistics import median
 
 from src.taches.modele import ACTIFS, Etat, Execution, Tache, artiste_de
+from src.taches.ordonnanceur import choisir
+from src.taches.planification import dans_la_fenetre, prochaine_ouverture
 
 #: Un run allé au bout : sa durée renseigne.
 _ABOUTIES = frozenset({Etat.OK, Etat.EN_HAUSSE, Etat.PARTIEL})
@@ -75,6 +78,62 @@ def duree_prevue(tache: Tache, historique: Sequence[Execution]) -> float | None:
     else:
         recents = recents[-_VOISINS:]
     return median(d for _, _, d in recents) if len(recents) >= _VOISINS_MIN else None
+
+
+@dataclass(frozen=True)
+class Passage:
+    """Quand une tâche tournera, au mieux. `sure` : toutes les durées qui la
+    précèdent, et la sienne, sont connues."""
+
+    tache: Tache
+    debut: datetime
+    fin: datetime
+    sure: bool
+
+
+def simuler(
+    taches: Iterable[Tache],
+    prevue: Callable[[Tache], float | None],
+    maintenant: datetime,
+    horizon: timedelta = timedelta(hours=24),
+) -> list[Passage]:
+    """PUR. La file déroulée par l'ordonnanceur lui-même : ce qui chevauche, ce qui
+    attend sa fenêtre. Une durée inconnue compte pour zéro, et rend « au plus tôt »
+    tout ce qui la suit."""
+    toutes = {t.id: t for t in taches}
+    fins: dict[int, datetime] = {}
+    passages: dict[int, Passage] = {}
+    t, sur = maintenant, True
+
+    def commencer(tache: Tache, debut: datetime) -> None:
+        nonlocal sur
+        duree = prevue(tache)
+        sur = sur and duree is not None
+        fin = max(debut + timedelta(seconds=duree or 0), t)
+        fins[tache.id] = fin
+        passages[tache.id] = Passage(tache, debut, fin, sur)
+        toutes[tache.id] = replace(tache, etat=Etat.EN_COURS)
+
+    for tache in list(toutes.values()):
+        if tache.active:
+            commencer(tache, tache.debut or maintenant)
+    while t <= maintenant + horizon:
+        for tache in choisir(toutes.values(), t).lancer:
+            commencer(tache, t)
+        prochains = list(fins.values())
+        for tache in toutes.values():
+            if tache.etat is Etat.EN_ATTENTE:
+                if tache.pas_avant is not None and tache.pas_avant > t:
+                    prochains.append(tache.pas_avant)
+                elif not dans_la_fenetre(tache.fenetre, t):
+                    prochains.append(prochaine_ouverture(tache.fenetre, t))
+        if not prochains:
+            break
+        t = max(t, min(prochains))
+        for tache_id in [i for i, fin in fins.items() if fin <= t]:
+            del fins[tache_id]
+            toutes[tache_id] = replace(toutes[tache_id], etat=Etat.OK)
+    return sorted(passages.values(), key=lambda p: (p.debut, p.fin, p.tache.id))
 
 
 def duree_au_rythme(t: Tache) -> float | None:

@@ -1037,3 +1037,107 @@ def test_pause_remet_le_run_en_tete_et_retient_la_file(qtbot, fenetre):
     assert [t.args[0] for t in fenetre.file.sections()["attente"]] == ["streams", "enrich"]
     assert finies == []
     fenetre.file.hote = None
+
+
+def test_un_geste_pendant_le_run_du_meme_artiste_est_refuse(qtbot, fenetre, monkeypatch):
+    from PyQt6.QtWidgets import QMessageBox
+
+    from src.gui_qt import ecriture
+    from src.persistence.ecrivain import BaseOccupee
+
+    _charger(qtbot, fenetre)
+
+    def occupe(db_path, artiste):
+        raise BaseOccupee(f"run sur {artiste}")
+
+    dits = []
+    monkeypatch.setattr(ecriture, "geste", occupe)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a: dits.append(a[-1]))
+    avant = set(fenetre.chargement.ctx.desactives)
+    fenetre._desactiver([fenetre.modele.lignes[0].id], True)
+    assert dits == ["run sur Isha"]
+    assert set(fenetre.chargement.ctx.desactives) == avant
+    assert fenetre.runtime.disabled.load_disabled_tracks("Isha") == avant
+
+
+def _finir(fenetre, tache, etat):
+    fenetre.file.stockage.changer_etat(tache.id, etat, fin=datetime.now())
+    fenetre.file.relire()
+
+
+def test_notifications_ce_qui_attend_un_humain_et_la_fin(qtbot, fenetre, tmp_path):
+    from src.gui_qt.notifications import Notifications
+
+    dites, devant = [], [False]
+    n = Notifications(
+        fenetre.file,
+        None,
+        lambda: None,
+        montrer=lambda titre, texte: dites.append(titre),
+        app_devant=lambda: devant[0],
+    )
+    a, b, c = (
+        fenetre.file.mettre_en_file((etape, "Isha", "--fiches", "1"), etape)
+        for etape in ("streams", "credits", "enrich")
+    )
+    journal = tmp_path / "run.txt"
+    journal.write_text(
+        "défi non levé seul après 15 s — fenêtre au premier plan, résous-le : u\n", "utf-8"
+    )
+    fenetre.file.stockage.changer_etat(
+        b.id, taches_modele.Etat.EN_COURS, debut=datetime.now(), journal=str(journal)
+    )
+    fenetre.file.relire()
+    fenetre.file.relire()
+    assert dites == ["Un défi Cloudflare vous attend"]  # une fois par défi
+    dites.clear()
+    _finir(fenetre, a, taches_modele.Etat.OK)
+    _finir(fenetre, b, taches_modele.Etat.EN_HAUSSE)
+    _finir(fenetre, c, taches_modele.Etat.OK)
+    assert dites == ["À regarder : credits", "File terminée"]
+    devant[0] = True
+    _finir(
+        fenetre,
+        fenetre.file.mettre_en_file(("enrich", "Isha", "--fiches", "2"), "e"),
+        taches_modele.Etat.ERREUR,
+    )
+    assert len(dites) == 2 and n.montrer
+
+
+def test_clic_droit_et_chronologie(qtbot, fenetre):
+    from src.gui_qt.centre_taches import LIBELLES, CentreTaches
+    from src.gui_qt.chronologie import FenetreChronologie, lignes
+
+    fenetre.file.hote = _FauxHote()
+    fenetre.file.hote.demander = lambda action: action(fenetre.file.hote.sup)
+    fenetre.file.hote.sup.arret_apres = None
+    d = CentreTaches(fenetre.file)
+    qtbot.addWidget(d)
+    fini = fenetre.file.mettre_en_file(("credits", "Isha", "--fiches", "1"), "Crédits")
+    fenetre.file.stockage.changer_etat(
+        fini.id, taches_modele.Etat.PARTIEL, debut=datetime.now(), fin=datetime.now()
+    )
+    attente = fenetre.file.mettre_en_file(("streams", "Isha", "--fiches", "1"), "Streams")
+
+    def actions(tache_id):
+        return {a.text(): a for a in d.menu(tache_id).actions() if a.text()}
+
+    menu = actions(attente.id)
+    assert list(menu) == ["Mettre en tête", "Arrêter après celle-ci", "Annuler", "Ouvrir Isha"]
+    menu["Arrêter après celle-ci"].trigger()
+    assert fenetre.file.arret_apres == attente.id
+    assert "Ne plus arrêter après celle-ci" in actions(attente.id)
+    actions(fini.id)["Relancer ses échecs"].trigger()
+    assert ("credits", "Isha", "--echecs", "--artiste-entier") in [
+        t.args for t in fenetre.file.sections()["attente"]
+    ]
+    with qtbot.waitSignal(d.ouvrir_artiste) as signal:
+        actions(fini.id)["Ouvrir Isha"].trigger()
+    assert signal.args == ["Isha"]
+    vues = lignes(fenetre.file.taches, fenetre.file.passages(), datetime.now(), LIBELLES)
+    assert [v[3] for v in vues] == ["partiel", "à venir", "à venir"]
+    assert vues[1][0].endswith("?")  # aucune durée dans l'historique
+    f = FenetreChronologie(fenetre.file, LIBELLES)
+    qtbot.addWidget(f)
+    assert f.arbre.topLevelItemCount() == 3 and "durée inconnue" in f.fin.text()
+    fenetre.file.hote = None

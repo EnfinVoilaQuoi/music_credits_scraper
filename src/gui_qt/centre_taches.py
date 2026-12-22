@@ -14,12 +14,13 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import QSettings, Qt, QUrl
+from PyQt6.QtCore import QSettings, Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QDesktopServices, QFont
 from PyQt6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
@@ -31,11 +32,12 @@ from PyQt6.QtWidgets import (
 )
 
 from src.gui_qt import theme
-from src.gui_qt.file_taches import FileTaches
+from src.gui_qt.chronologie import FenetreChronologie
+from src.gui_qt.file_taches import FileTaches, args_des_echecs
 from src.gui_qt.planifications import FenetrePlanifications
 from src.gui_qt.theme import TOKENS
 from src.taches.estimation import annonce
-from src.taches.modele import A_REGARDER, ACTIFS, Etat, Tache
+from src.taches.modele import A_REGARDER, ACTIFS, Etat, Tache, artiste_de
 
 #: Libellés des états, pour l'humain.
 LIBELLES = {
@@ -128,6 +130,8 @@ _CLE_SEPARATEUR = "taches/separateur"
 
 
 class CentreTaches(QDialog):
+    ouvrir_artiste = pyqtSignal(str)
+
     def __init__(self, file: FileTaches, parent=None, reglages: QSettings | None = None) -> None:
         super().__init__(parent)
         self.file = file
@@ -152,11 +156,22 @@ class CentreTaches(QDialog):
         self.b_reessayer = QPushButton("Réessayer")
         self.b_reessayer.setToolTip("Retenter après un refus (code, verdicts à rematérialiser).")
         self.b_reessayer.clicked.connect(self.file.reessayer)
+        self.b_chronologie = QPushButton("Chronologie")
+        self.b_chronologie.setToolTip("Ce qui a tourné, et ce qui vient, heure par heure.")
+        self.b_chronologie.clicked.connect(
+            lambda: FenetreChronologie(self.file, LIBELLES, self).show()
+        )
         self.b_planifications = QPushButton("⏰ Planifications")
         self.b_planifications.clicked.connect(self._ouvrir_planifications)
         haut = QHBoxLayout()
         haut.addWidget(self.statut, 1)
-        for b in (self.b_planifications, self.b_reessayer, self.b_retenir, self.b_reprendre):
+        for b in (
+            self.b_chronologie,
+            self.b_planifications,
+            self.b_reessayer,
+            self.b_retenir,
+            self.b_reprendre,
+        ):
             haut.addWidget(b)
 
         self.liste = QTreeWidget()
@@ -167,6 +182,8 @@ class CentreTaches(QDialog):
         self.liste.setIndentation(18)
         self.liste.currentItemChanged.connect(lambda item, _: self._choisie(item))
         self.liste.itemClicked.connect(lambda item, _: self._basculer(item))
+        self.liste.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.liste.customContextMenuRequested.connect(self._montrer_menu)
         self.liste.itemExpanded.connect(self._pliage)
         self.liste.itemCollapsed.connect(self._pliage)
         self.etape = QLabel()
@@ -364,6 +381,10 @@ class CentreTaches(QDialog):
             texte = "⏸ File retenue : rien de nouveau ne part."
         else:
             texte = "Superviseur hébergé par l'app."
+        if (borne := f.tache(f.arret_apres)) is not None:
+            texte += f" Arrêt après #{borne.id} {borne.titre}."
+        if fin := f.annonce_de_fin():
+            texte += f"\n{fin}."
         message = f.message_superviseur
         if message and message != texte:
             texte += f"\n{message}"
@@ -405,6 +426,47 @@ class CentreTaches(QDialog):
         if self.journal.toPlainText() != texte:
             self.journal.setPlainText(texte)
             self.journal.verticalScrollBar().setValue(self.journal.verticalScrollBar().maximum())
+
+    # ── clic droit ──
+    def _montrer_menu(self, position) -> None:
+        item = self.liste.itemAt(position)
+        tache_id = item.data(0, _ROLE_ID) if item is not None else None
+        if tache_id is not None:
+            self.menu(tache_id).exec(self.liste.viewport().mapToGlobal(position))
+
+    def menu(self, tache_id: int) -> QMenu:
+        """Ce qu'on peut faire de cette tâche : seulement ce qui a un effet."""
+        t, f = self.file.tache(tache_id), self.file
+        m = QMenu(self)
+        m.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        attente, en_cours = t.etat is Etat.EN_ATTENTE, t.etat is Etat.EN_COURS
+        if attente:
+            m.addAction("Mettre en tête", lambda: f.deplacer(tache_id, "tete"))
+        if f.heberge and (attente or en_cours):
+            if f.arret_apres == tache_id:
+                m.addAction("Ne plus arrêter après celle-ci", lambda: f.arreter_apres(None))
+            else:
+                m.addAction("Arrêter après celle-ci", lambda: f.arreter_apres(tache_id))
+        if en_cours and f.heberge:
+            m.addAction("Pause", lambda: f.mettre_en_pause(tache_id))
+        if en_cours:
+            m.addAction("Arrêter", lambda: f.arreter(tache_id))
+        if attente:
+            m.addAction("Annuler", lambda: f.annuler(tache_id))
+        else:  # en attente, la même demande n'entre pas deux fois dans la file
+            m.addAction("Dupliquer", lambda: f.dupliquer(tache_id))
+        if t.finie and args_des_echecs(t.args) is not None:
+            m.addAction("Relancer ses échecs", lambda: f.relancer_ses_echecs(tache_id))
+        nom = artiste_de(t)
+        if nom or t.journal:
+            m.addSeparator()
+        if nom:
+            m.addAction(f"Ouvrir {nom}", lambda: self.ouvrir_artiste.emit(nom))
+        if t.journal:
+            m.addAction(
+                "Ouvrir le journal", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(t.journal))
+            )
+        return m
 
     def _ouvrir_planifications(self) -> None:
         FenetrePlanifications(self.file.stockage, self).show()

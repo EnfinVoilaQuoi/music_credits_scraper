@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
 )
 
 from src.gui_qt import icones
+from src.gui_qt.ecriture import ecrire, geste_d_ecriture
 from src.gui_qt.pont import en_fond
 from src.gui_qt.theme import TOKENS
 from src.presentation import formations as presentation
@@ -200,6 +201,10 @@ class FenetreFormations(QDialog):
         return boite
 
     # ── gestes ──
+    @property
+    def nom_artiste(self) -> str:
+        return self.artist.name
+
     def _apres(self) -> None:
         self.relire()
         self.modifie.emit()
@@ -207,7 +212,13 @@ class FenetreFormations(QDialog):
     def confirmer(self, ligne: LigneFormation) -> None:
         c = ligne.candidat
         nature = self._natures.pop((c.related_name, c.kind), None) or ligne.nature
-        self.dm.record_artist_relations(self.artist.id, [c.vers_relation(nature)])
+        if not ecrire(
+            self,
+            self.dm.db_path,
+            self.nom_artiste,
+            lambda: self.dm.record_artist_relations(self.artist.id, [c.vers_relation(nature)]),
+        ):
+            return
         if c.kind == "member_of" and not nature:
             QMessageBox.information(
                 self,
@@ -217,6 +228,7 @@ class FenetreFormations(QDialog):
             )
         self._apres()
 
+    @geste_d_ecriture
     def refuser(self, ligne: LigneFormation) -> None:
         c = ligne.candidat
         if c.status is None:
@@ -224,11 +236,13 @@ class FenetreFormations(QDialog):
         self.dm.set_relation_status(self.artist.id, c.related_name, c.kind, "refused")
         self._apres()
 
+    @geste_d_ecriture
     def retablir(self, ligne: LigneFormation) -> None:
         c = ligne.candidat
         self.dm.set_relation_status(self.artist.id, c.related_name, c.kind, "proposed")
         self._apres()
 
+    @geste_d_ecriture
     def choisir_nature(self, ligne: LigneFormation, nature: str) -> None:
         """Sur une formation confirmée, la nature s'écrit tout de suite — à la
         main, donc verrouillée contre les règles ; sinon elle attend le ✓."""

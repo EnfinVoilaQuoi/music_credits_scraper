@@ -15,6 +15,7 @@ Ctrl-C sort brutalement.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import signal
 import sqlite3
 import sys
@@ -29,6 +30,7 @@ if hasattr(sys.stdout, "reconfigure") and "pytest" not in sys.modules:
 
 from src.concurrency import lifecycle  # noqa: E402
 from src.observability import repository as usage_repository  # noqa: E402
+from src.persistence import ecrivain  # noqa: E402
 from src.services import (  # noqa: E402
     artiste,
     certifs,
@@ -1159,7 +1161,11 @@ def main(argv: list[str] | None = None) -> int:
     # Persistance de l'usage des sources (sans elle, les verdicts sont jetés).
     usage_repository.attach(runtime.data_manager.engine)
     try:
-        return executer(a, runtime)
+        with _tenir_la_base(a, runtime, argv if argv is not None else sys.argv[1:]):
+            return executer(a, runtime)
+    except ecrivain.BaseOccupee as e:
+        print(f"❌ {e} Rien n'est lancé.")
+        return ERREUR
     except deezer_ambigu() as amb:
         print(f"❓ Artiste Deezer {amb.nom!r} ambigu. Candidats :")
         for c in amb.candidats:
@@ -1195,6 +1201,26 @@ def main(argv: list[str] | None = None) -> int:
         if complete:
             _sauvegarder_brut()
             _copier_sauvegardes_hors_disque()
+
+
+def _tenir_la_base(a: argparse.Namespace, runtime: Runtime, argv: list[str]):
+    """Le verrou d'écrivain, pour une commande qui écrit (`persistence.ecrivain`).
+    L'audit n'en prend pas : il écrit puis annule, et ne garde rien en mémoire."""
+    from src.taches.modele import Tache, artiste_de
+    from src.taches.ressources import ECRITURE, ressources_de
+
+    args = tuple(x for x in argv if x not in ("-v", "--verbeux"))
+    ecrit = ECRITURE in ressources_de(args) and a.commande != "audit"
+    if args[:2] == ("certifs", "update") and lien_run.depuis_l_environnement() is None:
+        ecrit = True  # hors du gestionnaire, elle pose elle-même
+    if not ecrit:
+        return contextlib.nullcontext()
+    return ecrivain.tenir(
+        runtime.data_manager.db_path,
+        " ".join(args[:3]),
+        artiste_de(Tache(args, "")),
+        attente_s=ecrivain.ATTENTE_D_UN_GESTE_S,
+    )
 
 
 def _exporter_decisions(runtime: Runtime) -> None:

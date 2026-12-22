@@ -204,6 +204,8 @@ FAMILLES = {
     "studio_sur_live": "fiche studio rattachée à une parution d'album LIVE (MusicBrainz ou titre)",
     "single_fondu": "parution d'un album fondue avec le single de son titre (type, ID Deezer, code-barres)",
     "disque_en_bloc": "disque solo d'un membre, que Deezer crédite en bloc à son groupe",
+    "projets_divergents": "disque en un projet chez l'artiste dont c'est le disque, en "
+    "plusieurs chez un autre (même identifiant Genius, Deezer, Apple ou Spotify)",
     "disque_homonyme": "disque d'au moins 3 fiches, ni page Genius ni ID Spotify d'un profil connu (homonyme ?)",
     "hors_du_disque": "fiche absente de la liste Deezer de sa parution, sa piste sur une autre édition du disque",
     # ── Hors critère (natures `RUN` et `INFORMATION`) ──
@@ -253,6 +255,7 @@ FAMILLES = {
 FAMILLES_DECISION: tuple[str, ...] = (
     "soeur_non_reliee",
     "disque_en_bloc",
+    "projets_divergents",
     "video_morte_sans_preuve",
 )
 
@@ -2293,6 +2296,33 @@ def disques_en_bloc(c, pistes, lire=_lire_deezer_au_brut) -> list[Cas]:
     return cas
 
 
+def projets_divergents(c, pistes) -> list[Cas]:
+    """Le `soeurs_divergentes` des disques (décision utilisateur 2026-12-22) :
+    les éditions d'un même disque réunies chez l'artiste dont c'est le disque,
+    séparées chez un autre. La règle (`projets_en_base.reunies_par_identifiant`)
+    les réunit au regroupement suivant : un cas qui reste dit un regroupement
+    en retard, ou un hôte aux projets faux — signalé, jamais recopié d'ici.
+    *FUTURE* 2013 / 2017 : l'album Apple de l'un rangé sur l'autre."""
+    from src.utils.projets_en_base import SQL_DISQUES_PARTAGES, disques_divergents
+
+    vus = {t["artist_id"] for t in pistes}
+    noms = dict(c.execute("SELECT id, name FROM artists").fetchall())
+    return [
+        Cas(
+            "projets_divergents",
+            noms.get(artiste),
+            [],
+            " / ".join(f"« {titre} » (parution {e})" for e, titre in editions.items())
+            + f" — un seul projet chez {noms.get(hote)}",
+            DECISION,
+        )
+        for artiste, hote, editions in disques_divergents(
+            tuple(r) for r in c.execute(SQL_DISQUES_PARTAGES.format(filtre="1 = 1"))
+        )
+        if artiste in vus
+    ]
+
+
 def disques_homonymes(
     pistes, credite_un_profil_connu=None, parutions=None, acceptes=frozenset(), embed_lu=None
 ) -> list[Cas]:
@@ -3585,6 +3615,7 @@ def auditer(
 
             audit.cas += etape("disque_homonyme", _disques_homonymes)
             audit.cas += etape("disque_en_bloc", lambda: disques_en_bloc(c, pistes))
+            audit.cas += etape("projets_divergents", lambda: projets_divergents(c, pistes))
             audit.cas += etape(
                 "colonne_sans_provenance", lambda: colonnes_sans_provenance(c, pistes)
             )

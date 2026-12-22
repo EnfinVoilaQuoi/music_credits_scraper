@@ -58,8 +58,10 @@ from src.utils.paroles_genius import a_des_paroles, paroles_factices
 from src.utils.participation import SQL_SIGNATURES_DE_DISQUES
 from src.utils.positions_disque import position_retenue
 from src.utils.projets_en_base import (
+    SQL_DISQUES_PARTAGES,
     BilanProjets,
     cas_de_projets,
+    disques_divergents,
     memoriser_meme_projet,
     oublier_meme_projet,
     poser_nature_edition,
@@ -6359,7 +6361,8 @@ class TrackRepository:
 
     def artistes_qui_apparaissent_chez(self, artist_id: int) -> list[tuple[int, str]]:
         """Les AUTRES artistes de la base dont une édition d'apparition est créditée
-        à cet artiste (les membres d'un groupe, `projets_en_base.reunies_par_l_hote`)."""
+        à cet artiste (les membres d'un groupe, `projets_en_base.reunies_par_l_hote`),
+        ou qui séparent un disque que lui réunit (`reunies_par_identifiant`)."""
         from src.utils.cert_normalize import normalize_text
 
         with self.engine.connect() as conn:
@@ -6369,8 +6372,22 @@ class TrackRepository:
             if not nom:
                 return []
             cle = normalize_text(nom)
+            divergents = {
+                artiste
+                for artiste, _, _ in disques_divergents(
+                    conn.execute(
+                        text(SQL_DISQUES_PARTAGES.format(filtre="hi.artist_id = :a")),
+                        {"a": artist_id},
+                    )
+                )
+            }
             return sorted(
                 {
+                    (aid, autre)
+                    for aid, autre in conn.execute(text("SELECT id, name FROM artists"))
+                    if aid in divergents
+                }
+                | {
                     (aid, membre)
                     for aid, membre, credit in conn.execute(
                         text(

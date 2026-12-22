@@ -5,6 +5,7 @@ from tkinter import messagebox
 import customtkinter as ctk
 from sqlalchemy.exc import SQLAlchemyError
 
+from src.gui.dialogs import report
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -159,7 +160,7 @@ def load_existing_artist(app):
             icon="warning",
         )
 
-        if result:
+        if result and report.sauvegarder_avant(app, f"suppression_artiste_{artist_name}"):
             try:
                 # Supprimer l'artiste et toutes ses données
                 success = app.data_manager.delete_artist(artist_name)

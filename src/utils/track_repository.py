@@ -7,6 +7,7 @@ constant vs l'ancien `data_manager.py` (refonte 1.5 puis bascule Core phase E2).
 """
 
 import json
+import sqlite3
 import time
 from collections.abc import Iterable
 from contextlib import contextmanager
@@ -53,6 +54,8 @@ from src.utils.dates import completer, la_plus_ancienne, meme_jour
 from src.utils.encodage import reparer_c1
 from src.utils.forme_parution import TYPES_LONGS, parution_compatible, single_fondu
 from src.utils.inedits import constat_a_ecrire
+from src.utils.journal_fusions import JournalDeFusion, PlanDeRetour
+from src.utils.journal_fusions import appliquer as appliquer_retour
 from src.utils.logger import get_logger
 from src.utils.paroles_genius import a_des_paroles, paroles_factices
 from src.utils.participation import SQL_SIGNATURES_DE_DISQUES
@@ -1814,12 +1817,15 @@ class TrackRepository:
         if keep_id == delete_id:
             logger.warning(f"Fusion refusée : {keep_id} ne se fusionne pas avec elle-même")
             return False
+        # Ce qu'elle touche est noté pour pouvoir la défaire seule (2026-12-22,
+        # `scripts/defaire_fusion.py`) ; sans journal écrit, pas de fusion.
+        journal = JournalDeFusion(self.engine.url.database, keep_id, delete_id)
         try:
             # Chantier A (décision utilisateur 2026-10-12 : un total YTM vaut
             # TOUJOURS la somme des vidéos mesurées) : la fiche gardée et ses
             # sœurs sont rematérialisées au commit. `_ytm_apres_fusion` ne
             # décide plus que pour une fiche sans aucune vidéo mesurée.
-            with self._ecrire() as conn:
+            with self._ecrire(journal) as conn:
                 presentes = {
                     r[0]
                     for r in conn.execute(
@@ -1865,6 +1871,7 @@ class TrackRepository:
                         "n'a pas (garder la page, ou la noter en édition d'abord)"
                     )
                     return False
+                journal.ouvrir(conn.connection.driver_connection)
                 refuses = self._identites_refusees_a_la_fusion(conn, keep_id, delete_id)
                 self._page_deezer_absorbee_en_edition(conn, keep_id, delete_id, refuses)
                 self._completer_a_la_fusion(conn, keep_id, delete_id)
@@ -2181,9 +2188,21 @@ class TrackRepository:
                     f"({transferred} crédit(s) transféré(s))"
                 )
                 return True
-        except SQLAlchemyError as e:
+        except (SQLAlchemyError, sqlite3.Error, OSError) as e:
+            journal.annuler()
             logger.error(f"Erreur fusion track {delete_id} → {keep_id}: {e}")
             return False
+
+    def defaire_fusion(self, plan: PlanDeRetour) -> int:
+        """Rend les lignes d'une fusion à leur état d'avant (journal des fusions).
+        Sans écart, c'est l'état exact : rien à recalculer. Avec, les deux fiches
+        repassent par leurs verdicts. Le BACKUP est à l'appelant."""
+        lignes = plan.a_appliquer()
+        with self._ecrire() as conn:
+            appliquer_retour(conn.connection.driver_connection, lignes)
+            if plan.ecarts:
+                self._toucher(conn, plan.gardee, plan.absorbee)
+        return len(lignes)
 
     def _unir_compteurs_ytm(self, conn, keep_id: int, delete_id: int) -> None:
         """Fusion : les compteurs YTM sans mesure exacte des deux fiches sont
@@ -4291,7 +4310,7 @@ class TrackRepository:
     _A_RECALCULER = "fiches_a_recalculer"
 
     @contextmanager
-    def _ecrire(self):
+    def _ecrire(self, journal: JournalDeFusion | None = None):
         """La transaction d'un écrivain converti au chantier A. Les primitives
         qui déplacent des faits notent la fiche (`_toucher`) ; avant le commit,
         chaque fiche notée ET ses sœurs passent par `_rematerialiser_fiche` —
@@ -4303,6 +4322,8 @@ class TrackRepository:
             try:
                 yield conn
                 self._recalculer_touchees(conn)
+                if journal is not None:
+                    journal.clore(conn.connection.driver_connection)
             finally:
                 conn.info.pop(self._A_RECALCULER, None)
 

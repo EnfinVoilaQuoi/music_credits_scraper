@@ -60,3 +60,6 @@ httpx>=0.28.1
 # Spotify sans navigateur (2026-11-20) : transport et découverte des requêtes
 # internes du lecteur web ; le JSON est lu par `src/api/spotify_pathfinder.py`.
 spotapi==2.1.3
+
+# Sauvegardes de la base compressées (2026-12-22, `src/utils/database_backup.py`).
+zstandard==0.26.0

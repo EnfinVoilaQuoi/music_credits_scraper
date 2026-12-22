@@ -9,6 +9,11 @@ importé de `src.utils.database_backup`) hors d'une branche À BLANC — ni dans
 corps d'un `if not <apply>` (ou `if not <apply> or …`), ni dans le `else` d'un
 `if <apply>`. Partiel : le crible ne suit pas le flot au-delà de ces formes.
 
+Une sauvegarde RATÉE lève `SauvegardeImpossible` (2026-12-22, A3 : 21 scripts
+laissaient passer le None d'avant). Second crible, sur `scripts/` et `src/` :
+aucun `try` autour d'un `create_backup` n'avale cette exception, chaque `except`
+qui la prend finit par `return` ou `raise`.
+
 Les exceptions forment une liste FERMÉE, chacune vérifiée et commentée.
 """
 
@@ -26,6 +31,8 @@ EXCEPTIONS: dict[str, str] = {
     # Copie les fichiers de `data/backups/` vers un autre disque : ne touche pas
     # la base, ne fait que dupliquer ses sauvegardes.
     "scripts/copier_sauvegardes_hors_disque.py": "copie des sauvegardes, pas d'écriture en base",
+    # Compresse et purge les fichiers de `data/backups/` : la base n'est pas ouverte.
+    "scripts/compresser_sauvegardes.py": "traite les sauvegardes elles-mêmes, pas la base",
     # Réécrit le brut CSV RIAA (`data/certifications/riaa/`), avec SA copie du
     # CSV avant (`_backup()`, `--revert`) ; la base n'est pas ouverte.
     "scripts/mark_latin_awards.py": "écrit le CSV brut RIAA (copie propre avant), pas la base",
@@ -139,6 +146,38 @@ def _backups_hors_branche_a_blanc(arbre: ast.AST) -> list[int]:
     return lignes
 
 
+#: Les `except` qui prennent `SauvegardeImpossible` (un RuntimeError).
+_PRENNENT = {"SauvegardeImpossible", "RuntimeError", "Exception", "BaseException"}
+
+
+def echecs_avales(arbre: ast.AST) -> list[int]:
+    """PUR. Lignes des `except` qui laissent continuer après une sauvegarde ratée."""
+
+    def prend(h: ast.ExceptHandler) -> bool:
+        if h.type is None:
+            return True
+        types = h.type.elts if isinstance(h.type, ast.Tuple) else [h.type]
+        noms = {t.attr if isinstance(t, ast.Attribute) else getattr(t, "id", "") for t in types}
+        return bool(noms & _PRENNENT)
+
+    lignes = []
+    for n in ast.walk(arbre):
+        if not isinstance(n, ast.Try) or not any(
+            isinstance(x, ast.Call)
+            and isinstance(x.func, ast.Attribute)
+            and x.func.attr == "create_backup"
+            for corps in n.body
+            for x in ast.walk(corps)
+        ):
+            continue
+        lignes += [
+            h.lineno
+            for h in n.handlers
+            if prend(h) and not isinstance(h.body[-1], ast.Return | ast.Raise)
+        ]
+    return lignes
+
+
 def defaut(source: str) -> str | None:
     """PUR. Pourquoi ce script à `--apply` ne sauvegarde pas la base, ou None."""
     arbre = ast.parse(source)
@@ -164,10 +203,37 @@ def test_tout_script_a_apply_sauvegarde_la_base():
     hors_liste = {f: r for f, r in _defauts().items() if f not in EXCEPTIONS}
     assert not hors_liste, (
         "Script à --apply sans sauvegarde de la base : appeler "
-        "`get_backup_manager().create_backup(...)` sur le chemin --apply (et abandonner "
-        "s'il rend None), ou justifier une entrée dans EXCEPTIONS (n'écrit pas la base) :\n  "
+        "`get_backup_manager().create_backup(...)` sur le chemin --apply (il lève s'il "
+        "échoue), ou justifier une entrée dans EXCEPTIONS (n'écrit pas la base) :\n  "
         + "\n  ".join(f"{f} — {r}" for f, r in sorted(hors_liste.items()))
     )
+
+
+def test_personne_n_avale_une_sauvegarde_ratee():
+    fautes = [
+        f"{p.relative_to(RACINE).as_posix()}:{ligne}"
+        for p in [*_scripts(), *sorted((RACINE / "src").rglob("*.py"))]
+        for ligne in echecs_avales(ast.parse(p.read_text(encoding="utf-8")))
+    ]
+    assert not fautes, (
+        "`except` qui continue après une sauvegarde ratée (finir par return ou raise) :\n  "
+        + "\n  ".join(fautes)
+    )
+
+
+@pytest.mark.parametrize(
+    ("clause", "avale"),
+    [
+        ("except Exception:\n    print()\n", True),
+        ("except:\n    pass\n", True),
+        ("except (OSError, db.SauvegardeImpossible):\n    print()\n", True),
+        ("except SauvegardeImpossible:\n    print()\n    raise\n", False),
+        ("except ValueError:\n    pass\n", False),
+    ],
+)
+def test_le_crible_voit_un_echec_avale(clause, avale):
+    source = "try:\n    m.create_backup('x')\n" + clause + "ecrire()\n"
+    assert bool(echecs_avales(ast.parse(source))) is avale
 
 
 def test_la_liste_ne_garde_pas_de_mort():

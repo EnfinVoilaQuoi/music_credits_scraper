@@ -6,8 +6,8 @@ lecture PRÉCÉDENTE de chaque page (le brut en garde deux) ne se reconstruit
 pas du tout.
 
 Une copie par l'API backup de SQLite (cohérente pendant que le brut s'écrit,
-en WAL), au plus une par `brut_backup_jours` (7), les `GARDEES` (2) dernières
-gardées, vers `config.BRUT_BACKUP_DIR` — idéalement un AUTRE disque que
+en WAL), au plus une par `brut_backup_jours` (1), les `GARDEES` (2) dernières
+gardées plus UNE plus ancienne, d'environ une semaine (`a_garder`), vers `config.BRUT_BACKUP_DIR` — idéalement un AUTRE disque que
 `data/`. Les corps sont déjà compressés (zlib) : pas de recompression. Sans
 dossier réglé, rien n'est écrit.
 """
@@ -25,8 +25,11 @@ from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-#: Combien de copies on garde (décision utilisateur 2026-10-20).
+#: Les dernières copies, toujours gardées (décision utilisateur 2026-10-20).
 GARDEES = 2
+#: Âge à partir duquel la copie ancienne cède la place (décision 2026-12-22 : une
+#: copie par jour ; deux copies de la veille ne couvrent pas une erreur vue tard).
+ANCIENNE = timedelta(days=7)
 _PREFIXE, _SUFFIXE = "brut_", ".db"
 _FORMAT = "%Y%m%d_%H%M%S"
 #: Marge d'espace libre exigée en plus de la taille du brut.
@@ -46,6 +49,18 @@ def copies(dossier: Path) -> list[tuple[datetime, Path]]:
     return sorted(trouvees, reverse=True)
 
 
+def a_garder(dates: list[datetime]) -> set[datetime]:
+    """PUR. Les `GARDEES` dernières, plus UNE ancienne : la plus vieille reste
+    jusqu'à ce qu'une copie sortante ait `ANCIENNE` de moins qu'elle, puis lui
+    cède la place (elle a donc de 2 à 8 jours au rythme d'une copie par jour)."""
+    ordre = sorted(dates, reverse=True)
+    gardees, reste = ordre[:GARDEES], ordre[GARDEES:]
+    if reste:
+        relais = [d for d in reste if d - reste[-1] >= ANCIENNE]
+        gardees.append(relais[-1] if relais else reste[-1])
+    return set(gardees)
+
+
 def a_faire(dossier: Path, maintenant: datetime, jours: int) -> bool:
     """La dernière copie a-t-elle au moins `jours` jours (ou n'y en a-t-il aucune) ?"""
     presentes = copies(dossier)
@@ -57,12 +72,12 @@ def sauvegarder(
     dossier: Path,
     *,
     maintenant: datetime | None = None,
-    jours: int = 7,
+    jours: int = 1,
     forcer: bool = False,
     progres: Callable[[str], None] | None = None,
 ) -> Path | None:
     """Copie `source` dans `dossier` si la dernière copie a `jours` jours (ou
-    `forcer`), puis ne garde que les `GARDEES` plus récentes. Rend le chemin
+    `forcer`), puis ne garde que celles d'`a_garder`. Rend le chemin
     écrit, ou None (rien à faire). Lève `OSError` / `sqlite3.Error` : c'est
     l'appelant qui décide (le run le DIT et continue). `progres` reçoit une
     ligne par tranche de pages copiée : la copie dure ~18 min sur le disque
@@ -90,8 +105,11 @@ def sauvegarder(
     with closing(sqlite3.connect(source)) as src, closing(sqlite3.connect(partielle)) as dest:
         src.backup(dest, pages=_PAGES_PAR_TRANCHE, progress=_rapporteur(progres))
     partielle.replace(cible)
-    for _quand, ancienne in copies(dossier)[GARDEES:]:
-        ancienne.unlink()
+    presentes = copies(dossier)
+    gardees = a_garder([quand for quand, _ in presentes])
+    for quand, ancienne in presentes:
+        if quand not in gardees:
+            ancienne.unlink()
     logger.info(f"💾 Brut copié : {cible} ({cible.stat().st_size / 1e6:.0f} Mo)")
     return cible
 

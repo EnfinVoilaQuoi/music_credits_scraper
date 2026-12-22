@@ -53,6 +53,29 @@ def test_fill_only_paths_valides():
         _get(t, path)  # ne doit pas lever
 
 
+def test_sans_sauvegarde_le_dialogue_ne_fusionne_pas(monkeypatch):
+    """A3 (2026-12-22) : seule la sauvegarde défait une fusion."""
+    from types import SimpleNamespace
+
+    import src.utils.database_backup as database_backup
+    from src.gui.dialogs import merge_tracks
+
+    class _Backup:
+        def __init__(self, **_):
+            pass
+
+        def create_backup(self, _nom):
+            raise database_backup.SauvegardeImpossible("disque plein")
+
+    erreurs = []
+    monkeypatch.setattr(database_backup, "DatabaseBackupManager", _Backup)
+    monkeypatch.setattr(merge_tracks.report, "show_error", lambda *a: erreurs.append(a[1:]))
+    # Ni `save_track` ni `merge_tracks` : les appeler lèverait.
+    app = SimpleNamespace(data_manager=SimpleNamespace(db_path="base.db"))
+    merge_tracks._do_merge(app, Track(title="A"), Track(title="B"))
+    assert erreurs == [("Fusion annulée", "disque plein")]
+
+
 def test_la_fusion_du_dialogue_est_consignee(monkeypatch):
     # Règle « une fusion se consigne » (2026-11-19) : le dialogue CTk notait une
     # suppression (`add_deleted`) au lieu de la fusion.

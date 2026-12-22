@@ -35,6 +35,10 @@ from src.gui_qt.theme import TOKENS
 from src.gui_qt.widgets import photo_arrondie
 from src.presentation import format as fmt
 from src.presentation.artistes import ResumeArtiste, lettre_d_index, suggestions
+from src.utils.database_backup import SauvegardeImpossible
+from src.utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 LETTRES = [*"ABCDEFGHIJKLMNOPQRSTUVWXYZ", "#"]
 
@@ -251,7 +255,12 @@ class FenetreArtistes(QDialog):
         )
         if r != QMessageBox.StandardButton.Yes:
             return
-        if self.sauvegarder is None or not self.sauvegarder(nom):
+        try:
+            sauvee = self.sauvegarder is not None and self.sauvegarder(nom)
+        except SauvegardeImpossible as e:
+            sauvee = False
+            logger.error(f"Suppression de {nom} annulée : {e}")
+        if not sauvee:
             QMessageBox.critical(
                 self, "Suppression annulée", "La sauvegarde de la base a échoué : rien n'est fait."
             )

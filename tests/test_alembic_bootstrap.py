@@ -12,6 +12,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+import pytest
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import create_engine
 
@@ -405,7 +406,7 @@ class TestBackupAvantUpgrade:
     """
 
     def _backups(self, dossier: Path) -> list[Path]:
-        return sorted(dossier.glob("*.db"))
+        return sorted(dossier.glob("*.db.zst"))
 
     def test_une_base_a_jour_ne_declenche_rien(self, tmp_path, monkeypatch):
         """No-op au démarrage normal : c'est ce qui rend l'appel gratuit."""
@@ -437,6 +438,32 @@ class TestBackupAvantUpgrade:
 
         assert chemin is not None
         assert len(self._backups(dossier)) == 1
+
+    @pytest.mark.parametrize("chemin", ["app", "terminal"])
+    def test_une_sauvegarde_ratee_arrete_la_migration(self, tmp_path, monkeypatch, chemin):
+        """A3 (2026-12-22) : disque plein, la migration réécrivait les tables
+        sans filet, par l'app comme par `alembic upgrade head`."""
+        from alembic import command
+        from src.persistence import bootstrap
+        from src.utils.database_backup import DatabaseBackupManager, SauvegardeImpossible
+
+        db = str(tmp_path / "retard.db")
+        _upgrade_to(db, "e17_spotify_id_checked")
+        self._pointer_backups(tmp_path, monkeypatch)
+        avant = _current_revision(db)
+
+        def _boom(src, dest):
+            raise OSError("disque plein")
+
+        monkeypatch.setattr(DatabaseBackupManager, "_sqlite_copy", staticmethod(_boom))
+        with pytest.raises(SauvegardeImpossible, match="disque plein"):
+            if chemin == "app":
+                bootstrap.upgrade_to_head(db)
+            else:
+                config = bootstrap.make_alembic_config()
+                config.set_main_option("sqlalchemy.url", f"sqlite:///{Path(db).as_posix()}")
+                command.upgrade(config, "head")
+        assert _current_revision(db) == avant
 
     @staticmethod
     def _pointer_backups(tmp_path, monkeypatch) -> Path:

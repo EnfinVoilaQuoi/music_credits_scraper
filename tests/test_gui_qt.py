@@ -23,6 +23,7 @@ from src.gui_qt.pont import Etat, Taches, etat_final  # noqa: E402
 from src.models import Artist, Track  # noqa: E402
 from src.models.track import Credit, CreditRole  # noqa: E402
 from src.presentation import filtres, table  # noqa: E402
+from src.utils.database_backup import SauvegardeImpossible  # noqa: E402
 from src.utils.track_validation import Contexte  # noqa: E402
 
 
@@ -524,13 +525,19 @@ def test_fenetre_artistes_supprime_apres_sauvegarde(qtbot, fenetre, monkeypatch)
     assert fenetre.runtime.data_manager.get_artist_by_name("Isha") is None
 
 
-def test_suppression_sans_sauvegarde_ne_fait_rien(qtbot, fenetre, monkeypatch):
+@pytest.mark.parametrize("ratee", ["rien", "leve"])
+def test_suppression_sans_sauvegarde_ne_fait_rien(qtbot, fenetre, monkeypatch, ratee):
     from PyQt6.QtWidgets import QMessageBox
 
     from src.gui_qt.artistes import FenetreArtistes
 
     qtbot.waitUntil(lambda: bool(fenetre.artistes), timeout=10_000)
-    d = FenetreArtistes(fenetre.runtime, fenetre.artistes, {}, lambda nom: None)
+
+    def sauvegarder(nom):
+        if ratee == "leve":
+            raise SauvegardeImpossible("disque plein")
+
+    d = FenetreArtistes(fenetre.runtime, fenetre.artistes, {}, sauvegarder)
     qtbot.addWidget(d)
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(QMessageBox, "critical", lambda *a, **k: None)

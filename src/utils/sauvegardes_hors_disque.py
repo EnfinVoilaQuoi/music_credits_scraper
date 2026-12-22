@@ -10,7 +10,7 @@ sauvegardes complètes et vérifiées (`DatabaseBackupManager`) :
 - la DERNIÈRE de chaque semaine ISO, sur `SEMAINES` semaines.
 
 Le dossier externe est un MIROIR de cette sélection : ce qui en sort y est
-retiré (seulement des fichiers `backup_*.db` : rien d'autre n'y est touché).
+retiré (seulement des fichiers `backup_*.db[.zst]` : rien d'autre n'y est touché).
 La sélection se fait sur l'union des deux dossiers : une sauvegarde que la
 rotation du disque principal a déjà chassée reste dehors tant qu'elle est
 sélectionnée.
@@ -24,13 +24,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from src.utils.database_backup import COMPRESSE, fichiers_de_sauvegarde
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
 JOURS = 7
 SEMAINES = 4
-_MOTIF = "backup_*.db"
 
 
 def selection(dates: list[datetime], maintenant: datetime) -> set[int]:
@@ -62,15 +62,23 @@ class Plan:
 
 
 def planifier(source: Path, dest: Path, maintenant: datetime) -> Plan:
-    """Ce que la synchronisation ferait. Lecture seule."""
+    """Ce que la synchronisation ferait. Lecture seule.
+
+    Une sauvegarde est la même compressée ou non (`x.db`, `x.db.zst`) : celle
+    déjà dehors n'est pas recopiée parce que l'autre disque l'a compressée."""
+
+    def par_nom(dossier: Path) -> dict[str, Path]:
+        if not dossier.exists():
+            return {}
+        return {p.name.removesuffix(COMPRESSE): p for p in fichiers_de_sauvegarde(dossier)}
+
     fichiers: dict[str, Path] = {}
     for dossier in (Path(dest), Path(source)):  # la source l'emporte (même nom)
-        if dossier.exists():
-            fichiers.update({p.name: p for p in dossier.glob(_MOTIF)})
+        fichiers.update(par_nom(dossier))
     noms = sorted(fichiers)
     dates = [datetime.fromtimestamp(fichiers[n].stat().st_mtime) for n in noms]
     voulus = {noms[i] for i in selection(dates, maintenant)}
-    presents = {p.name: p for p in Path(dest).glob(_MOTIF)} if Path(dest).exists() else {}
+    presents = par_nom(Path(dest))
     return Plan(
         a_copier=[fichiers[n] for n in sorted(voulus - set(presents))],
         a_retirer=[presents[n] for n in sorted(set(presents) - voulus)],
@@ -143,15 +151,30 @@ def synchroniser(
     return plan
 
 
+def copier_journaux_de_fusion(source: Path, dest: Path) -> int:
+    """Les journaux de fusion absents de `dest` (jamais retirés : gardés sans limite)."""
+    if not source.exists():
+        return 0
+    dest.mkdir(parents=True, exist_ok=True)
+    manquants = [p for p in source.glob("*.json.gz") if not (dest / p.name).exists()]
+    for p in manquants:
+        partielle = dest / (p.name + ".part")
+        shutil.copy2(p, partielle)
+        partielle.replace(dest / p.name)
+    return len(manquants)
+
+
 def synchroniser_en_fin_de_run(progres: Callable[[str], None] | None = None) -> str | None:
     """Le geste de fin de run CLI. Ne lève pas."""
     from src import config
-    from src.utils.database_backup import _DEFAULT_BACKUP_DIR
+    from src.utils.database_backup import _DEFAULT_BACKUP_DIR, _DEFAULT_DB_PATH
+    from src.utils.journal_fusions import DOSSIER, dossier_du_journal
 
     dest = config.BASE_BACKUP_EXTERNE_DIR
     if dest is None:
         return None
     try:
+        copier_journaux_de_fusion(dossier_du_journal(_DEFAULT_DB_PATH), Path(dest) / DOSSIER)
         plan = synchroniser(Path(_DEFAULT_BACKUP_DIR), dest, appliquer=True, progres=progres)
     except OSError as e:
         logger.warning(f"Copie des sauvegardes vers {dest} impossible : {e}")

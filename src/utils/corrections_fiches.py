@@ -710,6 +710,23 @@ def memoriser_fusion(artiste: str, absorbee: dict, gardee: dict) -> None:
     ecrire_atomique(FICHIER, donnees, fin="\n")
 
 
+def oublier_fusion(conn, genius_id, titre: str | None, album: str | None) -> int:
+    """Retire la consigne d'une fusion DÉFAITE, dans la transaction de l'appelant :
+    sinon le prochain import refondrait la fiche rendue. Rend le nombre retiré."""
+    from sqlalchemy import text
+
+    cles = {_cle_fiche({"titre": titre, "album": album})}
+    if genius_id is not None:
+        cles.add(_cle_fiche({"genius_id": genius_id}))
+    return sum(
+        conn.execute(
+            text("DELETE FROM corrections WHERE action = 'fusionner_dans' AND cle_fiche = :c"),
+            {"c": cle},
+        ).rowcount
+        for cle in cles
+    )
+
+
 def memoriser_contenus(artiste: str, contenant: dict, contenus: list[dict]) -> list[dict]:
     """Consigne À LA MAIN les fiches que `contenant` contient (action
     `contient` de la table `corrections`, exportée avec les décisions) :

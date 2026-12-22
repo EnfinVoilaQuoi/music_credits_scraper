@@ -293,3 +293,5 @@ data/kworb_links.avant_base_*/
 therapie_studio/
 !scripts/verifier_empreinte_navigateur.py
 !scripts/ponctuels/nessbeal_20261208.py
+!scripts/compresser_sauvegardes.py
+!scripts/defaire_fusion.py

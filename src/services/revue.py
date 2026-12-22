@@ -1677,9 +1677,9 @@ _ANNULATIONS_CREATRICES = ("fiche_deezer", "fiche_kworb")
 def fiches_creees_par_regle(corrections, tracks) -> dict[int, dict]:
     """PUR. `{track_id: {"correction", "detecteur", "le"}}` des fiches de
     `tracks` créées par une correction de règle encore en vigueur
-    (`corrections` : `corrections_revue`, annulation décodée). La fiche d'une
-    piste Deezer se retrouve par son `deezer_id` (ce que « ↩ Rétablir » relit
-    aussi), celle de Kworb par l'ID noté à la création."""
+    (`corrections` : `corrections_revue`, annulation décodée), retrouvées par l'ID
+    noté à la création ; par leur `deezer_id` pour les corrections Deezer d'avant
+    le 2026-12-22, qui ne le notaient pas."""
     par_deezer = {}
     for t in tracks:
         if t.id and t.deezer_id:
@@ -1693,7 +1693,7 @@ def fiches_creees_par_regle(corrections, tracks) -> dict[int, dict]:
         genre = annulation.get("type")
         if genre not in _ANNULATIONS_CREATRICES:
             continue
-        if genre == "fiche_deezer":
+        if genre == "fiche_deezer" and "creee" not in annulation:
             tid = par_deezer.get(str(annulation.get("deezer_id")))
         else:
             tid = annulation.get("creee") if annulation.get("creee") in ids else None

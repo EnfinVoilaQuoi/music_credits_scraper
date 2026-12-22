@@ -599,6 +599,18 @@ def genius_ids_absorbes(artiste: str) -> set[int]:
     }
 
 
+def est_cible_de_fusion(track) -> bool:
+    """Une autre fiche a été fusionnée dans `track` (décision consignée)."""
+    artiste = track.artist.name if track.artist else None
+    return any(
+        designe(
+            e["fusionner_dans"], genius_id=track.genius_id, titre=track.title, album=track.album
+        )
+        for e in charger().get(artiste, [])
+        if e.get("fusionner_dans")
+    )
+
+
 def titres_absorbes(track) -> set[str]:
     """Titres des fiches (désignées par leur titre) fusionnées dans `track` :
     la fusion a prouvé le même enregistrement, ce que la recherche a trouvé

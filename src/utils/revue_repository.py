@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, insert, select, text, update
 
 from src.persistence.schema import (
     revue_corrections,
@@ -315,6 +315,25 @@ class RevueRepository:
 
         with self.engine.connect() as conn:
             return sorties_par_leur_disque(conn, fiches)
+
+    def dernier_id_de_fiche(self) -> int:
+        """Le plus grand `tracks.id` : lu AVANT une action, il dit ensuite
+        quelles fiches elle a créées (`fiches_nees_apres`)."""
+        with self.engine.connect() as conn:
+            return int(conn.execute(text("SELECT COALESCE(MAX(id), 0) FROM tracks")).scalar())
+
+    def fiches_nees_apres(self, artist_id: int, dernier_id: int) -> list[dict]:
+        """`[{"id", "deezer_id", "genius_id"}]` des fiches de l'artiste créées
+        depuis `dernier_id_de_fiche`."""
+        with self.engine.connect() as conn:
+            lignes = conn.execute(
+                text(
+                    "SELECT id, deezer_id, genius_id FROM tracks "
+                    "WHERE artist_id = :a AND id > :d ORDER BY id"
+                ),
+                {"a": artist_id, "d": dernier_id},
+            ).mappings()
+            return [dict(r) for r in lignes]
 
     def corrections_revue(self, artist_id: int, *, retablies: bool = False) -> list[dict]:
         """Le journal de l'artiste, le plus récent d'abord (sans les corrections

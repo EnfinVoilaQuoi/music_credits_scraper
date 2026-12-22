@@ -567,7 +567,7 @@ class TestDetecterAsync:
                 }
             ]
 
-        async def get_track_async(self, http, tid):
+        async def get_track_async(self, http, tid, *, exiger=False):
             self.pistes_lues.append(tid)
             return {
                 "id": tid,
@@ -589,6 +589,43 @@ class TestDetecterAsync:
 
         def get_deezer_release_links(self, aid):
             return set()
+
+    def _detecter(self, client):
+        artist = Artist(name="Nous")
+        artist.id = 1
+        return asyncio.run(ed.detecter_async(client, None, self._DM(), artist, deezer_id=NOUS))
+
+    def test_un_disque_sans_reponse_rend_la_lecture_incomplete(self):
+        """Les signalements ne se remplacent que sur une lecture COMPLÈTE (D6)."""
+        from src.observability.issues import IssueKind, SansReponse
+
+        client = self._Client()
+        lire = client.get_album_tracks_async
+
+        async def quota(http, album_id):
+            if album_id == 1:
+                raise SansReponse("deezer", IssueKind.THROTTLED, "quota")
+            return await lire(http, album_id)
+
+        client.get_album_tracks_async = quota
+        bilan = self._detecter(client)
+        assert not bilan.complete and "1 disque(s) sans réponse" in bilan.motif
+        assert bilan.albums_lus == 1  # le suivant est lu quand même
+
+        artist = Artist(name="Nous")
+        artist.id = 1
+        assert ed.enregistrer_signalements(None, artist, bilan) == 0  # rien n'est remplacé
+
+    def test_des_contributeurs_sans_reponse_aussi(self):
+        from src.observability.issues import IssueKind, SansReponse
+
+        client = self._Client()
+
+        async def muette(http, tid, *, exiger=False):
+            raise SansReponse("deezer", IssueKind.THROTTLED, "quota")
+
+        client.get_track_async = muette
+        assert not self._detecter(client).complete
 
     def test_lecture_classement_et_contributeurs(self):
         client = self._Client()
@@ -1239,7 +1276,7 @@ class TestCompilationsConnues:
                 {"id": 33, "title": "Rap Game", "duration": 353, "artist": {"id": 778}},
             ]
 
-        async def get_track_async(self, http, tid):
+        async def get_track_async(self, http, tid, *, exiger=False):
             self.pistes_lues.append(tid)
             auteur = NOUS if tid == 32 else 777
             return {"id": tid, "contributors": [{"id": auteur, "name": "X"}]}

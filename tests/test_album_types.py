@@ -134,7 +134,8 @@ def test_get_album_async_reads_fiche_and_absent():
     def handler(request):
         if request.url.path.endswith("/album/2"):
             return httpx.Response(200, json={"id": 2, "record_type": "ep", "nb_tracks": 9})
-        return httpx.Response(200, json={"error": {"type": "DataException", "message": "no data"}})
+        erreur = {"type": "DataException", "message": "no data", "code": 800}
+        return httpx.Response(200, json={"error": erreur})
 
     api = DeezerAPI()
     assert asyncio.run(api.get_album_async(_http(handler), 2))["record_type"] == "ep"

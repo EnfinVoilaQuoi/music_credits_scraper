@@ -631,7 +631,6 @@ def lrc_sans_duree_audio(observations) -> bool:
     return "lrclib" in lrc - avec_duree
 
 
-@etape_de_flux("Crédits & paroles")
 def _recalculer_heritage(runtime: Runtime, artist: Artist) -> None:
     """L'héritage des versions se recalcule (ce qui n'a plus de source part,
     2026-11-10), sur TOUTE la discographie — l'original d'une version n'est
@@ -643,6 +642,7 @@ def _recalculer_heritage(runtime: Runtime, artist: Artist) -> None:
     heriter_versions(runtime.data_manager, runtime.data_manager.get_artist_tracks(artist.id))
 
 
+@etape_de_flux("Crédits & paroles")
 def run(
     runtime: Runtime,
     artist: Artist,

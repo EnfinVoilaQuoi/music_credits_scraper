@@ -13,6 +13,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from src.api.genius_api import MorceauxListes
 from src.models import Artist, Track
 from src.services.runtime import Bilan, Hooks, Runtime
 from src.utils.credits_genius_api import SOURCE_API
@@ -614,7 +615,6 @@ def _reposer_les_certifs(runtime: Runtime, artist: Artist, bilan) -> None:
         logger.info(f"🏆 Certifs revues sur tout le run : {reecrites} fiche(s) réécrite(s)")
 
 
-@etape_de_flux("Discographie")
 def regrouper_projets(dm, artist: Artist) -> None:
     """Réunit les éditions de l'artiste en projets (e67) en fin d'étape. Un
     échec ne coûte pas l'étape : les projets seront refaits à la suivante.
@@ -676,6 +676,7 @@ def regrouper_projets(dm, artist: Artist) -> None:
         logger.exception(f"Regroupement des membres de {artist.name} échoué")
 
 
+@etape_de_flux("Discographie")
 def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -> BilanDisco:
     """Récupère, fusionne, rematch les certifs, télécharge les images, sauve —
     par lots écrits au fil de l'eau (`LotsAuFil`).
@@ -727,8 +728,18 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
         include_prods=options.include_prods,
     )
     listees = {int(t.genius_id) for t in liste or () if t.genius_id}
+    coupee = ""
+    if isinstance(liste, MorceauxListes):
+        coupee = liste.coupee
+        listees |= {int(i) for i in liste.non_verifies if i}
+        if coupee:
+            bilan.signaler(f"liste Genius coupée ({coupee}, {len(liste)} morceau(x) lus)")
+        if liste.non_verifies:
+            bilan.signaler(
+                f"{len(liste.non_verifies)} page(s) Genius au rôle non vérifié (sans réponse)"
+            )
     if not liste:
-        bilan.interrompu("aucun morceau trouvé")
+        bilan.signaler("aucun morceau trouvé")
         logger.warning("Aucun morceau trouvé")
         return bilan
 
@@ -746,9 +757,9 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
 
     # AVANT les lots : une page neuve reprend la fiche dont la page vient d'être
     # constatée morte (`rattacher_pages_recreees`) au lieu d'en créer une seconde.
-    # Une liste partielle (plafond, sans featurings) ne prouve aucune absence.
+    # Une liste partielle (plafond, sans featurings, coupée) ne prouve aucune absence.
     pages_mortes = []
-    if options.max_songs is None and options.include_features:
+    if options.max_songs is None and options.include_features and not coupee:
         pages_mortes = _constater_les_pages_mortes(runtime, artist, existants, listees, hooks)
 
     au_fil = LotsAuFil(lambda lot: _traiter_lot(runtime, artist, lot, options, hooks, bilan))

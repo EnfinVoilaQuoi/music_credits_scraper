@@ -76,6 +76,17 @@ def _video_refusee(track, url: str) -> bool:
     return extract_video_id(url) in videos_refusees(track)
 
 
+class MorceauxListes(list):
+    """Les morceaux listés par Genius, et ce que la lecture a laissé de côté :
+    `coupee` (motif, vide si la liste est entière) et `non_verifies`, les ID des
+    pages dont le détail n'a pas répondu (rôle de l'artiste inconnu)."""
+
+    def __init__(self, *args) -> None:
+        super().__init__(*args)
+        self.coupee: str = ""
+        self.non_verifies: set[int] = set()
+
+
 class GeniusAPI:
     """Gère les interactions avec l'API Genius"""
 
@@ -296,7 +307,7 @@ class GeniusAPI:
                 lecture au détail décide des deux : l'option ne change que ce
                 qu'on garde, pas ce que ça coûte.
         """
-        tracks = []
+        tracks = MorceauxListes()
 
         try:
             logger.info(
@@ -317,7 +328,7 @@ class GeniusAPI:
                 roles_connus=roles_connus,
                 include_prods=include_prods,
             )
-            log_api("Genius", f"artist/{artist.genius_id}/songs", True)
+            log_api("Genius", f"artist/{artist.genius_id}/songs", not tracks.coupee)
 
             # Pré-remplissage via l'endpoint détail : album + Spotify ID + YouTube
             if prefill:
@@ -461,7 +472,8 @@ class GeniusAPI:
         Le détail est autoritaire : il rattrape les feats sous-déclarés par la liste,
         et expose les rôles fins via `custom_performances` (Additional Vocals…).
         `detail_out` reçoit la fiche lue (clé `song`) : ses crédits sont posés
-        sur le morceau sans second appel (`credits_genius_api`).
+        sur le morceau sans second appel (`credits_genius_api`) ; ou
+        `non_verifiee` quand la page n'a pas répondu — ce n'est pas « non crédité ».
         """
         if not song_id:
             return None
@@ -471,6 +483,8 @@ class GeniusAPI:
         # lyricsgenius lève un AssertionError quand le statut HTTP n'est ni 200 ni 204.
         except (requests.RequestException, AssertionError) as e:
             logger.warning(f"verify credit échec song {song_id}: {e}")
+            if detail_out is not None:
+                detail_out["non_verifiee"] = True
             return None
         song = (data or {}).get("song") or {}
         if detail_out is not None:
@@ -520,10 +534,10 @@ class GeniusAPI:
         feat sont VÉRIFIÉS au détail (`genius.song`) ; gardés seulement si son id
         exact y est crédité, avec son rôle (`secondary_role`). Sinon ils sont jetés.
         """
-        tracks = []
+        tracks = MorceauxListes()
+        page = 1
 
         try:
-            page = 1
             per_page = 50
 
             while max_songs is None or len(tracks) < max_songs:
@@ -533,6 +547,7 @@ class GeniusAPI:
                     )
 
                 if not response or "songs" not in response:
+                    tracks.coupee = f"page {page} sans liste"
                     break
 
                 songs = response["songs"]
@@ -594,6 +609,9 @@ class GeniusAPI:
                                     song.get("id"), artist.genius_id, detail_out=detail
                                 )
                                 time.sleep(DELAY_BETWEEN_REQUESTS)
+                            if verdict is None and detail.get("non_verifiee"):
+                                tracks.non_verifies.add(song.get("id"))
+                                continue
                             if verdict is None:
                                 logger.debug(
                                     f"Ignoré (non crédité au détail / id ≠): {song.get('title')} "
@@ -718,10 +736,12 @@ class GeniusAPI:
                     break
                 page = next_page
 
-        except Exception:
+        except Exception as e:
             # Dernier ressort : boucle mêlant réseau lyricsgenius, parse du payload
-            # et construction de Track → trace complète, on rend le partiel accumulé.
+            # et construction de Track → trace complète, on rend le partiel accumulé
+            # ET on le dit : 50 fiches sur 400 passaient pour la liste entière.
             logger.exception("Erreur dans la méthode manuelle")
+            tracks.coupee = f"page {page} : {type(e).__name__}"
 
         return tracks
 

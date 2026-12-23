@@ -520,7 +520,7 @@ def _colonnes_a_combler(conn, ids: list[int]) -> dict[int, dict]:
     return a_combler
 
 
-def _unir_credits(conn, source_id: int, cible_id: int) -> int:
+def _unir_credits(conn, source_id: int, cible_id: int, refuses=frozenset()) -> int:
     """Recopie sur la cible les crédits qu'elle n'a pas. UNION, jamais remplacement.
 
     ⚠️ Le piège de tout le lot : `save_track` fait `DELETE FROM credits WHERE
@@ -529,9 +529,15 @@ def _unir_credits(conn, source_id: int, cible_id: int) -> int:
     viderait la sœur au premier save pauvre.
 
     La clé de dédup est celle de la table : `(name, role, role_detail)`.
+
+    `refuses` (`credits_refuses_des_lignes` de la cible) : un crédit retiré à la
+    main ne revient pas par la sœur — `save_track` le filtrait, puis l'union le
+    rendait (A1 de la revue du 2026-12-22).
     """
     from sqlalchemy import text
 
+    ecartes = _credits_a_ecarter(conn, source_id, cible_id, refuses)
+    sauf = f" AND c.id NOT IN ({', '.join(str(i) for i in ecartes)})" if ecartes else ""
     return conn.execute(
         text(
             "INSERT INTO credits (track_id, name, role, role_detail, tracks, source, "
@@ -541,10 +547,34 @@ def _unir_credits(conn, source_id: int, cible_id: int) -> int:
             "FROM credits c WHERE c.track_id = :source AND NOT EXISTS ("
             "  SELECT 1 FROM credits d WHERE d.track_id = :cible AND d.name = c.name "
             "    AND d.role = c.role "
-            "    AND IFNULL(d.role_detail, '') = IFNULL(c.role_detail, ''))"
+            "    AND IFNULL(d.role_detail, '') = IFNULL(c.role_detail, ''))" + sauf
         ),
         {"source": source_id, "cible": cible_id},
     ).rowcount
+
+
+def _credits_a_ecarter(conn, source_id: int, cible_id: int, refuses) -> list[int]:
+    """Les ID des crédits de la source que la cible refuse, jugés comme
+    `save_track` (`cle_de_doublon`, avec et sans la source et l'artiste)."""
+    if not refuses:
+        return []
+    from sqlalchemy import text
+
+    from src.utils.credit_normalize import cle_de_doublon
+
+    artiste = conn.execute(
+        text("SELECT a.name FROM tracks t JOIN artists a ON a.id = t.artist_id WHERE t.id = :t"),
+        {"t": cible_id},
+    ).scalar()
+    lignes = conn.execute(
+        text("SELECT id, name, role, source FROM credits WHERE track_id = :t"), {"t": source_id}
+    ).fetchall()
+    return [
+        int(i)
+        for i, nom, role, source in lignes
+        if (cle_de_doublon(nom, role), role) in refuses
+        or (cle_de_doublon(nom, role, source, artiste), role) in refuses
+    ]
 
 
 def unir_observations(conn, ids: list[int]) -> int:
@@ -560,6 +590,10 @@ def unir_observations(conn, ids: list[int]) -> int:
     c'est celle qu'un écrivain vient de toucher (`_recalculer_touchees`), deux
     lectures dans la même seconde ne doivent pas lui rendre l'ancienne valeur
     de sa sœur.
+
+    Exception : une date d'ÉDITION (`dates.SOURCES_DATEES_PAR_EDITION`), où la
+    plus ANCIENNE fait foi, comme sur une ligne seule. La première lecture d'une
+    sœur ramenait les deux à sa date d'album (A8 de la revue du 2026-12-22).
     """
     from sqlalchemy import text
 
@@ -588,7 +622,7 @@ def unir_observations(conn, ids: list[int]) -> int:
         cle = (obs["field"], obs["source"])
         if cle not in par_cle or rang > par_cle[cle][0]:
             par_cle[cle] = (rang, obs)
-    meilleures = [obs for _, obs in par_cle.values()]
+    meilleures = [{**obs, "value": _date_d_edition(lignes, obs)} for _, obs in par_cle.values()]
     ecrites = 0
     for obs in meilleures:
         for track_id in ids:
@@ -625,6 +659,24 @@ def unir_observations(conn, ids: list[int]) -> int:
                 params_obs,
             ).rowcount
     return ecrites
+
+
+def _date_d_edition(lignes, obs) -> str | None:
+    """PUR. La valeur à partager pour `obs` : la sienne, sauf une date d'édition,
+    où c'est la plus ancienne des lignes de la famille."""
+    from src.utils.dates import SOURCES_DATEES_PAR_EDITION, la_plus_ancienne
+
+    if obs["field"] != "release_date" or obs["source"] not in SOURCES_DATEES_PAR_EDITION:
+        return obs["value"]
+    valeur = obs["value"]
+    for autre in lignes:
+        if (
+            autre["field"] == "release_date"
+            and autre["source"] == obs["source"]
+            and autre["value"] != valeur
+        ):
+            valeur = la_plus_ancienne(valeur, autre["value"])
+    return valeur
 
 
 def _unir_table_additive(conn, ids: list[int], table: str, cle: str) -> int:
@@ -938,8 +990,10 @@ def synchroniser_soeurs(conn, track_id: int, genius_id=None) -> dict:
     from src.utils.credits_genius_api import purger_provisoires_couverts
 
     rapport["provisoires"] = purger_provisoires_couverts(conn, famille)
+    from src.utils.corrections_fiches import credits_refuses_des_lignes
     from src.utils.credit_sources import fondre_graphies_en_base, unir_confirmations_en_base
 
+    refuses = credits_refuses_des_lignes(conn, famille)
     for source in famille:
         for cible in famille:
             if source != cible:
@@ -947,7 +1001,9 @@ def synchroniser_soeurs(conn, track_id: int, genius_id=None) -> dict:
                 # (`credit_sources`, 2026-11-23) : la clé d'union ignorait la
                 # source, la confirmation d'une sœur restait chez elle.
                 rapport["confirmations"] += unir_confirmations_en_base(conn, source, cible)
-                rapport["credits"] += _unir_credits(conn, source, cible)
+                rapport["credits"] += _unir_credits(
+                    conn, source, cible, refuses.get(cible, frozenset())
+                )
     # L'union, par nom exact, peut rendre à une ligne la graphie qu'elle a fondue.
     for tid in famille:
         fondre_graphies_en_base(conn, tid)

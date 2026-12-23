@@ -577,10 +577,15 @@ def credits_refuses_par_personne(track) -> set[tuple[str, str]]:
     graphies d'une même personne sur un morceau. Comparer des noms normalisés
     laissait une autre source reposer la personne sous une autre graphie
     (« Lucci » refusé, « Lucci’ (FRA) » écrit ; CORRECTIFS 2026-11-25)."""
+    return _cles_de_credits_refuses(_lignes(track, "credit"))
+
+
+def _cles_de_credits_refuses(lignes) -> set[tuple[str, str]]:
+    """PUR. Les clés de `credits_refuses_par_personne` de lignes de refus."""
     from src.utils.credit_normalize import cle_de_doublon
 
     cles = set()
-    for r in _lignes(track, "credit"):
+    for r in lignes:
         nom_cle, role = json.loads(r["valeur"])
         detail = json.loads(r["detail"]) if r["detail"] else {}
         cle = cle_de_doublon(detail.get("nom") or nom_cle, role)
@@ -1328,9 +1333,22 @@ def videos_refusees(track) -> set[str]:
 
 def videos_refusees_des_lignes(conn, track_ids: list[int]) -> dict[int, set[str]]:
     """`{track_id: vidéos refusées}` lus DANS la transaction de l'appelant
-    (`track_soeurs.unir_videos`) : même désignation que `videos_refusees`, un
-    refus par page Genius vaut chez tout artiste, un refus par titre + album
-    pour la fiche de cet artiste seulement."""
+    (`track_soeurs.unir_videos`)."""
+    refus = _refus_des_lignes(conn, track_ids, "video")
+    return {tid: {r["valeur"] for r in lignes} for tid, lignes in refus.items()}
+
+
+def credits_refuses_des_lignes(conn, track_ids: list[int]) -> dict[int, set[tuple[str, str]]]:
+    """`{track_id: clés de crédits_refuses_par_personne}` lus DANS la transaction
+    de l'appelant (`track_soeurs._unir_credits`)."""
+    refus = _refus_des_lignes(conn, track_ids, "credit")
+    return {tid: _cles_de_credits_refuses(lignes) for tid, lignes in refus.items()}
+
+
+def _refus_des_lignes(conn, track_ids: list[int], nature: str) -> dict[int, list]:
+    """`{track_id: lignes de refus de cette nature}` : même désignation que
+    `_lignes`, un refus par page Genius vaut chez tout artiste, un refus par
+    titre + album pour la fiche de cet artiste seulement."""
     from sqlalchemy import text
 
     if not track_ids:
@@ -1347,7 +1365,7 @@ def videos_refusees_des_lignes(conn, track_ids: list[int]) -> dict[int, set[str]
         .mappings()
         .all()
     )
-    resultat: dict[int, set[str]] = {f["id"]: set() for f in fiches}
+    resultat: dict[int, list] = {f["id"]: [] for f in fiches}
     gids = {f["genius_id"] for f in fiches if f["genius_id"] is not None}
     noms = {f["artiste"] for f in fiches if f["artiste"]}
     if not gids and not noms:
@@ -1375,10 +1393,10 @@ def videos_refusees_des_lignes(conn, track_ids: list[int]) -> dict[int, set[str]
     lignes = (
         conn.execute(
             text(
-                "SELECT genius_id, artiste, titre, album, valeur FROM refus "  # noqa: S608
-                f"WHERE nature = 'video' AND ({portee})"
+                "SELECT genius_id, artiste, titre, album, valeur, detail FROM refus "  # noqa: S608
+                f"WHERE nature = :nature AND ({portee})"
             ),
-            params,
+            {**params, "nature": nature},
         )
         .mappings()
         .all()
@@ -1395,7 +1413,7 @@ def videos_refusees_des_lignes(conn, track_ids: list[int]) -> dict[int, set[str]
                     album=f["album"],
                 )
             if vise:
-                resultat[f["id"]].add(r["valeur"])
+                resultat[f["id"]].append(r)
     return resultat
 
 

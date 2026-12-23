@@ -51,7 +51,12 @@ from src.utils.credits_genius_api import (
     sans_provisoires_couverts,
 )
 from src.utils.credits_genius_api import unir as unir_credits
-from src.utils.dates import completer, la_plus_ancienne, meme_jour
+from src.utils.dates import (
+    SOURCES_DATEES_PAR_EDITION,
+    completer,
+    la_plus_ancienne,
+    meme_jour,
+)
 from src.utils.encodage import reparer_c1
 from src.utils.forme_parution import TYPES_LONGS, parution_compatible, single_fondu
 from src.utils.inedits import constat_a_ecrire
@@ -1275,16 +1280,37 @@ class TrackRepository:
         effacer(track_id)
         effacer_chez_les_soeurs(conn, track_id, effacer)
 
-    #: Sources dont chaque observation de date décrit une ÉDITION, pas
-    #: l'enregistrement : la plus ancienne fait foi. Deezer sert un catalogue de
-    #: distributeurs, où « Loto » sort en single le 02/05/2018 puis sur l'album
-    #: J.O.$ le 14/09 — mesuré, **164 morceaux** ont des dates d'édition
-    #: divergentes. Une seule observation par (morceau, champ, source) : sans
-    #: fusion, la dernière édition rencontrée écraserait la première.
-    _DATES_PAR_EDITION = {"deezer"}
+    def _date_d_edition_a_la_fusion(self, conn, keep_id: int, delete_id: int) -> None:
+        """Avant la dédup de la fusion (la gardée gagne) : la gardée prend la date
+        d'édition la plus ANCIENNE des deux (`dates.SOURCES_DATEES_PAR_EDITION`)."""
+        for source in sorted(SOURCES_DATEES_PAR_EDITION):
+            gardee, absorbee = (
+                conn.execute(
+                    text(
+                        "SELECT value FROM observations WHERE track_id = :t "
+                        "AND field = 'release_date' AND source = :s"
+                    ),
+                    {"t": tid, "s": source},
+                ).scalar()
+                for tid in (keep_id, delete_id)
+            )
+            if not gardee or not absorbee:
+                continue
+            valeur = la_plus_ancienne(gardee, absorbee)
+            if valeur != gardee:
+                conn.execute(
+                    text(
+                        "UPDATE observations SET value = :v WHERE track_id = :t "
+                        "AND field = 'release_date' AND source = :s"
+                    ),
+                    {"v": valeur, "t": keep_id, "s": source},
+                )
 
     def _valeur_de_date_fusionnee(self, conn, track_id: int, obs):
-        """La valeur à écrire pour une observation de date d'ÉDITION.
+        """La valeur à écrire pour une observation de date d'ÉDITION
+        (`dates.SOURCES_DATEES_PAR_EDITION`). Une seule observation par (morceau,
+        champ, source) : sans fusion, la dernière édition rencontrée écraserait
+        la première.
 
         Rien n'est perdu de l'autre côté : `releases.release_date` garde la date
         de CHAQUE parution (e31), et la fiche morceau les affiche toutes. Ici on
@@ -1394,7 +1420,7 @@ class TrackRepository:
             valeur = obs.value
             if (
                 obs.field == "release_date"
-                and obs.source in self._DATES_PAR_EDITION
+                and obs.source in SOURCES_DATEES_PAR_EDITION
                 and valeur is not None
             ):
                 valeur = self._valeur_de_date_fusionnee(conn, track_id, obs)
@@ -1949,6 +1975,7 @@ class TrackRepository:
                 # Observations : dédup par la clé unique (field, source) — le keep
                 # gagne (on écarte celles du doublon déjà couvertes) — puis
                 # réaffectation du reste. Pas de cascade FK (E4).
+                self._date_d_edition_a_la_fusion(conn, keep_id, delete_id)
                 conn.execute(
                     text("""
                     DELETE FROM observations WHERE track_id = :delete_id AND EXISTS (
@@ -3390,22 +3417,29 @@ class TrackRepository:
             return 0
 
     def forget_credit(self, track_id: int, name: str, role: str) -> int:
-        """Retire un crédit (nom normalisé + rôle), toutes sources. Rend le nombre
-        de lignes retirées. Sa MÉMOIRE est `corrections_fiches.credits_refuses` :
+        """Retire un crédit (nom normalisé + rôle), toutes sources, sur la fiche ET
+        ses lignes sœurs (l'union le rendrait). Rend le nombre de lignes retirées
+        sur la fiche. Sa MÉMOIRE est `corrections_fiches.credits_refuses` :
         sans elle, la source le reposerait au prochain run."""
         try:
             with self.engine.begin() as conn:
-                lignes = conn.execute(
-                    text("SELECT id, name FROM credits WHERE track_id = :t AND role = :r"),
-                    {"t": track_id, "r": role},
-                ).fetchall()
                 # Toutes les graphies de la personne (« Lucci » = « Lucci’ (FRA) ») :
                 # le juge du refus qui suit (`credits_refuses_par_personne`).
                 cle = cle_de_doublon(name, role)
-                ids = [i for i, n in lignes if cle and cle_de_doublon(n, role) == cle]
-                for i in ids:
-                    conn.execute(text("DELETE FROM credits WHERE id = :i"), {"i": i})
-            return len(ids)
+
+                def retirer(tid: int) -> int:
+                    lignes = conn.execute(
+                        text("SELECT id, name FROM credits WHERE track_id = :t AND role = :r"),
+                        {"t": tid, "r": role},
+                    ).fetchall()
+                    ids = [i for i, n in lignes if cle and cle_de_doublon(n, role) == cle]
+                    for i in ids:
+                        conn.execute(text("DELETE FROM credits WHERE id = :i"), {"i": i})
+                    return len(ids)
+
+                retires = retirer(track_id)
+                effacer_chez_les_soeurs(conn, track_id, retirer)
+            return retires
         except SQLAlchemyError as e:
             logger.error(f"Erreur forget_credit({track_id}, {name}, {role}): {e}")
             return 0

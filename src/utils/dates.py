@@ -140,6 +140,15 @@ def meme_jour(a, b) -> bool:
     return bool(ca) and ca == cb
 
 
+#: Sources dont chaque observation de date décrit une ÉDITION, pas
+#: l'enregistrement : la plus ancienne fait foi (`la_plus_ancienne`). Deezer sert
+#: un catalogue de distributeurs, où « Loto » sort en single le 02/05/2018 puis
+#: sur l'album J.O.$ le 14/09 — mesuré, **164 morceaux** ont des dates d'édition
+#: divergentes. Lu par les TROIS écrivains qui réunissent des dates : la pose
+#: (`upsert_observations`), l'union des sœurs, la fusion.
+SOURCES_DATEES_PAR_EDITION = frozenset({"deezer"})
+
+
 def la_plus_ancienne(a, b) -> str | None:
     """La plus ANCIENNE des deux — la règle demandée pour Deezer, dont chaque
     ÉDITION porte sa date (la colonne du morceau doit garder celle de

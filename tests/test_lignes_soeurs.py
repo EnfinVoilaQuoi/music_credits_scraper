@@ -16,6 +16,7 @@ from sqlalchemy import text
 from src.enrichment.observation import Observation
 from src.models import Artist, Track, TrackSpotifyId, TrackVideo
 from src.models.track import Credit, CreditRole
+from src.utils.track_soeurs import synchroniser_soeurs, unir_observations
 
 _GENIUS = 3365192
 
@@ -1133,3 +1134,98 @@ class TestObservationLaPlusFraiche:
             unir_observations(conn, [isha.id, swing.id])
         for ligne in famille:
             assert self._valeurs(data_manager, ligne.id)[0][0] == "201"
+
+
+# ── A1 et A8 de la revue du 2026-12-22 ──────────────────────────────────────
+
+
+def _credits(dm, track):
+    return [(c.name, c.role) for c in dm.get_artist_tracks(track.artist.id)[0].credits]
+
+
+def test_un_credit_refuse_ne_revient_pas_par_la_soeur(data_manager, famille):
+    """Retiré d'une ligne, il restait chez la sœur, et l'union le rendait au
+    prochain `save_track` : chacune le redonnait à l'autre."""
+    from src.utils.corrections_fiches import memoriser_credit_refuse
+
+    fiche, soeur = famille
+    fiche.credits = [
+        Credit(name="Noah Goldstein", role=CreditRole.PRODUCER),
+        Credit(name="Doums", role=CreditRole.FEATURED),
+    ]
+    data_manager.save_track(fiche)
+    assert len(_credits(data_manager, soeur)) == 2
+
+    memoriser_credit_refuse(fiche, "Noah Goldstein", "Producer")
+    assert data_manager.forget_credit(fiche.id, "Noah Goldstein", "Producer") == 1
+    garde = [("Doums", CreditRole.FEATURED)]
+    assert _credits(data_manager, fiche) == _credits(data_manager, soeur) == garde
+
+
+def test_l_union_lit_les_refus(data_manager, famille):
+    """Refus posé, crédit encore chez la sœur (ligne d'avant le refus)."""
+    from src.utils.corrections_fiches import memoriser_credit_refuse
+
+    fiche, soeur = famille
+    memoriser_credit_refuse(fiche, "Noah Goldstein", "Producer")
+    with data_manager.engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO credits (track_id, name, role) VALUES (:t, :n, 'Producer')"),
+            [{"t": soeur.id, "n": "Noah Goldstein"}],
+        )
+        conn.execute(
+            text("INSERT INTO credits (track_id, name, role) VALUES (:t, 'Doums', 'Featured')"),
+            [{"t": soeur.id}],
+        )
+        synchroniser_soeurs(conn, fiche.id)
+        noms = conn.execute(
+            text("SELECT name FROM credits WHERE track_id = :t"), {"t": fiche.id}
+        ).scalars()
+        assert list(noms) == ["Doums"]
+
+
+def _date_deezer(dm, track_id):
+    with dm.engine.connect() as conn:
+        return conn.execute(
+            text(
+                "SELECT value FROM observations WHERE track_id = :t "
+                "AND field = 'release_date' AND source = 'deezer'"
+            ),
+            {"t": track_id},
+        ).scalar()
+
+
+def _poser_date(conn, track_id, valeur, vu):
+    conn.execute(
+        text(
+            "INSERT INTO observations (track_id, field, value, source, seen_at) "
+            "VALUES (:t, 'release_date', :v, 'deezer', :s)"
+        ),
+        {"t": track_id, "v": valeur, "s": vu},
+    )
+
+
+def test_la_date_d_edition_la_plus_ancienne_vaut_pour_les_soeurs(data_manager, famille):
+    """« Loto » : single du 2018-05-02, puis première lecture de la sœur à la
+    date de l'album. La plus fraîche ramenait les DEUX au 2018-09-14."""
+    fiche, soeur = famille
+    with data_manager.engine.begin() as conn:
+        _poser_date(conn, fiche.id, "2018-05-02", "2026-12-01 10:00:00")
+        _poser_date(conn, soeur.id, "2018-09-14", "2026-12-20 10:00:00")
+        unir_observations(conn, [soeur.id, fiche.id])
+        assert unir_observations(conn, [soeur.id, fiche.id]) == 0  # idempotent
+    assert _date_deezer(data_manager, fiche.id) == "2018-05-02"
+    assert _date_deezer(data_manager, soeur.id) == "2018-05-02"
+
+
+def test_la_fusion_garde_la_date_d_edition_la_plus_ancienne(data_manager):
+    artiste = Artist(name="Caballero")
+    artiste.id = data_manager.save_artist(artiste)
+    ids = [
+        data_manager.save_track(Track(title=t, artist=artiste)) for t in ("Loto", "Loto (Album)")
+    ]
+    with data_manager.engine.begin() as conn:
+        _poser_date(conn, ids[0], "2018-09-14", "2026-12-20 10:00:00")
+        _poser_date(conn, ids[1], "2018-05-02", "2026-12-01 10:00:00")
+    assert data_manager.merge_tracks(ids[0], ids[1])
+    assert _date_deezer(data_manager, ids[0]) == "2018-05-02"

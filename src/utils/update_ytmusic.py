@@ -41,7 +41,7 @@ from src.utils.spotify_identity import artistes_connus
 from src.utils.titre_annee import EXCLUES_YOUTUBE, garde_parmi
 from src.utils.youtube_utils import artiste_de_recherche
 from src.utils.youtube_utils import extract_video_id as _extract_video_id
-from src.utils.ytm_disques import CacheDesDisques, piste_concorde
+from src.utils.ytm_disques import CacheDesDisques, disque_d_une_autre_version, piste_concorde
 
 logger = get_logger(__name__)
 
@@ -1015,6 +1015,12 @@ def update_ytmusic_streams(
                 logger.info(
                     f"⏭️ « {entry['title']} » de « {album_title} » non rattaché à la fiche "
                     f"de « {matched_track.album} » (titre générique, autre disque)"
+                )
+                matched_track = None
+            if matched_track and disque_d_une_autre_version(album_title, matched_track):
+                logger.info(
+                    f"⏭️ « {entry['title']} » de « {album_title} » non rattaché à "
+                    f"« {matched_track.title} » (le disque est celui d'une autre version)"
                 )
                 matched_track = None
             if matched_track:

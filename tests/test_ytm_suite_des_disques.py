@@ -216,3 +216,12 @@ def test_la_suite_ne_prend_pas_une_video_posee_a_la_main(source, matched):
     )
     bilan = update_ytmusic_streams(_artiste(), FakeDM(fiches, ("UC", "manual")), api=api)
     assert bilan["matched"] == matched
+
+
+@pytest.mark.parametrize(("disque", "matched"), [("The Life Acoustic", 0), ("Best Of", 1)])
+def test_la_page_artiste_ne_melange_pas_les_versions(disque, matched):
+    """Everlast : les prises de *The Life Acoustic* comptaient dans les fiches studio."""
+    fiche = _track(1, "Weakness", album="Love, War")
+    api = _APISuite({"UC": [{"title": disque, "browseId": "B1"}]}, {"B1": _raw(["Weakness"])})
+    bilan = update_ytmusic_streams(_artiste(), FakeDM([fiche], ("UC", "manual")), api=api)
+    assert bilan["matched"] == matched

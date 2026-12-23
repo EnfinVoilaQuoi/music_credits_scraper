@@ -282,12 +282,12 @@ def test_fiche_sept_onglets(qtbot):
 @pytest.fixture
 def fenetre(qtbot, data_manager, tmp_path, monkeypatch):
     from src.gui_qt.fenetre import FenetrePrincipale
-    from src.services import revue
+    from src.services.panneau.detecteurs import analyse
     from src.utils.disabled_tracks_manager import DisabledTracksManager
 
     # Le panneau Décisions lit les pages désactivées du dossier RÉEL : jamais
     # dans un test.
-    monkeypatch.setattr(revue, "fiches_actives", lambda artiste: list(artiste.tracks or []))
+    monkeypatch.setattr(analyse, "fiches_actives", lambda artiste: list(artiste.tracks or []))
     # Ni les bases de certifs réelles (pastille au démarrage).
     monkeypatch.setattr(FenetrePrincipale, "_compter_certifs", lambda self: None)
 

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from src.services import revue
-from src.services.panneau.durees import _durees
-from src.services.panneau.modele import ECART_FICHIER_S, Arbitrage
+from src.services.panneau.detecteurs.mesures import _meme_tempo, _meme_tonalite
+from src.services.panneau.modele import ECART_FICHIER_S, Arbitrage, _mesures
+from src.services.panneau.regles.durees import _durees
 from src.utils.vote_durees import FRAGILES
 
 # ── BPM et tonalité ─────────────────────────────────────────────────────────
@@ -23,17 +23,17 @@ def politique_bpm(cas, track, ctx):
     d'accord contre elle : l'humain."""
     if track is None or track.audio.bpm is None:
         return None
-    bpms = {s: float(v) for s, v in revue._mesures(ctx, track, "bpm").items()}
+    bpms = {s: float(v) for s, v in _mesures(ctx, track, "bpm").items()}
     retenu = float(track.audio.bpm)
     rb = bpms.get("reccobeats")
-    if rb is None or not revue._meme_tempo(rb, retenu):
+    if rb is None or not _meme_tempo(rb, retenu):
         return None
-    contre = {s: v for s, v in bpms.items() if not revue._meme_tempo(v, retenu)}
+    contre = {s: v for s, v in bpms.items() if not _meme_tempo(v, retenu)}
     if not contre:
         return None
     if len(contre) >= 2:
         valeurs = list(contre.values())
-        if all(revue._meme_tempo(valeurs[0], v) for v in valeurs[1:]):
+        if all(_meme_tempo(valeurs[0], v) for v in valeurs[1:]):
             return None  # deux voix indépendantes d'accord contre la retenue
     detail = ", ".join(f"{s} {v:g}" for s, v in sorted(contre.items()))
     if set(contre) == {"songbpm"}:
@@ -82,9 +82,9 @@ def politique_tonalite(cas, track, ctx):
     paires = (cas.preuves or {}).get("tonalites") or {}
     paires = {s: tuple(v) for s, v in paires.items()}
     retenue = (int(track.audio.key), int(track.audio.mode))
-    if paires.get("reccobeats") is None or not revue._meme_tonalite(paires["reccobeats"], retenue):
+    if paires.get("reccobeats") is None or not _meme_tonalite(paires["reccobeats"], retenue):
         return None
-    contre = {s: v for s, v in paires.items() if not revue._meme_tonalite(v, retenue)}
+    contre = {s: v for s, v in paires.items() if not _meme_tonalite(v, retenue)}
     if not contre or len(contre) >= 2:
         return None
     (source,) = contre

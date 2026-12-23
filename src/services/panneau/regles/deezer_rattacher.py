@@ -6,9 +6,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from src.services import revue
-from src.services.panneau.deezer_credits import credits_de_complaisance
-from src.services.panneau.deezer_fiches import (
+from src.services.panneau.detecteurs.analyse import cibles_des_rattachements
+from src.services.panneau.modele import ECART_FICHIER_S, ECART_VERSION_S, Arbitrage
+from src.services.panneau.regles.deezer_credits import credits_de_complaisance
+from src.services.panneau.regles.deezer_fiches import (
     TYPES_DU_DISQUE_D_ORIGINE,
     edition_du_meme_disque,
     fiche_de_l_edition_de_support,
@@ -22,8 +23,7 @@ from src.services.panneau.deezer_fiches import (
     fiche_sans_duree_du_disque,
     fiches_de_l_isrc,
 )
-from src.services.panneau.durees import _durees
-from src.services.panneau.modele import ECART_FICHIER_S, ECART_VERSION_S, Arbitrage
+from src.services.panneau.regles.durees import _durees
 from src.utils.version_descriptors import titre_generique
 from src.utils.vote_durees import FRAGILES, SOUTENUE, famille, voter
 
@@ -158,8 +158,6 @@ def _version_portee_par_une_fiche(cas, ctx) -> Arbitrage | None:
     if ecart.get("genius"):
         return None
     piste = ecart.get("piste") or {}
-    from src.services.revue import cibles_des_rattachements
-
     fiche = fiche_de_la_version(piste, cibles_des_rattachements(ctx))
     if fiche is None:
         return None
@@ -410,9 +408,7 @@ def _rattacher_a_la_fiche_du_disque(cas, ctx) -> Arbitrage | None:
     preuve = "même disque, même durée"
     if fiche is None:
         # Une page Genius supprimée reste la cible des rattachements.
-        fiche = fiche_sans_duree_du_disque(
-            piste, album.get("title"), revue.cibles_des_rattachements(ctx)
-        )
+        fiche = fiche_sans_duree_du_disque(piste, album.get("title"), cibles_des_rattachements(ctx))
         preuve = "même disque, fiche sans durée"
     if fiche is None:
         fiche = fiche_de_la_place_restante(piste, album, ctx)

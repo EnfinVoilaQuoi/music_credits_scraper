@@ -11,7 +11,7 @@ from src.models import Artist, Track
 from src.models.track import Credit, CreditRole
 from src.services import politiques_revue as pol
 from src.services import revue
-from src.services.panneau import liens
+from src.services.panneau.regles import liens
 from src.utils import formations_genius as fg
 
 _A = Artist(name="A2H")

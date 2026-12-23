@@ -119,6 +119,7 @@ def test_d14_une_pochette_illisible_cede_a_deezer(monkeypatch, tmp_path):
 
 def test_b9_un_cas_en_echec_se_lit_et_n_arrete_pas_les_suivants(monkeypatch, data_manager, caplog):
     from src.services import revue_auto
+    from src.services.panneau.correcteurs import moteur
 
     artiste = Artist(name="Paco")
     artiste.id = data_manager.save_artist(artiste)
@@ -133,11 +134,11 @@ def test_b9_un_cas_en_echec_se_lit_et_n_arrete_pas_les_suivants(monkeypatch, dat
             raise ValueError("sans morceau")
         return "fait", {}
 
-    monkeypatch.setattr(revue_auto, "charger_contexte", lambda *_a: None)
-    monkeypatch.setattr(revue_auto, "analyser", lambda *_a: None)
-    monkeypatch.setattr(revue_auto, "a_corriger", lambda *_a: [(c, None) for c in cas])
+    monkeypatch.setattr(moteur, "charger_contexte", lambda *_a: None)
+    monkeypatch.setattr(moteur, "analyser", lambda *_a: None)
+    monkeypatch.setattr(moteur, "a_corriger", lambda *_a: [(c, None) for c in cas])
     monkeypatch.setitem(revue_auto._CORRECTEURS, "d", ("agir", geste))
-    monkeypatch.setattr(revue_auto, "_avec_photo", lambda dm, t, c, g: g(dm, t, c))
+    monkeypatch.setattr(moteur, "_avec_photo", lambda dm, t, c, g: g(dm, t, c))
     monkeypatch.setattr(data_manager, "journaliser_correction", lambda *_a: None)
     monkeypatch.setattr(data_manager, "retirer_signalement", lambda *_a: None)
     with caplog.at_level(logging.WARNING):

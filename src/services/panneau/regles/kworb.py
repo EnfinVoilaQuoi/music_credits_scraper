@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from src.services.panneau.durees import _durees
+from src.services.panneau.detecteurs.analyse import cibles_des_rattachements
 from src.services.panneau.modele import (
     ECART_FICHIER_S,
     ECART_VERSION_S,
     FAMILLES_JAMAIS_MENTION_DE_SUPPORT,
     Arbitrage,
 )
+from src.services.panneau.regles.durees import _durees
 from src.utils.sources_par_id import TEMOINS_DE_L_AUDIO
 
 #: Les signalements Kworb qui désignent une LIGNE par son titre.
@@ -209,8 +210,6 @@ def politique_kworb_variante(cas, _track, ctx, lire_identite=_lire_embed_muet):
     """`juger_variante_kworb` sur un cas `kworb_proposition` du panneau."""
     if cas.detecteur != "kworb_proposition" or ctx is None:
         return None
-    from src.services.revue import cibles_des_rattachements
-
     fiches = {t.id: t for t in cibles_des_rattachements(ctx)}
     return juger_variante_kworb(cas.preuves or {}, fiches, lire_identite=lire_identite)
 

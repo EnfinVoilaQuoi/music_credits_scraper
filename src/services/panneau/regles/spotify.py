@@ -7,8 +7,9 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-from src.services.panneau.durees import _durees
+from src.services.panneau.detecteurs.doublons import _titre_sans_feat
 from src.services.panneau.modele import ECART_FICHIER_S, ECART_VERSION_S, Arbitrage
+from src.services.panneau.regles.durees import _durees
 from src.utils.sources_par_id import CATALOGUES
 from src.utils.version_descriptors import titre_d_original, titre_generique
 from src.utils.vote_durees import FRAGILES, famille
@@ -42,7 +43,6 @@ def refus_id_propose(track, identite: dict) -> Arbitrage | None:
         plus ne sont pas dans l'album de la fiche (« Heartless - The Voice
         Performance » d'une fiche de *The Voice: Season 1* : sans doute juste).
     None : rien de montré, l'humain."""
-    from src.services.revue import _titre_sans_feat
     from src.utils.version_descriptors import titres_equivalents
 
     nom, servie = identite.get("name") or "", identite.get("duration")
@@ -613,8 +613,6 @@ def politique_id_spotify_version(cas, track, ctx):
     fichiers distincts, sûrement (Travis « FRANCHISE (REMIX) » 207 s, Deezer du
     remix 207 s ; « FRANCHISE » 202 s chez Deezer, Spotify et ReccoBeats ;
     2026-10-31). Rien n'est modifié, l'action n'est pas destructive."""
-    from src.services.revue import _titre_sans_feat
-
     preuves = cas.preuves or {}
     sert = preuves.get("spotify_sert")
     if cas.detecteur != "id_spotify_version" or track is None or not sert:

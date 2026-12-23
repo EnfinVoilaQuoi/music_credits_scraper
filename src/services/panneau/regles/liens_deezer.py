@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from src.services.panneau.deezer_fiches import fiche_de_la_place_restante
-from src.services.panneau.durees import _dementie, _durees, politique_durees
 from src.services.panneau.modele import ECART_FICHIER_S, ECART_VERSION_S, Arbitrage
+from src.services.panneau.regles.deezer_fiches import fiche_de_la_place_restante
+from src.services.panneau.regles.durees import _dementie, _durees, politique_durees
 from src.utils.version_descriptors import titre_d_original, titre_generique
 from src.utils.vote_durees import FRAGILES, SOUTENUE, famille, voter
 

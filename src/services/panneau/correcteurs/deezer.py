@@ -1,0 +1,292 @@
+"""Pistes Deezer : créer, rattacher, noter l'édition, délier."""
+
+from __future__ import annotations
+
+from src.services.panneau.correcteurs.commun import PREFIXE_REGLE, _contexte_action, _marquer_normal
+from src.services.panneau.detecteurs.analyse import charger_contexte, cibles_des_rattachements
+from src.services.panneau.modele import Cas
+from src.services.panneau.regles.deezer_fiches import (
+    edition_du_meme_disque,
+    fiche_de_l_edition_de_support,
+    fiche_de_la_place_restante,
+    fiche_de_la_prise,
+    fiche_de_la_version,
+    fiche_du_disque_aux_mots_pres,
+    fiche_du_disque_d_un_autre_principal,
+    fiche_du_meme_disque,
+    fiche_generique_du_disque,
+    fiche_sans_duree_du_disque,
+    fiches_de_l_isrc,
+    generique_du_disque_le_plus_ancien,
+)
+
+
+def _deezer_appliquer(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
+    """Crée la fiche d'une piste « absente », ou rattache une parution à
+    confirmer — l'action du panneau, telle quelle (`creer_lignes`)."""
+    from src.services import ecarts_deezer, revue_actions
+
+    ctx = _contexte_action(dm, artiste)
+    piste = cas.preuves["ecart"]["piste"]
+    avant = dm.dernier_id_de_fiche()
+    compte_rendu = revue_actions._deezer_appliquer(ctx, cas)
+    if compte_rendu.endswith(ecarts_deezer.SANS_EFFET):
+        # Rien n'a changé : journalisé comme une correction, le cas revenait à
+        # chaque run (« Bad Boys de Marseille, Pt. 2 », 8 fois, 2026-12-22).
+        _marquer_normal(dm, artiste.id, cas)
+        return compte_rendu, {"type": "verdict"}
+    if cas.detecteur == "deezer_link_candidate":
+        return compte_rendu, {
+            "type": "lien_deezer",
+            "track_id": cas.track_id,
+            "ecart": cas.preuves["ecart"],
+        }
+    # La fiche CRÉÉE, ou None : la piste pouvait être déjà en base. « Rétablir »
+    # ne supprime que celle-là (`_fiche_a_supprimer`).
+    creee = next(
+        (
+            f
+            for f in dm.fiches_nees_apres(artiste.id, avant)
+            if str(f["deezer_id"] or "") == str(piste.get("id"))
+        ),
+        None,
+    )
+    return compte_rendu, {
+        "type": "fiche_deezer",
+        "deezer_id": piste.get("id"),
+        "creee": creee["id"] if creee else None,
+        "genius_id": creee["genius_id"] if creee else None,
+    }
+
+
+def _deezer_rattacher_isrc(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
+    from src.services import revue_actions
+
+    ctx = _contexte_action(dm, artiste)
+    isrc = str(cas.preuves["ecart"]["piste"].get("isrc") or "").upper()
+    fiche = next((t for t in ctx.tracks.values() if t.isrc and str(t.isrc).upper() == isrc), None)
+    compte_rendu = revue_actions._deezer_rattacher_isrc(ctx, cas)
+    annulation = {
+        "type": "lien_deezer",
+        "track_id": fiche.id if fiche else None,
+        "ecart": cas.preuves["ecart"],
+    }
+    if fiche is None:
+        # Rattachée aux fiches des MEMBRES (réédition de leurs albums solo
+        # créditée à la formation) : chaque lien se défait chez son membre.
+        annulation["membres"] = [
+            {"artist_id": membre.id, "track_id": t.id}
+            for membre, t in revue_actions.fiches_des_membres_a_l_isrc(dm, artiste, isrc)
+        ]
+    return compte_rendu, annulation
+
+
+def _fiche_designee(dm, artiste, cible_id: int | None):
+    """La fiche que la règle a désignée (`Arbitrage.cible_id`), ou None sans
+    désignation. Absente : `LookupError` — jamais une autre à sa place."""
+    if cible_id is None:
+        return None
+    for t in artiste.tracks or []:
+        if t.id == cible_id:
+            return t
+    for t in cibles_des_rattachements(charger_contexte(dm, artiste)):
+        if t.id == cible_id:
+            return t
+    raise LookupError(f"la fiche #{cible_id} n'est plus dans la discographie")
+
+
+def _deezer_rattacher_fiche(
+    dm, _track, cas: Cas, *, artiste, cible_id: int | None = None
+) -> tuple[str, dict]:
+    """Rattache la piste « absente » à la fiche de son disque
+    (`politiques_revue.fiche_du_meme_disque`) — le geste de
+    `_deezer_rattacher_isrc`, la fiche désignée par le disque."""
+    preuve = cas.preuves["ecart"]
+    if (designee := _fiche_designee(dm, artiste, cible_id)) is not None:
+        return _rattacher_a(dm, artiste, preuve, designee, "meme_disque")
+    piste, album = preuve.get("piste") or {}, preuve.get("album") or {}
+    disque = album.get("title")
+    ctx = charger_contexte(dm, artiste)
+    disco = ctx.disco
+    fiche = (
+        fiche_du_disque_d_un_autre_principal(piste, disque, disco)
+        if preuve.get("matched_by") == "title_autre_principal"
+        else None
+    ) or (
+        fiche_du_meme_disque(piste, disque, disco)
+        or fiche_sans_duree_du_disque(piste, disque, cibles_des_rattachements(ctx))
+        or fiche_de_la_place_restante(piste, album, ctx)
+        or fiche_du_disque_aux_mots_pres(piste, disque, disco)
+        or fiche_generique_du_disque(piste, disque, disco)
+    )
+    if fiche is None:
+        # L'autre édition du disque vient de donner sa page à la fiche, dans la
+        # même passe (La Fouine, *Aller Retour* et sa Digital Deluxe) : l'ISRC
+        # qu'elle lui a apporté la désigne.
+        memes = fiches_de_l_isrc(str(piste.get("isrc") or "").upper(), disco)
+        fiche = memes[0] if len(memes) == 1 else None
+    if fiche is None:
+        raise LookupError("la fiche du disque n'est plus identifiable")
+    return _rattacher_a(dm, artiste, preuve, fiche, "meme_disque")
+
+
+def _deezer_rattacher_edition(
+    dm, _track, cas: Cas, *, artiste, cible_id: int | None = None
+) -> tuple[str, dict]:
+    """A1 : rattache l'édition de support à sa fiche
+    (`politiques_revue.fiche_de_l_edition_de_support`) — seconde page ou
+    édition de diffusion notées en ÉDITION par `_renseigner_fiche`."""
+    preuve = cas.preuves["ecart"]
+    if (designee := _fiche_designee(dm, artiste, cible_id)) is not None:
+        return _rattacher_a(dm, artiste, preuve, designee, "edition_de_support")
+    disco = charger_contexte(dm, artiste).disco
+    if cas.track_id is not None:
+        # Parution à confirmer : le cas désigne sa fiche
+        # (`_edition_a_la_duree_de_l_id_spotify`).
+        fiche = next((t for t in disco if t.id == cas.track_id), None)
+    else:
+        trouvee = fiche_de_l_edition_de_support(preuve.get("piste") or {}, disco)
+        fiche = trouvee[0] if trouvee else None
+    if fiche is None:
+        raise LookupError("la fiche de l'édition n'est plus identifiable")
+    return _rattacher_a(dm, artiste, preuve, fiche, "edition_de_support")
+
+
+def _deezer_rattacher_generique(
+    dm, _track, cas: Cas, *, artiste, cible_id: int | None = None
+) -> tuple[str, dict]:
+    """Règle C (2) : rattache le générique d'une compilation (ou d'une
+    réédition) à la fiche du disque le plus ancien
+    (`politiques_revue.generique_du_disque_le_plus_ancien`)."""
+    preuve = cas.preuves["ecart"]
+    if (designee := _fiche_designee(dm, artiste, cible_id)) is not None:
+        return _rattacher_a(dm, artiste, preuve, designee, "generique_plus_ancien")
+    ctx = charger_contexte(dm, artiste)
+    geste, fiche = generique_du_disque_le_plus_ancien(
+        preuve.get("piste") or {},
+        preuve.get("album") or {},
+        ctx.disco,
+        ctx.pistes_deezer_absentes,
+    )
+    if geste != "rattacher":
+        raise LookupError("la fiche du générique n'est plus identifiable")
+    return _rattacher_a(dm, artiste, preuve, fiche, "generique_plus_ancien")
+
+
+def _deezer_rattacher_version(
+    dm, _track, cas: Cas, *, artiste, cible_id: int | None = None
+) -> tuple[str, dict]:
+    """Règle C : rattache la version Deezer à la fiche qui la porte sous un
+    autre libellé (`politiques_revue.fiche_de_la_version`)."""
+    preuve = cas.preuves["ecart"]
+    if (designee := _fiche_designee(dm, artiste, cible_id)) is not None:
+        return _rattacher_a(dm, artiste, preuve, designee, "version_portee")
+    fiche = fiche_de_la_version(preuve.get("piste") or {}, charger_contexte(dm, artiste).disco)
+    if fiche is None:
+        raise LookupError("la fiche de la version n'est plus identifiable")
+    return _rattacher_a(dm, artiste, preuve, fiche, "version_portee")
+
+
+def _deezer_rattacher_prise(
+    dm, _track, cas: Cas, *, artiste, cible_id: int | None = None
+) -> tuple[str, dict]:
+    """Rattache une seconde page Deezer à la fiche que son disque porte déjà
+    (`politiques_revue.fiche_de_la_prise`)."""
+    preuve = cas.preuves["ecart"]
+    if (designee := _fiche_designee(dm, artiste, cible_id)) is not None:
+        return _rattacher_a(dm, artiste, preuve, designee, "prise_portee")
+    fiche = fiche_de_la_prise(
+        preuve.get("piste") or {},
+        (preuve.get("album") or {}).get("title"),
+        charger_contexte(dm, artiste).disco,
+    )
+    if fiche is None:
+        raise LookupError("la fiche de la prise n'est plus identifiable")
+    return _rattacher_a(dm, artiste, preuve, fiche, "prise_portee")
+
+
+def _rattacher_a(dm, artiste, preuve: dict, fiche, matched_by: str) -> tuple[str, dict]:
+    """Le lien de la piste Deezer à `fiche` (`creer_lignes`), défait par
+    `retablir` (type `lien_deezer`)."""
+    from src.services import ecarts_deezer
+
+    ctx = _contexte_action(dm, artiste)
+    ecart = ecarts_deezer.ecart_depuis(preuve, ctx.tracks)
+    ecart.nature, ecart.existing_track, ecart.matched_by = "link", fiche, matched_by
+    compte_rendu = ecarts_deezer.creer_une_ligne(dm, artiste, ecart)
+    return compte_rendu, {"type": "lien_deezer", "track_id": fiche.id, "ecart": preuve}
+
+
+def _deezer_edition(
+    dm, _track, cas: Cas, *, artiste, cible_id: int | None = None
+) -> tuple[str, dict]:
+    """Note la piste « absente » en ÉDITION de sa fiche (`_edition_d_une_fiche`)."""
+    from src.utils import editions
+
+    piste = cas.preuves["ecart"]["piste"]
+    titre = piste.get("title") or cas.morceau
+    socle = _fiche_designee(dm, artiste, cible_id)
+    if socle is None:
+        disco = charger_contexte(dm, artiste).disco
+        socle = editions.socle_au_sous_titre_pres(
+            titre, piste.get("duration"), disco
+        ) or edition_du_meme_disque(
+            piste, (cas.preuves["ecart"].get("album") or {}).get("title"), disco
+        )
+    if socle is None:
+        raise LookupError("le morceau d'origine n'est plus identifiable")
+    editions.rattacher(
+        dm,
+        socle,
+        titre,
+        "deezer",
+        duration=piste.get("duration"),
+        deezer_id=piste.get("id"),
+        isrc=piste.get("isrc"),
+    )
+    return f"« {titre} » noté en édition de « {socle.title} »", {
+        "type": "edition_deezer",
+        "track_id": socle.id,
+        "label": editions.libelle(titre),
+    }
+
+
+def _delier_deezer(dm, track, cas: Cas, *, artiste) -> tuple[str, dict]:
+    """Délie l'ID Deezer (`duree_deezer`) ou la parution à revoir
+    (`deezer_link_review`) — l'action du panneau ; les observations Deezer de
+    la fiche sont lues AVANT, de quoi rétablir."""
+    from src.services import revue_actions
+
+    did = cas.preuves.get("deezer_id") or cas.preuves.get("piste_deezer")
+    if not did:
+        raise LookupError("aucun ID Deezer à délier")
+    retirees = [
+        {
+            "track_id": track.id,
+            "field": o.field,
+            "source": o.source,
+            "value": o.value,
+            "confidence": o.confidence,
+            "seen_at": str(o.seen_at) if o.seen_at else None,
+        }
+        for o in dm.get_artist_observations(track.artist.id).get(track.id, [])
+        if o.source == "deezer"
+    ]
+    ctx = _contexte_action(dm, artiste)
+    if cas.detecteur in ("duree_deezer", "id_catalogue_partage"):
+        compte_rendu = revue_actions._delier_deezer(ctx, cas)
+    else:
+        compte_rendu = revue_actions._deezer_appliquer(ctx, cas)
+    # Le geste du panneau mémorise le refus sans origine : on le réinscrit
+    # comme refus d'une RÈGLE, distinct d'un refus humain.
+    from src.utils.corrections_fiches import memoriser_deezer_refuse, oublier_deezer_refuse
+
+    oublier_deezer_refuse(track, int(did))
+    memoriser_deezer_refuse(track, int(did), origine=f"{PREFIXE_REGLE}{cas.detecteur}")
+    return compte_rendu, {
+        "type": "delie_deezer",
+        "deezer_id": int(did),
+        "avait_l_id": track.deezer_id is not None and int(track.deezer_id) == int(did),
+        "observations": retirees,
+        "ecart": cas.preuves.get("ecart"),
+    }

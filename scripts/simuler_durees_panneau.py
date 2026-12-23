@@ -6,11 +6,11 @@ politiques sont des lectures) :
 
 - `vote_durees.EDITIONS_HORS_DUREE_PRINCIPALE` — une édition à la durée de la
   page Deezer principale n'explique rien ;
-- `revue.RECCOBEATS_ISRC_HORS_VOIX` — ReccoBeats lu par l'ISRC n'est pas la
+- `detecteurs.durees.RECCOBEATS_ISRC_HORS_VOIX` — ReccoBeats lu par l'ISRC n'est pas la
   voix de l'ID Spotify quand la page de l'ID donne sa durée ;
-- `panneau.durees.EDITION_SPOTIFY_NORMALE` — un ID Spotify démenti à 10 s
+- `regles.durees.EDITION_SPOTIFY_NORMALE` — un ID Spotify démenti à 10 s
   au plus est une édition : ✓ Normal hors colonne ;
-- la famille « video » de `revue_auto.FAMILLES_COUPEES` — vidéo ordinaire d'un autre montage.
+- la famille « video » de `correcteurs.moteur.FAMILLES_COUPEES` — vidéo ordinaire d'un autre montage.
 
 Pour chaque artiste : les cas ACTIFS du panneau (décisions) et ceux qu'une
 règle branchée trancherait, interrupteurs baissés puis levés. Rend ce qui
@@ -49,15 +49,16 @@ def copier_la_base(copie: Path) -> None:
 
 
 def interrupteurs(leves: bool) -> None:
-    from src.services import revue, revue_auto
-    from src.services.panneau import durees
+    from src.services.panneau.correcteurs import moteur
+    from src.services.panneau.detecteurs import durees as detecteur
+    from src.services.panneau.regles import durees as regle
     from src.utils import vote_durees
 
     vote_durees.EDITIONS_HORS_DUREE_PRINCIPALE = leves
-    revue.RECCOBEATS_ISRC_HORS_VOIX = leves
-    durees.EDITION_SPOTIFY_NORMALE = leves
+    detecteur.RECCOBEATS_ISRC_HORS_VOIX = leves
+    regle.EDITION_SPOTIFY_NORMALE = leves
     # « id_propose » lit la page embed par le réseau : jamais rejouée ici.
-    revue_auto.FAMILLES_COUPEES = frozenset({"id_propose"} if leves else {"id_propose", "video"})
+    moteur.FAMILLES_COUPEES = frozenset({"id_propose"} if leves else {"id_propose", "video"})
 
 
 def photographier(dm, art) -> dict:

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import functools
 
-from src.services.panneau.deezer_credits import (
+from src.services.panneau.modele import A_L_HUMAIN
+from src.services.panneau.regles.deezer_credits import (
     _nom_de_l_artiste,
     _piste_creditee_sur_le_disque_d_un_autre,
     _piste_d_un_autre_artiste,
     _solo_d_un_membre,
 )
-from src.services.panneau.deezer_creer import (
+from src.services.panneau.regles.deezer_creer import (
     _autre_enregistrement_d_un_disque_live,
     _generique_d_un_disque_propre,
     _live_sans_original,
@@ -21,7 +22,7 @@ from src.services.panneau.deezer_creer import (
     _version_d_un_disque_de_versions,
     _version_d_un_disque_propre,
 )
-from src.services.panneau.deezer_rattacher import (
+from src.services.panneau.regles.deezer_rattacher import (
     _edition_a_dix_secondes,
     _edition_a_la_duree_de_l_id_spotify,
     _edition_d_une_fiche,
@@ -35,8 +36,7 @@ from src.services.panneau.deezer_rattacher import (
     _version_portee_par_une_fiche,
     politique_ecarts_deezer,
 )
-from src.services.panneau.liens_deezer import politique_liens_deezer
-from src.services.panneau.modele import A_L_HUMAIN
+from src.services.panneau.regles.liens_deezer import politique_liens_deezer
 from src.utils.version_descriptors import titre_d_original, titre_d_original_a_la_mention_pres
 
 # ── Famille « écarts Deezer » — VALIDÉE le 2026-10-21 ──────────────────────

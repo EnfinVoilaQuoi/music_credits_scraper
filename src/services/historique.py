@@ -65,7 +65,7 @@ def famille(conn, track_id: int) -> list[Membre]:
             {"g": t["genius_id"], "t": track_id},
         ).mappings():
             membres[r["id"]] = Membre(r["id"], r["title"], r["album"], r["genius_id"], "sœur")
-    from src.services.revue import _titres_parents
+    from src.services.panneau.detecteurs.paroles import _titres_parents
 
     socle = cle_de_socle(t["title"])
     for r in conn.execute(

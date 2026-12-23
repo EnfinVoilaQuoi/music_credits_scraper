@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from src.services.panneau.durees import _durees
 from src.services.panneau.modele import ECART_FICHIER_S, ECART_VERSION_S, Arbitrage
+from src.services.panneau.regles.durees import _durees
 from src.utils.sources_par_id import TEMOINS_DE_L_AUDIO
 from src.utils.vote_durees import famille
 

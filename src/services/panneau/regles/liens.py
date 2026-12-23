@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from src.services import revue
+from src.services.panneau.detecteurs.liens import interpretes
 from src.services.panneau.modele import Arbitrage
 
 # ── Alias proposés ──────────────────────────────────────────────────────────
@@ -236,7 +236,7 @@ def _formation_par_ses_morceaux(rel, ctx) -> Arbitrage | None:
     if not rel.formation:
         return None
     cle = normalize_name(rel.related_name)
-    fiches = [t.title for t in ctx.disco if cle in revue.interpretes(t)]
+    fiches = [t.title for t in ctx.disco if cle in interpretes(t)]
     if len(fiches) < FICHES_MIN_LIEN:
         return None
     return Arbitrage(

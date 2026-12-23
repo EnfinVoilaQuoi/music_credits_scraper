@@ -5,20 +5,20 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-from src.services.panneau.deezer_credits import credits_de_complaisance
-from src.services.panneau.deezer_fiches import (
+from src.services.panneau.modele import (
+    ECART_FICHIER_S,
+    ECART_VERSION_S,
+    FAMILLES_JAMAIS_MENTION_DE_SUPPORT,
+    Arbitrage,
+)
+from src.services.panneau.regles.deezer_credits import credits_de_complaisance
+from src.services.panneau.regles.deezer_fiches import (
     _deja_sur_le_disque,
     _fiches_au_titre_du_disque,
     _generiques_du_disque,
     _mots_propres,
     _titres_aux_mots_pres,
     generique_du_disque_le_plus_ancien,
-)
-from src.services.panneau.modele import (
-    ECART_FICHIER_S,
-    ECART_VERSION_S,
-    FAMILLES_JAMAIS_MENTION_DE_SUPPORT,
-    Arbitrage,
 )
 from src.utils.version_descriptors import titre_d_original, titre_generique
 

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from src.services.panneau.credits import REGLES_CREDITS_API
-from src.services.panneau.deezer import REGLES_DEEZER
-from src.services.panneau.durees import (
+from src.services.panneau.modele import Arbitrage, Politique
+from src.services.panneau.regles.credits import REGLES_CREDITS_API
+from src.services.panneau.regles.deezer import REGLES_DEEZER
+from src.services.panneau.regles.durees import (
     REGLES_TEMOIN,
     REGLES_VALIDEES,
     REGLES_VIDEO,
@@ -15,24 +16,23 @@ from src.services.panneau.durees import (
     politique_durees,
     politique_generique_distincts,
 )
-from src.services.panneau.hors_disque import REGLES_HORS_DISQUE
-from src.services.panneau.kworb import politique_id_au_titre_nu, politique_kworb_proposition
-from src.services.panneau.liens import politique_alias
-from src.services.panneau.liens_deezer import REGLES_LIENS_DEEZER, politique_liens_deezer
-from src.services.panneau.lrc import politique_lrc, politique_paroles_autre_fiche
-from src.services.panneau.mesures import (
+from src.services.panneau.regles.hors_disque import REGLES_HORS_DISQUE
+from src.services.panneau.regles.kworb import politique_id_au_titre_nu, politique_kworb_proposition
+from src.services.panneau.regles.liens import politique_alias
+from src.services.panneau.regles.liens_deezer import REGLES_LIENS_DEEZER, politique_liens_deezer
+from src.services.panneau.regles.lrc import politique_lrc, politique_paroles_autre_fiche
+from src.services.panneau.regles.mesures import (
     politique_bpm,
     politique_songbpm_titre_contenu,
     politique_tonalite,
 )
-from src.services.panneau.modele import Arbitrage, Politique
-from src.services.panneau.pages import (
+from src.services.panneau.regles.pages import (
     politique_doublon,
     politique_jumelle_annee,
     politique_non_musique,
     politique_page_traduction,
 )
-from src.services.panneau.spotify import (
+from src.services.panneau.regles.spotify import (
     REGLES_CATALOGUE,
     REGLES_COMPTEUR,
     REGLES_ID_PARTAGE,
@@ -40,7 +40,7 @@ from src.services.panneau.spotify import (
     politique_id_spotify_version,
     politique_spotify_confirme,
 )
-from src.services.panneau.videos import (
+from src.services.panneau.regles.videos import (
     politique_recherche_dementie,
     politique_recherche_perimee,
     politique_video_autre_chaine,

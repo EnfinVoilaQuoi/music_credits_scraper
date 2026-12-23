@@ -309,10 +309,37 @@ class TestSingleton:
         try:
             first = cm.get_cert_matcher()
             assert cm.get_cert_matcher() is first
+            # Les CSV n'ont pas changé : rien à relire (F5, 2026-12-23).
             cm.reset_cert_matcher()
-            assert cm.get_cert_matcher() is not first
+            assert cm.get_cert_matcher() is first
+            _write(data_path, "snep", "certif_snep.csv", _SNEP_HEADER, _SNEP_ROWS[:3])
+            assert cm.get_cert_matcher() is first  # personne n'a dit de relire
+            cm.reset_cert_matcher()
+            relu = cm.get_cert_matcher()
+            assert relu is not first
+            assert (relu.df["body"] == "SNEP").sum() == 3
         finally:
             # Ne pas laisser une instance branchée sur tmp_path aux autres tests.
+            cm.reset_cert_matcher()
+
+    def test_un_csv_apparu_ou_illisible_se_relit(self, data_path, monkeypatch):
+        """Une lecture ratée ne reste pas en mémoire comme un magasin vide."""
+        cm.reset_cert_matcher()
+        try:
+            cm.get_cert_matcher()
+            _write(data_path, "snep", "certif_snep.csv", _SNEP_HEADER, _SNEP_ROWS[:2])
+            lire = cm.pd.read_csv
+
+            def verrouille(*a, **k):
+                raise OSError("fichier verrouillé")
+
+            monkeypatch.setattr(cm.pd, "read_csv", verrouille)
+            cm.reset_cert_matcher()
+            assert cm.get_cert_matcher().df.empty
+            monkeypatch.setattr(cm.pd, "read_csv", lire)
+            cm.reset_cert_matcher()
+            assert not cm.get_cert_matcher().df.empty
+        finally:
             cm.reset_cert_matcher()
 
 

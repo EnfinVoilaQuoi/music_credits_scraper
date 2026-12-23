@@ -15,6 +15,8 @@ FERMÉE ci-dessous, avec sa raison.
 import ast
 from pathlib import Path
 
+from tests.aides_depot import methodes_du_depot
+
 RACINE = Path(__file__).resolve().parents[1]
 
 ECRIVAINS = {"update_track_spotify_id", "add_spotify_id", "record_track_spotify_ids"}
@@ -107,10 +109,6 @@ def test_la_liste_des_exceptions_ne_garde_que_des_vivantes():
 
 
 def test_merge_tracks_lit_les_refus_de_la_fiche_gardee():
-    fichier = RACINE / "src" / "utils" / "track_repository.py"
-    arbre = ast.parse(fichier.read_text(encoding="utf-8"))
-    fonction = next(
-        f for f in ast.walk(arbre) if isinstance(f, ast.FunctionDef) and f.name == "merge_tracks"
-    )
+    fonction = methodes_du_depot()["merge_tracks"]
     noms = {n.attr for n in ast.walk(fonction) if isinstance(n, ast.Attribute)}
     assert {"_spotify_refuses_de", "_identites_refusees_a_la_fusion"} <= noms

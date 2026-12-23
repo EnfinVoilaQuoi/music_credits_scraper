@@ -54,7 +54,7 @@ def test_merge_duplicates_delegue_bien():
     """Le contre-poids du test précédent : interdire le motif ne sert à rien si
     le script ne fait plus rien du tout."""
     source = (_RACINE / "scripts/merge_duplicates.py").read_text(encoding="utf-8")
-    assert "dm.merge_tracks(keep_id, delete_id)" in source
+    assert "fusionner_et_consigner(dm, *trouvees)" in source
     assert "dm.delete_track(track_id)" in source
 
 

@@ -710,6 +710,25 @@ def memoriser_fusion(artiste: str, absorbee: dict, gardee: dict) -> None:
     ecrire_atomique(FICHIER, donnees, fin="\n")
 
 
+def fusionner_et_consigner(dm, gardee, absorbee) -> bool:
+    """`merge_tracks`, puis la consigne de la fusion : la porte des scripts de
+    réparation (`tests/test_fusions_consignees.py`). Rend False si la fusion est
+    refusée ou en échec.
+
+    La consigne porte l'artiste de la fiche GARDÉE, où `titres_absorbes` et
+    `est_cible_de_fusion` la cherchent (une copie du membre rejoint la fiche de
+    son groupe). Deux fiches désignées de la même façon (même page Genius, même
+    titre et même album) ne laissent pas de consigne : elle se désignerait
+    elle-même."""
+    # Lues AVANT : la fusion peut donner à la gardée la page de l'absorbée.
+    de, vers = designation_de(absorbee), designation_de(gardee)
+    if not dm.merge_tracks(gardee.id, absorbee.id):
+        return False
+    if gardee.artist is not None and gardee.artist.name and de != vers:
+        memoriser_fusion(gardee.artist.name, de, vers)
+    return True
+
+
 def oublier_fusion(conn, genius_id, titre: str | None, album: str | None) -> int:
     """Retire la consigne d'une fusion DÉFAITE, dans la transaction de l'appelant :
     sinon le prochain import refondrait la fiche rendue. Rend le nombre retiré."""

@@ -11,6 +11,7 @@ import pytest
 
 import src.utils.update_ytmusic as mod
 from src.models import Artist, TrackVideo
+from tests.aides_ytm import constats  # noqa: F401 — fixture d'office
 
 
 def _t(*chaines, album="Alb", titre="T"):

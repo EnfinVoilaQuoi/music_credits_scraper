@@ -11,6 +11,7 @@ from src.models import Artist, Track
 from src.models.track import Credit, CreditRole
 from src.services import politiques_revue as pol
 from src.services import revue
+from src.services.panneau import liens
 from src.utils import formations_genius as fg
 
 _A = Artist(name="A2H")
@@ -1647,7 +1648,7 @@ class TestFormationMbEtDiscogs:
         assert self._juger(formation="groupe") is None
 
     def test_interrupteur_baisse(self, monkeypatch):
-        monkeypatch.setattr(pol, "FORMATIONS_MB_ET_DISCOGS", False)
+        monkeypatch.setattr(liens, "FORMATIONS_MB_ET_DISCOGS", False)
         assert self._juger() is None
 
 

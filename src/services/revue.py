@@ -3079,7 +3079,7 @@ def video_partagee(ctx):
         # Le clip d'une page principale que ses autres porteuses déclinent
         # (démo, freestyle, édition) lui revient, quels que soient les autres
         # témoins (décision utilisateur 2026-11-22 : jamais à la démo).
-        from src.services.politiques_revue import versions_de_la_page_principale
+        from src.services.panneau.videos import versions_de_la_page_principale
 
         principale = versions_de_la_page_principale(fiches, vue)
         if principale is not None:
@@ -3553,7 +3553,7 @@ def _tient_la_page(track, autre, duree_page) -> str | None:
     toutes au-delà de `ECART_VERSION_S` (deux éditions d'un même enregistrement
     diffèrent encore en deçà) et aucune durée indépendante — vidéo comprise — à
     ± 2 s. Entre les deux, ou sans catalogue : None."""
-    from src.services.politiques_revue import ECART_VERSION_S
+    from src.services.panneau.modele import ECART_VERSION_S
     from src.utils.titre_annee import EXCLUES_SONGBPM, ORDRE_DES_TEMOINS, TOLERANCE, _duree
 
     obs, chez_l_autre = track.durations_observees or {}, autre.durations_observees or {}
@@ -3634,7 +3634,7 @@ def _paroles_comparees(track, autre) -> str | None:
 def _partie_d_un_tout(track, autre, duree_page) -> bool:
     """La fiche NUMÉROTÉE est plus courte que la fiche nue (au-delà d'un écart
     d'édition) : une partie du tout, pas une suite. La page est à l'autre."""
-    from src.services.politiques_revue import ECART_VERSION_S
+    from src.services.panneau.modele import ECART_VERSION_S
     from src.utils.version_descriptors import titre_numerote
 
     propres = _durees_propres(track, autre)

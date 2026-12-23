@@ -8,7 +8,7 @@ politiques sont des lectures) :
   page Deezer principale n'explique rien ;
 - `revue.RECCOBEATS_ISRC_HORS_VOIX` — ReccoBeats lu par l'ISRC n'est pas la
   voix de l'ID Spotify quand la page de l'ID donne sa durée ;
-- `politiques_revue.EDITION_SPOTIFY_NORMALE` — un ID Spotify démenti à 10 s
+- `panneau.durees.EDITION_SPOTIFY_NORMALE` — un ID Spotify démenti à 10 s
   au plus est une édition : ✓ Normal hors colonne ;
 - la famille « video » de `revue_auto.FAMILLES_COUPEES` — vidéo ordinaire d'un autre montage.
 
@@ -49,12 +49,13 @@ def copier_la_base(copie: Path) -> None:
 
 
 def interrupteurs(leves: bool) -> None:
-    from src.services import politiques_revue, revue, revue_auto
+    from src.services import revue, revue_auto
+    from src.services.panneau import durees
     from src.utils import vote_durees
 
     vote_durees.EDITIONS_HORS_DUREE_PRINCIPALE = leves
     revue.RECCOBEATS_ISRC_HORS_VOIX = leves
-    politiques_revue.EDITION_SPOTIFY_NORMALE = leves
+    durees.EDITION_SPOTIFY_NORMALE = leves
     # « id_propose » lit la page embed par le réseau : jamais rejouée ici.
     revue_auto.FAMILLES_COUPEES = frozenset({"id_propose"} if leves else {"id_propose", "video"})
 

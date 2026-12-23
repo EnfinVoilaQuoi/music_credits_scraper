@@ -15,6 +15,7 @@ import pytest
 from src.api.discogs_api import DiscogsClient
 from src.models import Artist, Track
 from src.models.track import Credit, CreditRole
+from src.utils.credit_roles import _DISCOGS, roles_discogs
 
 
 @pytest.fixture
@@ -81,145 +82,147 @@ class TestNormalisation:
         assert client._normalize_string(f"L{apostrophe}empire") == "l'empire"
 
 
+def _roles(libelle):
+    return [r for r, _ in roles_discogs(libelle)]
+
+
 class TestCorrespondanceDesRoles:
-    @pytest.mark.parametrize(
-        ("role", "attendu"),
-        [
-            ("Producer", CreditRole.PRODUCER),
-            ("Co-producer", CreditRole.CO_PRODUCER),
-            ("Executive Producer", CreditRole.EXECUTIVE_PRODUCER),
-            ("Mixed By", CreditRole.MIXING_ENGINEER),
-            ("Mastered By", CreditRole.MASTERING_ENGINEER),
-            ("Recorded By", CreditRole.RECORDING_ENGINEER),
-            ("Written By", CreditRole.WRITER),
-            ("Composed By", CreditRole.COMPOSER),
-            ("Lyrics By", CreditRole.LYRICIST),
-            ("Guitar", CreditRole.GUITAR),
-            ("Bass", CreditRole.BASS),
-            ("Drums", CreditRole.DRUMS),
-            ("Artwork", CreditRole.ARTWORK),
-            ("Photography", CreditRole.PHOTOGRAPHY),
-        ],
-    )
-    def test_roles_connus(self, client, role, attendu):
-        assert client._map_discogs_role_to_enum(role) == attendu
-
-    def test_casse_indifferente(self, client):
-        assert client._map_discogs_role_to_enum("PRODUCER") == CreditRole.PRODUCER
-        assert client._map_discogs_role_to_enum("  mixed by  ") == CreditRole.MIXING_ENGINEER
-
-    def test_correspondance_par_inclusion(self, client):
-        """Discogs qualifie ses rôles (« Producer [Additional] ») : le mot-clé
-        suffit à classer."""
-        assert client._map_discogs_role_to_enum("Producer [Additional]") == CreditRole.PRODUCER
-
-    @pytest.mark.parametrize(
-        ("role", "attendu"),
-        [
-            ("Co-producer", CreditRole.CO_PRODUCER),
-            ("Executive Producer", CreditRole.EXECUTIVE_PRODUCER),
-            ("Vocal Producer", CreditRole.VOCAL_PRODUCER),
-            ("Assistant Engineer", CreditRole.ASSISTANT_ENGINEER),
-            ("Lead Vocals", CreditRole.LEAD_VOCALS),
-            ("Backing Vocals", CreditRole.BACKGROUND_VOCALS),
-        ],
-    )
-    def test_role_specifique_prime_sur_le_general(self, client, role, attendu):
-        """Ces SIX rôles étaient INATTEIGNABLES jusqu'au 2026-09-03 : la table
-        était parcourue dans son ordre d'insertion et « producer », placé avant
-        « co-producer », captait tout. Ils figuraient pourtant dans la table et
-        dans l'enum — l'intention était là, l'exécution ne suivait pas."""
-        assert client._map_discogs_role_to_enum(role) == attendu
-
-    def test_aucun_role_de_la_table_n_est_masque(self, client):
-        """Garde-fou GÉNÉRAL : toute clé ajoutée plus tard doit rester
-        atteignable, quelle que soit sa place dans la table."""
-        import inspect
-        import re
-
-        source = inspect.getsource(DiscogsClient._map_discogs_role_to_enum)
-        cles = re.findall(r'"([^"]+)":\s*CreditRole\.', source)
-        assert len(cles) > 20, "table de rôles introuvable"
-        for cle in cles:
-            assert client._map_discogs_role_to_enum(cle) is not CreditRole.OTHER, cle
-
     @pytest.mark.parametrize(
         ("libelle", "attendu"),
         [
+            ("Producer", CreditRole.PRODUCER),
+            ("PRODUCER", CreditRole.PRODUCER),
+            ("Co-producer", CreditRole.CO_PRODUCER),
+            ("Executive-Producer", CreditRole.EXECUTIVE_PRODUCER),
+            ("Vocal Producer", CreditRole.VOCAL_PRODUCER),
+            ("  mixed by  ", CreditRole.MIXING_ENGINEER),
+            ("Mastered By", CreditRole.MASTERING_ENGINEER),
+            ("Recorded By", CreditRole.RECORDING_ENGINEER),
+            ("Assistant Engineer", CreditRole.ASSISTANT_ENGINEER),
+            # Le TIRET : 504 crédits d'écriture en Other pour un caractère (2026-09-22).
+            ("Written-By", CreditRole.WRITER),
+            ("Written By", CreditRole.WRITER),
+            ("Written-By, Performer", CreditRole.WRITER),
+            ("Written-By [Gimme The Loot]", CreditRole.WRITER),
             ("Songwriter", CreditRole.WRITER),
+            ("Composed By", CreditRole.COMPOSER),
+            ("Lyrics By", CreditRole.LYRICIST),
+            ("Words By", CreditRole.LYRICIST),
+            ("Programmed By", CreditRole.PROGRAMMER),
+            ("Drum Programming", CreditRole.DRUM_PROGRAMMER),
+            ("Arranged By [Strings]", CreditRole.ARRANGER),
+            ("Lead Vocals", CreditRole.LEAD_VOCALS),
+            ("Backing Vocals", CreditRole.BACKGROUND_VOCALS),
+            ("Guitar", CreditRole.GUITAR),
+            ("Bass Guitar", CreditRole.BASS_GUITAR),
+            ("Double Bass", CreditRole.BASS),
+            ("Bass Trombone", CreditRole.TROMBONE),
+            ("Drums", CreditRole.DRUMS),
+            ("Trumpet", CreditRole.TRUMPET),
+            ("Percussion", CreditRole.PERCUSSION),
+            ("Violin", CreditRole.VIOLIN),
+            ("Cello", CreditRole.CELLO),
+            ("Tenor Saxophone", CreditRole.SAXOPHONE),
+            ("Artwork By", CreditRole.ARTWORK),
+            ("Cover", CreditRole.ARTWORK),
             ("Graphics", CreditRole.GRAPHIC_DESIGN),
             ("Logo", CreditRole.GRAPHIC_DESIGN),
-            ("Cover", CreditRole.ARTWORK),
+            ("Photography By", CreditRole.PHOTOGRAPHY),
+            ("Art Direction", CreditRole.ART_DIRECTION),
+            ("Illustration", CreditRole.ILLUSTRATION),
+            ("Featuring", CreditRole.FEATURED),
+            ("A&R", CreditRole.A_AND_R),
             ("DJ Mix, Scratches", CreditRole.SCRATCHES),
             ("Direct Metal Mastering By", CreditRole.MASTERING_ENGINEER),
             ("Lacquer Cut By", CreditRole.MASTERING_ENGINEER),
-            ("Editor", CreditRole.VIDEO_EDITOR),
+            ("Film Editor", CreditRole.VIDEO_EDITOR),
         ],
     )
-    def test_alias_releves_sur_la_base_reelle(self, client, libelle, attendu):
-        """Libellés Discogs rencontrés en base et ajoutés le 2026-09-03. Chacun
-        est soit lexicalement non ambigu, soit confirmé par l'oracle Genius
-        (« Direct Metal Mastering By » : 6/6 Mastering Engineer)."""
-        assert client._map_discogs_role_to_enum(libelle) == attendu
+    def test_roles_connus(self, libelle, attendu):
+        assert roles_discogs(libelle) == [(attendu, None)]
+
+    def test_toute_cle_de_la_table_est_atteignable(self):
+        for cle, attendu in _DISCOGS.items():
+            assert _roles(cle) == [attendu], cle
+
+    @pytest.mark.parametrize(
+        "libelle",
+        ["Music By", "Realization", "Project Manager", "Management", "Production Manager"],
+    )
+    def test_libelles_laisses_en_other_deliberement(self, libelle):
+        """DÉCISION, pas un oubli : l'oracle Genius est partagé sur « Music By »
+        et « Realization » ; les autres n'ont aucun équivalent dans l'enum. Les
+        ranger inventerait une précision que la donnée n'a pas."""
+        assert roles_discogs(libelle) == [(CreditRole.OTHER, libelle)]
 
     @pytest.mark.parametrize(
         "libelle",
         [
-            "Music By",
-            "Realization",
-            "Project Manager",
-            "Management",
-            "Production Manager",
-            "Stylist",
+            "Bassoon",
+            "Bass Clarinet",
+            "Sound Designer",
+            "Costume Designer",
+            "Coordinator [Photography And Art Coordination]",
+            "Directed By [Choir]",
+            'Performer ["Represent" Scratches]',
+            "Compilation Producer",
+            "Producer [Assistant]",
+            "Reissue Producer",
+            # Les 14 « Editor » du brut sont du montage numérique, de l'image ou
+            # du texte : jamais de la vidéo (alias du 2026-09-03 démenti).
+            "Editor [Digital Editing By]",
+            "Booklet Editor",
+            "Tape Op",
+            "",
         ],
     )
-    def test_libelles_laisses_en_other_deliberement(self, client, libelle):
-        """DÉCISION, pas un oubli : l'oracle Genius est partagé sur « Music By »
-        (Producer x4, Mixing Engineer x3) et « Realization » (Mixing x10,
-        Recording x9, Producer x2) ; les quatre autres n'ont aucun équivalent
-        dans l'enum. Les mapper inventerait une précision que la donnée n'a pas.
-        Ce test existe pour qu'un futur « complétons la table » voie que ces
-        libellés ont été écartés SCIEMMENT."""
-        assert client._map_discogs_role_to_enum(libelle) == CreditRole.OTHER
+    def test_un_mot_voisin_n_est_pas_le_role(self, libelle):
+        """La table se cherchait par sous-chaîne dans le libellé entier (2026-12-23)."""
+        assert roles_discogs(libelle) == [(CreditRole.OTHER, libelle)]
+
+    @pytest.mark.parametrize(
+        ("libelle", "attendus"),
+        [
+            ("Composed By, Lyrics By", [CreditRole.COMPOSER, CreditRole.LYRICIST]),
+            ("Producer, Mixed By", [CreditRole.PRODUCER, CreditRole.MIXING_ENGINEER]),
+            ("Violin, Viola", [CreditRole.VIOLIN, CreditRole.VIOLA]),
+            (
+                "Producer [Additional, Part 2], Vocals [Additional]",
+                [CreditRole.ADDITIONAL_PRODUCTION, CreditRole.ADDITIONAL_VOCALS],
+            ),
+            ("Producer, Music By", [CreditRole.PRODUCER]),
+            ("Mixed By, Engineer [Mix]", [CreditRole.MIXING_ENGINEER]),
+        ],
+    )
+    def test_un_credit_par_role_du_libelle(self, libelle, attendus):
+        """9 498 crédits du brut perdaient au moins un rôle (2026-12-23)."""
+        assert roles_discogs(libelle) == [(r, None) for r in attendus]
 
     @pytest.mark.parametrize(
         ("libelle", "attendu"),
         [
-            ("Written-By", CreditRole.WRITER),
-            ("Written-By, Performer", CreditRole.WRITER),
-            ("Written-By [Gimme The Loot]", CreditRole.WRITER),
-            ("Co-Producer", CreditRole.CO_PRODUCER),
+            ("Engineer [Assistant]", CreditRole.ASSISTANT_ENGINEER),
+            ("Engineer [Assistant Mix Engineer]", CreditRole.ASSISTANT_MIXING_ENGINEER),
+            ("Engineer [Recording @ 54 Sound]", CreditRole.RECORDING_ENGINEER),
+            ("Engineer [Mix Engineer]", CreditRole.MIXING_ENGINEER),
+            ("Engineer [Recording And Mix]", CreditRole.ENGINEER),
+            ("Engineer [Assistant, At Conway Recording Studios]", CreditRole.ASSISTANT_ENGINEER),
+            ("Mixed By [Assisted By]", CreditRole.ASSISTANT_MIXING_ENGINEER),
+            ("Recorded By [Asst. Recording Engineer]", CreditRole.ASSISTANT_RECORDING_ENGINEER),
+            ("Recorded By [Additional]", CreditRole.ADDITIONAL_RECORDING),
+            ("Producer [Additional]", CreditRole.ADDITIONAL_PRODUCTION),
+            ("Producer [Vocal]", CreditRole.VOCAL_PRODUCER),
+            ("Vocals [Background]", CreditRole.BACKGROUND_VOCALS),
+            ("Rap [Featuring]", CreditRole.FEATURED),
+            ("Coordinator [A&R Coordinator]", CreditRole.A_AND_R),
+            ("Other [Mixed By Assistant]", CreditRole.ASSISTANT_MIXING_ENGINEER),
+            ("Other [Programmer]", CreditRole.PROGRAMMER),
         ],
     )
-    def test_le_TIRET_de_Discogs_ne_fait_plus_perdre_un_role(self, client, libelle, attendu):
-        """Discogs panache « Written-By » et « Mixed By » dans le même
-        formulaire ; la table ne portait que la graphie à espace et le
-        rapprochement se fait par sous-chaîne. Mesuré le 2026-09-22 : **504
-        crédits d'écriture** rangés en `Other` pour un caractère — et autant de
-        morceaux déclarés sans auteur alors qu'ils en avaient un."""
-        assert client._map_discogs_role_to_enum(libelle) is attendu
-
-    @pytest.mark.parametrize(
-        ("libelle", "attendu"),
-        [
-            ("Art Direction", CreditRole.ART_DIRECTION),
-            ("Featuring", CreditRole.FEATURED),
-            ("Illustration", CreditRole.ILLUSTRATION),
-            ("A&R", CreditRole.A_AND_R),
-        ],
-    )
-    def test_les_libelles_que_seule_la_table_GENIUS_connaissait(self, client, libelle, attendu):
-        """Un crédit ne doit pas dépendre de la source qui l'a lu : ces quatre
-        libellés étaient traduits par `credit_roles.map_role` et ignorés ici."""
-        assert client._map_discogs_role_to_enum(libelle) is attendu
-
-    def test_role_inconnu(self, client):
-        """Rangé en OTHER — la donnée n'est pas perdue, mais elle disparaît des
-        regroupements par rôle : c'est là qu'un rôle manquant se voit."""
-        assert client._map_discogs_role_to_enum("Tape Op") == CreditRole.OTHER
-
-    def test_role_vide(self, client):
-        assert client._map_discogs_role_to_enum("") == CreditRole.OTHER
+    def test_le_qualificatif_entre_crochets(self, libelle, attendu):
+        """Oracle Genius : « Recorded By [Assisted By] » est un assistant 115 fois
+        sur 127, « Engineer [Recording Engineer] » 183 fois sur 183."""
+        assert roles_discogs(libelle) == [(attendu, None)]
 
 
 class TestExtractionDesCredits:

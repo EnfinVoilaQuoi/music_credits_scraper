@@ -71,6 +71,7 @@ EXCEPTIONS_CREDITS = {
     "reclasser_credits": "par ID de crédit : l'appelant désigne les lignes des sœurs",
     "forget_discogs_credits": "boucle sur la famille",
     "remplacer_credits_youtube": "boucle sur la famille",
+    "remplacer_credits": "l'appelant décide pour chaque ligne de la famille",
 }
 
 

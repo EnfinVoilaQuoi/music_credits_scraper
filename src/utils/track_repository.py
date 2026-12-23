@@ -800,31 +800,37 @@ class TrackRepository:
     def _save_credit(self, conn, track_id: int, credit: Credit):
         """Sauvegarde un crédit (connexion Core fournie par l'appelant)."""
         try:
-            conn.execute(
-                text(
-                    "INSERT INTO credits "
-                    "(track_id, name, role, role_detail, tracks, source, confirme_par, graphies, "
-                    "genius_artist_id) "
-                    "VALUES (:track_id, :name, :role, :role_detail, :tracks, :source, "
-                    ":confirme_par, :graphies, :genius_artist_id)"
-                ),
-                {
-                    "track_id": track_id,
-                    "name": credit.name,
-                    "role": credit.role.value,
-                    "role_detail": credit.role_detail,
-                    "tracks": credit.tracks,
-                    "source": credit.source,
-                    "confirme_par": ecrire_confirmations(credit.confirmations, credit.source),
-                    "graphies": ecrire_graphies(credit.graphies, credit.sources, credit.name),
-                    "genius_artist_id": credit.genius_artist_id,
-                },
-            )
+            self._inserer_credit(conn, track_id, credit)
         except SQLAlchemyError as e:
             # Un crédit perdu ne doit pas arrêter la sauvegarde du morceau, mais il
             # doit se VOIR : `logger.debug` n'atteint aucun fichier de log (handler
             # à INFO), la perte était donc silencieuse.
             logger.warning(f"Crédit non sauvegardé ({credit.name}): {e}")
+
+    @staticmethod
+    def _inserer_credit(conn, track_id: int, credit: Credit) -> None:
+        """Écrit la ligne d'un crédit ; lève si elle ne passe pas."""
+        role = credit.role
+        conn.execute(
+            text(
+                "INSERT INTO credits "
+                "(track_id, name, role, role_detail, tracks, source, confirme_par, graphies, "
+                "genius_artist_id) "
+                "VALUES (:track_id, :name, :role, :role_detail, :tracks, :source, "
+                ":confirme_par, :graphies, :genius_artist_id)"
+            ),
+            {
+                "track_id": track_id,
+                "name": credit.name,
+                "role": role if isinstance(role, str) else role.value,
+                "role_detail": credit.role_detail,
+                "tracks": credit.tracks,
+                "source": credit.source,
+                "confirme_par": ecrire_confirmations(credit.confirmations, credit.source),
+                "graphies": ecrire_graphies(credit.graphies, credit.sources, credit.name),
+                "genius_artist_id": credit.genius_artist_id,
+            },
+        )
 
     def get_artist_tracks(self, artist_id: int) -> list[Track]:
         """Récupère tous les morceaux d'un artiste (via le moteur Core)."""
@@ -2798,10 +2804,9 @@ class TrackRepository:
 
         Écrivain dédié, comme `purger_credits_relations_deguisees` : un script
         n'écrit pas en direct dans `credits` (`tests/test_scripts_deleguent`).
-        C'est `scripts/reclass_credit_roles.py` qui DÉCIDE — en rejouant le
-        mapper de la source de chaque ligne — et lui seul ; ici on ne fait
-        qu'écrire, en UNE transaction : un reclassement à demi appliqué
-        laisserait la base dans un état que personne ne sait décrire.
+        L'appelant DÉCIDE ; ici on ne fait qu'écrire, en UNE transaction : un
+        reclassement à demi appliqué laisserait la base dans un état que
+        personne ne sait décrire.
 
         `suppressions` sert les doublons intra-source (Genius nomme la même
         personne sous « Writer » ET sous « Writers » resté en `Other`).
@@ -2847,6 +2852,55 @@ class TrackRepository:
         except SQLAlchemyError as e:
             logger.error(f"Erreur reclasser_credits: {e}")
             return 0, 0
+
+    def remplacer_credits(self, changements: dict[int, tuple[list, list]]) -> tuple[int, int]:
+        """`{track_id: (retirer, ajouter)}` (des `Credit`), en UNE transaction :
+        un reclassement à demi appliqué ne se décrirait pas. Une ligne à retirer
+        se désigne par sa clé de table (nom, rôle, détail).
+
+        Écrivain de `scripts/reclass_credit_roles.py`, qui décide pour CHAQUE
+        ligne d'une famille : rien n'est propagé aux sœurs ici. Une erreur lève
+        et annule tout. Rend (lignes retirées, lignes ajoutées)."""
+        retires = ajoutes = 0
+        with self.engine.begin() as conn:
+            for track_id, (retirer, ajouter) in changements.items():
+                for c in retirer:
+                    role = c.role if isinstance(c.role, str) else c.role.value
+                    retires += conn.execute(
+                        text(
+                            "DELETE FROM credits WHERE track_id = :t AND name = :n AND role = :r "
+                            "AND IFNULL(role_detail, '') = :d"
+                        ),
+                        {"t": track_id, "n": c.name, "r": role, "d": c.role_detail or ""},
+                    ).rowcount
+                for c in ajouter:
+                    self._inserer_credit(conn, track_id, c)
+                    ajoutes += 1
+        logger.info(f"🔁 Crédits remplacés : {retires} ligne(s) retirée(s), {ajoutes} ajoutée(s)")
+        return retires, ajoutes
+
+    def reclasser_credits_d_album(self) -> int:
+        """Rejoue `map_role` sur le libellé gardé des crédits d'ALBUM Genius
+        (`genius_album_credits.libelle`). Rend le nombre de lignes changées."""
+        from src.utils.credit_roles import map_role
+
+        n = 0
+        with self.engine.begin() as conn:
+            for cid, role, detail, libelle in conn.execute(
+                text("SELECT id, role, role_detail, libelle FROM genius_album_credits")
+            ).fetchall():
+                neuf = map_role(libelle).value
+                neuf_detail = libelle if neuf == "Other" else None
+                if (neuf, neuf_detail) == (role, detail):
+                    continue
+                n += conn.execute(
+                    text(
+                        "UPDATE OR IGNORE genius_album_credits SET role = :r, role_detail = :d "
+                        "WHERE id = :i"
+                    ),
+                    {"r": neuf, "d": neuf_detail, "i": cid},
+                ).rowcount
+        return n
 
     def rattacher_page_genius(
         self,

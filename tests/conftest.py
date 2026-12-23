@@ -174,8 +174,9 @@ def _caches_des_sources_isoles(tmp_path, monkeypatch):
     fichier vivait à la racine du code, hors de la garde de `data/` (2026-12-23)."""
     from src.api import getsongbpm_api, reccobeats_api
     from src.scrapers import spotify_id_scraper_v2
+    from src.utils import ytm_disques
 
-    for module in (getsongbpm_api, reccobeats_api, spotify_id_scraper_v2):
+    for module in (getsongbpm_api, reccobeats_api, spotify_id_scraper_v2, ytm_disques):
         monkeypatch.setattr(module, "CACHES_DIR", tmp_path / "caches")
 
 

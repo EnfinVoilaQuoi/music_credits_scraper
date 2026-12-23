@@ -307,7 +307,8 @@ class YTMusicAPI:
 
         Returns:
             {
-              'albums': [{'title': str, 'browseId': str}],
+              'albums': [{'title': str, 'browseId': str}],  # 10 par rayon AU PLUS
+              'suites': [(browseId, params)],  # les rayons qui continuent
               'monthly_listeners': int|None,
               'nom': str|None,  # l'artiste que la page ANNONCE
             }
@@ -338,6 +339,11 @@ class YTMusicAPI:
             )
             return {
                 "albums": albums,
+                "suites": [
+                    (rayon["browseId"], rayon["params"])
+                    for rayon in (artist.get("albums") or {}, artist.get("singles") or {})
+                    if rayon.get("browseId") and rayon.get("params")
+                ],
                 "monthly_listeners": monthly_listeners,
                 "nom": artist.get("name"),
             }
@@ -357,6 +363,34 @@ class YTMusicAPI:
             logger.error(f"Erreur get_artist_info ({channel_id}): {e}")
             return {"albums": [], "monthly_listeners": None}
 
+    def suite_des_disques(self, info: dict) -> tuple[list[dict], bool]:
+        """`(disques absents de la page artiste, tout a été lu)`.
+
+        La page artiste ne montre que dix albums et dix singles : 108 canaux sur 149
+        en ont d'autres (5 140 disques contre 2 256, 2026-12-23). Un rayon qui ne
+        répond pas laisse la tête de liste, et le dit."""
+        connus = {a["browseId"] for a in info.get("albums") or []}
+        suite: list[dict] = []
+        complet = True
+        for browse_id, params in info.get("suites") or []:
+            try:
+                rayon = self.yt.get_artist_albums(browse_id, params, limit=None)
+            except json.JSONDecodeError as e:
+                logger.warning(f"YTM bridé : réponse vide (suite des disques {browse_id}) ({e})")
+                complet = False
+                continue
+            except (YTMusicError, requests.RequestException, KeyError, TypeError) as e:
+                logger.error(f"Erreur suite_des_disques ({browse_id}): {e!r}")
+                complet = False
+                continue
+            for disque in rayon:
+                if disque.get("browseId") and disque["browseId"] not in connus:
+                    connus.add(disque["browseId"])
+                    suite.append(
+                        {"title": disque.get("title") or "", "browseId": disque["browseId"]}
+                    )
+        return suite, complet
+
     # ── Étape 1 : tracks raw (ytmusicapi, zéro quota YT) ──────────────────────
 
     def get_album_tracks_raw(self, browse_id: str) -> list[dict] | None:
@@ -365,7 +399,8 @@ class YTMusicAPI:
         N'appelle PAS YouTube Data API — zéro consommation de quota.
 
         Returns:
-            [{'title': str, 'video_id': str|None, 'views_str': str|None}], ou
+            [{'title': str, 'video_id': str|None, 'views_str': str|None,
+              'duree': int|None}], ou
             None quand l'album n'a pas été LU (réponse vide du bridage, erreur
             réseau, page illisible) : ce n'est pas un album sans pistes.
         """
@@ -376,6 +411,7 @@ class YTMusicAPI:
                     "title": t.get("title", ""),
                     "video_id": t.get("videoId"),
                     "views_str": t.get("views"),
+                    "duree": t.get("duration_seconds"),
                 }
                 for t in album.get("tracks", [])
             ]

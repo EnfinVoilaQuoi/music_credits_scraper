@@ -394,15 +394,21 @@ class TestInfosArtiste:
 
 class TestMorceauxDAlbum:
     def test_extraction(self):
-        yt = _FauxYT(album={"tracks": [{"title": "T1", "videoId": "V1", "views": "1,2 M"}]})
+        yt = _FauxYT(
+            album={
+                "tracks": [
+                    {"title": "T1", "videoId": "V1", "views": "1,2 M", "duration_seconds": 200}
+                ]
+            }
+        )
         assert _api(yt).get_album_tracks_raw("B1") == [
-            {"title": "T1", "video_id": "V1", "views_str": "1,2 M"}
+            {"title": "T1", "video_id": "V1", "views_str": "1,2 M", "duree": 200}
         ]
 
     def test_champs_absents(self):
         yt = _FauxYT(album={"tracks": [{}]})
         assert _api(yt).get_album_tracks_raw("B1") == [
-            {"title": "", "video_id": None, "views_str": None}
+            {"title": "", "video_id": None, "views_str": None, "duree": None}
         ]
 
     def test_album_vide(self):

@@ -186,6 +186,8 @@ class Settings(BaseSettings):
     # peu de titres communs avec la base, ou ratio faible SANS album commun.
     ytm_identity_min_matched: int = 2  # plancher de titres YTM communs avec la base
     ytm_identity_min_ratio: float = 0.3  # part min des titres YTM retrouvés en base
+    #: Un disque ancien du canal ne change pas de pistes : relu au bout de ce délai.
+    ytm_disque_relecture_jours: int = 90
 
     # --- ReccoBeats : péremption du cache NÉGATIF ---
     # Un Spotify ID / ISRC inconnu de ReccoBeats est mémorisé comme tel. Sans

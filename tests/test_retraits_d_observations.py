@@ -11,10 +11,8 @@ sur une ligne reporte l'exigence sur son appelant.
 """
 
 import ast
-from pathlib import Path
 
-RACINE = Path(__file__).resolve().parents[1]
-FICHIER = RACINE / "src" / "utils" / "track_repository.py"
+from tests.aides_depot import arbre_du_depot
 
 #: Fonctions qui retirent des observations sans passer par les sœurs, et pourquoi.
 EXCEPTIONS = {
@@ -77,7 +75,7 @@ EXCEPTIONS_CREDITS = {
 
 def _fonctions(motifs=("DELETE FROM observations",)):
     """(nom, texte SQL qui retire, appels) de chaque fonction du module."""
-    arbre = ast.parse(FICHIER.read_text(encoding="utf-8"))
+    arbre = arbre_du_depot()
     for noeud in ast.walk(arbre):
         if not isinstance(noeud, ast.FunctionDef | ast.AsyncFunctionDef):
             continue
@@ -116,8 +114,8 @@ def _fonctions_qui_retirent(motifs=("DELETE FROM observations",), aides=AIDES):
 
 
 def _de_premier_niveau():
-    """Noms des méthodes de classe et fonctions du module (pas les imbriquées)."""
-    arbre = ast.parse(FICHIER.read_text(encoding="utf-8"))
+    """Noms des méthodes de classe et fonctions du dépôt (pas les imbriquées)."""
+    arbre = arbre_du_depot()
     noms = set()
     for noeud in arbre.body:
         corps = noeud.body if isinstance(noeud, ast.ClassDef) else [noeud]

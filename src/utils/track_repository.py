@@ -92,6 +92,7 @@ from src.utils.track_mapper import (
 )
 from src.utils.track_soeurs import (
     CLES_LOCALES_DES_RELATIONS,
+    aligner_dates_des_streams,
     aligner_lien_youtube_des_soeurs,
     avec_relations_manuelles,
     effacer_chez_les_soeurs,
@@ -3946,6 +3947,13 @@ class TrackRepository:
                     # localement dans `_arbitrer_streams`, cf. cycle d'imports).
                     [Observation("spotify_streams", streams, source, seen_at=updated_at)],
                 )
+                if daily_streams is not None:
+                    # Avant l'arbitrage, qui lit ce rythme.
+                    conn.execute(
+                        update(tracks)
+                        .where(tracks.c.id == track_id)
+                        .values(spotify_daily_streams=daily_streams)
+                    )
                 values = self._arbitrer_streams(conn, track_id)
                 if daily_streams is not None:
                     values["spotify_daily_streams"] = daily_streams
@@ -4102,7 +4110,10 @@ class TrackRepository:
         observations = [
             o for o in self._get_observations(conn, track_id) if o.field == SPOTIFY_STREAMS_FIELD
         ]
-        verdict = reconcile_spotify_streams(observations, settings.streams_master)
+        rythme = conn.execute(
+            select(tracks.c.spotify_daily_streams).where(tracks.c.id == track_id)
+        ).scalar()
+        verdict = reconcile_spotify_streams(observations, settings.streams_master, rythme)
         if verdict is None and observations:
             # Que des « 0 » : aucune mesure, la colonne se vide.
             return {
@@ -4781,6 +4792,10 @@ class TrackRepository:
         ).first()
         if avant is None:
             return
+        gid = conn.execute(select(tracks.c.genius_id).where(tracks.c.id == tid)).scalar()
+        jumelles, _ = ids_soeurs(conn, tid, gid)
+        if jumelles:
+            aligner_dates_des_streams(conn, [tid, *jumelles])
         self._rematerialiser_fiche(conn, tid)
         apres = conn.execute(
             text(f"SELECT {colonnes} FROM tracks WHERE id = :t"), {"t": tid}

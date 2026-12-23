@@ -677,7 +677,30 @@ def unir_observations(conn, ids: list[int]) -> int:
                 ),
                 params_obs,
             ).rowcount
-    return ecrites
+    return ecrites + aligner_dates_des_streams(conn, ids)
+
+
+def aligner_dates_des_streams(conn, ids: list[int]) -> int:
+    """La même lecture Kworb ou Spotify porte la même DATE chez toutes les sœurs, la
+    plus récente. L'union ne partageait que les VALEURS différentes ; or l'arbitrage
+    compare les dates (`reconcile.spotify_devance_kworb`, 2026-12-23) : 14 familles
+    auraient eu deux verdicts (« Crois-moi » chez DA Uzi et chez Ninho)."""
+    from sqlalchemy import text
+
+    marques = ", ".join(f":i{n}" for n in range(len(ids)))
+    derniere = (
+        "(SELECT MAX(o.seen_at) FROM observations o WHERE o.field = 'spotify_streams' "
+        "AND o.source = observations.source AND o.value = observations.value "
+        f"AND o.track_id IN ({marques}))"
+    )
+    return conn.execute(
+        text(
+            f"UPDATE observations SET seen_at = {derniere} "  # noqa: S608
+            f"WHERE field = 'spotify_streams' AND track_id IN ({marques}) "
+            f"AND seen_at < {derniere}"
+        ),
+        {f"i{n}": tid for n, tid in enumerate(ids)},
+    ).rowcount
 
 
 def _date_d_edition(lignes, obs) -> str | None:

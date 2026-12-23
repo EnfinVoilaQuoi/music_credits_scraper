@@ -1229,3 +1229,22 @@ def test_la_fusion_garde_la_date_d_edition_la_plus_ancienne(data_manager):
         _poser_date(conn, ids[1], "2018-05-02", "2026-12-01 10:00:00")
     assert data_manager.merge_tracks(ids[0], ids[1])
     assert _date_deezer(data_manager, ids[0]) == "2018-05-02"
+
+
+def test_une_meme_lecture_de_streams_a_la_meme_date_chez_les_soeurs(data_manager, famille):
+    """« Crois-moi » : Kworb relu chez Ninho seul, à la même valeur ; la date de la
+    sœur restait en arrière et l'arbitrage Kworb / Spotify différait."""
+    fiche, soeur = famille
+    pose = "INSERT INTO observations (track_id, field, value, source, seen_at) VALUES "
+    pose += "(:t, 'spotify_streams', :v, :s, :d)"
+    with data_manager.engine.begin() as conn:
+        for t, jour in ((fiche.id, "15"), (soeur.id, "19")):
+            for source, valeur, d in (("kworb", "100", jour), ("spotify_web", "110", "17")):
+                conn.execute(
+                    text(pose), {"t": t, "v": valeur, "s": source, "d": f"2026-12-{d} 00:00:00"}
+                )
+    changements = data_manager.rematerialiser([fiche.id, soeur.id], appliquer=True)
+    assert changements.keys() == {fiche.id, soeur.id}
+    lues = [data_manager.get_artist_tracks(t.artist.id)[0].streams for t in (fiche, soeur)]
+    # Kworb, relu APRÈS Spotify, reste maître des deux côtés.
+    assert [s.spotify_streams for s in lues] == [100, 100]

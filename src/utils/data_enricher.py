@@ -434,6 +434,7 @@ class DataEnricher:
                 paroles=paroles_de_reference(track.lyrics.text, track.lyrics.source),
                 instrumental=bool(track.lyrics.instrumental),
                 titre=track.title,
+                rythme_streams=track.streams.spotify_daily_streams,
             ),
         )
         logger.info(

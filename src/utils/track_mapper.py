@@ -310,6 +310,7 @@ def track_from_row(row, artist: Artist, observations=None) -> Track | None:
                 paroles=paroles_de_reference(track.lyrics.text, track.lyrics.source),
                 instrumental=bool(track.lyrics.instrumental),
                 titre=track.title,
+                rythme_streams=track.streams.spotify_daily_streams,
             ),
         )
         track.durations_observees = {

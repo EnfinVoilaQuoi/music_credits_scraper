@@ -1806,6 +1806,13 @@ def prise_acoustique(titre: str | None) -> bool:
 _DISQUE_LIVE_EN_TETE = re.compile(r"^live\s+(?:at|in|from|au|aux|à|a|du|de)\b", re.IGNORECASE)
 
 
+#: Le même, au LIEU seulement : ce qu'un gate peut tenir pour un concert sans
+#: autre preuve. « Live in My Bed », *Live From Section 8* et *Live From Compton*
+#: (mixtapes) ne sont pas live ; les 8 « Live at / au / à » du brut Deezer le sont
+#: (2026-12-23).
+_DISQUE_LIVE_AU_LIEU = re.compile(r"^live\s+(?:at|au|aux|à)\s", re.IGNORECASE)
+
+
 def disque_live(titre: str | None, *, live: bool = False) -> bool:
     """PUR. Le disque est live : MusicBrainz le dit (`live`, e64), son titre
     est une prise live (`prise_live`) ou commence par « Live at… »."""
@@ -1855,14 +1862,15 @@ def studio_sur_disque_live(
 ) -> bool:
     """PUR. Une piste du disque `disque`, LIVE (`live` : MusicBrainz le dit,
     e64 ; ou son titre, `prise_live`), désignerait-elle une fiche STUDIO —
-    titre sans version, disque Genius ni live ni le même ? Alors ce n'est pas
+    titre sans version, disque Genius ni live ni le même ? « Live à Paris » en
+    est un aussi (`_DISQUE_LIVE_AU_LIEU`). Alors ce n'est pas
     son enregistrement : MC Solaar « Les temps changent » (*Paradisiaque*,
     197 s) portait les ID Deezer, Apple et Spotify du live de *Le tour de la
     question* (219 s), corrigé à la main le 2026-10-31. La page Genius d'une
     piste du live (« Galaktika », disque *Le tour de la question*) en est une."""
-    if not (live or prise_live(disque)):
+    if not (live or prise_live(disque) or _DISQUE_LIVE_AU_LIEU.match(disque or "")):
         return False
-    if porte_une_version(titre) or prise_live(album):
+    if porte_une_version(titre) or disque_live(album):
         return False
     return not meme_disque(album, disque)
 

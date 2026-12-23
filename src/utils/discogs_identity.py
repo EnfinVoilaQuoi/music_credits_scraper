@@ -25,6 +25,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
+from src.utils.objection_commune import titre_attendu, titre_servi_pour
 from src.utils.title_matching import normalize_name
 from src.utils.track_mapper import _clean_duration
 from src.utils.version_descriptors import (
@@ -139,8 +140,8 @@ def piste_concorde(
     """La piste `titre_piste` du disque `disque` est-elle l'enregistrement de la
     fiche `track` ? → `(verdict, motif)`. PUR (le juge, sans réseau).
 
-    1. **Version** — `meme_enregistrement_pour` (titres équivalents, et pas le
-       remix d'un autre remixeur), le juge commun des plateformes. Un titre qui
+    1. **Version** — titres équivalents, et rien qui démente (`objection_a_la_fiche` :
+       autre remixeur, DJ mix, album live), le juge commun des plateformes. Un titre qui
        ne diffère que par un SOUS-TITRE (« Make Her Say (I Poke Her Face) » /
        « Make Her Say » : `meme_version_mesuree`) exige une durée INDÉPENDANTE
        de la fiche à ±`TOLERANCE_DUREE` — « Cudi the Kid (Kissy Sell Out's
@@ -150,13 +151,17 @@ def piste_concorde(
        désigne la fiche que dans SON disque (`meme_disque`) ; des homonymes
        sans disque de la fiche : rien ne la désigne, refus.
     """
-    from src.utils.spotify_identity import meme_enregistrement_pour, remixeur_etranger_a_la_fiche
+    from src.utils.spotify_identity import objection_a_la_fiche
 
-    titre = track.title or ""
-    if not meme_enregistrement_pour(track, titre_piste):
-        if remixeur_etranger_a_la_fiche(track, titre_piste) or not meme_version_mesuree(
-            titre, titre_piste
-        ):
+    album = getattr(track, "album", None)
+    # « Intro (0.9) » sur *0.9* : la pochette écrit « Intro », et le titre redevenu
+    # générique exige son disque plus bas.
+    titre = titre_attendu(track.title, album)
+    dementi = objection_a_la_fiche(track, titre_piste, disque)
+    if dementi:
+        return False, dementi
+    if not titre_servi_pour(track.title, album, titre_piste, disque):
+        if not meme_version_mesuree(titre, titre_piste):
             return False, f"version : piste « {titre_piste} », attendu « {titre} »"
         temoin, duree = duree_independante_de_discogs(track), _clean_duration(duree_piste)
         if not (temoin and duree and abs(temoin - duree) <= TOLERANCE_DUREE):
@@ -164,7 +169,6 @@ def piste_concorde(
                 f"titre : piste « {titre_piste} », attendu « {titre} », "
                 f"sans durée indépendante qui l'appuie ({temoin} s / {duree} s)"
             )
-    album = getattr(track, "album", None)
     # Titre générique : la règle des gates Spotify et Deezer, qui ne jugent que
     # la fiche qui A un disque. Homonymes : sans disque de la fiche, aucune
     # piste ne la désigne plutôt que l'autre page.

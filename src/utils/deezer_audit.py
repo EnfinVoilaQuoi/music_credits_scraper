@@ -31,7 +31,7 @@ def lignes_a_verifier(engine, artiste: str | None = None, limite: int | None = N
     filtre = "AND a.name = :artiste" if artiste else ""
     params = {"artiste": artiste} if artiste else {}
     requete = f"""
-        SELECT t.id, t.title, t.deezer_id, t.is_featuring, t.primary_artist_name,
+        SELECT t.id, t.title, t.album, t.deezer_id, t.is_featuring, t.primary_artist_name,
                t.artist_id, a.name AS artiste, a.deezer_id AS artist_deezer_id,
                (SELECT o.value FROM observations o
                  WHERE o.track_id = t.id AND o.field = 'duration'
@@ -84,7 +84,7 @@ def lignes_isrc_a_verifier(
     filtre = "AND a.name = :artiste" if artiste else ""
     params = {"artiste": artiste} if artiste else {}
     requete = f"""
-        SELECT t.id, t.title, t.isrc, t.is_featuring, t.primary_artist_name,
+        SELECT t.id, t.title, t.album, t.isrc, t.is_featuring, t.primary_artist_name,
                t.artist_id, a.name AS artiste, a.deezer_id AS artist_deezer_id,
                (SELECT o.value FROM observations o
                  WHERE o.track_id = t.id AND o.field = 'duration'
@@ -142,6 +142,9 @@ def criteres_de_la_ligne(ligne: dict, noms_acceptes=()) -> dict:
     return {
         "artist_name": ligne["primary_artist_name"] if featuring else ligne["artiste"],
         "title": ligne["title"],
+        # Sans son disque, « Intro (0.9) » passait pour un titre étranger : la
+        # réparation aurait retiré un ID juste (2026-12-23).
+        "album": ligne.get("album"),
         "previous_duration": ligne["duree_independante"],
         "artist_deezer_id": None if featuring else ligne["artist_deezer_id"],
         "noms_acceptes": tuple(sorted(noms_acceptes)),
@@ -208,7 +211,10 @@ def verifier_lignes(
                             noms_acceptes=criteres["noms_acceptes"],
                         ),
                         "variante_etrangere": variante_etrangere(
-                            fiche, title=ligne["title"], artistes=_artistes(criteres)
+                            fiche,
+                            title=ligne["title"],
+                            album=ligne.get("album"),
+                            artistes=_artistes(criteres),
                         ),
                         "deezer": {
                             "title": fiche.get("title"),
@@ -275,7 +281,10 @@ def verifier_lignes_isrc(
                             noms_acceptes=criteres["noms_acceptes"],
                         ),
                         "variante_etrangere": variante_etrangere(
-                            fiche, title=ligne["title"], artistes=_artistes(criteres)
+                            fiche,
+                            title=ligne["title"],
+                            album=ligne.get("album"),
+                            artistes=_artistes(criteres),
                         ),
                         "deezer": {
                             "title": fiche.get("title"),

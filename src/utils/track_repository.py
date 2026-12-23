@@ -98,6 +98,7 @@ from src.utils.track_soeurs import (
     fusionner_constat_instrumental,
     ids_soeurs,
     relations_a_stocker,
+    relations_repointees,
     serialiser_relations,
     synchroniser_soeurs,
     unir_editions,
@@ -1521,6 +1522,7 @@ class TrackRepository:
                     )
                 ]
                 self._toucher(conn, *self._porteurs_des_videos(conn, track_id, videos))
+                self._repointer_relations(conn, track_id, None)
                 conn.execute(text("DELETE FROM credits WHERE track_id = :tid"), {"tid": track_id})
                 conn.execute(
                     text("DELETE FROM scraping_errors WHERE track_id = :tid"), {"tid": track_id}
@@ -1747,7 +1749,23 @@ class TrackRepository:
     #: Données de la fiche, hors identité, qui remplissent la gardée quand elle
     #: ne les a pas (2026-11-26 : 19 contenus explicites et 5 genres de fiches
     #: Deezer sur les 44 ressorties à fusionner).
-    _COLONNES_COMBLEES_A_LA_FUSION = ("explicit_lyrics", "genre")
+    _COLONNES_COMBLEES_A_LA_FUSION = (
+        "explicit_lyrics",
+        "genre",
+        # Contenu d'une seconde page Genius (A7 de la revue du 2026-12-22) :
+        # `_page_genius_perdue` ne protège que si la gardée n'a PAS de page.
+        "anecdotes",
+        "cover_path",
+        "yt_thumbnail_path",
+        "album_override",
+    )
+    #: Colonnes qui ne se comblent qu'ENSEMBLE, quand la gardée n'a pas la
+    #: première : un texte sans sa source, une place sur le disque d'un autre
+    #: ne veulent rien dire.
+    _GROUPES_COMBLES_A_LA_FUSION = (
+        ("lyrics", "lyrics_source", "lyrics_scraped_at", "has_lyrics"),
+        ("album", "track_number"),
+    )
 
     @classmethod
     def _completer_a_la_fusion(cls, conn, keep_id: int, delete_id: int) -> None:
@@ -1763,6 +1781,29 @@ class TrackRepository:
                 ),
                 {"k": keep_id, "d": delete_id},
             )
+        for groupe in cls._GROUPES_COMBLES_A_LA_FUSION:
+            tete, colonnes = groupe[0], ", ".join(groupe)
+            conn.execute(
+                text(
+                    f"UPDATE tracks SET ({colonnes}) = "  # noqa: S608
+                    f"(SELECT {colonnes} FROM tracks WHERE id = :d) "
+                    f"WHERE id = :k AND ({tete} IS NULL OR {tete} = '') AND EXISTS ("
+                    f"SELECT 1 FROM tracks WHERE id = :d AND {tete} IS NOT NULL AND {tete} != '')"
+                ),
+                {"k": keep_id, "d": delete_id},
+            )
+        # L'ID Genius de la personne passe sur le crédit identique que la dédup garde.
+        conn.execute(
+            text(
+                "UPDATE credits SET genius_artist_id = (SELECT d.genius_artist_id FROM credits d "
+                "WHERE d.track_id = :d AND d.name = credits.name AND d.role = credits.role "
+                "AND d.genius_artist_id IS NOT NULL LIMIT 1) "
+                "WHERE track_id = :k AND genius_artist_id IS NULL AND EXISTS ("
+                "SELECT 1 FROM credits d WHERE d.track_id = :d AND d.name = credits.name "
+                "AND d.role = credits.role AND d.genius_artist_id IS NOT NULL)"
+            ),
+            {"k": keep_id, "d": delete_id},
+        )
         lignes = {
             r["id"]: r
             for r in conn.execute(
@@ -1794,6 +1835,47 @@ class TrackRepository:
                     text(f"UPDATE tracks SET {col} = :v WHERE id = :k"),  # noqa: S608
                     {"v": apres, "k": keep_id},
                 )
+
+    def _relations_apres_fusion(self, conn, keep_id: int, delete_id: int) -> None:
+        """Les relations de l'absorbée que la gardée n'a pas (toutes si elle n'en a
+        aucune, sinon celles posées hors de la page), puis les relations des
+        AUTRES fiches vers l'absorbée, repointées vers la gardée."""
+        brut = dict(
+            conn.execute(
+                text("SELECT id, relationships FROM tracks WHERE id IN (:k, :d)"),
+                {"k": keep_id, "d": delete_id},
+            ).fetchall()
+        )
+        siennes, siennes_d = brut.get(keep_id), brut.get(delete_id)
+        reunies = (
+            siennes_d
+            if siennes in (None, "", "[]") and siennes_d not in (None, "", "[]")
+            else avec_relations_manuelles(siennes, [siennes_d])
+        )
+        if reunies != siennes:
+            conn.execute(
+                text("UPDATE tracks SET relationships = :r WHERE id = :k"),
+                {"r": reunies, "k": keep_id},
+            )
+        self._repointer_relations(conn, delete_id, keep_id)
+
+    def _repointer_relations(self, conn, de: int, vers: int | None) -> None:
+        """Les relations qui visent la fiche `de` (elle disparaît) visent `vers`,
+        ou perdent leur `track_id` si `vers` est None (titre et adresse restent :
+        c'est le repli de `version_heritage`). Sans quoi elles restaient
+        pendantes : 13 le 2026-12-22."""
+        for tid, brut in conn.execute(
+            text("SELECT id, relationships FROM tracks WHERE relationships LIKE :m AND id != :de"),
+            {"m": f'%"track_id": {int(de)}%', "de": de},
+        ).fetchall():
+            avant = json.loads(brut)
+            apres = relations_repointees(avant, de, vers, tid)
+            if apres != avant:
+                conn.execute(
+                    text("UPDATE tracks SET relationships = :r WHERE id = :t"),
+                    {"r": serialiser_relations(apres), "t": tid},
+                )
+                self._toucher(conn, tid)
 
     @staticmethod
     def _reunir_liens_de_parution(conn, keep_id: int, delete_id: int) -> None:
@@ -1902,6 +1984,7 @@ class TrackRepository:
                 refuses = self._identites_refusees_a_la_fusion(conn, keep_id, delete_id)
                 self._page_deezer_absorbee_en_edition(conn, keep_id, delete_id, refuses)
                 self._completer_a_la_fusion(conn, keep_id, delete_id)
+                self._relations_apres_fusion(conn, keep_id, delete_id)
                 for col in self._COLONNES_IDENTITE_FUSION:
                     if self._COLONNE_DE_L_ID.get(col, col) in refuses:
                         continue

@@ -236,6 +236,25 @@ def avec_relations_manuelles(relations_json: str | None, toutes: list) -> str | 
     return serialiser_relations(relations)
 
 
+def relations_repointees(relations: list, de: int, vers: int | None, porteuse: int) -> list:
+    """PUR. Les relations de la fiche `porteuse`, celles qui visaient `de` visant
+    `vers` (ou plus aucune fiche si None). Une relation vers elle-même, ou en
+    double après le changement, disparaît."""
+    sortie, vues = [], set()
+    for r in relations:
+        if isinstance(r, dict) and r.get("track_id") == de:
+            r = {c: v for c, v in r.items() if c != "track_id"}
+            if vers is not None:
+                r["track_id"] = vers
+        cible = r.get("track_id") if isinstance(r, dict) else None
+        if cible is not None:
+            if cible == porteuse or (r.get("type"), cible) in vues:
+                continue
+            vues.add((r.get("type"), cible))
+        sortie.append(r)
+    return sortie
+
+
 def serialiser_relations(relations) -> str:
     """PUR. LA forme stockée des relations : JSON échappé (`ensure_ascii`, celle
     de 1 084 lignes sur 1 087 à caractères non ASCII). Deux sœurs se comparent

@@ -94,6 +94,24 @@ class TestParsingEnrichStreams:
         )
         assert not o.kworb and o.spotify_full and o.ytm and o.ytm_channel == "@x"
 
+    @pytest.mark.parametrize(
+        ("drapeaux", "page", "crawl"),
+        [
+            ((), True, True),
+            (("--no-spotify-web",), False, False),
+            (("--no-spotify-full",), True, False),
+            (("--no-spotify-web", "--no-spotify-full"), False, False),
+            (("--no-spotify-web", "--spotify-full"), False, True),
+        ],
+    )
+    @pytest.mark.parametrize("commande", ["streams", "cycle"])
+    def test_no_spotify_web_seul_coupe_tout_spotify(self, commande, drapeaux, page, crawl):
+        """Lot E4 du 2026-12-23 : le crawl complet, vrai par défaut, rouvrait les
+        pages Spotify d'un run voulu YouTube Music seul. Demandé, il reste."""
+        o = cli.options_streams(_parse(commande, "S", *drapeaux))
+        assert (o.spotify_web, o.spotify_full) == (page, crawl)
+        assert o.spotify_web_effectif is (page or crawl)
+
 
 class TestParsingCycle:
     def test_only_et_skip_exclusifs(self):

@@ -51,7 +51,7 @@ EN_HAUSSE = 4
 
 
 # ── Construction du parseur ──────────────────────────────────────────────────
-def _bool_flags(p: argparse.ArgumentParser, nom: str, defaut: bool, aide: str) -> None:
+def _bool_flags(p: argparse.ArgumentParser, nom: str, defaut: bool | None, aide: str) -> None:
     """`--x` / `--no-x` pour une case à cocher, défaut = celui de la GUI."""
     g = p.add_mutually_exclusive_group()
     g.add_argument(f"--{nom}", dest=nom.replace("-", "_"), action="store_true", help=aide)
@@ -264,7 +264,13 @@ def _streams_args(p: argparse.ArgumentParser) -> None:
     _bool_flags(p, "spotify-web", True, "page artiste Spotify (auditeurs mensuels + top 10)")
     # Actif par défaut (décision utilisateur 2026-10-10 : « je l'active à chaque
     # fois ») — Kworb ne liste rien sous ~100 000 streams.
-    _bool_flags(p, "spotify-full", True, "tous les morceaux et albums")
+    # Non dit, il suit `--spotify-web` (`options_streams`).
+    _bool_flags(
+        p,
+        "spotify-full",
+        None,
+        "tous les morceaux et albums (par défaut ; coupé aussi par --no-spotify-web)",
+    )
     _bool_flags(p, "ytm-streams", True, "YouTube Music")
     p.add_argument("--ytm-channel", default="", help="@handle, lien ou UC… à épingler")
 
@@ -484,10 +490,13 @@ def options_enrich(a: argparse.Namespace) -> enrichissement.OptionsEnrich:
 
 
 def options_streams(a: argparse.Namespace) -> streams.OptionsStreams:
+    # `--no-spotify-web` seul coupe TOUT Spotify : le crawl complet restait vrai
+    # par défaut et rouvrait les pages (lot E4 du 2026-12-23, 1 303 fiches).
+    spotify_full = a.spotify_web if a.spotify_full is None else a.spotify_full
     return streams.OptionsStreams(
         kworb=a.kworb,
         spotify_web=a.spotify_web,
-        spotify_full=a.spotify_full,
+        spotify_full=spotify_full,
         ytm=a.ytm_streams,
         ytm_channel=a.ytm_channel,
         track_ids=_ids_de_fiches(getattr(a, "fiches", None)),

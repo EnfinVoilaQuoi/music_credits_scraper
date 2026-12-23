@@ -541,7 +541,7 @@ class DiscogsClient:
 
     def candidats_artiste(self, nom: str) -> list[tuple[int, str]]:
         """`(id, nom)` des homonymes EXACTS (suffixe retiré) — le repli annuaire
-        de l'oracle `services/discogs_identite`."""
+        de l'oracle `utils/discogs_identite`."""
         return [(int(a.id), a.name) for a in self._candidats_formation(nom)]
 
     def artistes_du_disque(self, release_id: int) -> list[tuple[int, str]] | None:
@@ -600,7 +600,7 @@ class DiscogsClient:
         """Ce que Discogs sait des formations de cet artiste.
 
         **Identité connue** (`artist_id`, tranché par l'oracle
-        `services/discogs_identite` — disques déjà rattachés, ou mémorisé) :
+        `utils/discogs_identite` — disques déjà rattachés, ou mémorisé) :
         la fiche est lue DIRECTEMENT (une requête, aucune recherche), ses liens
         sont des propositions et `confirmees` = liens ∩ `attendues`. C'est ce
         qui débloque les 14 artistes sur 25 qui ont des homonymes Discogs

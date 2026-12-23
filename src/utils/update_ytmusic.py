@@ -423,8 +423,8 @@ def porteurs_d_une_autre_version(vid_counts: dict, titres: dict, fiches: dict) -
     """
     from types import SimpleNamespace
 
-    from src.services.revue import video_nomme
     from src.utils.version_descriptors import meme_version_publiee
+    from src.utils.video_nommee import video_nomme
 
     def designe(fiche, titre) -> bool:
         # La vidéo NOMME la fiche (sinon « Glow In The Dark EP », l'EP entier,
@@ -1098,7 +1098,7 @@ def update_ytmusic_streams(
     deja_cherchees = constats.absences_recentes(
         [RECHERCHE_FAITE], datetime.now() - timedelta(days=settings.delai_constat_jours)
     )
-    from src.services.vues_comptees import cles_validees, videos_exclues
+    from src.utils.vues_comptees import cles_validees, videos_exclues
 
     valides = cles_validees(data_manager, artist.id)
     candidates = [
@@ -1267,7 +1267,7 @@ def update_ytmusic_streams(
 
     # Une vidéo liée par Genius qui ne nomme pas le morceau (pub, podcast,
     # sketch) ne compte pas ses vues, sauf validation ✔️ (décision utilisateur
-    # 2026-10-10, `services.vues_comptees`).
+    # 2026-10-10, `utils.vues_comptees`).
     titres_connus = {(t.id, v.video_id): v.title for t in db_tracks for v in (t.videos or [])}
     recherches = {(t.id, v.video_id): v.recherche for t in db_tracks for v in (t.videos or [])}
     for track_id, vids in videos_vues.items():
@@ -1359,9 +1359,9 @@ def update_ytmusic_streams(
     # Audio d'une chaîne Topic = le fichier du distributeur ; vidéo ordinaire
     # seulement hors plateformes (cf. `duree_youtube`). Une vidéo partagée par
     # plusieurs fiches (clip double compris) ne dit la durée d'aucune.
-    from src.services.revue import video_nomme
-    from src.services.vues_comptees import recherche_valide
     from src.utils.chaines_youtube import nature_de
+    from src.utils.video_nommee import video_nomme
+    from src.utils.vues_comptees import recherche_valide
 
     result["durees_youtube"] = 0
     result["durees_youtube_retirees"] = 0

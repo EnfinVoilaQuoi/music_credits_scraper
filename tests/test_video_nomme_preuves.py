@@ -3,7 +3,7 @@ d'un interprète ou page d'album YTM, ET durée indépendante à 2 s (2026-11-06
 
 from types import SimpleNamespace
 
-from src.services.revue import video_nomme
+from src.utils.video_nommee import video_nomme
 
 
 def _fiche(titre, artiste, durees, album=None):

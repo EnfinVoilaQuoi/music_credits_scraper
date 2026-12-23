@@ -6,8 +6,8 @@ vues), la vraie piste audio fait 52 000 vues.
 """
 
 from src.models import Artist, Track, TrackVideo
-from src.services.revue import cle_du_cas
-from src.services.vues_comptees import vue_comptee
+from src.utils.cles_revue import cle_du_cas
+from src.utils.vues_comptees import vue_comptee
 
 
 def _fiche(titre="Skit - Limits", gid=42):
@@ -148,7 +148,7 @@ def test_rejeter_une_video_mesuree_la_retire_du_total(data_manager):
 
 def test_un_verdict_normal_recalcule_le_total_aussitot(data_manager):
     from src.services.revue import Cas
-    from src.services.vues_comptees import DETECTEUR, apres_verdict
+    from src.utils.vues_comptees import DETECTEUR, apres_verdict
 
     t = _fiche_en_base(data_manager)
     data_manager.recalculer_vues_ytm(t.id)

@@ -349,7 +349,7 @@ def titre_sans_sous_titre(titre: str | None) -> str | None:
     descripteur (« (Live) », « (Remix) ») reste, lui. None s'il n'y a rien à
     retirer, ou si ce qui reste est vide ou GÉNÉRIQUE (« Intro (A2) » : la
     parenthèse seule le distingue). Sert la RESSEMBLANCE du score de recherche
-    YouTube (2026-10-25) ; le juge des vidéos Genius (`revue.video_nomme`),
+    YouTube (2026-10-25) ; le juge des vidéos Genius (`video_nommee.video_nomme`),
     qui ne juge pas la version, retire, lui, TOUS les groupes."""
     if not titre:
         return None

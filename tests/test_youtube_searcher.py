@@ -638,7 +638,7 @@ class TestRefusATortDuScore:
         from types import SimpleNamespace
 
         from src.config import YOUTUBE_CONFIDENCE_THRESHOLD
-        from src.services.vues_comptees import recherche_valide
+        from src.utils.vues_comptees import recherche_valide
         from src.youtube.youtube_searcher import relevance_score, sans_prefixe_d_episode
 
         for video, fiche in (

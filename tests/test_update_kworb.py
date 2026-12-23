@@ -2445,7 +2445,7 @@ def test_le_signalement_d_une_ligne_garde_son_id_sans_changer_de_cle():
     preuves ; la clé du cas (et donc un verdict déjà posé) ne change pas."""
     from types import SimpleNamespace
 
-    from src.services.revue import cle_du_cas
+    from src.utils.cles_revue import cle_du_cas
     from src.utils.update_kworb import preuves_de_ligne
 
     fiche = SimpleNamespace(id=1, genius_id=42)

@@ -1505,7 +1505,7 @@ def _renseigner_fiche(dm, e: Ecart, track: Track) -> list[str]:
         # Une édition de diffusion (radio edit…) apporte SES données, pas celles
         # de l'original : durée coupée, ISRC propre. Notées sur l'édition,
         # jamais versées sur la fiche (elles y gagneraient l'arbitrage).
-        from src.services.editions import rattacher
+        from src.utils.editions import rattacher
 
         rattacher(
             dm,
@@ -1524,7 +1524,7 @@ def _renseigner_fiche(dm, e: Ecart, track: Track) -> list[str]:
         # seconde est notée en édition avec SA durée — versée en `deezer`, elle
         # remplaçait celle de la piste liée (la dernière lue gagnait), et sa
         # durée explique un témoin qui la porte (`vote_durees`, 2026-10-14).
-        from src.services.editions import rattacher
+        from src.utils.editions import rattacher
 
         disque = getattr(getattr(e, "album", None), "title", None)
         rattacher(

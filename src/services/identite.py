@@ -43,10 +43,10 @@ from src.services.runtime import (
     Hooks,
     Manque,
     Runtime,
-    constat_perime,
     selection_morceaux,
 )
 from src.utils.logger import etape_de_flux, get_logger
+from src.utils.peremption import constat_perime
 from src.utils.spotify_identity import DUREES_INDEPENDANTES
 
 logger = get_logger(__name__)

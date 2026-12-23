@@ -557,7 +557,7 @@ class TestVideoDeDisque:
 
     def test_ses_vues_ne_comptent_pas_a_la_fiche(self):
         """La piste titre « Reste Calme » : la vidéo la NOMME, et c'est l'EP."""
-        from src.services.vues_comptees import vue_comptee
+        from src.utils.vues_comptees import vue_comptee
 
         fiche = _fiche(1, "Reste Calme", "Reste Calme", artiste="Di-Meh")
         assert not vue_comptee(

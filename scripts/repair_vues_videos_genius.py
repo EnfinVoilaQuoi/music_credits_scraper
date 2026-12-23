@@ -1,5 +1,5 @@
 """Retire des streams YouTube Music les vues des vidéos liées par Genius qui ne
-sont pas le morceau (décision utilisateur 2026-10-10, `services.vues_comptees`).
+sont pas le morceau (décision utilisateur 2026-10-10, `utils.vues_comptees`).
 
 Le lien reste sur la fiche (contexte : la pub, le podcast, le sketch où le
 morceau a été montré) ; seul le TOTAL est recalculé par l'écrivain
@@ -16,9 +16,9 @@ from __future__ import annotations
 import argparse
 import sys
 
-from src.services.vues_comptees import cles_validees, videos_exclues
 from src.utils.data_manager import DataManager
 from src.utils.database_backup import get_backup_manager
+from src.utils.vues_comptees import cles_validees, videos_exclues
 
 
 def plan(dm) -> list[tuple]:

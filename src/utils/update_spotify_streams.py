@@ -87,7 +87,7 @@ class _ConstatsSansCompteur:
     """Les pages titre lues SANS compteur (`CLE_SANS_COMPTEUR`, 2026-11-15) :
     Spotify n'affiche pas un petit compteur. Une page constatée n'est rouverte
     par les files (sans stream, péremption) qu'à l'expiration du constat, selon
-    l'âge de la sortie (`runtime.sans_compteur_perime`) ; une fiche NOMMÉE est
+    l'âge de la sortie (`peremption.sans_compteur_perime`) ; une fiche NOMMÉE est
     toujours relue. Sans moteur (faux des tests), rien n'est lu ni écrit."""
 
     def __init__(self, data_manager, now: datetime):
@@ -104,7 +104,7 @@ class _ConstatsSansCompteur:
 
     def tait(self, track) -> bool:
         """Le constat de `track` vaut encore : ne pas rouvrir sa page."""
-        from src.services.runtime import sans_compteur_perime
+        from src.utils.peremption import sans_compteur_perime
 
         vu = self._dates.get(track.id)
         return vu is not None and not sans_compteur_perime(vu, track.release_date, self._now)

@@ -1401,7 +1401,7 @@ class TrackDetailsWindow:
         import webbrowser
 
         from src.gui.workers.retrieval import discographie_chargee
-        from src.services.editions import versions_liees
+        from src.utils.editions import versions_liees
         from src.utils.streams_calculator import format_streams
 
         editions = self.app.data_manager.get_track_editions(track.id) if track.id else []

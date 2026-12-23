@@ -501,9 +501,9 @@ def _certifs_a_rejouer(conn, artist_id: int) -> None:
         return
     nom = conn.execute(text("SELECT name FROM artists WHERE id = :a"), {"a": artist_id}).scalar()
     if nom:
-        from src.services import regles
+        from src.utils.regles_a_rejouer import marquer_a_rejouer
 
-        regles.marquer_a_rejouer(conn, nom, "certifs")
+        marquer_a_rejouer(conn, nom, "certifs")
 
 
 def artistes_a_parutions(conn) -> list[int]:

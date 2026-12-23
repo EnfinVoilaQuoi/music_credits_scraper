@@ -14,13 +14,13 @@ from src.models import Artist, Credit, CreditRole, Track
 from src.services.apple_parutions import propositions_par_place
 from src.services.ecarts_deezer import Ecart, PisteDeezer, _deja_en_base
 from src.services.revue import id_spotify_autre_version
-from src.services.vues_comptees import recherche_valide
 from src.utils.apple_identity import fiche_concorde
 from src.utils.deezer_identity import hit_concorde
 from src.utils.deezer_identity import variante_etrangere as variante_deezer
 from src.utils.spotify_identity import artistes_connus, variante_etrangere
 from src.utils.title_matching import noms_de_meme_graphie
 from src.utils.version_heritage import remixeur_etranger, remixeurs_du_titre
+from src.utils.vues_comptees import recherche_valide
 from src.youtube.youtube_searcher import relevance_score
 
 FICHE = "In Common (Remix)"

@@ -44,7 +44,7 @@ def _constater_liens_morts(data_manager, pairs, meta) -> None:
     un lot sans réponse ne dit rien (absent ≠ échec). Avant, ces liens comptaient
     en `no_meta` puis étaient oubliés (1 218 fiches, 2026-11-06)."""
     from src.api.ytmusic_api import MetaVideos
-    from src.services.videos_mortes import poser_constats
+    from src.utils.videos_mortes import poser_constats
 
     if not isinstance(meta, MetaVideos):
         return

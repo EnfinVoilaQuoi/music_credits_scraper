@@ -8,7 +8,7 @@ Isha : six homonymes exacts, le nôtre est « Isha (7) » (6244752). Aucun rése
 from collections import Counter
 
 from src.models import Artist, Track
-from src.services import discogs_identite as di
+from src.utils import discogs_identite as di
 
 
 def _t(discogs_id, featuring=False, title="x"):

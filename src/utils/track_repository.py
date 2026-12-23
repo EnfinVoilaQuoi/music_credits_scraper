@@ -936,8 +936,8 @@ class TrackRepository:
                     )
                 )
 
-                from src.services.vues_comptees import SQL_GROUPES
                 from src.utils.artist_repository import ALIAS_LETTRES_MIN
+                from src.utils.vues_comptees import SQL_GROUPES
 
                 groupes_artiste = tuple(
                     sorted(
@@ -2425,12 +2425,12 @@ class TrackRepository:
     @staticmethod
     def _videos_exclues(conn, track_id: int, artist_id) -> set[str]:
         """Les vidéos de la fiche dont les vues ne comptent pas
-        (`services.vues_comptees`, décision utilisateur 2026-10-10), lues dans la
+        (`utils.vues_comptees`, décision utilisateur 2026-10-10), lues dans la
         transaction en cours — verdicts « ✓ Normal » compris."""
         from types import SimpleNamespace
 
         from src.persistence.schema import revue_verdicts
-        from src.services.vues_comptees import DETECTEUR, SQL_GROUPES, videos_exclues
+        from src.utils.vues_comptees import DETECTEUR, SQL_GROUPES, videos_exclues
 
         ligne = (
             conn.execute(
@@ -7852,7 +7852,7 @@ class TrackRepository:
     def recalculer_vues_ytm(self, track_id: int) -> int | None:
         """Recalcule `ytm_streams` depuis les vidéos de la fiche déjà mesurées et
         ses compteurs sans mesure exacte (`record_ytm_compteurs`), hors les
-        vidéos qui ne sont pas le morceau (`services.vues_comptees`, relues en
+        vidéos qui ne sont pas le morceau (`utils.vues_comptees`, relues en
         base, verdicts « ✓ Normal » compris) et hors celles qu'une autre fiche du
         même artiste porte (règle du run YTM). Sans rien de comptable, le total
         est VIDÉ — une valeur ancienne y compterait encore la vidéo écartée. Rend

@@ -141,8 +141,8 @@ class Introuvables:
         self._change = False
 
     def connu(self, question: str, sortie=None) -> bool:
-        """« Rien » répondu dans le délai (`runtime.constat_perime`)."""
-        from src.services.runtime import constat_perime
+        """« Rien » répondu dans le délai (`peremption.constat_perime`)."""
+        from src.utils.peremption import constat_perime
 
         le = self._dates.get(question)
         return le is not None and not constat_perime(le, sortie)
@@ -153,7 +153,7 @@ class Introuvables:
 
     def ecrire(self) -> None:
         """Garde ce qui a été appris, sans les constats que plus aucun délai ne couvre."""
-        from src.services.runtime import constat_perime
+        from src.utils.peremption import constat_perime
 
         if not self._change:
             return

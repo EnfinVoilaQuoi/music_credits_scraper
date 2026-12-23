@@ -12,7 +12,7 @@ from src.utils.title_matching import normalize_title, strip_featuring
 
 
 def test_b11_indecidable_ne_fait_pas_compter_les_vues():
-    from src.services.vues_comptees import DETECTEUR, cles_validees
+    from src.utils.vues_comptees import DETECTEUR, cles_validees
 
     verdicts = {
         (DETECTEUR, "a"): {"verdict": "normal"},

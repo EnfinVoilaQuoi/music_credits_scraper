@@ -9,7 +9,7 @@ de Médine, dont la vraie piste fait 52 000 vues ; le podcast où Kanye dévoile
 liens Genius sur 6 250 ne nomment pas leur morceau, 258 M de vues.
 
 Règle : une vidéo liée par Genius qui ne NOMME pas le morceau (le juge du
-détecteur 🎬, `revue.video_nomme`) reste affichée, mais ses vues ne comptent pas
+détecteur 🎬, `video_nommee.video_nomme`) reste affichée, mais ses vues ne comptent pas
 — sauf validation humaine : ✔️ dans la fiche (le lien passe en `manual`, une
 autre provenance que celle-ci) ou « ✓ Normal » dans le panneau (verdict mémorisé
 sur le cas 🎬 de cette vidéo). Les autres provenances ne sont pas concernées :
@@ -30,9 +30,10 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from src.services.revue import cle_du_cas, video_nomme
+from src.utils.cles_revue import cle_du_cas
 from src.utils.contenants import video_de_disque
 from src.utils.sources_par_id import TEMOINS_HORS_VIDEO
+from src.utils.video_nommee import video_nomme
 
 DETECTEUR = "video_etrangere"
 

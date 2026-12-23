@@ -54,11 +54,11 @@ class TestCodeAtteint:
     def test_video_nomme_atteint_ses_aides(self):
         import inspect
 
-        from src.services import revue
+        from src.utils import video_nommee
 
-        code = regles.code_atteint(inspect.getsource(revue), ["video_nomme", "cle_du_cas"])
+        code = regles.code_atteint(inspect.getsource(video_nommee), ["video_nomme"])
         assert "def _video_couvre" in code and "SIMILARITE_VIDEO" in code
-        assert "def _place_de_l_artiste" in code and "class Detecteur" not in code
+        assert "def _place_de_l_artiste" in code
 
 
 def _artiste(dm):

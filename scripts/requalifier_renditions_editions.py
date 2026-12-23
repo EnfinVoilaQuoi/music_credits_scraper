@@ -24,9 +24,9 @@ if sys.platform == "win32":
 
 from sqlalchemy import text
 
-from src.services.editions import socle_de
 from src.utils.data_manager import DataManager
 from src.utils.database_backup import get_backup_manager
+from src.utils.editions import socle_de
 
 
 def a_retirer(dm) -> list[dict]:

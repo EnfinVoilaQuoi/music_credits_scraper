@@ -35,8 +35,8 @@ from src.presentation import decisions as presentation
 from src.presentation.decisions import Vue
 from src.services import revue_actions, revue_auto
 from src.services.revue import Cas, Revue, analyser, par_detecteur, tous_les_detecteurs
-from src.services.vues_comptees import apres_verdict
 from src.utils.logger import get_logger
+from src.utils.vues_comptees import apres_verdict
 
 logger = get_logger(__name__)
 

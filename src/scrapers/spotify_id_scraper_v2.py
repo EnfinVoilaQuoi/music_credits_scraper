@@ -24,7 +24,7 @@ from playwright.sync_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
 
-from src.config import BASE_DIR, settings
+from src.config import CACHES_DIR, settings
 from src.observability import source_usage
 from src.observability.issues import IssueKind
 from src.scrapers.empreinte_navigateur import options_de_lancement, ua_pour_requetes
@@ -75,7 +75,7 @@ class SpotifyIDScraper:
 
     def __init__(self, cache_file: str | None = None, headless: bool = True):
         # Ancré sur la racine du projet, pas sur le dossier courant.
-        self.cache_file = cache_file or str(BASE_DIR / "spotify_ids_cache.json")
+        self.cache_file = cache_file or str(CACHES_DIR / "spotify_ids_cache.json")
         self.cache = self._load_cache()
         self.headless = headless
         self._playwright: PlaywrightInstance | None = None

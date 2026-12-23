@@ -77,7 +77,8 @@ jobs:
           echo "OK : aucun accès défensif dans le domaine."
 
       - name: Pytest + couverture
-        run: pytest -q --cov=src --cov-report=term-missing:skip-covered
+        # `-n auto` : pytest-cov réunit la couverture des processus (2026-12-23).
+        run: pytest -q -n auto --cov=src --cov-report=term-missing:skip-covered
 
       # Cliquet de couverture, sur le modèle du cliquet per-file-ignores BLE001 :
       # le seuil ne fait que MONTER, tier après tier. Périmètre HORS GUI — le GUI

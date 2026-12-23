@@ -41,6 +41,7 @@ from src.utils.spotify_identity import artistes_connus
 from src.utils.titre_annee import EXCLUES_YOUTUBE, garde_parmi
 from src.utils.youtube_utils import artiste_de_recherche
 from src.utils.youtube_utils import extract_video_id as _extract_video_id
+from src.utils.ytm_disques import CacheDesDisques, piste_concorde
 
 logger = get_logger(__name__)
 
@@ -808,22 +809,43 @@ def update_ytmusic_streams(
     disques_lus: set[str] = set()
     all_video_ids: list[str] = []
 
-    for album_info in albums if canal_ok else []:
-        if should_stop():
-            logger.info("⏹️ Arrêt demandé pendant la lecture des albums YTM — rien d'écrit")
-            result["interrompu"] = True
-            return result
-        if album_info["browseId"] in disques_lus:
-            continue
-        disques_lus.add(album_info["browseId"])
-        raw_tracks = api.get_album_tracks_raw(album_info["browseId"])
-        if raw_tracks is None:
-            # Bridé ou en erreur : l'album est sauté, pas vidé. Ses vidéos déjà connues en
-            # base restent mesurées (étape 3b, par lien) ; le bilan le dit.
-            result["albums_brides"].append(album_info["title"])
-            continue
-        disques.append((album_info["title"], raw_tracks))
-        all_video_ids.extend(t["video_id"] for t in raw_tracks if t.get("video_id"))
+    def de_la_suite(disque: str, piste: dict) -> bool:
+        """La piste désigne une fiche, et son enregistrement (`piste_concorde`), sans
+        prendre la vidéo qu'un humain a donnée à une autre."""
+        if piste["video_id"] in posees_a_la_main:
+            return False
+        fiches = track_index.get(_normalize_title(piste["title"]), [])
+        return any(piste_concorde(disque, piste.get("duree"), f) for f in fiches)
+
+    def lire_les_disques(a_lire: list[dict], cache: CacheDesDisques | None = None) -> bool:
+        """Leurs pistes, dans `disques`. False : arrêt demandé en route."""
+        for album_info in a_lire:
+            if should_stop():
+                logger.info("⏹️ Arrêt demandé pendant la lecture des albums YTM — rien d'écrit")
+                result["interrompu"] = True
+                return False
+            browse_id = album_info["browseId"]
+            if browse_id in disques_lus:
+                continue
+            disques_lus.add(browse_id)
+            raw_tracks = cache.pistes(browse_id) if cache else None
+            if raw_tracks is None:
+                raw_tracks = api.get_album_tracks_raw(browse_id)
+                if cache and raw_tracks:
+                    cache.garder(browse_id, raw_tracks)
+            if raw_tracks is None:
+                # Bridé ou en erreur : l'album est sauté, pas vidé. Ses vidéos déjà connues
+                # en base restent mesurées (étape 3b, par lien) ; le bilan le dit.
+                result["albums_brides"].append(album_info["title"])
+                continue
+            if cache:
+                raw_tracks = [p for p in raw_tracks if de_la_suite(album_info["title"], p)]
+            disques.append((album_info["title"], raw_tracks))
+            all_video_ids.extend(t["video_id"] for t in raw_tracks if t.get("video_id"))
+        return True
+
+    if canal_ok and not lire_les_disques(albums):
+        return result
 
     logger.info(
         f"ytmusicapi : {len(albums)} album(s), "
@@ -875,17 +897,36 @@ def update_ytmusic_streams(
             except SQLAlchemyError:
                 pass
 
-    # Auditeurs mensuels : écrits APRÈS validation (jamais sur un homonyme).
-    if canal_ok and ytm_monthly_listeners:
-        data_manager.update_artist_monthly_listeners(artist.id, ytm_listeners=ytm_monthly_listeners)
-        logger.info(f"Auditeurs mensuels YTMusic : {ytm_monthly_listeners:,}")
-
     # Index titre normalisé → morceaux de la base. Construit AVANT le batch : il
     # sert aussi à savoir quelles vidéos du canal appartiennent aux morceaux
     # retenus, donc quelles vues demander.
     track_index: dict[str, list] = {}
     for t in db_tracks:
         track_index.setdefault(_normalize_title(t.title), []).append(t)
+
+    #: Les vidéos posées à la main : la suite du canal n'a rien à en dire.
+    posees_a_la_main = {
+        v.video_id for t in db_tracks for v in t.videos or [] if v.source == "manual"
+    }
+
+    # ── Étape 1c : la SUITE des rayons (la page artiste n'en montre que dix) ──
+    # Après le gate : son périmètre ne change pas, et un canal refusé ne coûte rien.
+    if canal_ok and artist_info.get("suites"):
+        suite, complet = api.suite_des_disques(artist_info)
+        if not complet:
+            result["albums_brides"].append("(suite de la liste des disques)")
+        cache = CacheDesDisques()
+        fini = lire_les_disques(suite, cache)
+        cache.enregistrer()
+        if not fini:
+            return result
+        result["disques_de_la_suite"] = len(suite)
+        logger.info(f"ytmusicapi : {len(suite)} disque(s) au-delà de la page artiste")
+
+    # Auditeurs mensuels : écrits APRÈS validation (jamais sur un homonyme).
+    if canal_ok and ytm_monthly_listeners:
+        data_manager.update_artist_monthly_listeners(artist.id, ytm_listeners=ytm_monthly_listeners)
+        logger.info(f"Auditeurs mensuels YTMusic : {ytm_monthly_listeners:,}")
 
     def retenu(track_id) -> bool:
         """Ce morceau fait-il partie de la sélection ? (True si aucune sélection)"""
@@ -1194,6 +1235,8 @@ def update_ytmusic_streams(
     for track_id, video_id in porteurs_d_une_autre_version(
         vid_counts, titres_videos, tracks_par_id
     ):
+        if sources.get((track_id, video_id)) == "manual":
+            continue  # un choix humain ne se défait jamais par règle (2026-12-23)
         vid_counts[track_id].pop(video_id, None)
         videos_vues.get(track_id, {}).pop(video_id, None)
         fiche = tracks_par_id[track_id]

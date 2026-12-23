@@ -428,6 +428,16 @@ class TestVideoPartagee:
         assert result["videos_partagees"] == []
         assert dm.totaux() == {1: 100 + 5252528, 2: 200}
 
+    def test_un_lien_pose_a_la_main_ne_se_retire_pas(self, sans_recherche):
+        """La même vidéo, donnée par l'humain au morceau qu'elle ne nomme pas : elle
+        reste, partagée, et c'est lui qui tranche (2026-12-23)."""
+        api, tracks = self._clip_double()
+        titre = "B.B. Jacques - Donjon"
+        tracks[0].videos = [TrackVideo(video_id="clipdouble0", title=titre)]
+        tracks[1].videos = [TrackVideo(video_id="clipdouble0", title=titre, source="manual")]
+        dm, _ = _lancer(api, tracks)
+        assert getattr(dm, "oublis", []) == []
+
     def test_sans_titre_connu_le_lien_suffit_a_verifier(self, sans_recherche):
         _, result = _lancer(*self._clip_double())
         (partagee,) = result["videos_partagees"]

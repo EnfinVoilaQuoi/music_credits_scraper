@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import httpx
 import requests
 
-from src.config import BASE_DIR, RECCOBEATS_NOT_FOUND_TTL_DAYS
+from src.config import CACHES_DIR, RECCOBEATS_NOT_FOUND_TTL_DAYS
 from src.observability import source_usage
 from src.observability.issues import IssueKind
 from src.persistence import brut
@@ -43,7 +43,7 @@ class ReccoBeatsIntegratedClient:
             headless: Paramètre conservé pour compatibilité (non utilisé)
         """
         # Ancré sur la racine du projet, pas sur le dossier courant.
-        self.cache_file = cache_file or str(BASE_DIR / "reccobeats_cache.json")
+        self.cache_file = cache_file or str(CACHES_DIR / "reccobeats_cache.json")
         self.cache = self._load_cache()
 
         # Configuration ReccoBeats API

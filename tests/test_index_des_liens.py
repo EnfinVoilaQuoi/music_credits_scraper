@@ -12,7 +12,7 @@ FERMÉE, avec sa raison : une nouvelle clé étrangère sans index fait rougir c
 test, et l'y ajouter est une décision.
 """
 
-from sqlalchemy import PrimaryKeyConstraint, UniqueConstraint
+from sqlalchemy import PrimaryKeyConstraint, UniqueConstraint, event
 
 from src.persistence.schema import metadata
 
@@ -25,8 +25,6 @@ EXCEPTIONS = {
     ("source_track_failures", "artist_id"): "lue par (source, track_id), sa clé",
     ("source_usage_failures", "artist_id"): "observabilité, lue par lot",
     ("source_usage_failures", "track_id"): "observabilité, lue par lot",
-    ("release_identifiers", "release_id"): "lue par (source, identifiant) ; à indexer si un "
-    "chemin chaud la lit par parution",
 }
 
 
@@ -61,6 +59,28 @@ def test_les_exceptions_ne_gardent_pas_de_mort():
     """Une colonne indexée depuis sort des exceptions (cliquet)."""
     mortes = set(EXCEPTIONS) - _sans_index_plein()
     assert not mortes, f"Indexée désormais, retirer des EXCEPTIONS : {mortes}"
+
+
+def test_un_id_spotify_se_cherche_sans_parcourir_la_base(data_manager):
+    """`lignes_du_spotify_id`, posée pour chaque ID vérifié, lisait `tracks` puis
+    `track_spotify_ids` en entier (182 ms par ID, e76) : ce ne sont pas des clés
+    étrangères, le crible ci-dessus ne les voit pas. Sur la base MIGRÉE."""
+    requetes = []
+
+    def noter(conn, cursor, statement, parameters, context, executemany):
+        requetes.append((statement, parameters))
+
+    moteur = data_manager.engine
+    event.listen(moteur, "before_cursor_execute", noter)
+    try:
+        assert data_manager.lignes_du_spotify_id("0" * 22) == []
+    finally:
+        event.remove(moteur, "before_cursor_execute", noter)
+    [(sql, parametres)] = [r for r in requetes if "track_spotify_ids" in r[0]]
+    with moteur.connect() as conn:
+        plan = [r[3] for r in conn.exec_driver_sql(f"EXPLAIN QUERY PLAN {sql}", parametres)]
+    assert any("ix_tracks_spotify_id" in etape for etape in plan), plan
+    assert not [etape for etape in plan if etape.startswith("SCAN")], plan
 
 
 def test_un_index_partiel_ne_compte_pas():

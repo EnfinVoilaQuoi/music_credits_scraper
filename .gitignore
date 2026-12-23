@@ -304,3 +304,13 @@ therapie_studio/
 !scripts/compresser_sauvegardes.py
 !scripts/defaire_fusion.py
 !scripts/reprendre_credits_topic.py
+!scripts/confirmer_profil_spotify.py
+!scripts/crediter_remixeurs.py
+!scripts/fusionner_parutions_upc.py
+!scripts/mesurer_codes_barres.py
+!scripts/reclasser_samples_genius.py
+!scripts/repair_discogs_pistes.py
+!scripts/repair_heritage_versions.py
+!scripts/repair_spotify_checked_at.py
+!scripts/requalifier_renditions_editions.py
+!scripts/reverifier_lrc.py

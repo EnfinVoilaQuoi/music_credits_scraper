@@ -32,7 +32,7 @@ _SOURCE = "spotify_embed"
 class SpotifyIDScraperAsync(SpotifyIDScraper):
     """Variante async du scraper Spotify ID (mêmes sélecteurs, mêmes caches)."""
 
-    def __init__(self, cache_file: str = "spotify_ids_cache.json", headless: bool = True):
+    def __init__(self, cache_file: str | None = None, headless: bool = True):
         super().__init__(cache_file=cache_file, headless=headless)
         logger.info(f"SpotifyIDScraperAsync initialisé (headless={headless}, driver lazy)")
 

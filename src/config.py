@@ -33,6 +33,10 @@ VIGNETTE_IMAGES_DIR = IMAGES_DIR / "vignettes"
 # Photos The BACKPACKERZ (usage autorisé avec citation) : un dossier par artiste,
 # avec son sidecar `credits.json` — cf. `src/utils/backpackerz_photos.py`.
 BACKPACKERZ_IMAGES_DIR = IMAGES_DIR / "backpackerz"
+# Caches des sources (JSON reconstructibles). Sous `data/`, que le worktree figé
+# d'un lot partage par sa jonction : à la racine du code, chaque lot repartait de
+# caches vides et les perdait avec son worktree (2026-12-23).
+CACHES_DIR = DATA_DIR / "caches"
 ENV_FILE = BASE_DIR / ".env"
 
 # Charger .env comme FALLBACK sans écraser les variables Windows (override=False) :
@@ -182,6 +186,8 @@ class Settings(BaseSettings):
     # peu de titres communs avec la base, ou ratio faible SANS album commun.
     ytm_identity_min_matched: int = 2  # plancher de titres YTM communs avec la base
     ytm_identity_min_ratio: float = 0.3  # part min des titres YTM retrouvés en base
+    #: Un disque ancien du canal ne change pas de pistes : relu au bout de ce délai.
+    ytm_disque_relecture_jours: int = 90
 
     # --- ReccoBeats : péremption du cache NÉGATIF ---
     # Un Spotify ID / ISRC inconnu de ReccoBeats est mémorisé comme tel. Sans

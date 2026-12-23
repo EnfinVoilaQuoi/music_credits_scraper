@@ -8,6 +8,7 @@ from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.services import politiques_revue as pol
 from src.services import revue, revue_auto
+from src.services.panneau import durees
 from src.utils import vote_durees
 from src.utils.vote_durees import INDECISE, ISOLEE, editions_distinctes, voter
 
@@ -125,7 +126,7 @@ class TestEditionSpotify:
         assert pol.arbitrage_valide(_cas("duree_spotify", t), t, None).action == "retirer_spotify"
 
     def test_interrupteur_baisse(self, monkeypatch):
-        monkeypatch.setattr(pol, "EDITION_SPOTIFY_NORMALE", False)
+        monkeypatch.setattr(durees, "EDITION_SPOTIFY_NORMALE", False)
         t = self._fiche()
         assert pol.arbitrage_valide(_cas("duree_spotify", t), t, None) is None
 

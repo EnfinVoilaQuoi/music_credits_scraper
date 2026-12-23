@@ -378,6 +378,11 @@ def _align_columns(df: pd.DataFrame) -> pd.DataFrame:
     df = df[CERTIF_COLUMNS]
     for colonne in ("Artist", "Title", "Label"):
         df[colonne] = df[colonne].map(lambda s: _SAUT_DE_LIGNE.sub(" ", str(s)).strip())
+    # « Genre: None » de la timeline : écrit tel quel, relu VIDE par pandas, il
+    # tombait à la fusion suivante sur sa jumelle au genre vide, et la recherche
+    # d'après le rajoutait (JAY-Z & Kanye « WATCH THE THRONE », ajouté puis perdu
+    # quatre fois le 2026-12-22) : du neuf annoncé où il n'y en avait pas.
+    df["Genre"] = df["Genre"].replace({"None": ""})
     return df
 
 
@@ -385,7 +390,10 @@ def _load_riaa_raw() -> pd.DataFrame:
     """Charge le brut riaa_raw.csv (union permanente). Seedé depuis le clean
     existant au premier appel (meilleur historique dispo)."""
     if RIAA_RAW.exists():
-        return _align_columns(pd.read_csv(RIAA_RAW, encoding="utf-8-sig", dtype=str).fillna(""))
+        # `keep_default_na=False` : un titre « NULL » ou « NA » n'est pas un vide.
+        return _align_columns(
+            pd.read_csv(RIAA_RAW, encoding="utf-8-sig", dtype=str, keep_default_na=False).fillna("")
+        )
     if CERTIF_CSV.exists():
         return _align_columns(pd.read_csv(CERTIF_CSV, encoding="utf-8-sig", dtype=str).fillna(""))
     return pd.DataFrame(columns=CERTIF_COLUMNS)
@@ -428,10 +436,6 @@ def _clean_from_raw(raw_df: pd.DataFrame, report: dict | None = None) -> pd.Data
             for r in vides.head(20).itertuples()
         ]
     df = df[(df["Artist"].str.strip() != "") & (df["Title"].str.strip() != "")]
-    # La timeline affiche « Genre: None » quand il n'y en a pas : le brut le garde
-    # tel que servi, le clean le vide — sans quoi la ligne relue doublait celle
-    # déjà connue (21 paliers de Trisha Yearwood, mise à jour du 2026-10-11).
-    df["Genre"] = df["Genre"].replace({"None": ""})
 
     if report is not None:
         report["format_changes"] = _compter_changements(df["Format_Type"], _norm_format)
@@ -705,7 +709,8 @@ def _merge_certif_csv(
     `backup=False` : voir `_write_riaa_raw`. Le balayage par tranches sauvegarde
     à sa PREMIÈRE fusion et pas aux suivantes. `source` : la clé de fraîcheur ;
     une recherche par artiste passe « ARTIST », sinon elle rajeunit la mise à
-    jour globale et efface son motif d'incomplétude.
+    jour globale et efface son motif d'incomplétude. « ARTIST » sans ligne
+    nouvelle n'écrit que la fraîcheur (`cert_store.a_jour`).
     """
     if not new_rows:
         return (0, 0)
@@ -720,6 +725,10 @@ def _merge_certif_csv(
     combined = (
         pd.concat([raw, new_df], ignore_index=True) if not raw.empty else new_df
     ).drop_duplicates(ignore_index=True)
+    if source == "ARTIST" and len(combined) == before and cert_store.a_jour(CERTIF_CSV, RIAA_RAW):
+        total = _compter_clean()
+        _write_riaa_meta(source=source, count=total, partial=partial)
+        return (total, 0)
     _write_riaa_raw(combined, backup=backup)
 
     clean = _clean_from_raw(combined)

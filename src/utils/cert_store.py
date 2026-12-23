@@ -46,9 +46,15 @@ logger = get_logger(__name__)
 _HORODATAGE = "%Y%m%d_%H%M%S"
 _MOTIF = re.compile(r"^(?P<base>.+)_backup_\d{8}_\d{6}$")
 
-#: Sauvegardes conservées par fichier logique. Au-delà, les plus ANCIENNES sont
-#: retirées. `garder=0` désactive la purge.
+#: Sauvegardes conservées par fichier logique : les `_DERNIERES` plus récentes,
+#: puis la PREMIÈRE de chaque jour (l'état d'avant le travail du jour), en
+#: remontant. `garder=0` désactive la purge.
 _GARDER_PAR_DEFAUT = 10
+
+#: Les dix plus récentes tenaient toutes dans un seul lot de recherches par
+#: artiste (7 copies de `certif_snep` en 9 minutes le 2026-12-21) : l'état
+#: d'avant le lot n'existait plus nulle part (F6 de la revue du 2026-12-22).
+_DERNIERES = 3
 
 
 def dossier_backups(chemin: Path) -> Path:
@@ -82,7 +88,8 @@ def sauvegarder(chemin: Path, *, garder: int = _GARDER_PAR_DEFAUT) -> Path | Non
 
 
 def _purger(bdir: Path, base: str, suffixe: str, garder: int) -> None:
-    """Ne conserve que les `garder` sauvegardes les plus récentes de `base`.
+    """Ne conserve que `garder` sauvegardes de `base` au plus : les `_DERNIERES`
+    plus récentes et la première de chacun des derniers jours.
 
     C'est le seul endroit du module qui SUPPRIME, d'où trois restrictions
     délibérées : on ne regarde que le dossier `backups/`, on n'accepte que les
@@ -96,11 +103,38 @@ def _purger(bdir: Path, base: str, suffixe: str, garder: int) -> None:
         for f in bdir.glob(f"*{suffixe}")
         if (m := _MOTIF.match(f.stem)) is not None and m.group("base") == base
     )
-    for vieille in connues[:-garder] if garder else []:
+    if not garder:
+        return
+    premieres: dict[str, Path] = {}
+    for f in connues:
+        premieres.setdefault(f.stem.rsplit("_", 2)[1], f)
+    gardees = set(connues[-min(_DERNIERES, garder) :])
+    for f in sorted(premieres.values(), reverse=True):
+        if len(gardees) >= garder:
+            break
+        gardees.add(f)
+    for vieille in (f for f in connues if f not in gardees):
         try:
             vieille.unlink()
         except OSError as e:  # un fichier verrouillé ne doit pas casser le run
             logger.warning(f"Sauvegarde {vieille.name} non retirée : {e}")
+
+
+def a_jour(derive: Path, *sources: Path) -> bool:
+    """Le fichier dérivé existe-t-il, écrit APRÈS chacune de ses `sources` ?
+
+    Une recherche par artiste sans ligne nouvelle n'a alors rien à réécrire :
+    dériver le clean RIAA prend 17 s, rejouées à chaque nom, et chaque passage
+    laissait deux sauvegardes identiques (F6 de la revue du 2026-12-22). Un
+    processus tué entre le brut et le clean laisse le clean plus ancien : le
+    passage suivant le refait. Une RÈGLE de dérivation qui change ne se voit pas
+    ici : c'est « Nettoyer » ou la mise à jour globale, qui dérivent toujours.
+    """
+    derive = Path(derive)
+    if not derive.exists():
+        return False
+    ecrit = derive.stat().st_mtime_ns
+    return all(s.stat().st_mtime_ns <= ecrit for s in map(Path, sources) if s.exists())
 
 
 def ecrire_csv(df, chemin: Path) -> None:

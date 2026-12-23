@@ -13,6 +13,6 @@ hypothesis==6.140.2
 # Tests de la GUI PyQt6 (hors écran : QT_QPA_PLATFORM=offscreen, tests/conftest.py).
 pytest-qt==4.5.0
 
-# Debug visuel du pipeline Bubble Prod (CLI `scripts/bubble_prod.py --debug`,
+# Debug visuel du pipeline Bubble Prod, au studio (`scripts/bubble_prod.py --debug`,
 # import lazy uniquement — jamais importé par l'app ni les tests).
 matplotlib>=3.8

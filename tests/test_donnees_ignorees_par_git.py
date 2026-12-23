@@ -38,3 +38,17 @@ def test_git_ignore_la_base_et_ses_copies(chemin):
         ["git", "-C", str(RACINE), "check-ignore", "-q", "--no-index", chemin], check=False
     ).returncode
     assert code == 0, f"{chemin} serait proposé à git add : compléter .gitignore"
+
+
+def test_aucun_script_suivi_n_est_ignore():
+    """Un script suivi par git mais ignoré échappe à ruff et black, qui lisent
+    `.gitignore` : dix l'étaient (2026-12-23). Sa ligne `!scripts/<nom>.py`."""
+    if shutil.which("git") is None or not (RACINE / ".git").exists():
+        pytest.skip("hors d'un dépôt git")
+    ignores = subprocess.run(
+        ["git", "-C", str(RACINE), "ls-files", "-ci", "--exclude-standard", "scripts"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    assert not ignores, f"Ajouter leur ligne au .gitignore : {ignores}"

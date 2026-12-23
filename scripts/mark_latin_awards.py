@@ -52,6 +52,7 @@ if sys.platform == "win32" and "pytest" not in sys.modules:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from src.scrapers.riaa_scraper_v2 import RIAAScraperV2, _parse_results
+from src.utils import cert_store
 from src.utils.cert_normalize import (
     PROGRAMME_LATIN,
     riaa_level,
@@ -256,7 +257,7 @@ def main() -> int:
         return 0
 
     shutil.copy2(RIAA_RAW, _backup())
-    repare.to_csv(RIAA_RAW, index=False, encoding="utf-8-sig")
+    cert_store.ecrire_csv(repare, RIAA_RAW)
     rapport_clean = clean_certif_csv(apply=True)
     print(f"\n✅ Brut réparé, clean re-dérivé ({rapport_clean['rows_out']} lignes).")
     print(f"   Backup : {_backup()}")

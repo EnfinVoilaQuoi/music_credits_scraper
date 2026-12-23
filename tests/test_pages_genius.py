@@ -196,3 +196,25 @@ def test_l_ecrivain_du_role_secondaire_remplace(data_manager):
     tid = data_manager.save_track(t)
     assert data_manager.record_secondary_role(tid, "Cover")
     assert data_manager.get_artist_tracks(a.id)[0].secondary_role == "Cover"
+
+
+def test_un_titre_distribue_n_est_jamais_non_musique():
+    """C7 (2026-12-22) : Deezer ou Spotify distribue la piste, c'est un morceau."""
+    from src.models import Track
+    from src.utils.pages_genius import pistes_du_catalogue
+
+    catalogue = pistes_du_catalogue(
+        [
+            Track(title="Campaign Speech", spotify_id="a"),
+            Track(title="Monologue", deezer_id=1),
+            Track(title="Twitter Rant"),  # aucun ID de catalogue : ne prouve rien
+        ]
+    )
+    assert page_non_morceau("Campaign Speech") == "non-musique"
+    assert page_non_morceau("Campaign Speech", None, catalogue) is None
+    assert page_non_morceau("MONOLOGUE", "Interviews", catalogue) is None
+    assert page_non_morceau("Twitter Rant", None, catalogue) == "non-musique"
+    assert page_non_morceau("Acceptance Speech", None, catalogue) == "non-musique"
+    # Une traduction ou un livret reste écarté, même au titre d'une piste.
+    livret = pistes_du_catalogue([Track(title="A7 [Livret]", deezer_id=2)])
+    assert page_non_morceau("A7 [Livret]", None, livret) == "livret"

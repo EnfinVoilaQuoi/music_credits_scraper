@@ -66,7 +66,7 @@ import sys
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import psutil
@@ -110,6 +110,14 @@ MARQUE_ARTISTE_ENTIER = "--artiste-entier"
 OPTIONS_CIBLEES = frozenset({"--fiches", "--albums-seuls"})
 
 
+#: Une ligne « FIN » d'un run mené au bout, dans un `lot.log`.
+_FIN_COMPLETE = re.compile(
+    r"=== (?P<le>\d{4}-\d\d-\d\d \d\d:\d\d):\d\d FIN \((?:ok|code 4), [^)]*\) : (?P<run>.*)$"
+)
+#: Un run plus ancien se relance sans qu'on le signale.
+DEJA_PASSE_JOURS = 14
+
+
 def runs_non_cibles(runs: list[list[str]]) -> list[str]:
     """PUR. Les lignes d'une étape ciblable lancée sur l'artiste entier sans
     option qui cible (`--fiches`, `--albums-seuls`) ni la marque
@@ -122,6 +130,23 @@ def runs_non_cibles(runs: list[list[str]]) -> list[str]:
         and not OPTIONS_CIBLEES.intersection(run)
         and MARQUE_ARTISTE_ENTIER not in run
     ]
+
+
+def deja_passes(runs: list[list[str]], journaux: Path, depuis: datetime) -> list[str]:
+    """Les lignes du lot qu'un lot précédent a déjà menées au bout (« ok », ou 4 :
+    complet, audit en hausse) depuis `depuis`, avec la date de la dernière fois.
+    Un avis, jamais un refus : relancer peut être voulu (« run dit manquant »
+    alors qu'il avait tourné, H10 de la revue du 2026-12-22)."""
+    voulues = {" ".join(run) for run in runs}
+    vues: dict[str, str] = {}
+    for journal in sorted(journaux.glob("*/lot.log")):
+        if datetime.fromtimestamp(journal.stat().st_mtime) < depuis:
+            continue
+        for ligne in journal.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = _FIN_COMPLETE.match(ligne)
+            if m and m["run"] in voulues and m["le"] >= f"{depuis:%Y-%m-%d %H:%M}":
+                vues[m["run"]] = max(m["le"], vues.get(m["run"], ""))
+    return [f"{le} : {run}" for run, le in sorted(vues.items(), key=lambda v: v[1])]
 
 
 def sans_marque(run: list[str]) -> list[str]:
@@ -571,6 +596,15 @@ def main() -> int:
         for ligne in entiers:
             print(f"  {ligne}")
         return 5
+    faits = deja_passes(
+        runs,
+        RACINE / "data" / "logs" / "lots",
+        datetime.now() - timedelta(days=DEJA_PASSE_JOURS),
+    )
+    if faits:
+        print(f"⚠ {len(faits)} run(s) déjà mené(s) au bout depuis {DEJA_PASSE_JOURS} jours :")
+        for ligne in faits:
+            print(f"  {ligne}")
     horodatage = f"{datetime.now():%Y%m%d_%H%M%S}"
     fige = None
     if args.code is None:

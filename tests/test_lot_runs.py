@@ -613,3 +613,30 @@ class TestUnScriptDuLotLitLeCodeDuLot:
         monkeypatch.setenv("PYTHONPATH", "ailleurs")
         chemins = lot_runs.environnement_du_code(tmp_path)["PYTHONPATH"].split(os.pathsep)
         assert chemins == [str(tmp_path.resolve()), "ailleurs"]
+
+
+def test_un_run_deja_mene_au_bout_est_signale(tmp_path):
+    from datetime import datetime
+
+    from scripts.lot_runs import deja_passes
+
+    dossier = tmp_path / "20261220_010000"
+    dossier.mkdir()
+    (dossier / "lot.log").write_text(
+        "=== 2026-12-20 01:10:00 FIN (ok, 9 min) : credits A --fiches 1\n"
+        "=== 2026-12-20 02:10:00 FIN (code 4, 9 min) : enrich A --fiches 1\n"
+        "=== 2026-12-20 03:10:00 FIN (code 2, 9 min) : streams A --fiches 1\n"
+        "=== 2026-12-01 03:10:00 FIN (ok, 9 min) : disco A\n",
+        encoding="utf-8",
+    )
+    runs = [
+        ["credits", "A", "--fiches", "1"],
+        ["enrich", "A", "--fiches", "1"],
+        ["streams", "A", "--fiches", "1"],
+        ["disco", "A"],
+        ["credits", "A", "--fiches", "2"],
+    ]
+    assert deja_passes(runs, tmp_path, datetime(2026, 12, 10)) == [
+        "2026-12-20 01:10 : credits A --fiches 1",
+        "2026-12-20 02:10 : enrich A --fiches 1",
+    ]

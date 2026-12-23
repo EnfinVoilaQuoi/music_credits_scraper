@@ -16,6 +16,7 @@ import customtkinter as ctk
 
 from src.concurrency import async_loop
 from src.concurrency.lifecycle import run_worker, stop_requested
+from src.gui.workers import verrou
 from src.observability import source_usage
 from src.observability.registry import Flow
 from src.services import deezer_identite, ecarts_deezer
@@ -59,8 +60,21 @@ class EcartsDeezerWindow(ctk.CTkToplevel):
             # liens prouvés restent toutefois des écritures et passent donc par
             # le worker, jamais par le thread Tk.
             run_worker(lambda: self._rattacher_et_afficher(bilan), name="ecarts-deezer-liens")
+        elif verrou.reserver(app, "Écarts Deezer"):
+            run_worker(self._sous_verrou(self._detecter), name="ecarts-deezer")
         else:
-            run_worker(self._detecter, name="ecarts-deezer")
+            self._annoncer("Un run est en cours : rouvrir cette fenêtre à sa fin.")
+
+    def _sous_verrou(self, travail):
+        """Le travail, qui rend la place réservée quoi qu'il arrive."""
+
+        def corps():
+            try:
+                travail()
+            finally:
+                verrou.rendre(self.app)
+
+        return corps
 
     def _dialog_exists(self) -> bool:
         """Une fermeture utilisateur rend les retours worker silencieux."""
@@ -266,11 +280,15 @@ class EcartsDeezerWindow(ctk.CTkToplevel):
     def _choisir(self) -> None:
         if not self.choix_candidat.get():
             return
+        if not verrou.reserver(self.app, "Écarts Deezer"):
+            return
         force_id = int(self.choix_candidat.get())
         self.bouton_choisir.configure(state="disabled")
         self._vider()
         self._annoncer("Lecture du catalogue Deezer…")
-        run_worker(lambda: self._detecter(force_id=force_id), name="ecarts-deezer")
+        run_worker(
+            self._sous_verrou(lambda: self._detecter(force_id=force_id)), name="ecarts-deezer"
+        )
 
     def _creer(self) -> None:
         choisis = [e for e, var in self.cases if var.get()]
@@ -282,6 +300,8 @@ class EcartsDeezerWindow(ctk.CTkToplevel):
             f"Créer {len(choisis)} ligne(s) de morceau pour {self.artist.name} ?",
             parent=self,
         ):
+            return
+        if not verrou.reserver(self.app, "Création de lignes Deezer"):
             return
         self.bouton_creer.configure(state="disabled")
         self._annoncer(f"Création de {len(choisis)} ligne(s)…")
@@ -306,7 +326,7 @@ class EcartsDeezerWindow(ctk.CTkToplevel):
                 )
             self._post_ui(self._fin_creation, comptes)
 
-        run_worker(_travail, name="ecarts-deezer-creation")
+        run_worker(self._sous_verrou(_travail), name="ecarts-deezer-creation")
 
     def _fin_creation(self, comptes: list[str]) -> None:
         # À la fermeture complète, la root va disparaître dès que les workers

@@ -401,7 +401,7 @@ def _write_riaa_raw(df: pd.DataFrame, backup: bool = True) -> None:
     """
     if backup:
         cert_store.sauvegarder(RIAA_RAW)
-    df.to_csv(RIAA_RAW, index=False, encoding="utf-8-sig")
+    cert_store.ecrire_csv(df, RIAA_RAW)
 
 
 def _cle_du_titre(titre: str) -> str:
@@ -725,7 +725,7 @@ def _merge_certif_csv(
     clean = _clean_from_raw(combined)
     if backup:
         cert_store.sauvegarder(CERTIF_CSV)
-    clean.to_csv(CERTIF_CSV, index=False, encoding="utf-8-sig")
+    cert_store.ecrire_csv(clean, CERTIF_CSV)
     _write_riaa_meta(source=source, count=len(clean), partial=partial)
 
     # Le magasin a changé sur disque : le matcher, s'il est vivant dans CE
@@ -1023,7 +1023,7 @@ def clean_certif_csv(apply: bool = True) -> dict:
     if apply:
         if (backup := cert_store.sauvegarder(CERTIF_CSV)) is not None:
             report["backup"] = str(backup)
-        clean.to_csv(CERTIF_CSV, index=False, encoding="utf-8-sig")
+        cert_store.ecrire_csv(clean, CERTIF_CSV)
         _write_riaa_meta(source="CLEAN", count=len(clean))
         report["applied"] = True
     return report

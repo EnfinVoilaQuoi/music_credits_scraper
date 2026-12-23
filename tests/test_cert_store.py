@@ -18,6 +18,8 @@ ressort INTACT.
 
 from pathlib import Path
 
+import pytest
+
 from src.utils import cert_store
 
 
@@ -135,3 +137,45 @@ class TestPurge:
         bdir = tmp_path / "backups"
         assert len(list(bdir.glob("brut_backup_*.csv"))) == 12
         assert len(list(bdir.glob("certif_backup_*.csv"))) == 10
+
+
+# ── Écriture atomique (F7 de la revue du 2026-12-22) ────────────────────────
+
+
+class _TableQuiCoupe:
+    """Un `to_csv` interrompu au milieu (processus tué, disque plein)."""
+
+    def to_csv(self, chemin, **_k):
+        Path(chemin).write_text("a,b\n1", encoding="utf-8")
+        raise OSError("coupé")
+
+
+def test_une_ecriture_coupee_laisse_l_ancien_csv(tmp_path):
+    corpus = tmp_path / "certif.csv"
+    corpus.write_text("a,b\n1,2\n", encoding="utf-8")
+    with pytest.raises(OSError, match="coupé"):
+        cert_store.ecrire_csv(_TableQuiCoupe(), corpus)
+    assert corpus.read_text(encoding="utf-8") == "a,b\n1,2\n"
+    assert [f.name for f in tmp_path.iterdir()] == ["certif.csv"]
+
+
+def test_un_sidecar_illisible_laisse_une_copie(tmp_path):
+    meta = tmp_path / "metadata.json"
+    meta.write_text("{coupé", encoding="utf-8")
+    cert_store.ecrire_fraicheur(meta, "GLOBAL", count=1)
+    (copie,) = tmp_path.glob("metadata.json.illisible-*")
+    assert copie.read_text(encoding="utf-8") == "{coupé"
+
+
+def test_aucun_csv_de_certifs_ecrit_en_place():
+    """Crible : tout `to_csv` de `src/` et `scripts/` passe par `ecrire_csv`."""
+    racine = Path(__file__).resolve().parents[1]
+    fautifs = [
+        f.relative_to(racine).as_posix()
+        for dossier in ("src", "scripts")
+        for f in (racine / dossier).glob("**/*.py")
+        if ".to_csv(" in f.read_text(encoding="utf-8")
+        and f.name != "cert_store.py"
+        and "ponctuels" not in f.parts
+    ]
+    assert not fautifs

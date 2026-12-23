@@ -23,12 +23,13 @@ justes tombaient (JACKBOYS chez Travis Scott, Casseurs Flowters chez OrelSan :
 créées par la discographie Genius du membre, avant celles du groupe, sans crédit
 de performance au générique).
 La copie est FUSIONNÉE dans la fiche du groupe (`merge_tracks` : crédits,
-observations, vidéos, éditions, ID Spotify réunis ; rien n'est perdu).
+observations, vidéos, éditions, ID Spotify réunis ; rien n'est perdu) et la fusion
+consignée chez le groupe (`corrections_fiches.fusionner_et_consigner`).
 """
 
 import argparse
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -40,6 +41,9 @@ class Copie:
     garde_id: int
     titre: str
     motif: str
+    #: Les deux fiches (`Track`), pour consigner la fusion.
+    copie: object = field(default=None, repr=False)
+    garde: object = field(default=None, repr=False)
 
 
 def _cle(v) -> str:
@@ -59,7 +63,8 @@ def juger(membre: str, groupe: str, du_membre, du_groupe, noms_du_membre: set[st
             u = jumelles[0]
             present = u.personne_presente(noms_du_membre) or t.personne_presente(noms_du_membre)
             if not present:
-                copies.append(Copie(membre, groupe, t.id, u.id, t.title, "même page, non crédité"))
+                motif = "même page, non crédité"
+                copies.append(Copie(membre, groupe, t.id, u.id, t.title, motif, t, u))
             continue
         sans_page = [u for u in du_groupe_avant if not u.genius_id]
         for motif, egal in (
@@ -69,7 +74,8 @@ def juger(membre: str, groupe: str, du_membre, du_groupe, noms_du_membre: set[st
         ):
             jumelles = [u for u in sans_page if egal(u)]
             if len(jumelles) == 1:
-                copies.append(Copie(membre, groupe, t.id, jumelles[0].id, t.title, motif))
+                u = jumelles[0]
+                copies.append(Copie(membre, groupe, t.id, u.id, t.title, motif, t, u))
                 break
             if jumelles:
                 break  # plusieurs : ambigu, laissé
@@ -107,6 +113,7 @@ def main(argv=None) -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     import src.utils.data_manager as module_dm
+    from src.utils.corrections_fiches import fusionner_et_consigner
     from src.utils.database_backup import DatabaseBackupManager, get_backup_manager
     from src.utils.logger import configurer_journaux
 
@@ -133,7 +140,7 @@ def main(argv=None) -> int:
         print("❌ Backup impossible — abandon (règle projet : jamais d'écriture sans backup).")
         return 1
     print(f"💾 Backup : {backup}")
-    faites = sum(1 for c in copies if dm.merge_tracks(c.garde_id, c.copie_id))
+    faites = sum(1 for c in copies if fusionner_et_consigner(dm, c.garde, c.copie))
     print(f"✅ {faites} / {len(copies)} fusion(s)")
     return 0 if faites == len(copies) else 1
 

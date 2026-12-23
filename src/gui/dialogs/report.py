@@ -34,9 +34,13 @@ def show_scrollable_report(app, title: str, text: str):
 
 
 def sauvegarder_avant(app, operation: str) -> bool:
-    """Sauvegarde la base avant une suppression ; False (et le dit) si elle échoue."""
+    """Sauvegarde la base avant une suppression ; False (et le dit) si elle échoue,
+    ou si un run écrit : il réenregistrerait les fiches supprimées (G4)."""
+    from src.gui.workers import verrou
     from src.utils.database_backup import DatabaseBackupManager, SauvegardeImpossible
 
+    if verrou.occupe(app):
+        return False
     try:
         DatabaseBackupManager(db_path=str(app.data_manager.db_path)).create_backup(operation)
     except SauvegardeImpossible as e:

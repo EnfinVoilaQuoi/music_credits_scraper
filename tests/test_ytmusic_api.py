@@ -80,6 +80,13 @@ class TestLectureDesVues:
             ("3 Md", 3_000_000_000),
             ("1 234 567", 1_234_567),
             ("1,234,567", 1234567),
+            # Le texte que YTM sert vraiment (brut du 2026-12) : l'unité n'y est
+            # pas à la fin.
+            ("763K plays", 763_000),
+            ("3.2M plays", 3_200_000),
+            ("1,2 M de vues", 1_200_000),
+            ("1,234,567 views", 1_234_567),
+            ("12 minutes", 12),
         ],
     )
     def test_formats(self, texte, attendu):

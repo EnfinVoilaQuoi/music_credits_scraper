@@ -371,6 +371,60 @@ def _aucune_lecture_de_data_reel(monkeypatch, request, _versionnes_de_data):
         pytest.fail(f"{request.node.nodeid} ouvre le data/ réel : {sorted(set(fautes))[:5]}")
 
 
+def adresse_locale(hote) -> bool:
+    """PUR. Un hôte de la machine même (`socketpair` d'asyncio sous Windows,
+    serveur de test) ; tout autre nom ou adresse est le réseau."""
+    if isinstance(hote, bytes):
+        hote = hote.decode("ascii", "replace")
+    if hote is None or hote == "":
+        return True
+    texte = str(hote).lower()
+    return texte in ("localhost", "::1") or texte.startswith("127.")
+
+
+@pytest.fixture(autouse=True)
+def _aucun_reseau(monkeypatch, request):
+    """AUCUN test ne parle au réseau : ni résolution de nom, ni connexion hors de
+    la machine. Les crans plus haut neutralisent chaque source CONNUE ; celui-ci
+    attrape les autres (règle restée « leçon seule » jusqu'au 2026-12-23, H10 de
+    la revue).
+
+    Comme pour `data/`, l'appel lève ET la faute est notée : un `except OSError`
+    du code testé ne la cache pas. Hors de portée : les clients natifs (`wreq`,
+    un navigateur), qui n'utilisent pas `socket` de Python.
+    """
+    import socket
+
+    fautes: list[str] = []
+
+    def refuser(hote):
+        fautes.append(str(hote))
+        raise OSError(f"test : réseau interdit ({hote})")
+
+    def garde_connexion(reelle):
+        def connecter(self, adresse, *a, **k):
+            # Une adresse qui n'est pas un couple (hôte, port) est un socket local.
+            if isinstance(adresse, tuple) and not adresse_locale(adresse[0]):
+                refuser(adresse[0])
+            return reelle(self, adresse, *a, **k)
+
+        return connecter
+
+    resoudre = socket.getaddrinfo
+
+    def getaddrinfo(hote, *a, **k):
+        if not adresse_locale(hote):
+            refuser(hote)
+        return resoudre(hote, *a, **k)
+
+    monkeypatch.setattr(socket.socket, "connect", garde_connexion(socket.socket.connect))
+    monkeypatch.setattr(socket.socket, "connect_ex", garde_connexion(socket.socket.connect_ex))
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    yield fautes  # un test de la garde vide la liste
+    if fautes:
+        pytest.fail(f"{request.node.nodeid} parle au réseau : {sorted(set(fautes))[:5]}")
+
+
 @pytest.fixture(scope="session")
 def _gabarit_base_migree(tmp_path_factory):
     """UNE base migrée jusqu'à `head` pour toute la session, copiée par test.

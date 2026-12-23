@@ -58,3 +58,37 @@ def test_ligne_du_membre_creee_avant_celle_du_groupe_n_est_pas_une_copie():
 def test_plusieurs_jumelles_ambigu_laisse():
     groupe = [_t(10, "Intro", "IAM"), _t(11, "Intro", "IAM")]
     assert _juger([_t(50, "Intro", "Akhenaton")], groupe) == set()
+
+
+def _fiches(dm, *lignes):
+    for artiste, titre, album in lignes:
+        a = Artist(name=artiste)
+        a.id = dm.save_artist(a)
+        dm.save_track(Track(title=titre, artist=a, album=album))
+    return [
+        next(t for t in dm.get_artist_tracks(dm.get_artist_by_name(a).id) if t.title == titre)
+        for a, titre, _ in lignes
+    ]
+
+
+def test_une_fusion_de_script_se_consigne_chez_la_fiche_gardee(data_manager):
+    """H9 (2026-12-22) : une copie du membre rejoint la fiche du groupe ; la
+    consigne est lue chez le groupe (`titres_absorbes`)."""
+    from src.utils import corrections_fiches as cf
+
+    garde, copie = _fiches(
+        data_manager, ("IAM", "La face B", "A"), ("Akhenaton", "La face B (Remix)", "B")
+    )
+    assert cf.fusionner_et_consigner(data_manager, garde, copie)
+    assert cf.titres_absorbes(garde) == {"La face B (Remix)"}
+    assert not cf.charger().get("Akhenaton")
+
+
+def test_deux_fiches_de_meme_designation_ne_laissent_pas_de_consigne(data_manager):
+    from src.utils import corrections_fiches as cf
+
+    garde, copie = _fiches(
+        data_manager, ("IAM", "Harley Davidson", "A"), ("Akhenaton", "Harley Davidson", "A")
+    )
+    assert cf.fusionner_et_consigner(data_manager, garde, copie)
+    assert not cf.charger().get("IAM")

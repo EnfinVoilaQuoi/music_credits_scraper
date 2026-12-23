@@ -134,3 +134,128 @@ def test_une_fusion_sans_ses_deux_fiches_est_refusee(data_manager):
     assert dm.merge_tracks(99999999, t.id) is False
     assert dm.merge_tracks(t.id, 99999999) is False
     assert _lignes(dm) == avant
+
+
+# ── A7 de la revue du 2026-12-22 : deux pages Genius ────────────────────────
+
+#: Colonnes que la gardée ne reçoit PAS de l'absorbée quand elle ne les a pas, et
+#: pourquoi. Liste FERMÉE : une colonne nouvelle de `tracks` se range ici ou dans
+#: la fusion.
+COLONNES_NON_REPRISES = {
+    "genius_url": "l'adresse de SA page",
+    "genius_detail_checked_at": "la lecture de SA page",
+    "last_scraped": "la lecture de SA page",
+    "featured_artists": "colonne morte (A9)",
+    # Ce que l'artiste est sur le morceau : vide veut dire « principal ».
+    "secondary_role": "vide = principal",
+    "primary_artist_name": "vide = principal",
+    # Verdicts dérivés des observations, des vidéos et des certifs, unies à part.
+    "duration": "observations",
+    "release_date": "observations",
+    "lyrics_synced": "observations",
+    "lyrics_synced_source": "observations",
+    "lyrics_synced_confidence": "observations",
+    "spotify_streams": "observations",
+    "spotify_daily_streams": "observations",
+    "spotify_streams_updated": "observations",
+    "ytm_streams": "vidéos",
+    "ytm_streams_updated": "vidéos",
+}
+
+_VALEURS = {
+    "relationships": json.dumps([{"type": "samples", "title": "Autre"}]),
+    "certifications": json.dumps([OR_RIAA]),
+    "album_certifications": json.dumps([OR_RIAA]),
+}
+
+
+def test_aucune_colonne_de_contenu_ne_se_perd(data_manager):
+    """La gardée vide, l'absorbée pleine : ce qui reste vide est dans la liste."""
+    dm = data_manager
+    a = Artist(name="Eminem")
+    a.id = dm.save_artist(a)
+    gardee = _fiche(dm, a, "Titre", genius_id=1)
+    absorbee = _fiche(dm, a, "Titre bis", genius_id=2)
+    with dm.engine.connect() as conn:
+        infos = conn.execute(text("PRAGMA table_info(tracks)")).fetchall()
+    jamais = {"id", "title", "artist_id", "genius_id", "created_at", "updated_at"}
+    colonnes = [i[1] for i in infos if i[1] not in jamais | {"is_featuring", "instrumental"}]
+    valeurs = {
+        c: _VALEURS.get(c, 7 if "INT" in str(t).upper() else "2020-01-02 00:00:00")
+        for _, c, t, *_ in infos
+        if c in colonnes
+    }
+    _poser(dm, absorbee.id, **valeurs)
+    _poser(dm, gardee.id, **dict.fromkeys(colonnes))
+
+    assert dm.merge_tracks(gardee.id, absorbee.id)
+    apres = _colonnes(dm, gardee.id, *colonnes)
+    perdues = {c for c in colonnes if apres[c] in (None, "", "[]")}
+    assert perdues - COLONNES_NON_REPRISES.keys() == set()
+    assert COLONNES_NON_REPRISES.keys() - perdues == set(), "exceptions périmées"
+
+
+def test_une_place_ne_passe_jamais_sans_son_album(data_manager):
+    dm = data_manager
+    a = Artist(name="Eminem")
+    a.id = dm.save_artist(a)
+    gardee = _fiche(dm, a, "Titre", genius_id=1, album="A")
+    absorbee = _fiche(dm, a, "Titre bis", genius_id=2, album="B", track_number=9)
+    assert dm.merge_tracks(gardee.id, absorbee.id)
+    assert dict(_colonnes(dm, gardee.id, "album", "track_number")) == {
+        "album": "A",
+        "track_number": None,
+    }
+
+
+def test_les_relations_des_autres_suivent_la_gardee(data_manager):
+    """13 relations pendantes le 2026-12-22, dont 3 sans adresse de repli."""
+    dm = data_manager
+    a = Artist(name="IAM")
+    a.id = dm.save_artist(a)
+    gardee, absorbee = _fiche(dm, a, "Titre", genius_id=1), _fiche(dm, a, "Bis", genius_id=2)
+    live, medley = _fiche(dm, a, "Titre (Live)"), _fiche(dm, a, "Titre / Bis")
+    _poser(
+        dm,
+        live.id,
+        relationships=json.dumps(
+            [{"type": "version_of", "title": "Bis", "url": None, "track_id": absorbee.id}]
+        ),
+    )
+    _poser(
+        dm,
+        medley.id,
+        relationships=json.dumps(
+            [{"type": "contient", "track_id": t, "title": "x"} for t in (gardee.id, absorbee.id)]
+        ),
+    )
+    _poser(
+        dm,
+        gardee.id,
+        relationships=json.dumps([{"type": "remix_of", "track_id": absorbee.id, "title": "Bis"}]),
+    )
+
+    def relations(t):
+        return json.loads(_colonnes(dm, t.id, "relationships")["relationships"])
+
+    assert dm.merge_tracks(gardee.id, absorbee.id)
+    assert relations(live)[0]["track_id"] == gardee.id
+    assert [r["track_id"] for r in relations(medley)] == [gardee.id]  # sans doublon
+    assert relations(gardee) == []  # jamais vers elle-même
+
+    assert dm.delete_track(gardee.id)
+    assert relations(live) == [{"type": "version_of", "title": "Bis", "url": None}]
+
+
+def test_l_id_genius_d_une_personne_passe_au_credit_garde(data_manager):
+    dm = data_manager
+    a = Artist(name="IAM")
+    a.id = dm.save_artist(a)
+    fiches = []
+    for n, gid in enumerate((None, 55), 1):
+        credit = Credit(name="Imhotep", role=CreditRole.PRODUCER, source="genius")
+        credit.genius_artist_id = gid
+        fiches.append(_fiche(dm, a, f"T{n}", genius_id=n, credits=[credit]))
+    assert dm.merge_tracks(fiches[0].id, fiches[1].id)
+    (fiche,) = dm.get_artist_tracks(a.id)
+    assert [c.genius_artist_id for c in fiche.credits] == [55]

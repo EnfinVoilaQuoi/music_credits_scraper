@@ -8,8 +8,11 @@ seule » ; elle a été enfreinte le 2026-10-19 (`git add tests/fixtures/cassett
 
 Refusé : un argument qui est un DOSSIER (`.`, `src/`, `tests/fixtures`), les
 options qui indexent tout (`-A`, `--all`, `-u`, `--update`,
-`--no-ignore-removal`) et les pathspecs magiques de la racine (`:/`,
-`:(top)`). Permis : des fichiers nommés, un motif (`*.py`). Une commande
+`--no-ignore-removal`, groupées comprises : `-Av`), les pathspecs magiques de la
+racine (`:/`, `:(top)`) et un joker qui prend tout (`*`, `src/*`). `git stage` est
+lu comme `git add` ; `git commit -a`, `-am` et `git commit <dossier>` sont
+refusés de même (2026-12-23, H6 de la revue : tous passaient). Permis : des
+fichiers nommés, un motif qui dit une sorte (`*.py`). Une commande
 illisible (guillemets déséquilibrés) passe : le hook ne doit jamais bloquer
 autre chose que ce qu'il sait lire.
 
@@ -20,7 +23,7 @@ commit a emporté l'entrée de journal d'une autre). Un `git add` ou un
 `git commit … <note>` est refusé une première fois en MONTRANT les lignes qui
 partiraient ; relancé tel quel, il passe si le fichier n'a pas bougé. Il se
 lance seul : après une écriture ou un test dans la même commande, ce qui a été
-montré ne serait plus ce qui part. Non couvert : `git commit -a`.
+montré ne serait plus ce qui part.
 
     {"tool_input": {"command": "git add -A"}, "cwd": "..."}  →  refus (JSON)
 """
@@ -43,6 +46,27 @@ _OPTIONS_GLOBALES = {"-A", "--all", "-u", "--update", "--no-ignore-removal"}
 _OPTIONS_A_VALEUR = {"--chmod", "--pathspec-from-file"}
 #: Options de `git` (avant la sous-commande) suivies d'une valeur.
 _OPTIONS_GIT_A_VALEUR = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
+#: Options COURTES groupables qui indexent tout : `git add -Av`, `git commit -am`.
+_LETTRES_GLOBALES = {"add": "Au", "commit": "a"}
+#: Options de `git commit` suivies d'une valeur.
+_LETTRES_A_VALEUR_DE_COMMIT = "mFCct"
+_OPTIONS_A_VALEUR_DE_COMMIT = {
+    "--message",
+    "--file",
+    "--author",
+    "--date",
+    "--template",
+    "--reuse-message",
+    "--reedit-message",
+    "--fixup",
+    "--squash",
+    "--trailer",
+    "--cleanup",
+    "--pathspec-from-file",
+}
+#: Lettres de `git commit` dont la valeur, collée, finit le groupe (`-uno`, `-Sclé`).
+_LETTRES_A_VALEUR_COLLEE = "uS"
+_AJOUTS = ("add", "stage")
 _SEPARATEURS = {";", "&&", "||", "|", "&", "(", ")"}
 _CHANGEMENTS_DE_DOSSIER = {"cd", "pushd", "set-location", "sl"}
 
@@ -54,6 +78,10 @@ _NOTES = {"JOURNAL.md", "CORRECTIFS.md", "WIP.md", "PROJET.md", "AUDIT.md", "HOR
 #: Commandes qui peuvent précéder l'indexation d'une note sans rien écrire.
 _SANS_ECRITURE = {"git", "git.exe", "export", "set", "echo", "printf", "true"}
 _LIGNES_MONTREES, _LARGEUR = 60, 200
+
+
+#: `*`, `src/*`, `src/**`, `*.*` : un joker qui ne dit pas quelle sorte de fichier.
+_JOKER_TOTAL = re.compile(r"(^|[/\\])[*?]+(\.\*)?$")
 
 
 def _joindre(dossier: str, chemin: str) -> str:
@@ -85,7 +113,7 @@ def _segments(commande: str) -> list[list[str]]:
     return segments
 
 
-def _arguments_de_git(jetons: list[str], cwd: str, voulue: str) -> tuple[list[str], str] | None:
+def _arguments_de_git(jetons: list[str], cwd: str, *voulues: str) -> tuple[list[str], str] | None:
     """Pour `git [-C d] <voulue> …` : (ses arguments, dossier où git tourne)."""
     if not jetons or os.path.basename(jetons[0]).lower() not in ("git", "git.exe"):
         return None
@@ -94,9 +122,45 @@ def _arguments_de_git(jetons: list[str], cwd: str, voulue: str) -> tuple[list[st
         if jetons[i] == "-C" and i + 1 < len(jetons):
             ici = _joindre(ici, jetons[i + 1])
         i += 2 if jetons[i] in _OPTIONS_GIT_A_VALEUR else 1
-    if i >= len(jetons) or jetons[i] != voulue:
+    if i >= len(jetons) or jetons[i] not in voulues:
         return None
     return jetons[i + 1 :], ici
+
+
+def _sans_variables(jetons: list[str]) -> list[str]:
+    """PUR. La commande sans ses affectations de tête (`GIT_EDITOR=true git …`)."""
+    while jetons and re.match(r"^\w+=", jetons[0]):
+        jetons = jetons[1:]
+    return jetons
+
+
+def _lire_arguments(arguments: list[str], sous_commande: str) -> tuple[str | None, list[str]]:
+    """PUR. (la première option qui indexe tout l'arbre, les chemins nommés)."""
+    commit = sous_commande == "commit"
+    a_valeur = _OPTIONS_A_VALEUR_DE_COMMIT if commit else _OPTIONS_A_VALEUR
+    globales = {"--all"} if commit else _OPTIONS_GLOBALES
+    globale, chemins, sauter = None, [], False
+    for n, arg in enumerate(arguments):
+        if sauter:
+            sauter = False
+        elif arg == "--":
+            return globale, chemins + arguments[n + 1 :]
+        elif arg in globales:
+            globale = globale or arg
+        elif arg.startswith("--"):
+            sauter = arg in a_valeur
+        elif arg.startswith("-") and len(arg) > 1:
+            for k, lettre in enumerate(arg[1:], start=1):
+                if lettre in _LETTRES_GLOBALES[sous_commande]:
+                    globale = globale or arg
+                elif commit and lettre in _LETTRES_A_VALEUR_COLLEE:
+                    break
+                elif commit and lettre in _LETTRES_A_VALEUR_DE_COMMIT:
+                    sauter = k == len(arg) - 1  # sinon la valeur est collée
+                    break
+        else:
+            chemins.append(arg)
+    return globale, chemins
 
 
 def refus(commande: str, cwd: str) -> str | None:
@@ -107,33 +171,30 @@ def refus(commande: str, cwd: str) -> str | None:
     except ValueError:
         return None
     ici = cwd
-    for jetons in segments:
+    for jetons in map(_sans_variables, segments):
+        if not jetons:
+            continue
         if jetons[0].lower() in _CHANGEMENTS_DE_DOSSIER and len(jetons) > 1:
             ici = _joindre(ici, jetons[-1])
             continue
-        trouve = _arguments_de_git(jetons, ici, "add")
+        nom, trouve = "add", _arguments_de_git(jetons, ici, *_AJOUTS)
+        if trouve is None:
+            nom, trouve = "commit", _arguments_de_git(jetons, ici, "commit")
         if trouve is None:
             continue
         arguments, dossier = trouve
-        apres_tirets, sauter = False, False
-        for arg in arguments:
-            if sauter:
-                sauter = False
-                continue
-            if not apres_tirets and arg == "--":
-                apres_tirets = True
-                continue
-            if not apres_tirets and arg.startswith("-"):
-                if arg in _OPTIONS_GLOBALES:
-                    return f"`git add {arg}` indexe tout l'arbre"
-                sauter = arg in _OPTIONS_A_VALEUR
-                continue
+        globale, chemins = _lire_arguments(arguments, nom)
+        if globale:
+            return f"`git {nom} {globale}` indexe tout l'arbre"
+        for arg in chemins:
             if arg in (":/", ":(top)") or arg.startswith(":/"):
-                return f"`git add {arg}` indexe depuis la racine"
+                return f"`git {nom} {arg}` indexe depuis la racine"
             if arg.startswith(":"):
                 continue  # exclusion `:!fichier` : ne désigne rien à indexer
             if os.path.isdir(_joindre(dossier, arg)):
-                return f"`git add {arg}` indexe un DOSSIER"
+                return f"`git {nom} {arg}` indexe un DOSSIER"
+            if _JOKER_TOTAL.search(arg):
+                return f"`git {nom} {arg}` indexe tout un dossier par un joker"
     return None
 
 
@@ -150,20 +211,17 @@ def notes_indexees(commande: str, cwd: str) -> tuple[list[Path], bool]:
     except ValueError:
         return [], False
     ici, notes, precede, avant = cwd, [], False, False
-    for jetons in segments:
-        while jetons and re.match(r"^\w+=", jetons[0]):
-            jetons = jetons[1:]
+    for jetons in map(_sans_variables, segments):
         if not jetons:
             continue
         if jetons[0].lower() in _CHANGEMENTS_DE_DOSSIER:
             ici = _joindre(ici, jetons[-1]) if len(jetons) > 1 else ici
             continue
-        trouve = _arguments_de_git(jetons, ici, "add")
+        trouve = _arguments_de_git(jetons, ici, *_AJOUTS)
         if trouve is None and (commit := _arguments_de_git(jetons, ici, "commit")):
             # `git commit … -- <note>` prend le fichier tel qu'il est alors.
             arguments, dossier = commit
-            debut = arguments.index("--") + 1 if "--" in arguments else len(arguments)
-            trouve = arguments[debut:], dossier
+            trouve = _lire_arguments(arguments, "commit")[1], dossier
         if trouve:
             arguments, dossier = trouve
             chemins = [

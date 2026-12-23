@@ -121,6 +121,7 @@ class FenetreArtistes(QDialog):
         pourcentages: dict[str, str] | None = None,
         sauvegarder: Callable[[str], object] | None = None,
         parent=None,
+        occupe: Callable[[], bool] = lambda: False,
     ) -> None:
         super().__init__(parent)
         self.runtime = runtime
@@ -129,6 +130,8 @@ class FenetreArtistes(QDialog):
         #: Sauvegarde de la base AVANT une suppression (injectée : un test ne
         #: doit jamais copier la vraie base). Rend un chemin, ou None = échec.
         self.sauvegarder = sauvegarder
+        #: Un run écrit : il réenregistrerait les fiches de l'artiste supprimé.
+        self.occupe = occupe
         self.choisi: str | None = None
         self.cartes: dict[str, CarteArtiste] = {}
         self.setWindowTitle("Base de Données • Artistes")
@@ -245,6 +248,13 @@ class FenetreArtistes(QDialog):
         QMessageBox.information(self, nom, "\n".join(lignes))
 
     def _supprimer(self, nom: str) -> None:
+        if self.occupe():
+            QMessageBox.information(
+                self,
+                "Run en cours",
+                "Un run écrit dans la base : attendre sa fin avant de supprimer un artiste.",
+            )
+            return
         r = QMessageBox.warning(
             self,
             "Supprimer l'artiste",

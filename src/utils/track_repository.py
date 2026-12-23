@@ -51,7 +51,12 @@ from src.utils.credits_genius_api import (
     sans_provisoires_couverts,
 )
 from src.utils.credits_genius_api import unir as unir_credits
-from src.utils.dates import completer, la_plus_ancienne, meme_jour
+from src.utils.dates import (
+    SOURCES_DATEES_PAR_EDITION,
+    completer,
+    la_plus_ancienne,
+    meme_jour,
+)
 from src.utils.encodage import reparer_c1
 from src.utils.forme_parution import TYPES_LONGS, parution_compatible, single_fondu
 from src.utils.inedits import constat_a_ecrire
@@ -87,12 +92,14 @@ from src.utils.track_mapper import (
 )
 from src.utils.track_soeurs import (
     CLES_LOCALES_DES_RELATIONS,
+    aligner_dates_des_streams,
     aligner_lien_youtube_des_soeurs,
     avec_relations_manuelles,
     effacer_chez_les_soeurs,
     fusionner_constat_instrumental,
     ids_soeurs,
     relations_a_stocker,
+    relations_repointees,
     serialiser_relations,
     synchroniser_soeurs,
     unir_editions,
@@ -1275,16 +1282,37 @@ class TrackRepository:
         effacer(track_id)
         effacer_chez_les_soeurs(conn, track_id, effacer)
 
-    #: Sources dont chaque observation de date décrit une ÉDITION, pas
-    #: l'enregistrement : la plus ancienne fait foi. Deezer sert un catalogue de
-    #: distributeurs, où « Loto » sort en single le 02/05/2018 puis sur l'album
-    #: J.O.$ le 14/09 — mesuré, **164 morceaux** ont des dates d'édition
-    #: divergentes. Une seule observation par (morceau, champ, source) : sans
-    #: fusion, la dernière édition rencontrée écraserait la première.
-    _DATES_PAR_EDITION = {"deezer"}
+    def _date_d_edition_a_la_fusion(self, conn, keep_id: int, delete_id: int) -> None:
+        """Avant la dédup de la fusion (la gardée gagne) : la gardée prend la date
+        d'édition la plus ANCIENNE des deux (`dates.SOURCES_DATEES_PAR_EDITION`)."""
+        for source in sorted(SOURCES_DATEES_PAR_EDITION):
+            gardee, absorbee = (
+                conn.execute(
+                    text(
+                        "SELECT value FROM observations WHERE track_id = :t "
+                        "AND field = 'release_date' AND source = :s"
+                    ),
+                    {"t": tid, "s": source},
+                ).scalar()
+                for tid in (keep_id, delete_id)
+            )
+            if not gardee or not absorbee:
+                continue
+            valeur = la_plus_ancienne(gardee, absorbee)
+            if valeur != gardee:
+                conn.execute(
+                    text(
+                        "UPDATE observations SET value = :v WHERE track_id = :t "
+                        "AND field = 'release_date' AND source = :s"
+                    ),
+                    {"v": valeur, "t": keep_id, "s": source},
+                )
 
     def _valeur_de_date_fusionnee(self, conn, track_id: int, obs):
-        """La valeur à écrire pour une observation de date d'ÉDITION.
+        """La valeur à écrire pour une observation de date d'ÉDITION
+        (`dates.SOURCES_DATEES_PAR_EDITION`). Une seule observation par (morceau,
+        champ, source) : sans fusion, la dernière édition rencontrée écraserait
+        la première.
 
         Rien n'est perdu de l'autre côté : `releases.release_date` garde la date
         de CHAQUE parution (e31), et la fiche morceau les affiche toutes. Ici on
@@ -1394,7 +1422,7 @@ class TrackRepository:
             valeur = obs.value
             if (
                 obs.field == "release_date"
-                and obs.source in self._DATES_PAR_EDITION
+                and obs.source in SOURCES_DATEES_PAR_EDITION
                 and valeur is not None
             ):
                 valeur = self._valeur_de_date_fusionnee(conn, track_id, obs)
@@ -1495,6 +1523,7 @@ class TrackRepository:
                     )
                 ]
                 self._toucher(conn, *self._porteurs_des_videos(conn, track_id, videos))
+                self._repointer_relations(conn, track_id, None)
                 conn.execute(text("DELETE FROM credits WHERE track_id = :tid"), {"tid": track_id})
                 conn.execute(
                     text("DELETE FROM scraping_errors WHERE track_id = :tid"), {"tid": track_id}
@@ -1721,7 +1750,23 @@ class TrackRepository:
     #: Données de la fiche, hors identité, qui remplissent la gardée quand elle
     #: ne les a pas (2026-11-26 : 19 contenus explicites et 5 genres de fiches
     #: Deezer sur les 44 ressorties à fusionner).
-    _COLONNES_COMBLEES_A_LA_FUSION = ("explicit_lyrics", "genre")
+    _COLONNES_COMBLEES_A_LA_FUSION = (
+        "explicit_lyrics",
+        "genre",
+        # Contenu d'une seconde page Genius (A7 de la revue du 2026-12-22) :
+        # `_page_genius_perdue` ne protège que si la gardée n'a PAS de page.
+        "anecdotes",
+        "cover_path",
+        "yt_thumbnail_path",
+        "album_override",
+    )
+    #: Colonnes qui ne se comblent qu'ENSEMBLE, quand la gardée n'a pas la
+    #: première : un texte sans sa source, une place sur le disque d'un autre
+    #: ne veulent rien dire.
+    _GROUPES_COMBLES_A_LA_FUSION = (
+        ("lyrics", "lyrics_source", "lyrics_scraped_at", "has_lyrics"),
+        ("album", "track_number"),
+    )
 
     @classmethod
     def _completer_a_la_fusion(cls, conn, keep_id: int, delete_id: int) -> None:
@@ -1737,6 +1782,29 @@ class TrackRepository:
                 ),
                 {"k": keep_id, "d": delete_id},
             )
+        for groupe in cls._GROUPES_COMBLES_A_LA_FUSION:
+            tete, colonnes = groupe[0], ", ".join(groupe)
+            conn.execute(
+                text(
+                    f"UPDATE tracks SET ({colonnes}) = "  # noqa: S608
+                    f"(SELECT {colonnes} FROM tracks WHERE id = :d) "
+                    f"WHERE id = :k AND ({tete} IS NULL OR {tete} = '') AND EXISTS ("
+                    f"SELECT 1 FROM tracks WHERE id = :d AND {tete} IS NOT NULL AND {tete} != '')"
+                ),
+                {"k": keep_id, "d": delete_id},
+            )
+        # L'ID Genius de la personne passe sur le crédit identique que la dédup garde.
+        conn.execute(
+            text(
+                "UPDATE credits SET genius_artist_id = (SELECT d.genius_artist_id FROM credits d "
+                "WHERE d.track_id = :d AND d.name = credits.name AND d.role = credits.role "
+                "AND d.genius_artist_id IS NOT NULL LIMIT 1) "
+                "WHERE track_id = :k AND genius_artist_id IS NULL AND EXISTS ("
+                "SELECT 1 FROM credits d WHERE d.track_id = :d AND d.name = credits.name "
+                "AND d.role = credits.role AND d.genius_artist_id IS NOT NULL)"
+            ),
+            {"k": keep_id, "d": delete_id},
+        )
         lignes = {
             r["id"]: r
             for r in conn.execute(
@@ -1768,6 +1836,47 @@ class TrackRepository:
                     text(f"UPDATE tracks SET {col} = :v WHERE id = :k"),  # noqa: S608
                     {"v": apres, "k": keep_id},
                 )
+
+    def _relations_apres_fusion(self, conn, keep_id: int, delete_id: int) -> None:
+        """Les relations de l'absorbée que la gardée n'a pas (toutes si elle n'en a
+        aucune, sinon celles posées hors de la page), puis les relations des
+        AUTRES fiches vers l'absorbée, repointées vers la gardée."""
+        brut = dict(
+            conn.execute(
+                text("SELECT id, relationships FROM tracks WHERE id IN (:k, :d)"),
+                {"k": keep_id, "d": delete_id},
+            ).fetchall()
+        )
+        siennes, siennes_d = brut.get(keep_id), brut.get(delete_id)
+        reunies = (
+            siennes_d
+            if siennes in (None, "", "[]") and siennes_d not in (None, "", "[]")
+            else avec_relations_manuelles(siennes, [siennes_d])
+        )
+        if reunies != siennes:
+            conn.execute(
+                text("UPDATE tracks SET relationships = :r WHERE id = :k"),
+                {"r": reunies, "k": keep_id},
+            )
+        self._repointer_relations(conn, delete_id, keep_id)
+
+    def _repointer_relations(self, conn, de: int, vers: int | None) -> None:
+        """Les relations qui visent la fiche `de` (elle disparaît) visent `vers`,
+        ou perdent leur `track_id` si `vers` est None (titre et adresse restent :
+        c'est le repli de `version_heritage`). Sans quoi elles restaient
+        pendantes : 13 le 2026-12-22."""
+        for tid, brut in conn.execute(
+            text("SELECT id, relationships FROM tracks WHERE relationships LIKE :m AND id != :de"),
+            {"m": f'%"track_id": {int(de)}%', "de": de},
+        ).fetchall():
+            avant = json.loads(brut)
+            apres = relations_repointees(avant, de, vers, tid)
+            if apres != avant:
+                conn.execute(
+                    text("UPDATE tracks SET relationships = :r WHERE id = :t"),
+                    {"r": serialiser_relations(apres), "t": tid},
+                )
+                self._toucher(conn, tid)
 
     @staticmethod
     def _reunir_liens_de_parution(conn, keep_id: int, delete_id: int) -> None:
@@ -1876,6 +1985,7 @@ class TrackRepository:
                 refuses = self._identites_refusees_a_la_fusion(conn, keep_id, delete_id)
                 self._page_deezer_absorbee_en_edition(conn, keep_id, delete_id, refuses)
                 self._completer_a_la_fusion(conn, keep_id, delete_id)
+                self._relations_apres_fusion(conn, keep_id, delete_id)
                 for col in self._COLONNES_IDENTITE_FUSION:
                     if self._COLONNE_DE_L_ID.get(col, col) in refuses:
                         continue
@@ -1949,6 +2059,7 @@ class TrackRepository:
                 # Observations : dédup par la clé unique (field, source) — le keep
                 # gagne (on écarte celles du doublon déjà couvertes) — puis
                 # réaffectation du reste. Pas de cascade FK (E4).
+                self._date_d_edition_a_la_fusion(conn, keep_id, delete_id)
                 conn.execute(
                     text("""
                     DELETE FROM observations WHERE track_id = :delete_id AND EXISTS (
@@ -3390,22 +3501,29 @@ class TrackRepository:
             return 0
 
     def forget_credit(self, track_id: int, name: str, role: str) -> int:
-        """Retire un crédit (nom normalisé + rôle), toutes sources. Rend le nombre
-        de lignes retirées. Sa MÉMOIRE est `corrections_fiches.credits_refuses` :
+        """Retire un crédit (nom normalisé + rôle), toutes sources, sur la fiche ET
+        ses lignes sœurs (l'union le rendrait). Rend le nombre de lignes retirées
+        sur la fiche. Sa MÉMOIRE est `corrections_fiches.credits_refuses` :
         sans elle, la source le reposerait au prochain run."""
         try:
             with self.engine.begin() as conn:
-                lignes = conn.execute(
-                    text("SELECT id, name FROM credits WHERE track_id = :t AND role = :r"),
-                    {"t": track_id, "r": role},
-                ).fetchall()
                 # Toutes les graphies de la personne (« Lucci » = « Lucci’ (FRA) ») :
                 # le juge du refus qui suit (`credits_refuses_par_personne`).
                 cle = cle_de_doublon(name, role)
-                ids = [i for i, n in lignes if cle and cle_de_doublon(n, role) == cle]
-                for i in ids:
-                    conn.execute(text("DELETE FROM credits WHERE id = :i"), {"i": i})
-            return len(ids)
+
+                def retirer(tid: int) -> int:
+                    lignes = conn.execute(
+                        text("SELECT id, name FROM credits WHERE track_id = :t AND role = :r"),
+                        {"t": tid, "r": role},
+                    ).fetchall()
+                    ids = [i for i, n in lignes if cle and cle_de_doublon(n, role) == cle]
+                    for i in ids:
+                        conn.execute(text("DELETE FROM credits WHERE id = :i"), {"i": i})
+                    return len(ids)
+
+                retires = retirer(track_id)
+                effacer_chez_les_soeurs(conn, track_id, retirer)
+            return retires
         except SQLAlchemyError as e:
             logger.error(f"Erreur forget_credit({track_id}, {name}, {role}): {e}")
             return 0
@@ -3829,6 +3947,13 @@ class TrackRepository:
                     # localement dans `_arbitrer_streams`, cf. cycle d'imports).
                     [Observation("spotify_streams", streams, source, seen_at=updated_at)],
                 )
+                if daily_streams is not None:
+                    # Avant l'arbitrage, qui lit ce rythme.
+                    conn.execute(
+                        update(tracks)
+                        .where(tracks.c.id == track_id)
+                        .values(spotify_daily_streams=daily_streams)
+                    )
                 values = self._arbitrer_streams(conn, track_id)
                 if daily_streams is not None:
                     values["spotify_daily_streams"] = daily_streams
@@ -3985,7 +4110,10 @@ class TrackRepository:
         observations = [
             o for o in self._get_observations(conn, track_id) if o.field == SPOTIFY_STREAMS_FIELD
         ]
-        verdict = reconcile_spotify_streams(observations, settings.streams_master)
+        rythme = conn.execute(
+            select(tracks.c.spotify_daily_streams).where(tracks.c.id == track_id)
+        ).scalar()
+        verdict = reconcile_spotify_streams(observations, settings.streams_master, rythme)
         if verdict is None and observations:
             # Que des « 0 » : aucune mesure, la colonne se vide.
             return {
@@ -4664,6 +4792,10 @@ class TrackRepository:
         ).first()
         if avant is None:
             return
+        gid = conn.execute(select(tracks.c.genius_id).where(tracks.c.id == tid)).scalar()
+        jumelles, _ = ids_soeurs(conn, tid, gid)
+        if jumelles:
+            aligner_dates_des_streams(conn, [tid, *jumelles])
         self._rematerialiser_fiche(conn, tid)
         apres = conn.execute(
             text(f"SELECT {colonnes} FROM tracks WHERE id = :t"), {"t": tid}

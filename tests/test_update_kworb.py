@@ -23,6 +23,7 @@ from src.utils.update_kworb import (
     _fuzzy_unique,
     _names_match,
     _resolve_homonym,
+    editions_seules_sur_la_page,
     sommer_editions,
     update_kworb_streams,
 )
@@ -2174,6 +2175,62 @@ class TestAutreUploadAuMemeTitre:
         autre = _entry("Pursuit of Happiness", 66_000_000, 9, "RELIE")
         res, dm = self._lancer({1: 66_193_696}, [autre])
         assert res["lignes_ecartees"] == [("Day 'N' Nite", 9_110_682, "Day 'N' Nite")]
+
+    @pytest.mark.parametrize(
+        "lu, autres, ecrites",
+        [
+            # 967 793 à l'ID de la fiche, 228 781 à la parution que Kworb suit.
+            (964_993, [], []),
+            # Le même compteur, relevé un autre jour : Kworb reste.
+            (240_000, [], [228_781]),
+            # Pas encore lu sur Spotify : on ne conclut pas.
+            (None, [], [228_781]),
+            # L'ID de la fiche est aussi sur la page : les deux se somment.
+            (964_993, [("PROPRE", 960_000)], [1_188_781]),
+        ],
+    )
+    def test_une_edition_seule_sur_la_page_n_est_pas_le_compteur(self, lu, autres, ecrites):
+        """« Wanna Move » de Big Boi : *Press Play* est deux fois sur Spotify. La
+        ligne passe par l'ID de l'édition, que la garde du titre ne voit pas."""
+        fiche = _track(1, "Wanna Move", spotify_id="PROPRE")
+        fiche.spotify_id_entries = [TrackSpotifyId(spotify_id="EDITION", source="manual")]
+        dm = _DataManager([fiche])
+        dm.lus = {"spotify_web": {1: lu} if lu else {}, "kworb": {1: 228_781}}
+        entrees = [_entry("Wanna Move", 228_781, 28, "EDITION")]
+        entrees += [_entry("Wanna Move", st, 9, sid) for sid, st in autres]
+        res = update_kworb_streams(
+            _Artist(), dm, scraper=_Scraper(songs=_page(entrees)), lire_identite=lambda _s: None
+        )
+        assert [w[1] for w in dm.streams_writes] == ecrites
+        assert ((1, "kworb") in dm.oublis) is not bool(ecrites)
+        # Rien à trancher : l'édition est reliée, elle ne compte pas seule.
+        assert res["unmatched"] == 0
+
+    @pytest.mark.parametrize("acceptee", [False, True])
+    def test_l_id_de_l_edition_accepte_ne_vaut_pas_pour_le_total(self, monkeypatch, acceptee):
+        """L'ID de la seconde parution a été accepté à la main le 2026-12-22."""
+        monkeypatch.setattr(
+            "src.utils.corrections_fiches.ids_acceptes",
+            lambda _t: {"EDITION"} if acceptee else set(),
+        )
+        self.test_une_edition_seule_sur_la_page_n_est_pas_le_compteur(964_993, [], [])
+
+    def test_l_id_d_un_autre_morceau_ne_prend_pas_le_compteur(self):
+        """« Nice » de The Game : l'ID de la fiche lit le « Nice » de Chris Brown,
+        qui est aussi sur la page ; la ligne de *LAX* reste la bonne."""
+        fiche = _track(1, "Nice", spotify_id="FAUX")
+        fiche.spotify_id_entries = [TrackSpotifyId(spotify_id="LAX", source="kworb")]
+        dm = _DataManager([fiche])
+        dm.lus = {"spotify_web": {1: 3_683_505}}
+        entrees = [
+            _entry("Nice", 1_090_247, 640, "LAX"),
+            _entry("Nice", 3_708_919, 900, "EXCLUSIVE"),
+        ]
+        lignes = [{"title": "Nice", "spotify_id": "LAX"}]
+        page = {"LAX", "EXCLUSIVE"}
+        lus = dm.lus["spotify_web"]
+        assert not editions_seules_sur_la_page(fiche, lignes, 1_090_247, page, lus, entrees)
+        assert editions_seules_sur_la_page(fiche, lignes, 1_090_247, page, lus, entrees[:1])
 
     def test_observation_kworb_d_un_ancien_run_retiree(self):
         """La ligne ne rapproche plus (titre ambigu), mais l'observation Kworb

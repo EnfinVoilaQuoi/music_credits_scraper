@@ -48,6 +48,20 @@ def arbre(tmp_path):
         "cd src\ngit add .",
         "python - <<'E'\nx = 1\nE\ngit add .",
         "# l'essai\ngit status\ngit add -A",
+        # H6 de la revue du 2026-12-22 : tous passaient.
+        "git add -Av",
+        "git add -fu",
+        "git stage .",
+        "git add *",
+        "git add src/*",
+        "git add 'src/**'",
+        "git commit -a -m x",
+        "git commit -am 'un message'",
+        "git commit -qam x",
+        "git commit --all -m x",
+        "git commit -m x src",
+        "git commit -m x -- src",
+        "GIT_EDITOR=true git commit -a",
     ],
 )
 def test_refuse_un_dossier_ou_tout_l_arbre(arbre, commande):
@@ -64,6 +78,15 @@ def test_refuse_un_dossier_ou_tout_l_arbre(arbre, commande):
         "git commit -q -F - <<'EOF'\ngit add . l'artiste\nEOF",
         "echo 'git add .'",
         "git add 'non fermé",
+        "git add src/*.py",
+        "git stage src/a.py",
+        "git commit -m '-a'",
+        "git commit -m 'retire -a' src/a.py",
+        "git commit -mall",
+        "git commit -uno -m src",
+        "git commit --amend --no-edit",
+        "git commit --author 'a <a@a>' -m x",
+        "git commit -F -",
     ],
 )
 def test_laisse_passer_des_fichiers_nommes(arbre, commande):

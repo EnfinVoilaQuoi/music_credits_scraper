@@ -112,8 +112,11 @@ class CatalogueDuBrut:
         for upc in sorted({str(u) for u in cible[2] if u}):
             yield from brut.execute(
                 "SELECT requete, corps FROM brut WHERE source = 'itunes' "
-                "AND requete LIKE ? ORDER BY derniere_lecture",
-                (f"%upc={upc}%",),
+                "AND (requete LIKE ? OR requete LIKE ? OR requete LIKE ? OR requete LIKE ?) "
+                "ORDER BY derniere_lecture",
+                # `upc` est une clé (`cle_upc`, sans zéros de tête), la requête
+                # gardée porte le code BRUT : 200 des 5 542 codes (C11).
+                tuple(f"%upc={zeros}{upc}%" for zeros in ("", "0", "00", "000")),
             )
 
     def _charger(self, brut: sqlite3.Connection, cible=None) -> None:

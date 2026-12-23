@@ -349,3 +349,14 @@ class TestParsingIdentite:
         b = identite.BilanIdentite(catalogue=identite.CatalogueDeezer(ecarts=e))
         assert cli._deezer_ambigu(b) is True and "--deezer-id" in capsys.readouterr().out
         assert cli._deezer_ambigu(identite.BilanIdentite()) is False
+
+
+def test_l_audit_de_la_base_entiere_se_garde_sans_json():
+    """~30 min de calcul étaient perdues sans `--json` (H10, 2026-12-23)."""
+    from argparse import Namespace
+
+    choisir = cli._json_de_l_audit
+    assert choisir(Namespace(json=None, noms=["SCH"])) is None
+    assert choisir(Namespace(json="x.json", noms=[])) == "x.json"
+    garde = choisir(Namespace(json=None, noms=[])).replace("\\", "/")
+    assert "/diagnostics/audit_" in garde and garde.endswith(".json")

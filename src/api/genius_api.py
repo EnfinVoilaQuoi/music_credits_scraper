@@ -283,6 +283,7 @@ class GeniusAPI:
         include_secondary: bool = False,
         roles_connus: dict | None = None,
         include_prods: bool = False,
+        catalogue: frozenset[str] = frozenset(),
     ) -> list[Track]:
         """
         Récupère la liste des morceaux d'un artiste
@@ -306,6 +307,8 @@ class GeniusAPI:
                 secondaires (`include_secondary`) depuis le 2026-09-25. La même
                 lecture au détail décide des deux : l'option ne change que ce
                 qu'on garde, pas ce que ça coûte.
+            catalogue: titres de l'artiste qu'une plateforme distribue
+                (`pages_genius.pistes_du_catalogue`), jamais « non-musique ».
         """
         tracks = MorceauxListes()
 
@@ -327,6 +330,7 @@ class GeniusAPI:
                 include_secondary=include_secondary,
                 roles_connus=roles_connus,
                 include_prods=include_prods,
+                catalogue=catalogue,
             )
             log_api("Genius", f"artist/{artist.genius_id}/songs", not tracks.coupee)
 
@@ -527,6 +531,7 @@ class GeniusAPI:
         include_secondary: bool = False,
         roles_connus: dict | None = None,
         include_prods: bool = False,
+        catalogue: frozenset[str] = frozenset(),
     ) -> list[Track]:
         """Méthode manuelle de récupération (fallback) — gère aussi les featurings.
 
@@ -557,7 +562,7 @@ class GeniusAPI:
                 for song in songs:
                     # Traductions et livrets ne sont pas des morceaux (« A7
                     # [Livret] » portait l'ID Spotify et les streams d'« A7 »).
-                    nature = page_non_morceau(song.get("title"))
+                    nature = page_non_morceau(song.get("title"), catalogue=catalogue)
                     if nature:
                         logger.info(f"⏭️ Page Genius écartée ({nature}) : {song.get('title')}")
                         continue
@@ -1305,7 +1310,9 @@ class GeniusAPI:
         Returns:
             {'album': {id, name, artist, release_date, url, cover_art_url},
              'tracks': [{genius_id, title, track_number, primary_artist, url,
-                         lyrics_state, song_art_image_url}]}
+                         lyrics_state, song_art_image_url}],
+             'fiche': l'album à la forme d'`album_du_morceau`,
+             'pistes': la tracklist brute (`tracklist_album`)}
             ou None si introuvable.
         """
         parts = self._album_url_parts(album_url)
@@ -1335,18 +1342,19 @@ class GeniusAPI:
                 )
                 alb_resp.raise_for_status()
                 album = (alb_resp.json().get("response") or {}).get("album") or {}
-                tr_resp = source_usage.requests_get(
-                    _SOURCE,
-                    f"https://api.genius.com/albums/{album_id}/tracks",
-                    headers=headers,
-                    params={"per_page": 50},
-                    timeout=20,
-                )
-                tr_resp.raise_for_status()
-                raw_tracks = (tr_resp.json().get("response") or {}).get("tracks") or []
-            except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+                # Paginée par `next_page` : 50 pistes au plus étaient lues.
+                raw_tracks = self.tracklist_album(album_id)
+            except (
+                requests.RequestException,
+                QuotaGeniusAtteint,
+                ValueError,
+                KeyError,
+                TypeError,
+            ) as e:
                 logger.error(f"Tracklist album Genius {album_id} échouée: {e}")
                 return None
+            if raw_tracks is None:
+                return None  # `tracklist_album` l'a dit
 
         tracks = []
         for t in raw_tracks:
@@ -1382,6 +1390,16 @@ class GeniusAPI:
                 "cover_art_url": album.get("cover_art_url"),
             },
             "tracks": tracks,
+            "fiche": {
+                "artist_name": (album.get("artist") or {}).get("name"),
+                "id": album_id,
+                "name": album.get("name"),
+                "primary_artist_ids": self._collect_artist_ids(album.get("primary_artists"))
+                | self._collect_artist_ids([album.get("artist")]),
+                "release_date": album.get("release_date"),
+                "release_date_for_display": album.get("release_date_for_display"),
+            },
+            "pistes": raw_tracks,
         }
 
     @staticmethod

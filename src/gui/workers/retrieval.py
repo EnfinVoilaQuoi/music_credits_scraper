@@ -7,6 +7,7 @@ import customtkinter as ctk
 from src.concurrency.lifecycle import run_worker, stop_requested
 from src.gui import nouveautes_gui
 from src.gui.dialogs import report
+from src.gui.workers import verrou
 from src.observability import source_usage
 from src.observability.registry import Flow
 from src.services import discographie
@@ -309,6 +310,8 @@ def start_track_retrieval(
         respect_deleted=respect_deleted,
         download_images=download_images,
     )
+    if not verrou.reserver(app, "Discographie"):
+        return
     app.get_tracks_button.configure(state="disabled", text="Récupération...")
 
     features_text = "avec features" if include_features else "sans features"
@@ -364,7 +367,10 @@ def start_track_retrieval(
     def get_tracks_observe():
         """Le scope nomme l'artiste et le flux : sans lui, l'usage des sources
         serait compté sans savoir POUR QUI (`artist_id` à NULL)."""
-        with source_usage.run_scope(Flow.DISCO, artist_id=artist.id, artist_name=artist.name):
-            return get_tracks()
+        try:
+            with source_usage.run_scope(Flow.DISCO, artist_id=artist.id, artist_name=artist.name):
+                return get_tracks()
+        finally:
+            verrou.rendre(app)
 
     run_worker(get_tracks_observe, name="retrieval")

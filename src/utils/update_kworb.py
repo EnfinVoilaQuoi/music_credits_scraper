@@ -1426,6 +1426,35 @@ def autre_upload_que_la_fiche(
     return not compteur_de_la_fiche_sur_la_page(track, sid, lus_web, lignes)
 
 
+def editions_seules_sur_la_page(
+    track, lignes: list[dict], total: int, ids_page: set, lus_web: dict[int, int], page=None
+) -> bool:
+    """PUR. Kworb ne liste que d'AUTRES parutions de la fiche : son ID principal n'est
+    sur aucune ligne de la page, et Spotify le lit à plus du double de leur somme.
+    Même critère que `autre_upload_que_la_fiche`, pour des lignes rapprochées par
+    leur ID d'édition : « Wanna Move » de Big Boi, deux fois sur *Press Play* chez
+    Spotify, 967 793 à l'ID de la fiche et 232 124 à l'autre, le seul que Kworb
+    suive (2026-12-23). En deçà du double, Kworb reste : c'est le plus souvent le
+    même compteur, relevé un autre jour (49 fiches sur 53).
+
+    Ni quand une autre ligne au même titre porte le compteur lu sur l'ID de la
+    fiche (`compteur_de_la_fiche_sur_la_page`) : cet ID peut être celui d'un AUTRE
+    morceau (« Nice » de The Game portait l'ID de « Nice » de Chris Brown). Un ID
+    d'édition ACCEPTÉ à la main n'y change rien : l'accord porte sur l'identité,
+    pas sur le total ; un titre Kworb confirmé à la main, si."""
+    principal = track.spotify_id
+    if not principal or principal in ids_page:
+        return False
+    if any(ligne.get("spotify_id") in (None, principal) for ligne in lignes):
+        return False
+    if lus_web.get(track.id, 0) <= 2 * (total or 0):
+        return False
+    return not any(
+        compteur_de_la_fiche_sur_la_page(track, ligne["spotify_id"], lus_web, page)
+        for ligne in lignes
+    )
+
+
 def _oublier_observations_perimees(
     data_manager, index: Index, ecrits: set, result: dict, refusees_titre: set = frozenset()
 ) -> None:
@@ -2061,6 +2090,17 @@ def update_kworb_streams(
                 f"enregistrement que « {track.title} » (durée)"
             )
         somme = sommer_editions(retenues)
+        if editions_seules_sur_la_page(
+            track, retenues, somme["streams"], ids_page, lus_web, page_songs["entries"]
+        ) and not any(
+            lien_tranche({"title": ligne["title"]}, track, _decisions) for ligne in retenues
+        ):
+            refusees_titre.add(track_id)
+            logger.info(
+                f"Kworb ne suit qu'une autre parution de « {track.title} » "
+                f"({somme['streams']:,}) ; son ID {track.spotify_id} est lu sur Spotify"
+            )
+            continue
         agg_by_track[track_id] = {"streams": somme["streams"], "daily": somme["daily"]}
         # Kworb déclare ce qu'il a vu ; c'est le repository qui ARBITRE la valeur
         # de la colonne à partir de toutes les observations du morceau. Cet

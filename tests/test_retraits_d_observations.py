@@ -61,6 +61,18 @@ EXCEPTIONS_VIDEOS = {
     "merge_tracks": "ligne absorbée par une autre",
 }
 
+#: CRÉDITS (`credits`) : unis entre sœurs par `synchroniser_soeurs` — même
+#: revers. `forget_credit` ne retirait que d'une ligne (A1, 2026-12-23).
+MOTIFS_CREDITS = ("DELETE FROM credits",)
+EXCEPTIONS_CREDITS = {
+    "delete_track": "ligne supprimée",
+    "merge_tracks": "ligne absorbée par une autre",
+    "purger_credits_relations_deguisees": "toute la base",
+    "reclasser_credits": "par ID de crédit : l'appelant désigne les lignes des sœurs",
+    "forget_discogs_credits": "boucle sur la famille",
+    "remplacer_credits_youtube": "boucle sur la famille",
+}
+
 
 def _fonctions(motifs=("DELETE FROM observations",)):
     """(nom, texte SQL qui retire, appels) de chaque fonction du module."""
@@ -164,3 +176,14 @@ def test_un_retrait_de_video_passe_par_les_soeurs():
     assert "forget_track_video" in retraits
     perimees = sorted(set(EXCEPTIONS_VIDEOS) - {n for n, p in retraits.items() if not p})
     assert not perimees, f"exceptions sans objet, à retirer de la liste : {perimees}"
+
+
+def test_un_retrait_de_credit_passe_par_les_soeurs():
+    premier_niveau = _de_premier_niveau()
+    sans_soeurs = {
+        nom
+        for nom, propage in _fonctions_qui_retirent(MOTIFS_CREDITS, aides=set())
+        if nom in premier_niveau and not propage
+    }
+    assert sorted(sans_soeurs - EXCEPTIONS_CREDITS.keys()) == []
+    assert sorted(EXCEPTIONS_CREDITS.keys() - sans_soeurs) == [], "exceptions périmées"

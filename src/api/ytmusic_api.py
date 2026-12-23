@@ -68,27 +68,30 @@ def _normalize(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
+#: Un compteur YTM en tête de texte : le nombre, puis son unité s'il est arrondi.
+_COMPTEUR = re.compile(r"(\d[\d.,\s]*)(?:(mds?|b|m|k)\b)?", re.IGNORECASE)
+_UNITES = {"md": 1_000_000_000, "mds": 1_000_000_000, "b": 1_000_000_000}
+_UNITES |= {"m": 1_000_000, "k": 1_000}
+
+
 def _parse_views(text: str) -> int | None:
     """Convertit une chaîne YTMusic formatée en entier (fallback sans API key).
 
-    Exemples : "1,2 M" → 1200000 | "500 k" → 500000 | "1 234 567" → 1234567
-    Gère l'espace insécable (\\xa0) utilisé par YTMusic comme séparateur.
+    Exemples : "1,2 M" → 1200000 | "763K plays" → 763000 | "1 234 567" → 1234567
+    L'unité suit le nombre, elle ne finit pas forcément le texte : « 3.2M plays »
+    était lu 32 (E8 de la revue du 2026-12-22). `\\s` couvre l'espace insécable
+    que YTMusic met comme séparateur.
     """
-    text = text.strip().replace("\xa0", " ")
-    for suffix, mult in [
-        ("md", 1_000_000_000),
-        ("b", 1_000_000_000),
-        ("m", 1_000_000),
-        ("k", 1_000),
-    ]:
-        if text.lower().endswith(suffix):
-            num_part = text[: -len(suffix)].strip().replace(",", ".").replace(" ", "")
-            try:
-                return int(float(num_part) * mult)
-            except ValueError:
-                return None
-    cleaned = re.sub(r"[^\d]", "", text)
-    return int(cleaned) if cleaned else None
+    m = _COMPTEUR.match(text.strip())
+    if not m:
+        return None
+    nombre, unite = re.sub(r"\s", "", m[1]), m[2]
+    if not unite:
+        return int(re.sub(r"\D", "", nombre))
+    try:
+        return round(float(nombre.replace(",", ".")) * _UNITES[unite.lower()])
+    except ValueError:
+        return None
 
 
 def _channel_from_votes(votes, names: dict | None = None) -> str | None:

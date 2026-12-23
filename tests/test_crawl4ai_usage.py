@@ -610,3 +610,46 @@ class TestRouteCdpDuScraper:
         scraper = _scraper_cdp([(None, True)], cdp_url=None)
         html, _ = _jouer(scraper)
         assert html is None and scraper.vues == ["cdp"]
+
+
+class TestPageDErreur:
+    """D15 de la revue du 2026-12-22 : le statut HTTP était jeté, une page 5xx
+    sans marqueur Cloudflare datait la fiche « page lue sans crédit »."""
+
+    ERREUR = "<html><body><h1>Bad Gateway</h1></body></html>"
+
+    def _page(self, html, statut):
+        page = FaussePage([html])
+
+        async def goto(*_a, **_k):
+            return type("Reponse", (), {"status": statut})()
+
+        page.goto = goto
+        return page
+
+    @pytest.mark.parametrize("statut", [429, 500, 502, 503])
+    def test_une_page_d_erreur_n_est_pas_lue(self, monkeypatch, tmp_path, statut):
+        rendu, _ = _fetch(self._page(self.ERREUR, statut), monkeypatch, tmp_path, headless=True)
+        assert rendu == (statut, None, False)
+
+    def test_un_404_et_une_page_servie_se_lisent(self, monkeypatch, tmp_path):
+        rendu, _ = _fetch(self._page(self.ERREUR, 404), monkeypatch, tmp_path, headless=True)
+        assert rendu == (404, self.ERREUR, False)
+        rendu, _ = _fetch(self._page(AVEC_PAROLES, 200), monkeypatch, tmp_path, headless=True)
+        assert rendu == (200, AVEC_PAROLES, False)
+
+    def test_un_defi_reste_un_defi(self, monkeypatch, tmp_path):
+        """Cloudflare sert son défi en 403 ou 503 : c'est un blocage, pas une panne."""
+        (_, _, bloquee), _ = _fetch(self._page(DEFI, 503), monkeypatch, tmp_path, headless=True)
+        assert bloquee is True
+
+    def test_l_appel_est_un_echec_et_rien_n_est_garde(self):
+        scraper = CrawlAIScraperBase(headless=True, health_key="genius_scrape")
+
+        async def faux_fetch(*_a, **_k):
+            return 502, None, False
+
+        scraper._patchright_fetch = faux_fetch
+        html, verdicts = _jouer(scraper)
+        assert html is None
+        assert verdicts[0].issue == IssueKind.UNREACHABLE

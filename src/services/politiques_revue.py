@@ -5011,7 +5011,13 @@ def politique_video_etrangere(cas, track, _ctx):
     v = next((x for x in track.videos or [] if x.video_id == vid), None)
     if v is None or not v.duration or v.source == "manual":
         return None
-    lues = {s: int(d) for s, d in _durees(track).items() if s in _CATALOGUES_PAR_ID and d}
+    # Sans `youtube` : cette durée peut être celle de la vidéo JUGÉE, qui se
+    # confirmait alors elle-même (« DCR (Dolce Camara Remix) », B10, 2026-12-22).
+    lues = {
+        s: int(d)
+        for s, d in _durees(track).items()
+        if s in _CATALOGUES_PAR_ID and s != "youtube" and d
+    }
     if len({famille(s) for s in lues}) < 2:
         return None
     detail = f"vidéo {v.duration} s ; " + ", ".join(f"{s} {d} s" for s, d in sorted(lues.items()))

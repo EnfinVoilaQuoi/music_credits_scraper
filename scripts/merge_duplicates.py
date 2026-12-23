@@ -12,6 +12,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from sqlalchemy import text
 
+from src.utils.corrections_fiches import fiches_par_id, fusionner_et_consigner
 from src.utils.database_backup import get_backup_manager
 from src.utils.title_matching import normalize_title
 
@@ -118,13 +119,15 @@ def merge_duplicate_tracks(keep_id, delete_id, dry_run=True):
         print("[DRY RUN] Aucune modification effectuee")
         return True
 
+    par_id = fiches_par_id([keep_id, delete_id])
+    trouvees = par_id[keep_id], par_id[delete_id]
     # Règle projet : backup AVANT toute opération destructive. `merge_tracks` ne le
     # fait pas lui-même, il le laisse explicitement à son appelant.
     sauvegarde = get_backup_manager().create_backup(f"before_merge_{delete_id}_into_{keep_id}")
     print()
     print(f"Backup: {sauvegarde}")
 
-    if not dm.merge_tracks(keep_id, delete_id):
+    if not fusionner_et_consigner(dm, *trouvees):
         print("ERREUR: fusion echouee (voir les logs)")
         return False
     print(f"SUCCES: Track {delete_id} fusionne dans {keep_id} et supprime")

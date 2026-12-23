@@ -133,7 +133,7 @@ class TrackDetailsWindow:
         # Gestion des features
         is_featuring = track.is_featuring
         primary_artist = track.primary_artist_name
-        featured_artists = track.featured_artists
+        featured_artists = ", ".join(track.featured_artists_list)
         secondary_role = track.secondary_role
 
         if secondary_role:
@@ -1263,7 +1263,9 @@ class TrackDetailsWindow:
         tech_textbox.insert("end", f"• is_featuring: {track.is_featuring}\n")
         tech_textbox.insert("end", f"• primary_artist_name: {track.primary_artist_name}\n")
         tech_textbox.insert("end", f"• secondary_role: {track.secondary_role or '—'}\n")
-        tech_textbox.insert("end", f"• featured_artists: {track.featured_artists}\n")
+        tech_textbox.insert(
+            "end", f"• featured_artists: {', '.join(track.featured_artists_list)}\n"
+        )
         tech_textbox.insert(
             "end", f"• track.artist.name: {track.artist.name if track.artist else 'Non défini'}\n"
         )

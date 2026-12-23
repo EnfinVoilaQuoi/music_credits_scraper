@@ -63,7 +63,7 @@ def _artiste(track) -> str:
     """« Django (feat. X) » ; sur une ligne d'invité, l'interprète principal
     d'abord, puis l'artiste chargé en invité."""
     principal = track.get_display_artist()
-    invites = track.featured_artists
+    invites = ", ".join(track.featured_artists_list)
     if not invites and track.is_featuring and track.artist:
         invites = track.artist.name
     return f"{principal} (feat. {invites})" if invites else principal

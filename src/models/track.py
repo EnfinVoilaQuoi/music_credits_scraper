@@ -975,10 +975,15 @@ class Track:
 
     @property
     def featured_artists_list(self):
-        """Liste des featured artists : champ dédié (string CSV) sinon crédits FEATURED."""
-        if self.featured_artists:
-            return [a.strip() for a in self.featured_artists.split(",") if a.strip()]
-        return [c.name for c in self.get_credits_by_role(CreditRole.FEATURED)]
+        """Les invités : les crédits « Featured Artist », SEULE source à lire.
+
+        La colonne `featured_artists` n'est plus écrite depuis des mois : 45 fiches
+        sur 21 569 à invités, toutes redites par leurs crédits (A9, 2026-12-23). Elle
+        ne sert que de repli à une fiche sans crédits chargés."""
+        noms = [c.name for c in self.get_credits_by_role(CreditRole.FEATURED) if c.name]
+        if noms or not self.featured_artists:
+            return list(dict.fromkeys(noms))
+        return [a.strip() for a in self.featured_artists.split(",") if a.strip()]
 
     def has_complete_credits(self) -> bool:
         """Vérifie si les crédits semblent complets.
@@ -1000,7 +1005,7 @@ class Track:
 
         `noms` : le nom de la personne ET ses alias connus, en clair. Le
         rapprochement se fait par MOTS ENTIERS, ce qui est indispensable ici :
-        `featured_artists` est une liste (« S.Pri Noir, Eazy Dew, 3010, Josman »)
+        un crédit peut être une liste (« S.Pri Noir, Eazy Dew, 3010, Josman »)
         où il faut reconnaître un nom sans qu'« IAM » ne matche « Williams ».
 
         Ce que la règle rate ASSUME de le rater : un morceau où la personne joue
@@ -1019,7 +1024,7 @@ class Track:
                 names_match_as_words(nom, credit.name) for nom in noms
             ):
                 return True
-        for champ in (self.featured_artists, self.primary_artist_name):
+        for champ in (*self.featured_artists_list, self.primary_artist_name):
             if champ and any(names_match_as_words(nom, champ) for nom in noms):
                 return True
         return False

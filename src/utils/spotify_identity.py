@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import re
 
-from src.models.track import CreditRole
 from src.utils.dates import sorties_proches
 from src.utils.logger import get_logger
 from src.utils.objection_commune import objection
@@ -371,7 +370,7 @@ def artistes_connus(track) -> list[str]:
     invités Genius et les crédits musicaux (producteurs, remixeur…). Sert à
     juger le remixeur qu'une plateforme nomme (`remixeur_etranger`)."""
     noms = noms_attendus(track)
-    noms += [n.strip() for n in (track.featured_artists or "").split(",")]
+    noms += track.featured_artists_list
     noms += [c.name for c in track.get_music_credits()]
     return [n for n in noms if n]
 
@@ -430,8 +429,7 @@ def remix_d_autres_artistes(track, titre_spotify: str, credites) -> tuple[list, 
     credites = [c for c in credites if c]
     connus = artistes_connus(track)
     inconnus = [a for a in credites if not any(noms_de_meme_graphie(a, n) for n in connus)]
-    invites = [n.strip() for n in (track.featured_artists or "").split(",")]
-    invites += [c.name for c in track.get_credits_by_role(CreditRole.FEATURED)]
+    invites = track.featured_artists_list
     if track.is_featuring:
         invites += noms_attendus(track)[:1]  # la ligne d'un invité
     absents = [

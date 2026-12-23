@@ -158,10 +158,10 @@ class TestYouTube:
             album=None,
             artist=SimpleNamespace(name="Travis Scott"),
             primary_artist_name="Alicia Keys",
-            featured_artists="Kanye West",
+            featured_artists_list=["Kanye West"],
         )
         assert not recherche_valide(fiche, recherche)
-        fiche.featured_artists = "Kanye West, Kaskade"
+        fiche.featured_artists_list = ["Kanye West", "Kaskade"]
         assert recherche_valide(fiche, {**recherche, "titre": "In Common (Remix)"})
 
 

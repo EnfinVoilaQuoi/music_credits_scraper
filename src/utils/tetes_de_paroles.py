@@ -14,6 +14,7 @@ PUR : aucune lecture de base ni de brut ici.
 
 from __future__ import annotations
 
+import json
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 
@@ -36,8 +37,8 @@ class Fiche:
     url: str | None
     genius_id: int | None
     paroles: str
-    #: `tracks.featured_artists` : une fiche à invités n'a pas une seule voix.
-    invites: str | None = None
+    #: Ses crédits « Featured Artist » : une fiche à invités n'a pas une seule voix.
+    invites: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -169,7 +170,9 @@ def a_examiner(fiche: Fiche, interprete: str | None) -> bool:
 #: Colonnes dans l'ordre de `Fiche` (après l'ID) ; `artiste` = nom de la ligne.
 COLONNES_DES_FICHES = (
     "t.id, t.title, a.name, t.primary_artist_name, t.is_featuring, "
-    "t.secondary_role, t.genius_url, t.genius_id, t.lyrics, t.featured_artists"
+    "t.secondary_role, t.genius_url, t.genius_id, t.lyrics, "
+    "(SELECT json_group_array(c.name) FROM credits c "
+    "WHERE c.track_id = t.id AND c.role = 'Featured Artist')"
 )
 FICHES_A_TETES = "t.lyrics_source = 'genius' AND t.lyrics LIKE '%[%'"
 
@@ -186,7 +189,7 @@ def fiche_depuis(r) -> Fiche:
         url=r[6],
         genius_id=r[7],
         paroles=r[8],
-        invites=r[9],
+        invites=tuple(json.loads(r[9] or "[]")),
     )
 
 

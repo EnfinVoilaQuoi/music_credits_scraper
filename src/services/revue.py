@@ -2271,7 +2271,7 @@ def raison_du_refus_de_recherche(track, recherche: dict) -> str:
         for n in (
             track.artist.name if track.artist else None,
             track.primary_artist_name,
-            *(track.featured_artists or "").split(","),
+            *track.featured_artists_list,
         )
         if n and n.strip()
     ]
@@ -3805,7 +3805,7 @@ def songbpm_titre_contenu(track, ctx):
 
 def interpretes(track) -> set[str]:
     """Noms normalisés des interprètes de la fiche : principal et invités."""
-    noms = f"{track.primary_artist_name or ''},{track.featured_artists or ''}"
+    noms = ",".join([track.primary_artist_name or "", *track.featured_artists_list])
     return {
         normalize_name(n)
         for n in re.split(r",|&|\band\b|\bx\b|\bfeat\.?", noms, flags=re.IGNORECASE)

@@ -24,6 +24,7 @@ import contextlib
 import json
 import os
 import shutil
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -49,6 +50,40 @@ def ecrire_texte_atomique(path, texte: str) -> None:
     finally:
         if temporaire.exists():
             temporaire.unlink()
+
+
+#: Délai minimal entre deux écritures d'un même cache pendant un run.
+DELAI_ECRITURE_CACHE_S = 30
+
+
+class CacheEspace:
+    """L'écriture d'un gros CACHE, au plus toutes les `DELAI_ECRITURE_CACHE_S`.
+
+    Le fichier entier se réécrit à chaque fois : 0,26 s pour ReccoBeats (10,5 Mo),
+    à chaque morceau et sur la boucle asyncio (E11, revue du 2026-12-22). Entre
+    deux écritures, les réponses restent en mémoire ; `terminer` (fermeture du
+    client, en fin de run) écrit le reste. Un processus tué perd au plus ce
+    délai : du temps, pas une donnée, le brut garde les réponses. Jamais pour
+    une MÉMOIRE (décisions)."""
+
+    def __init__(self, path):
+        self._path = path
+        self._ecrit_le: float | None = None
+        self._en_attente = False
+
+    def ecrire(self, donnees: dict) -> None:
+        maintenant = time.monotonic()
+        if self._ecrit_le is not None and maintenant - self._ecrit_le < DELAI_ECRITURE_CACHE_S:
+            self._en_attente = True
+            return
+        ecrire_atomique(self._path, donnees)
+        self._ecrit_le, self._en_attente = maintenant, False
+
+    def terminer(self, donnees: dict) -> None:
+        """Écrit ce qui attendait ; rien si tout est déjà sur le disque."""
+        if self._en_attente:
+            ecrire_atomique(self._path, donnees)
+            self._ecrit_le, self._en_attente = time.monotonic(), False
 
 
 def lire_cache(path) -> dict:

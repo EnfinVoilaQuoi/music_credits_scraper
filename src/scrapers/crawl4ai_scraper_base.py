@@ -99,6 +99,17 @@ def _profile_dir() -> str:
     return f"{base}_{_BROWSER_CHANNEL}" if _BROWSER_CHANNEL else base
 
 
+def selecteur_attendu(wait_for: str | None) -> str:
+    """PUR. Le sélecteur de `wait_for` (« css:… »), le conteneur de paroles par
+    défaut. Une autre forme lève : « js:… » n'a jamais été compris, et l'étape
+    crédits attendait des paroles à sa place (2026-12-22, D9)."""
+    if not wait_for:
+        return "[data-lyrics-container='true']"
+    if not wait_for.startswith("css:"):
+        raise ValueError(f"attente non comprise (css:… attendu) : {wait_for[:60]}")
+    return wait_for[4:]
+
+
 def type_de_page(url: str) -> str:
     """PUR. Le type d'une page de session, d'après le premier segment de son
     chemin hors locale (`/intl-fr/track/…` → `track`)."""
@@ -148,7 +159,7 @@ class CrawlAIScraperBase:
     Base class pour tous les scrapers Crawl4AI du projet.
 
     Usage dans une sous-classe :
-        html = self._crawl_page(url, js_before_wait=JS, wait_for="js:...")
+        html = self._crawl_page(url, js_before_wait=JS, wait_for="css:...")
     """
 
     #: Clé de `source_health.SOURCES` sous laquelle l'usage est compté. La base
@@ -256,7 +267,7 @@ class CrawlAIScraperBase:
 
         Paramètres :
             js_before_wait   : JS exécuté avant la condition d'attente (ex: clic expand)
-            wait_for         : condition CSS ou JS à attendre (ex: "css:.credits", "js:()=>...")
+            wait_for         : sélecteur CSS à attendre (« css:.credits »)
             wait_timeout     : ms avant abandon de la condition wait_for
             page_timeout     : ms avant abandon du chargement de page
             delay_before_return : secondes d'attente supplémentaires après le wait_for
@@ -521,11 +532,7 @@ class CrawlAIScraperBase:
         profile_dir = self.profile_dir or _profile_dir()
         os.makedirs(profile_dir, exist_ok=True)
         # Sélecteur « vraie page chargée » : conteneur paroles (présent sur toute page Genius)
-        sel = (
-            wait_for[4:]
-            if (wait_for or "").startswith("css:")
-            else "[data-lyrics-container='true']"
-        )
+        sel = selecteur_attendu(wait_for)
 
         try:
             async with async_playwright() as pw:
@@ -808,9 +815,11 @@ class _BrowserSession:
                 url, wait_until="domcontentloaded", timeout=page_timeout
             )
             phase("goto")
-            if wait_for and wait_for.startswith("css:"):
+            if wait_for:
                 try:
-                    await self._page.wait_for_selector(wait_for[4:], timeout=wait_timeout)
+                    await self._page.wait_for_selector(
+                        selecteur_attendu(wait_for), timeout=wait_timeout
+                    )
                 except PatchrightError:
                     # Sélecteur absent : on rend quand même le HTML. C'est à
                     # l'appelant de dire si c'est une donnée absente ou une

@@ -89,14 +89,11 @@ _JS_EXPAND_CREDITS = """
 })();
 """
 
-# Condition JS : retourne true quand la section crédits est peuplée
-# (supporte l'ancien DOM SongInfo__ et le nouveau Credit__)
-_JS_WAIT_CREDITS = (
-    "() => document.querySelectorAll('[class*=\"Credit__Label\"]').length > 1"
-    " || document.querySelectorAll('[class*=\"SongInfo__Credit\"]').length > 2"
-    " || document.querySelectorAll('[class*=\"SongInfo__Label\"]').length > 1"
-    " || document.querySelector('.render_404') !== null"
-)
+#: « La vraie page est là » : des paroles, l'encart qui les remplace
+#: (instrumental, pas encore transcrites), ou la page supprimée. Attendre les
+#: seules paroles coûtait 15 s par page qui n'en a pas (2026-12-06 : 575 pages,
+#: 113 min).
+_PAGE_CHARGEE = f"css:[data-lyrics-container='true'], {_LYRICS_PLACEHOLDER_SEL}, .render_404"
 
 #: Page Genius SUPPRIMÉE (2026-11-23) : Genius sert « Oops! Page not found »
 #: (titre « Burrr! | Genius », bloc `render_404`), un HTML de ~350 Ko sans
@@ -162,7 +159,7 @@ class GeniusScraperV3(CrawlAIScraperBase):
         html = self._crawl_page(
             url=track.genius_url,
             js_before_wait=_JS_EXPAND_CREDITS,
-            wait_for="js:" + _JS_WAIT_CREDITS,
+            wait_for=_PAGE_CHARGEE,
             wait_timeout=15_000,
             page_timeout=30_000,
             delay_before_return=1.5,
@@ -341,9 +338,7 @@ class GeniusScraperV3(CrawlAIScraperBase):
         # chaque run (« This song is an instrumental » n'a pas de conteneur).
         html = self._crawl_page(
             url=track.genius_url,
-            wait_for=(
-                f"css:[data-lyrics-container='true'], {_LYRICS_PLACEHOLDER_SEL}, .render_404"
-            ),
+            wait_for=_PAGE_CHARGEE,
             wait_timeout=12_000,
             page_timeout=30_000,
             delay_before_return=1.0,

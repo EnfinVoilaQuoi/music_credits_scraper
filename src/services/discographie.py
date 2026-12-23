@@ -19,6 +19,7 @@ from src.services.runtime import Bilan, Hooks, Runtime
 from src.utils.credits_genius_api import SOURCE_API
 from src.utils.credits_genius_api import unir as unir_credits
 from src.utils.logger import etape_de_flux, get_logger
+from src.utils.pages_genius import page_non_morceau, pistes_du_catalogue
 from src.utils.title_matching import cle_album
 from src.utils.version_descriptors import (
     titre_generique,
@@ -405,15 +406,15 @@ def editions_absorbees(dm, artist: Artist) -> set[int]:
     return pages
 
 
-def _filtrer_non_musique(nouveaux: list[Track]) -> tuple[list[Track], list[str]]:
+def _filtrer_non_musique(
+    nouveaux: list[Track], catalogue: frozenset[str] = frozenset()
+) -> tuple[list[Track], list[str]]:
     """Pages non musicales que seul le NOM D'ALBUM trahit (« On Politics »
     rangé dans *Visionary Streams of Consciousness*) : le titre est déjà filtré
     à la liste, l'album n'est connu qu'après la fiche détail (prefill)."""
-    from src.utils.pages_genius import page_non_morceau
-
     gardes, ecartes = [], []
     for t in nouveaux:
-        if page_non_morceau(t.title, t.album) == "non-musique":
+        if page_non_morceau(t.title, t.album, catalogue) == "non-musique":
             ecartes.append(f"{t.title} ({t.album})" if t.album else t.title)
         else:
             gardes.append(t)
@@ -493,7 +494,7 @@ def _traiter_lot(runtime: Runtime, artist: Artist, lot: list[Track], options, ho
     bilan.lots += 1
     dm = runtime.data_manager
     existants = dm.get_artist_tracks(artist.id) if bilan.traitees else list(artist.tracks or [])
-    lot, non_musique = _filtrer_non_musique(lot)
+    lot, non_musique = _filtrer_non_musique(lot, pistes_du_catalogue(existants))
     bilan.non_musique += non_musique
     for titre in non_musique:
         logger.info(f"⏭️ Page non musicale écartée (album) : {titre}")
@@ -727,6 +728,7 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
         include_secondary=options.include_secondary,
         roles_connus=roles_connus,
         include_prods=options.include_prods,
+        catalogue=pistes_du_catalogue(existants),
     )
     listees = {int(t.genius_id) for t in liste or () if t.genius_id}
     coupee = ""

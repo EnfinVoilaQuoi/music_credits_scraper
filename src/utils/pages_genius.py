@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import re
 
-from src.utils.title_matching import names_match_as_words
+from src.utils.title_matching import names_match_as_words, normalize_title
 from src.utils.version_descriptors import est_un_remix
 
 #: « (Azərbaycanca Tərcümə) », « (Türkçe Çeviri) », « (Deutsche Übersetzung) »,
@@ -95,17 +95,35 @@ def titre_de_traduction(titre: str | None) -> bool:
     return bool(_TRADUCTION_NOMMEE.search(titre or ""))
 
 
-def page_non_morceau(titre: str | None, album: str | None = None) -> str | None:
+def _cle_de_piste(titre: str | None) -> str:
+    return normalize_title(titre or "").replace(" ", "")
+
+
+def pistes_du_catalogue(tracks) -> frozenset[str]:
+    """PUR. Les titres des fiches qu'une plateforme distribue (ID Deezer ou
+    Spotify) : ce sont des morceaux, quoi qu'en dise leur titre."""
+    cles = {_cle_de_piste(t.title) for t in tracks or () if t.deezer_id or t.spotify_id}
+    return frozenset(cles - {""})
+
+
+def page_non_morceau(
+    titre: str | None, album: str | None = None, catalogue: frozenset[str] = frozenset()
+) -> str | None:
     """« traduction » / « livret » / « non-musique » si la page Genius n'est
     pas un morceau. `album` (le disque Genius, s'il est connu) ne sert qu'à la
-    non-musique — il n'est connu qu'après la fiche détail."""
+    non-musique — il n'est connu qu'après la fiche détail.
+
+    `catalogue` (`pistes_du_catalogue` de l'artiste) : un titre que Deezer ou
+    Spotify distribue n'est jamais « non-musique ». « Freedom Of Speech » (J. Cole)
+    et « Monologue » (JeanJass) restaient sans page Genius, « Campaign Speech »
+    d'Eminem était écartée à chaque import (C7 de la revue du 2026-12-22)."""
     titre = titre or ""
     if _TRADUCTION.search(titre) or titre_de_traduction(titre):
         return "traduction"
     if _LIVRET.search(titre):
         return "livret"
     if _NON_MUSIQUE.search(titre.strip()) or _ALBUM_NON_MUSIQUE.search(album or ""):
-        return "non-musique"
+        return None if _cle_de_piste(titre) in catalogue else "non-musique"
     return None
 
 

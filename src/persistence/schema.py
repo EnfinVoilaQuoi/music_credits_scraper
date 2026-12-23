@@ -114,7 +114,6 @@ tracks = Table(
     Column("youtube_url", Text),
     Column("is_featuring", _BOOL, server_default=_FALSE),
     Column("primary_artist_name", Text),
-    Column("featured_artists", Text),
     Column("lyrics", Text),
     Column("has_lyrics", _BOOL, server_default=_FALSE),
     Column("lyrics_scraped_at", TIMESTAMP),
@@ -560,6 +559,16 @@ Index(
     credits.c.name,
     credits.c.role,
     text("IFNULL(role_detail, '')"),
+    unique=True,
+)
+
+# (e77) Même piège sur `external_track_id` : Discogs et la page Genius n'en ont pas.
+Index(
+    "ux_release_track_sources_cle",
+    release_track_sources.c.release_track_id,
+    release_track_sources.c.source,
+    text("IFNULL(external_track_id, '')"),
+    release_track_sources.c.matched_by,
     unique=True,
 )
 

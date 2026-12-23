@@ -22,6 +22,7 @@ from src.utils.title_matching import noms_de_meme_graphie
 from src.utils.version_heritage import remixeur_etranger, remixeurs_du_titre
 from src.utils.vues_comptees import recherche_valide
 from src.youtube.youtube_searcher import relevance_score
+from tests.aide_invites import feats
 
 FICHE = "In Common (Remix)"
 ARTISTES = ["Travis Scott", "Alicia Keys", "Kanye West"]
@@ -78,7 +79,7 @@ class TestSpotify:
         assert not variante_etrangere(fiche, identite)
 
     def test_les_invites_comptent(self):
-        fiche = _fiche(featured_artists="Kanye West, Travis Scott")
+        fiche = _fiche(credits=feats("Kanye West, Travis Scott"))
         assert {"Travis Scott", "Alicia Keys", "Kanye West"} <= set(artistes_connus(fiche))
         assert not variante_etrangere(fiche, {"name": "In Common - Kanye West Remix"})
 

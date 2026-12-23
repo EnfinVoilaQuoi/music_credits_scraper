@@ -6,6 +6,7 @@ from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.models.track import Credit, CreditRole, TrackVideo
 from src.services import revue
+from tests.aide_invites import feats
 
 _A = Artist(name="A2H")
 
@@ -805,7 +806,7 @@ class TestLienProposeSansTrace:
         return cas.nature
 
     def test_sans_trace_pour_information(self):
-        t = _t("Sans lui", featured_artists="Kaaris")
+        t = _t("Sans lui", credits=feats("Kaaris"))
         assert self._nature("Eric Kwok", t) == revue.INFORMATION
 
     def test_credite_decision(self):
@@ -816,11 +817,11 @@ class TestLienProposeSansTrace:
         assert self._nature("Hustle Gang", _t("X", primary_artist_name="Hustle Gang")) == (
             revue.DECISION
         )
-        t = _t("Y", featured_artists="Kid Cudi & Hustle Gang")
+        t = _t("Y", credits=feats("Kid Cudi & Hustle Gang"))
         assert self._nature("Hustle Gang", t) == revue.DECISION
 
     def test_jamais_une_sous_chaine(self):
-        t = _t("Z", featured_artists="The Throne Kids")
+        t = _t("Z", credits=feats("The Throne Kids"))
         assert self._nature("The Throne", t) == revue.INFORMATION
 
 
@@ -1519,7 +1520,7 @@ class TestVideoPartagee:
             v.duration = duree
             t = _t("Viser la victoire", 1, videos=[v], genius_id=11)
             t.primary_artist_name = "Admiral T"
-            t.featured_artists = invites
+            t.credits = feats(invites)
             t.durations_observees = durees if durees is not None else {"deezer": 303}
             return revue.video_d_une_autre_chaine(t, _ctx(t))
 

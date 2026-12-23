@@ -12,6 +12,7 @@ import pytest
 import src.utils.image_downloader as idl
 import src.utils.media_enricher as me
 from src.models import Artist, Track
+from tests.aide_invites import feats
 
 
 # ── Fakes ────────────────────────────────────────────────────────────────────
@@ -184,8 +185,8 @@ def test_artist_photo_echec_si_aucune_source(media_env):
 def test_feat_photos_dedupliquees(media_env):
     artist = _artist()
     tracks = [
-        _track("A", artist, featured_artists="Alpha, Beta", deezer_id=1),
-        _track("B", artist, featured_artists="Beta, Gamma", deezer_id=2),
+        _track("A", artist, credits=feats("Alpha, Beta"), deezer_id=1),
+        _track("B", artist, credits=feats("Beta, Gamma"), deezer_id=2),
     ]
     deezer = FakeDeezer(
         contributeurs={
@@ -291,7 +292,7 @@ def test_vignette_maxres_404_bascule_hqdefault(media_env, monkeypatch):
 # ── should_stop ──────────────────────────────────────────────────────────────
 def test_should_stop_interrompt_tout(media_env):
     artist = _artist()
-    tracks = [_track("A", artist, featured_artists="Alpha")]
+    tracks = [_track("A", artist, credits=feats("Alpha"))]
     report = _apply(artist, tracks, deezer=FakeDeezer(), should_stop=lambda: True)
     assert artist.image_path is None
     assert report.total_downloaded() == 0

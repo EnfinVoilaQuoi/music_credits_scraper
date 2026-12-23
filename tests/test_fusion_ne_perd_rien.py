@@ -145,7 +145,6 @@ COLONNES_NON_REPRISES = {
     "genius_url": "l'adresse de SA page",
     "genius_detail_checked_at": "la lecture de SA page",
     "last_scraped": "la lecture de SA page",
-    "featured_artists": "colonne morte (A9)",
     # Ce que l'artiste est sur le morceau : vide veut dire « principal ».
     "secondary_role": "vide = principal",
     "primary_artist_name": "vide = principal",

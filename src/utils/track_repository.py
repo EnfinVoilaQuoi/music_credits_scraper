@@ -256,7 +256,7 @@ class TrackRepository:
     """Persistance des morceaux, crédits et albums. Requiert `self.engine`."""
 
     _COLONNES_FICHE_EXISTANTE = (
-        "SELECT id, is_featuring, primary_artist_name, featured_artists, "
+        "SELECT id, is_featuring, primary_artist_name, "
         "lyrics, has_lyrics, lyrics_scraped_at, "
         # Les colonnes d'IDENTITÉ, pour comparer avant d'écrire.
         "genius_id, spotify_id, isrc, discogs_id, deezer_id, album FROM tracks "
@@ -454,7 +454,6 @@ class TrackRepository:
                 "youtube_url_source": track.youtube_url_source,
                 "is_featuring": track.is_featuring,
                 "primary_artist_name": track.primary_artist_name,
-                "featured_artists": track.featured_artists,
                 "secondary_role": track.secondary_role,
                 "lyrics": track.lyrics.text,
                 "lyrics_scraped_at": track.lyrics.scraped_at,
@@ -551,7 +550,6 @@ class TrackRepository:
                         youtube_url_source = COALESCE(:youtube_url_source, youtube_url_source),
                         is_featuring = COALESCE(:is_featuring, is_featuring),
                         primary_artist_name = COALESCE(:primary_artist_name, primary_artist_name),
-                        featured_artists = COALESCE(:featured_artists, featured_artists),
                         secondary_role = COALESCE(:secondary_role, secondary_role),
                         lyrics = COALESCE(:lyrics, lyrics),
                         lyrics_scraped_at = COALESCE(:lyrics_scraped_at, lyrics_scraped_at),
@@ -593,7 +591,7 @@ class TrackRepository:
                         apple_music_id, apple_music_checked_at, genius_detail_checked_at,
                         duration, genre,
                         genius_url, spotify_url, youtube_url, youtube_url_source,
-                        is_featuring, primary_artist_name, featured_artists, secondary_role,
+                        is_featuring, primary_artist_name, secondary_role,
                         lyrics, lyrics_scraped_at, lyrics_source, lyrics_synced, lyrics_synced_source, lyrics_synced_confidence, has_lyrics, anecdotes,
                         instrumental, unreleased,
                         spotify_page_title,
@@ -606,7 +604,7 @@ class TrackRepository:
                         :apple_music_id, :apple_music_checked_at, :genius_detail_checked_at,
                         :duration, :genre,
                         :genius_url, :spotify_url, :youtube_url, :youtube_url_source,
-                        COALESCE(:is_featuring, 0), :primary_artist_name, :featured_artists, :secondary_role,
+                        COALESCE(:is_featuring, 0), :primary_artist_name, :secondary_role,
                         :lyrics, :lyrics_scraped_at, :lyrics_source, :lyrics_synced, :lyrics_synced_source, :lyrics_synced_confidence, :has_lyrics, :anecdotes,
                         :instrumental, :unreleased,
                         :spotify_page_title,
@@ -4466,6 +4464,7 @@ class TrackRepository:
         "isrc",
         "spotify_streams",
         "ytm_streams",
+        "ytm_streams_updated",
         "has_lyrics",
         "lyrics_synced",
         "lyrics_synced_source",
@@ -4892,7 +4891,8 @@ class TrackRepository:
         diff = {
             col: (a, b)
             for col, a, b in zip(self.COLONNES_REMATERIALISEES, avant, apres, strict=True)
-            if str(a) != str(b)
+            # Une date de relevé se compare à la seconde, quelle que soit son écriture.
+            if (str(a)[:19] != str(b)[:19] if col == "ytm_streams_updated" else str(a) != str(b))
         }
         if diff:
             changements[tid] = diff
@@ -7916,7 +7916,12 @@ class TrackRepository:
                 [Observation("ytm_streams", total, "ytmusic", seen_at=releve)],
             )
             return total
-        conn.execute(update(tracks).where(tracks.c.id == track_id).values(ytm_streams=None))
+        # Sans total, pas de date de relevé (686 fiches la gardaient, 2026-12-23).
+        conn.execute(
+            update(tracks)
+            .where(tracks.c.id == track_id)
+            .values(ytm_streams=None, ytm_streams_updated=None)
+        )
         conn.execute(
             text("DELETE FROM observations WHERE track_id = :t AND field = 'ytm_streams'"),
             {"t": track_id},

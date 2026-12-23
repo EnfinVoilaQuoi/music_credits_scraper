@@ -3,6 +3,7 @@ artiste) depuis ce qui les fonde : observations, vidéos, paroles, ID Spotify.
 
     python scripts/rematerialiser.py                    # à blanc (défaut)
     python scripts/rematerialiser.py --artiste Booba    # un artiste
+    python scripts/rematerialiser.py --fiches 12,34     # ces fiches
     python scripts/rematerialiser.py --apply            # backup + écriture
 
 Amorce du chantier A de l'audit du 2026-10-11 (`TrackRepository.rematerialiser`).
@@ -21,6 +22,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="écrit (backup automatique avant)")
     parser.add_argument("--artiste", help="limiter à cet artiste (nom exact en base)")
+    parser.add_argument("--fiches", help="limiter à ces fiches (ID séparés par des virgules)")
     args = parser.parse_args()
     configurer_journaux()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -33,6 +35,8 @@ def main() -> int:
             print(f"❌ Artiste inconnu : {args.artiste}")
             return 1
         ids = [t.id for t in dm.get_artist_tracks(artiste.id)]
+    if args.fiches:
+        ids = [int(i) for i in args.fiches.split(",") if i.strip()]
 
     changements = dm.rematerialiser(ids)
     par_colonne = collections.Counter(c for d in changements.values() for c in d)

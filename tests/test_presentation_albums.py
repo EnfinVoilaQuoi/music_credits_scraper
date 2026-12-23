@@ -5,6 +5,7 @@ from src.models import Artist, Track
 from src.models.track import Credit, CreditRole
 from src.presentation import albums, table
 from src.utils.track_validation import Contexte
+from tests.aide_invites import feats
 
 
 def morceau(id_, titre, *, date="2021-06-15", duree=200, sp=1000, yt=0, label=None, feat=False):
@@ -16,7 +17,7 @@ def morceau(id_, titre, *, date="2021-06-15", duree=200, sp=1000, yt=0, label=No
         t.add_credit(Credit(name=label, role=CreditRole.LABEL))
     if feat:
         t.is_featuring, t.primary_artist_name = True, "Autre"
-        t.featured_artists = "Isha"
+        t.credits = feats("Isha")
     return t
 
 

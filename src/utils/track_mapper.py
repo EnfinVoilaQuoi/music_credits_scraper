@@ -249,7 +249,6 @@ def track_from_row(row, artist: Artist, observations=None) -> Track | None:
     # Propriétés featuring
     track.is_featuring = bool(_clean(row["is_featuring"], False))
     track.primary_artist_name = _clean(row["primary_artist_name"])
-    track.featured_artists = _clean(row["featured_artists"])
     track.secondary_role = _clean(row["secondary_role"])
 
     # Propriétés paroles

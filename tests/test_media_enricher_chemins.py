@@ -10,6 +10,7 @@ illisible, chemin en base, fichier existant, tous les CDN en échec).
 
 from src.models.track import Credit, CreditRole
 from tests import test_media_enricher as _tme
+from tests.aide_invites import feats
 
 FakeDeezer, _apply, _artist, _track = _tme.FakeDeezer, _tme._apply, _tme._artist, _tme._track
 _contributeur = _tme._contributeur
@@ -53,13 +54,13 @@ class TestPersonnes:
     def test_feat_nom_vide_existant_et_echec(self, media_env):
         _fichier(media_env, "artistes", "Deja.jpg")
         artist = _artist()
-        t = _track("T", artist, featured_artists="Deja,  , Inconnu")
+        t = _track("T", artist, credits=feats("Deja,  , Inconnu"))
         report = _apply(artist, [t], deezer=FakeDeezer(artist_pic=None))
         assert report.skipped["feat"] == 1 and report.failed["feat"] == 1
 
     def test_arret_demande_coupe_les_personnes(self, media_env):
         artist = _artist()
-        t = _track("T", artist, featured_artists="A,B", deezer_id=1)
+        t = _track("T", artist, credits=feats("A,B"), deezer_id=1)
         n = {"v": 0}
 
         def stop():

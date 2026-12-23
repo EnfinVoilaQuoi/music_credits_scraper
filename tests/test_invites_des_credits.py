@@ -1,6 +1,6 @@
 """Les invités d'une fiche se lisent dans ses CRÉDITS (A9, revue du 2026-12-22).
 
-`tracks.featured_artists` n'est plus écrite : ses lecteurs croyaient presque toute
+`tracks.featured_artists`, plus écrite puis retirée (e77), trompait ses lecteurs : ils croyaient presque toute
 fiche sans invité. 4 527 sections d'invités avaient reçu le nom du principal.
 """
 
@@ -17,16 +17,6 @@ from src.utils.certification_enricher import _extra_artists
 
 SRC = Path(__file__).parents[1] / "src"
 
-#: Les seuls à nommer la colonne : le modèle (repli), la base et ses écrivains.
-PORTEURS = {
-    "models/track.py",
-    "persistence/legacy_migrations.py",
-    "persistence/schema.py",
-    "utils/track_mapper.py",
-    "utils/track_repository.py",
-    "utils/track_soeurs.py",
-}
-
 
 def _duo(**kw):
     t = Track(title="93 problèmes", artist=Artist(name="DA Uzi (FRA)"), **kw)
@@ -38,14 +28,12 @@ def _duo(**kw):
     return t
 
 
-def test_les_credits_font_foi_sur_la_colonne():
+def test_les_invites_sont_les_credits():
     assert _duo().featured_artists_list == ["Dinos", "Tyler, The Creator"]
-    assert _duo(featured_artists="2LF").featured_artists_list == ["Dinos", "Tyler, The Creator"]
-    sans_credits = Track(title="X", artist=Artist(name="Y"), featured_artists="A, B")
-    assert sans_credits.featured_artists_list == ["A", "B"]
+    assert Track(title="X", artist=Artist(name="Y")).featured_artists_list == []
 
 
-def test_personne_d_autre_ne_lit_la_colonne():
+def test_personne_ne_lit_plus_la_colonne():
     """`track.featured_artists`, `fiche.featured_artists`, `t.featured_artists` en SQL.
     Le champ du même nom dans les réponses de Genius n'est pas concerné."""
     fautifs = {
@@ -53,7 +41,7 @@ def test_personne_d_autre_ne_lit_la_colonne():
         for f in SRC.rglob("*.py")
         if re.search(r"\b\w+\.featured_artists\b", f.read_text(encoding="utf-8"))
     }
-    assert fautifs <= PORTEURS
+    assert fautifs == set()
 
 
 def test_la_fiche_affiche_ses_invites():
@@ -68,7 +56,7 @@ def test_apple_reconnait_le_disque_d_un_invite():
 
 
 def test_un_invite_ne_fait_pas_chercher_de_certif_sous_son_nom():
-    assert _extra_artists(_duo(featured_artists="Dinos"), "DA Uzi (FRA)") == []
+    assert _extra_artists(_duo(), "DA Uzi (FRA)") == []
 
 
 def test_les_tetes_de_paroles_lisent_les_invites_en_base(data_manager):

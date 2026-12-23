@@ -744,7 +744,6 @@ class Track:
     # valeur en base (un `Track` neuf sauvé sur une fiche existante la
     # repassait en principal). False/True sont des affirmations et s'écrivent.
     is_featuring: bool | None = None
-    featured_artists: str | None = None  # Liste des artistes en featuring
     primary_artist_name: str | None = None  # Nom de l'artiste principal si différent
     secondary_role: str | None = (
         None  # Rôle secondaire (ex: "Additional Voices") si l'artiste n'est ni primary ni feat — rempli = contribution secondaire
@@ -975,15 +974,10 @@ class Track:
 
     @property
     def featured_artists_list(self):
-        """Les invités : les crédits « Featured Artist », SEULE source à lire.
-
-        La colonne `featured_artists` n'est plus écrite depuis des mois : 45 fiches
-        sur 21 569 à invités, toutes redites par leurs crédits (A9, 2026-12-23). Elle
-        ne sert que de repli à une fiche sans crédits chargés."""
-        noms = [c.name for c in self.get_credits_by_role(CreditRole.FEATURED) if c.name]
-        if noms or not self.featured_artists:
-            return list(dict.fromkeys(noms))
-        return [a.strip() for a in self.featured_artists.split(",") if a.strip()]
+        """Les invités : les crédits « Featured Artist », leur seule source (la
+        colonne `featured_artists` de `tracks`, plus écrite, est partie avec e77)."""
+        noms = (c.name for c in self.get_credits_by_role(CreditRole.FEATURED) if c.name)
+        return list(dict.fromkeys(noms))
 
     def has_complete_credits(self) -> bool:
         """Vérifie si les crédits semblent complets.
@@ -1128,7 +1122,7 @@ class Track:
             "duration": self.duration,
             "genre": self.genre,
             "is_featuring": is_featuring,
-            "featured_artists": self.featured_artists,
+            "featured_artists": ", ".join(self.featured_artists_list) or None,
             "primary_artist_name": self.primary_artist_name,
             "secondary_role": self.secondary_role,
             "popularity": self.popularity,

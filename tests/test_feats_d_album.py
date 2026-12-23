@@ -8,8 +8,6 @@ rendu a fait tomber le correcteur (`(compte,) = creer_lignes(…)`).
 import importlib.util
 from pathlib import Path
 
-import pytest
-
 from src.models import Artist, Track
 from src.models.track import Credit, CreditRole
 from src.services import ecarts_deezer as ed
@@ -85,13 +83,7 @@ class TestInvitesDuDisque:
 
 
 class TestCorrecteur:
-    @pytest.fixture
-    def regles(self, monkeypatch):
-        monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
-
-    def test_il_lit_la_piste_et_ne_prend_pas_les_invites_du_disque(
-        self, data_manager, monkeypatch, regles
-    ):
+    def test_il_lit_la_piste_et_ne_prend_pas_les_invites_du_disque(self, data_manager, monkeypatch):
         kery = _artiste(data_manager, "Kery James", 77)
         diams = _artiste(data_manager, "Diam's")
         monkeypatch.setattr(
@@ -108,9 +100,7 @@ class TestCorrecteur:
         assert _feats(_charger(data_manager, kery)["28 décembre 1977"]) == set()
         assert data_manager.get_artist_tracks(diams.id) == []
 
-    def test_un_invite_en_base_ne_fait_pas_tomber_le_correcteur(
-        self, data_manager, monkeypatch, regles
-    ):
+    def test_un_invite_en_base_ne_fait_pas_tomber_le_correcteur(self, data_manager, monkeypatch):
         """Deux comptes rendus pour un écart : la fiche et la ligne de l'invité.
         Rétablir défait les deux."""
         kery = _artiste(data_manager, "Kery James", 77)

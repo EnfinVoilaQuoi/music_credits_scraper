@@ -101,6 +101,43 @@ class TestParSpotifyId:
         assert [v.issue for v in source_usage.flush()] == [IssueKind.CRASH]
 
 
+_VOIES = [("get_track_info_async", "sp1"), ("get_track_info_by_isrc_async", "FR1")]
+
+
+@pytest.mark.parametrize("voie, cle", _VOIES)
+class TestForcer:
+    """E11 (revue du 2026-12-22) : une réponse positive n'expirait jamais, et
+    « forcer » ne la redemandait pas."""
+
+    def _lire(self, client, voie, cle, *reponses, **kw):
+        http = _Http(*reponses)
+        return _run(getattr(client, voie)(http, cle, **kw)), http
+
+    def test_une_reponse_remplace(self, client, voie, cle):
+        self._lire(client, voie, cle, _Reponse(_TRACK), _Reponse(_FEATS))
+        neuve = _Reponse({**_FEATS, "tempo": 90.0})
+        res, http = self._lire(client, voie, cle, _Reponse(_TRACK), neuve, force_refresh=True)
+        assert res["bpm"] == 90.0 and len(http.vues) == 2
+        assert self._lire(client, voie, cle)[0]["bpm"] == 90.0
+
+    @pytest.mark.parametrize(
+        "panne",
+        [[httpx.ReadTimeout("t")], [_Reponse(_TRACK), httpx.ReadTimeout("t")]],
+        ids=["fiche", "features"],
+    )
+    def test_une_panne_garde_la_lecture(self, client, voie, cle, panne, monkeypatch):
+        monkeypatch.setattr(source_usage, "a_repondu", lambda _obs: False)
+        self._lire(client, voie, cle, _Reponse(_TRACK), _Reponse(_FEATS))
+        assert self._lire(client, voie, cle, *panne, force_refresh=True)[0]["bpm"] == 142.0
+        assert self._lire(client, voie, cle)[0]["bpm"] == 142.0
+
+    def test_une_absence_repondue_remplace(self, client, voie, cle):
+        self._lire(client, voie, cle, _Reponse(_TRACK), _Reponse(_FEATS))
+        vide = _Reponse({"content": []})
+        assert self._lire(client, voie, cle, vide, force_refresh=True)[0] is None
+        assert self._lire(client, voie, cle)[0] is None
+
+
 class TestParIsrc:
     def test_pressing_le_plus_populaire_puis_features(self, client):
         http = _Http(

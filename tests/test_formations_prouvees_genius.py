@@ -43,8 +43,7 @@ def _artiste(dm):
     return a
 
 
-def test_formation_prouvee_par_genius_confirmee_puis_retablie(data_manager, monkeypatch):
-    monkeypatch.setattr(revue_auto, "REGLES_ETENDUES_BRANCHEES", True)
+def test_formation_prouvee_par_genius_confirmee_puis_retablie(data_manager):
     a = _artiste(data_manager)
     # Le membre : 9 morceaux du duo (dont il est donc crédité), 1 à lui.
     pages_duo = [_chanson(i, DUO, "Le Duo") for i in range(1, 10)]
@@ -62,8 +61,7 @@ def test_formation_prouvee_par_genius_confirmee_puis_retablie(data_manager, monk
     assert not data_manager.get_artist_relations(a.id)
 
 
-def test_trop_peu_de_morceaux_reste_a_l_humain(data_manager, monkeypatch):
-    monkeypatch.setattr(revue_auto, "REGLES_ETENDUES_BRANCHEES", True)
+def test_trop_peu_de_morceaux_reste_a_l_humain(data_manager):
     a = _artiste(data_manager)
     pages_duo = [_chanson(i, DUO, "Le Duo") for i in range(1, 3)]
     _garder_liste(MEMBRE, pages_duo)
@@ -71,7 +69,6 @@ def test_trop_peu_de_morceaux_reste_a_l_humain(data_manager, monkeypatch):
     assert revue_auto.corriger(data_manager, a).appliquees == []
 
 
-def test_sans_liste_du_membre_au_brut_rien(data_manager, monkeypatch):
-    monkeypatch.setattr(revue_auto, "REGLES_ETENDUES_BRANCHEES", True)
+def test_sans_liste_du_membre_au_brut_rien(data_manager):
     a = _artiste(data_manager)
     assert revue_auto.corriger(data_manager, a).appliquees == []

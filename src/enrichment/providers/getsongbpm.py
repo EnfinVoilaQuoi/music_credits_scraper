@@ -96,6 +96,7 @@ class GetSongBpmProvider:
                     track.album,
                     garde=garde_pour(track, EXCLUES_SONGBPM),
                     refusees=pages_getsongbpm_refusees(track),
+                    force_refresh=ctx.force_update,
                 )
             except (httpx.HTTPError, ValueError) as api_error:
                 logger.error(f"GetSongBPM: ❌ Exception API: {api_error}")

@@ -392,20 +392,27 @@ class GetSongBPMFetcher:
         album: str | None = None,
         garde=None,
         refusees: frozenset[str] | set[str] = frozenset(),
+        force_refresh: bool = False,
     ) -> SongData:
         """Voie async (seule voie depuis le 2026-10-13, la sync `fetch_track_bpm` est retirée) (même cache, même sélection).
 
         Avec une `garde` (fiche à JUMELLE, `titre_annee`), le cache n'est pas
         lu : il ne garde pas le titre du hit choisi, choisi sans la garde. Ni
-        avec des chansons `refusees` (IDs retirés de la fiche)."""
+        avec des chansons `refusees` (IDs retirés de la fiche). `force_refresh`
+        redemande ; sans réponse de la source, le hit gardé vaut toujours."""
         cached = self._cached_song(artist, title, album) if garde is None and not refusees else None
-        if cached is not None:
+        if cached is not None and not force_refresh:
             return cached  # servi par le cache : aucune sollicitation de la source
 
         with source_usage.observe(_SOURCE, label=f"{artist} — {title}") as obs:
             track_data = await self._search_track_async(http, artist, title, album, garde, refusees)
             if track_data is None:
                 obs.absent("aucun hit validé")
+                if not source_usage.a_repondu(obs):
+                    # Une panne n'écrase pas le hit gardé, et ne se mémorise pas.
+                    return cached or SongData(
+                        artist=artist, title=title, error="GetSongBPM sans réponse"
+                    )
             return self._song_from_track_data(artist, title, track_data, album)
 
     def get_attribution_html(self) -> str:

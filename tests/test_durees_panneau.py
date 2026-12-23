@@ -324,8 +324,7 @@ def _fiche_durees(dm, artiste, titre, gid, durees):
     dm.save_track(t)
 
 
-def test_video_marquee_normal_par_regle_puis_retablie(data_manager, artiste, monkeypatch):
-    monkeypatch.setattr(revue_auto, "REGLES_VIDEO_BRANCHEES", True)
+def test_video_marquee_normal_par_regle_puis_retablie(data_manager, artiste):
     durees = {"apple_music": 224, "youtube_video": 245, "ytmusic": 224}
     _fiche_durees(data_manager, artiste, "Only One", 10, durees)
     artiste.tracks = data_manager.get_artist_tracks(artiste.id)
@@ -344,7 +343,7 @@ def test_video_marquee_normal_par_regle_puis_retablie(data_manager, artiste, mon
 
 
 def test_video_interrupteur_baisse(data_manager, artiste, monkeypatch):
-    monkeypatch.setattr(revue_auto, "REGLES_VIDEO_BRANCHEES", False)
+    monkeypatch.setattr(revue_auto, "FAMILLES_COUPEES", frozenset({"video"}))
     _fiche_durees(
         data_manager,
         artiste,

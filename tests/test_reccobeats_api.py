@@ -169,12 +169,12 @@ class TestCache:
         client.cache[cle] = {"bpm": 142}
         assert client._cached_spotify_info(cle, "sp1", use_cache=False, force_refresh=False) is None
 
-    def test_force_refresh_supprime_lentree(self, client):
+    def test_force_refresh_ne_lit_pas_l_entree_et_ne_l_efface_pas(self, client):
         cle = client._get_cache_key("sp1")
         client.cache[cle] = {"bpm": 142}
 
         assert client._cached_spotify_info(cle, "sp1", use_cache=True, force_refresh=True) is None
-        assert cle not in client.cache
+        assert client.cache[cle] == {"bpm": 142}
 
     def test_entree_not_found_reste_hors_des_lecteurs_de_donnees(self, client):
         """`_cached_spotify_info` ne sert QUE des données exploitables : une

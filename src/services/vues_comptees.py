@@ -32,6 +32,7 @@ from types import SimpleNamespace
 
 from src.services.revue import cle_du_cas, video_nomme
 from src.utils.contenants import video_de_disque
+from src.utils.sources_par_id import TEMOINS_HORS_VIDEO
 
 DETECTEUR = "video_etrangere"
 
@@ -45,10 +46,6 @@ def cles_validees(dm, artist_id: int) -> set[str]:
         if det == DETECTEUR and v["verdict"] == "normal"
     }
 
-
-#: Catalogues lus par identifiant : témoins de la durée d'une vidéo trouvée
-#: sous le titre d'une fiche absorbée (règle A).
-CATALOGUES_TEMOINS = ("deezer", "spotify_web", "apple_music", "reccobeats")
 
 #: Écart toléré entre la vidéo et un catalogue de la fiche (règle A).
 ECART_DUREE_S = 2
@@ -92,14 +89,14 @@ def _score_suffit(fiche, recherche: dict, titre: str, noms=None) -> bool:
 
 def duree_au_catalogue(fiche, duree: int | None) -> bool:
     """La durée de la vidéo est-elle à ± `ECART_DUREE_S` d'un catalogue de la
-    fiche lu par identifiant (`CATALOGUES_TEMOINS`) ? `fiche.durations_observees` :
+    fiche lu par identifiant (`TEMOINS_HORS_VIDEO`) ? `fiche.durations_observees` :
     `{source: secondes}` (une `Track`, ou la fiche légère de l'audit et du dépôt)."""
     if not duree:
         return False
     durees = fiche.durations_observees or {}
     return any(
         durees.get(s) and abs(int(durees[s]) - int(duree)) <= ECART_DUREE_S
-        for s in CATALOGUES_TEMOINS
+        for s in TEMOINS_HORS_VIDEO
     )
 
 

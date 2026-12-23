@@ -34,7 +34,8 @@ from src.utils.concordance_paroles import (
 )
 from src.utils.contenants import parties_du_titre
 from src.utils.duree_youtube import segment_de_dj_mix
-from src.utils.lrc_garde import ACCORD_CATALOGUES_S, CATALOGUES_PAR_ID
+from src.utils.lrc_garde import ACCORD_CATALOGUES_S
+from src.utils.sources_par_id import TEMOINS_DE_L_AUDIO
 from src.utils.title_matching import meme_album, normalize_title
 from src.utils.version_descriptors import (
     autre_partie,
@@ -46,7 +47,7 @@ from src.utils.version_descriptors import (
 
 #: Au-delà, deux durées par identifiant disent deux enregistrements.
 ECART_DEMENTI_S = 10
-#: Source de durée (`CATALOGUES_PAR_ID`) → l'identifiant par lequel elle est lue.
+#: Source de durée (`TEMOINS_DE_L_AUDIO`) → l'identifiant par lequel elle est lue.
 IDENTIFIANT_DE_LA_SOURCE = {
     "deezer": "deezer",
     "spotify_web": "spotify",
@@ -335,14 +336,14 @@ def paires_au_meme_isrc(ts) -> list[tuple]:
 
 def durees_par_identifiant(c, ids=None) -> dict[int, dict[str, int]]:
     """`{fiche: {source: secondes}}` des durées lues par l'IDENTIFIANT de la
-    fiche (`lrc_garde.CATALOGUES_PAR_ID`), jamais par une recherche de titre :
+    fiche (`sources_par_id.TEMOINS_DE_L_AUDIO`), jamais par une recherche de titre :
     le témoin indépendant des règles qui jugent deux fiches."""
     out: dict[int, dict[str, int]] = collections.defaultdict(dict)
-    sources = ",".join("?" * len(CATALOGUES_PAR_ID))
+    sources = ",".join("?" * len(TEMOINS_DE_L_AUDIO))
     for r in c.execute(
         "SELECT track_id, source, value FROM observations "
         f"WHERE field = 'duration' AND source IN ({sources})",
-        CATALOGUES_PAR_ID,
+        TEMOINS_DE_L_AUDIO,
     ):
         if ids is not None and r["track_id"] not in ids:
             continue
@@ -713,7 +714,7 @@ def paires_au_meme_compteur(c, ts) -> list[tuple]:
 ROLES_HORS_JUGEMENT = frozenset({"label", "other", "featured artist", "copyright", "publisher"})
 #: Sources de durée indépendantes pour la règle 3 : les catalogues lus par
 #: identifiant, et la vidéo de la page lue par son ID.
-DUREES_DEUX_PAGES = (*CATALOGUES_PAR_ID, "youtube_video")
+DUREES_DEUX_PAGES = (*TEMOINS_DE_L_AUDIO, "youtube_video")
 #: Au-delà, un mot ou un original trop partagé fabriquerait des paires sans fin.
 PORTEURS_MAX = 40
 

@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 
 from src.services import revue
+from src.utils.sources_par_id import CATALOGUES, TEMOINS_DE_L_AUDIO, TEMOINS_HORS_VIDEO
 
 # `titre_d_original` vit chez le juge des titres depuis le 2026-10-31 : le
 # verdict de durée (`reconcile`) le consulte aussi.
@@ -793,11 +794,6 @@ def _part_du_lrc_dans_la_page(track) -> float | None:
     return len(paires & bigrammes(ref)) / len(paires) if paires else None
 
 
-#: Catalogues lus par un IDENTIFIANT (ou le lien) : témoins de l'audio d'un LRC.
-#: Ni YTM (le hit d'une recherche de paroles), ni les sources lues au titre.
-_CATALOGUES_PAR_ID = ("deezer", "spotify_web", "apple_music", "youtube")
-
-
 def _lrc_cale_sur_les_catalogues(track, ctx) -> str | None:
     """Le LRC LRCLIB de la colonne est calé sur un audio que deux catalogues
     lus par ID donnent à `ECART_FICHIER_S` près : c'est le LRC de CET
@@ -814,7 +810,7 @@ def _lrc_cale_sur_les_catalogues(track, ctx) -> str | None:
     accord = {
         s: d
         for s, d in _durees(track).items()
-        if s in _CATALOGUES_PAR_ID and d and abs(int(d) - audio) <= ECART_FICHIER_S
+        if s in TEMOINS_DE_L_AUDIO and d and abs(int(d) - audio) <= ECART_FICHIER_S
     }
     if len({famille(s) for s in accord}) < 2:
         return None
@@ -879,7 +875,7 @@ def _lrc_par_ses_paires(track, ctx) -> Arbitrage | None:
     part, audio = recouvrement_bigrammes(ref, track.lyrics.synced), _audio_du_lrc(track, ctx)
     if part is None or not audio:
         return None
-    lues = {s: int(d) for s, d in _durees(track).items() if s in _CATALOGUES_PAR_ID and d}
+    lues = {s: int(d) for s, d in _durees(track).items() if s in TEMOINS_DE_L_AUDIO and d}
     if part <= LRC_ETRANGER_PAIRES_MAX and not any(
         abs(d - audio) <= LRC_AUDIO_ECART_S for d in lues.values()
     ):
@@ -2344,7 +2340,7 @@ def _duree_lue_par_id(fiche, duree, deezer_id) -> str | None:
     a une AUTRE page Deezer que la piste jugée (sinon, une durée trouvée au
     titre)."""
     durees = _durees(fiche)
-    for s in _CATALOGUES_LUS_PAR_ID:
+    for s in CATALOGUES:
         if s == "deezer" and (not fiche.deezer_id or int(fiche.deezer_id) == int(deezer_id or 0)):
             continue
         if durees.get(s) and abs(int(durees[s]) - int(duree)) <= ECART_FICHIER_S:
@@ -4708,9 +4704,6 @@ def politique_kworb_tiers(cas, _track, ctx):
     )
 
 
-_CATALOGUES_LUS_PAR_ID = ("deezer", "spotify_web", "apple_music")
-
-
 def _autre_fichier(version, d_id: int) -> bool:
     """La version nommée (`version`, sa fiche) n'est pas le fichier de l'ID
     (`d_id` s) : plus de `ECART_VERSION_S` d'écart, ou plus
@@ -4722,7 +4715,7 @@ def _autre_fichier(version, d_id: int) -> bool:
     durees = _durees(version)
     confirmee = sum(
         1
-        for s in _CATALOGUES_LUS_PAR_ID
+        for s in CATALOGUES
         if durees.get(s) and abs(int(durees[s]) - int(version.duration)) <= ECART_FICHIER_S
     )
     return ecart > ECART_FICHIER_S and confirmee >= 2
@@ -4893,10 +4886,6 @@ def politique_doublon(cas, track, ctx):
     return Arbitrage("deux enregistrements : ✓ Normal", "normal", " ; ".join(preuves))
 
 
-#: Catalogues lus par un identifiant dont l'accord avec SongBPM le protège.
-_SOUTIENS_SONGBPM = ("deezer", "spotify_web", "apple_music", "reccobeats")
-
-
 def _audios_de_la_page(track) -> list:
     """Les vidéos AUDIO que la page Genius lie elle-même, publiées par une
     chaîne « X - Topic » (le fichier du distributeur) et de durée connue."""
@@ -4928,7 +4917,7 @@ def politique_songbpm_audio_de_la_page(cas, track, _ctx):
         return None
     if any(
         durees.get(s) and abs(int(durees[s]) - int(sb)) <= ECART_FICHIER_S
-        for s in _SOUTIENS_SONGBPM
+        for s in TEMOINS_HORS_VIDEO
     ):
         return None
     a = audios[0]
@@ -5013,11 +5002,7 @@ def politique_video_etrangere(cas, track, _ctx):
         return None
     # Sans `youtube` : cette durée peut être celle de la vidéo JUGÉE, qui se
     # confirmait alors elle-même (« DCR (Dolce Camara Remix) », B10, 2026-12-22).
-    lues = {
-        s: int(d)
-        for s, d in _durees(track).items()
-        if s in _CATALOGUES_PAR_ID and s != "youtube" and d
-    }
+    lues = {s: int(d) for s, d in _durees(track).items() if s in CATALOGUES and d}
     if len({famille(s) for s in lues}) < 2:
         return None
     detail = f"vidéo {v.duration} s ; " + ", ".join(f"{s} {d} s" for s, d in sorted(lues.items()))
@@ -5061,7 +5046,7 @@ def politique_id_au_titre_nu(cas, track, _ctx):
         return None
     if not meme_socle(track.title, preuves.get("titre_spotify") or ""):
         return None
-    lues = {s: int(d) for s, d in _durees(track).items() if s in _CATALOGUES_PAR_ID and d}
+    lues = {s: int(d) for s, d in _durees(track).items() if s in TEMOINS_DE_L_AUDIO and d}
     ref = lues.pop("spotify_web", None)
     temoins = {s: d for s, d in lues.items() if ref and abs(d - ref) <= ECART_FICHIER_S}
     if not temoins or len(temoins) != len(lues):

@@ -25,6 +25,7 @@ from typing import Any
 from src.utils.bpm_vote import BPM_SOURCE_RANK, reconcile_bpm, sanitize_bpm
 from src.utils.logger import get_logger
 from src.utils.lyrics_sync import compare_synced
+from src.utils.sources_par_id import CATALOGUES
 
 logger = get_logger(__name__)
 
@@ -209,8 +210,6 @@ _VIDEOS_ORDINAIRES = frozenset({"youtube_video", "youtube_officiel"})
 #: pas visée : c'est alors la page Genius qui peut être la fausse.
 _LUES_PAR_LE_TITRE = _VIDEOS_ORDINAIRES | frozenset({"songbpm", "discogs", "legacy"})
 
-#: Catalogues dont la durée est lue PAR L'IDENTIFIANT de la fiche.
-_CATALOGUES_PAR_ID = frozenset({"spotify_web", "deezer", "apple_music"})
 #: Au-delà, une durée YouTube Music trouvée par le TITRE (recherche de paroles)
 #: que démentent les catalogues lus par ID, sans qu'aucun la soutienne, n'est
 #: pas celle du morceau (2026-11-24 : 6 colonnes tenues contre Spotify, toutes
@@ -225,7 +224,7 @@ def ytm_dementie_par_les_catalogues(d: int, observations: list) -> bool:
     (± 2 s) par aucun."""
     from src.utils.track_mapper import _clean_duration
 
-    catalogues = [_clean_duration(o.value) for o in observations if o.source in _CATALOGUES_PAR_ID]
+    catalogues = [_clean_duration(o.value) for o in observations if o.source in CATALOGUES]
     catalogues = [c for c in catalogues if c]
     return (
         bool(catalogues)

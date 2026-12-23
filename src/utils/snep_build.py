@@ -503,7 +503,6 @@ def read_canonical_csv(path: Path) -> list[dict]:
 
 def write_canonical_csv(rows: list[dict], path: Path) -> None:
     df = pd.DataFrame(rows, columns=CANONICAL_COLUMNS)
-    path.parent.mkdir(parents=True, exist_ok=True)
     cert_store.ecrire_csv(df, path)
 
 

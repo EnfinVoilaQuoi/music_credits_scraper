@@ -66,7 +66,11 @@ class TestDeuxNiveaux:
 
     @pytest.mark.parametrize(
         ("source", "voie", "essai"),
-        [("deezer", "album", True), ("spotify_embed", RECHERCHE, False)],
+        [
+            ("deezer", "artiste", True),
+            ("deezer", "album", False),
+            ("spotify_embed", RECHERCHE, False),
+        ],
     )
     def test_une_voie_neuve_est_a_l_essai(self, source, voie, essai):
         comptes = {
@@ -127,7 +131,7 @@ class TestEtape:
             with su.observe("deezer", voie="album") as obs:
                 obs.ok()
             for _ in range(APPELS_MIN):
-                with su.observe("deezer", voie="piste") as obs:
+                with su.observe("deezer", voie="artiste") as obs:
                     obs.parse_error("x")
 
         assert _etape(monkeypatch, appels).complete

@@ -43,10 +43,10 @@ from src.services.runtime import (
     Hooks,
     Manque,
     Runtime,
-    constat_perime,
     selection_morceaux,
 )
 from src.utils.logger import etape_de_flux, get_logger
+from src.utils.peremption import constat_perime
 from src.utils.spotify_identity import DUREES_INDEPENDANTES
 
 logger = get_logger(__name__)
@@ -366,7 +366,6 @@ def _recharger(runtime: Runtime, artist: Artist) -> None:
 # ── Orchestration ────────────────────────────────────────────────────────────
 
 
-@etape_de_flux("Identité")
 def _selection(
     runtime: Runtime, artist: Artist, options: OptionsIdentite, kinds: tuple[Manque, ...] = ()
 ) -> list:
@@ -381,6 +380,7 @@ def _selection(
     )
 
 
+@etape_de_flux("Identité")
 def run(runtime: Runtime, artist: Artist, options: OptionsIdentite, hooks: Hooks) -> BilanIdentite:
     """Les couches dans l'ordre de la preuve. Sync : appelée depuis le fil du
     worker ou de la CLI, jamais depuis la boucle asyncio."""

@@ -13,6 +13,7 @@ import re
 from src.models import Artist, Track
 from src.models.certification import Certification
 from src.models.track import CreditRole
+from src.utils.cert_matcher import trier_certs
 from src.utils.cert_titres import certif_du_morceau, cle, equivalents_ou_numerotes
 from src.utils.corrections_fiches import certifs_refusees, cle_certif
 from src.utils.dates import parse_flexible, sorties_proches
@@ -47,16 +48,12 @@ def _normalize_title(title: str) -> str:
 def _extra_artists(track: Track, artist_name: str) -> list[str]:
     """Artistes candidats supplémentaires : si NOTRE artiste est secondaire/feat,
     la certif peut être déposée sous l'artiste PRINCIPAL → on le passe pour la
-    rattacher quand même."""
+    rattacher quand même. Jamais un INVITÉ : la certif du même titre sous son nom est
+    celle de son enregistrement (les invités EXIGÉS d'un feat : `_qui_chercher`)."""
     extra: list[str] = []
     pan = getattr(track, "primary_artist_name", None)
     if pan and pan != artist_name:
         extra.append(pan)
-    fa = getattr(track, "featured_artists", None)
-    if isinstance(fa, str) and fa:
-        extra.append(fa)
-    elif isinstance(fa, (list, tuple)):
-        extra.extend(str(x) for x in fa if x)
     return extra
 
 
@@ -682,6 +679,7 @@ def apply_certifications(
                 if cherche
                 else []
             )
+            n_du_matcher = len(matches)
             if cherche and (invites := _preuves_du_credit(track, artist.name, alias)):
                 matches += [
                     m
@@ -695,6 +693,7 @@ def apply_certifications(
                 matches += _certifs_au_titre_nu(
                     matcher, cherche, track, artist.name, tracks, matches
                 )
+            ajoutees = len(matches) > n_du_matcher
             matches = [
                 m
                 for m in matches
@@ -729,6 +728,11 @@ def apply_certifications(
                 # de Stromae allaient au remix « Alors on danse » de Kanye, dont
                 # trois datées avant sa sortie (panneau `certif_date`).
                 matches = [m for m in matches if not _credite_l_original_seul(m, interpretes)]
+            # Les certifs trouvées par le sous-titre, le générique ou le titre nu
+            # s'ajoutent en queue : la première doit rester la première selon LE
+            # tri (*Money in the Grave* : RIAA devant SNEP ; F13, 2026-12-22).
+            if ajoutees:
+                matches = trier_certs(matches)
             entries = [Certification.from_match(m).to_column_dict() for m in matches]
             # Une certification retirée À LA MAIN (panneau « À trancher ») n'est
             # plus rattachée : sans cette mémoire, le matcher la reposerait.

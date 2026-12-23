@@ -57,7 +57,7 @@ class _FauxChercheur:
     def __init__(self):
         self.purges = []
 
-    def forget(self, artist, title):
+    def forget(self, artist, title, album=None):
         self.purges.append((artist, title))
         return True
 

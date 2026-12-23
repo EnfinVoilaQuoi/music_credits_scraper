@@ -87,7 +87,7 @@ class _ConstatsSansCompteur:
     """Les pages titre lues SANS compteur (`CLE_SANS_COMPTEUR`, 2026-11-15) :
     Spotify n'affiche pas un petit compteur. Une page constatée n'est rouverte
     par les files (sans stream, péremption) qu'à l'expiration du constat, selon
-    l'âge de la sortie (`runtime.sans_compteur_perime`) ; une fiche NOMMÉE est
+    l'âge de la sortie (`peremption.sans_compteur_perime`) ; une fiche NOMMÉE est
     toujours relue. Sans moteur (faux des tests), rien n'est lu ni écrit."""
 
     def __init__(self, data_manager, now: datetime):
@@ -104,7 +104,7 @@ class _ConstatsSansCompteur:
 
     def tait(self, track) -> bool:
         """Le constat de `track` vaut encore : ne pas rouvrir sa page."""
-        from src.services.runtime import sans_compteur_perime
+        from src.utils.peremption import sans_compteur_perime
 
         vu = self._dates.get(track.id)
         return vu is not None and not sans_compteur_perime(vu, track.release_date, self._now)
@@ -137,6 +137,27 @@ def _identity_ok(page_name: str | None, artist_name: str) -> bool:
     return _names_match(page_name, artist_name)
 
 
+def resultat_vide() -> dict:
+    """Le résumé d'une passe, avant toute lecture."""
+    return {
+        "recorded": 0,  # morceaux de CET artiste observés
+        "harvested_foreign": 0,  # récoltés au passage, autres artistes
+        "unknown_ids": 0,  # vus sur les pages, inconnus de la base
+        "albums_totalises": 0,  # totaux RÉELS écrits (toutes pistes)
+        "durees": 0,  # durées déclarées `spotify_web` (lot 4), par ID
+        "ids_resolus": 0,  # fiches sans ID retrouvées sur une page album (6B)
+        "sans_stream": 0,  # pages titre des morceaux à ID sans stream (6C)
+        "pages": 0,
+        # Ce que le PLAFOND a laissé (2026-12-22) : l'étape n'est pas complète.
+        "non_lus": 0,  # morceaux
+        "albums_reportes": 0,  # totaux d'album
+        "monthly_listeners": None,
+        "artist_name": None,
+        "spotify_artist_id": None,
+        "aborted": None,
+    }
+
+
 def update_spotify_streams(
     artist,
     data_manager,
@@ -165,20 +186,7 @@ def update_spotify_streams(
         dict résumé {recorded, harvested_foreign, unknown_ids, pages,
                      monthly_listeners, artist_name, spotify_artist_id, aborted}
     """
-    result = {
-        "recorded": 0,  # morceaux de CET artiste observés
-        "harvested_foreign": 0,  # récoltés au passage, autres artistes
-        "unknown_ids": 0,  # vus sur les pages, inconnus de la base
-        "albums_totalises": 0,  # totaux RÉELS écrits (toutes pistes)
-        "durees": 0,  # durées déclarées `spotify_web` (lot 4), par ID
-        "ids_resolus": 0,  # fiches sans ID retrouvées sur une page album (6B)
-        "sans_stream": 0,  # pages titre des morceaux à ID sans stream (6C)
-        "pages": 0,
-        "monthly_listeners": None,
-        "artist_name": None,
-        "spotify_artist_id": None,
-        "aborted": None,
-    }
+    result = resultat_vide()
 
     spotify_artist_id = _resolve_artist_id(artist, data_manager, result)
     if not spotify_artist_id:
@@ -240,6 +248,7 @@ def _resolve_artist_id(artist, data_manager, result: dict) -> str | None:
     if artist.spotify_id:
         return artist.spotify_id
     result["aborted"] = "aucun ID artiste Spotify — lancer l'étape Identité"
+    result["sans_identite"] = True
     logger.warning(f"Spotify web : pas d'ID artiste pour '{artist.name}' — étape Identité d'abord")
     return None
 
@@ -376,9 +385,9 @@ async def _crawl(
             f"Spotify web '{artist.name}' : {len(queue)} morceau(x) à visiter, "
             f"plafond {max(budget, 0)} page(s)"
         )
-        for spotify_id in queue:
+        for i, spotify_id in enumerate(queue):
             if budget <= 0:
-                logger.info("Plafond de pages atteint — le reste attendra le prochain run")
+                _noter_non_lus(result, artist, queue[i:], releves)
                 break
             if stop_requested and stop_requested():
                 logger.info("Arrêt demandé — interruption entre deux morceaux")
@@ -431,6 +440,19 @@ def file_sans_stream(
     ]
 
 
+def _noter_non_lus(result: dict, artist, reste, releves) -> None:
+    """Les morceaux que le plafond laisse : comptés au résultat, que l'étape
+    signale. Une simple ligne d'INFO laissait l'étape se dire complète (Future,
+    2026-12-04 : 359 lus sur 1 035)."""
+    non_lus = len({sid for sid in reste if sid not in releves})
+    if non_lus:
+        result["non_lus"] += non_lus
+        logger.warning(
+            f"Spotify '{artist.name}' : plafond de lectures atteint — {non_lus} morceau(x) "
+            "non lu(s), au prochain run"
+        )
+
+
 async def _visiter_sans_stream(
     sess,
     scraper,
@@ -445,9 +467,11 @@ async def _visiter_sans_stream(
     constats=None,
 ) -> None:
     tait = constats.tait if constats else None
-    file = file_sans_stream(
+    entiere = file_sans_stream(
         data_manager.get_artist_tracks(artist.id), seen_dates, now, releves, tait
-    )[: plafonds(scraper).sans_stream]
+    )
+    maximum = plafonds(scraper).sans_stream
+    file = entiere[:maximum]
     if file:
         logger.info(f"Spotify web '{artist.name}' : {len(file)} morceau(x) à ID sans stream")
     for spotify_id in file:
@@ -464,6 +488,7 @@ async def _visiter_sans_stream(
             constats.noter(spotify_id, data, id_map)
         _record(data["playcounts"], artist, data_manager, id_map, releves, result)
         _declarer_durees(data.get("durations"), data_manager, id_map, result)
+    _noter_non_lus(result, artist, entiere[maximum:], releves)
 
 
 async def _visiter_fiches(
@@ -492,9 +517,11 @@ async def _visiter_fiches(
         f"Spotify web '{artist.name}' : {len(file)} fiche(s) nommée(s) à visiter "
         f"(sur {len(fiches)}), sans file ni passe des albums"
     )
-    for spotify_id in dict.fromkeys(file):
+    file = list(dict.fromkeys(file))
+    for i, spotify_id in enumerate(file):
         if budget <= 0:
-            logger.warning("Plafond de pages atteint — des fiches nommées n'ont pas été lues")
+            # Nommée, une fiche se relit même si la page artiste a son compteur.
+            _noter_non_lus(result, artist, file[i:], ())
             break
         if stop_requested and stop_requested():
             logger.info("Arrêt demandé — interruption entre deux morceaux")
@@ -604,6 +631,8 @@ def _record(
     seen_at = datetime.now()
     for spotify_id, streams in playcounts.items():
         releves[spotify_id] = streams
+        if not streams:
+            continue  # « 0 » affiché : sous le seuil de Spotify, pas une mesure
         lignes = id_map.get(spotify_id)
         if not lignes:
             result["unknown_ids"] += 1
@@ -731,6 +760,30 @@ def albums_a_totaliser(groupes: dict, totaux: dict, now: datetime) -> list[str]:
     return sorted(restants, key=anciennete)
 
 
+#: Au-dessous, deux morceaux d'un disque peuvent avoir le même compteur par hasard.
+COMPTEUR_PARTAGE_MIN = 10_000
+
+
+def compteurs_sans_doublon(compteurs: list[int]) -> list[int]:
+    """PUR. Les compteurs des pistes d'un disque, chacun compté UNE fois.
+
+    Spotify sert le même compteur à toutes les parutions d'un enregistrement :
+    « Ms. Jackson » et « Ms. Jackson - Radio Mix », deux titres du même projet,
+    additionnaient deux fois 1,73 Md (*Stankonia* : 4,71 Md au lieu de 2,48). Deux
+    compteurs ÉGAUX À L'UNITÉ, à partir de `COMPTEUR_PARTAGE_MIN`, sont le même —
+    mesuré le 2026-12-22 sur 1 283 projets : 72 égalités, 72 fois le même morceau
+    (radio edit, remaster, censuré, bonus, instrumental, autre graphie)."""
+    vus: set[int] = set()
+    gardes = []
+    for n in compteurs:
+        if n >= COMPTEUR_PARTAGE_MIN:
+            if n in vus:
+                continue
+            vus.add(n)
+        gardes.append(n)
+    return gardes
+
+
 async def _totaliser_albums(
     sess,
     scraper,
@@ -775,10 +828,6 @@ async def _totaliser_albums(
 
     Retourne le budget de pages restant.
     """
-    # Sans disque cité par la page, la recherche par piste peut encore en relier.
-    if budget <= 0:
-        return budget
-
     connus: dict[str, str] = {}
     groupes: dict[str, list[str]] = {}
     totaux: dict[str, tuple] = {}
@@ -821,7 +870,7 @@ async def _totaliser_albums(
     # (2026-11-23) : leur album se trouve par une de leurs pistes, au premier
     # passage, puis ses ID restent au projet (`upsert_album`).
     par_piste: dict[str, list[str]] = {}
-    if trouve_l_album_par_piste(scraper):
+    if budget > 0 and trouve_l_album_par_piste(scraper):
         par_piste = projets_a_rattacher(
             data_manager.projets_sans_album_spotify(artist.id),
             data_manager.noms_de_lartiste(artist.id, artist.name),
@@ -847,9 +896,13 @@ async def _totaliser_albums(
     # que cette passe écrit en route.
     ecrits: set[str] = set(releves)
 
-    for cle in albums_a_totaliser(groupes, totaux, datetime.now()):
+    a_totaliser = albums_a_totaliser(groupes, totaux, datetime.now())
+    for i, cle in enumerate(a_totaliser):
         editions = groupes[cle]
-        if budget <= 0 or (stop_requested and stop_requested()):
+        if stop_requested and stop_requested():
+            break
+        if budget <= 0:
+            result["albums_reportes"] += len(a_totaliser) - i
             break
         trouve_par_piste = not editions and cle in par_piste
         if trouve_par_piste:
@@ -870,6 +923,7 @@ async def _totaliser_albums(
                 f"{refus_de_suite} albums de suite hors budget ({budget} page(s) restantes) — "
                 "la passe des albums reprendra au prochain run"
             )
+            result["albums_reportes"] += len(a_totaliser) - i
             break
 
         compositions = {}
@@ -963,6 +1017,7 @@ async def _totaliser_albums(
                 f"{budget} page(s) de budget — total NON écrit (le prochain run reprendra)"
             )
             refus_de_suite += 1
+            result["albums_reportes"] += 1
             continue
         refus_de_suite = 0
 
@@ -982,11 +1037,16 @@ async def _totaliser_albums(
             logger.warning(f"Album '{connus[cle]}' : piste illisible — total NON écrit")
             continue
 
-        total = sum(releves[tid] for tid in par_enregistrement.values())
+        comptes = compteurs_sans_doublon([releves[tid] for tid in par_enregistrement.values()])
+        total = sum(comptes)
         # Détail PAR ÉDITION conservé à part : c'est une donnée en soi, et sans
         # elle on ne pourrait plus reconstituer ce que chaque pressage a fait.
         detail = {
-            album_id: sum(releves[tid] for tid, _ in album["tracks"] if tid in releves)
+            album_id: sum(
+                compteurs_sans_doublon(
+                    [releves[tid] for tid, _ in album["tracks"] if tid in releves]
+                )
+            )
             for album_id, album in compositions.items()
         }
         data_manager.upsert_album(
@@ -1011,7 +1071,7 @@ async def _totaliser_albums(
             detail_txt += f" — {indisponibles} ligne(s) indisponible(s) sur Spotify, hors total"
         logger.info(
             f"Album '{connus[cle]}' : {total:,} streams sur "
-            f"{len(par_enregistrement)} enregistrements{detail_txt}".replace(",", " ")
+            f"{len(comptes)} enregistrements{detail_txt}".replace(",", " ")
         )
     # Les streams des IDs résolus, quand la passe les a lus (pistes visitées
     # pour un total) ; sinon le prochain run les visite (file par péremption).

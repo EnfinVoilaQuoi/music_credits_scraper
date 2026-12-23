@@ -525,9 +525,17 @@ def options_de_pose(dm, artist_id: int, nom: str) -> dict:
     certifs d'album sont aussi les siennes. Un seul calcul pour l'étape
     certifs, la discographie et `scripts/repair_certifications.py` : le script,
     sans les groupes, aurait retiré 2 512 certifs d'album (Outkast chez André
-    3000, IAM chez Akhenaton ; 2026-12-07)."""
-    alias = dm.noms_de_lartiste(artist_id, nom) - {nom}
-    formations = dm.noms_des_formations(artist_id)
+    3000, IAM chez Akhenaton ; 2026-12-07).
+
+    Chaque nom s'y lit aussi SANS le suffixe de Genius : « DA Uzi (FRA) » est
+    crédité « DA UZI » (2026-12-22 : 3 fiches certifiées sur 303)."""
+    from src.utils.credit_normalize import display_name
+
+    def avec_nom_de_credit(noms: set[str]) -> set[str]:
+        return noms | {display_name(n) for n in noms} - {""}
+
+    alias = avec_nom_de_credit(dm.noms_de_lartiste(artist_id, nom) | {nom}) - {nom}
+    formations = avec_nom_de_credit(dm.noms_des_formations(artist_id))
     groupes = {
         rel.related_name
         for rel in dm.get_artist_relations(artist_id)
@@ -536,7 +544,7 @@ def options_de_pose(dm, artist_id: int, nom: str) -> dict:
     return {
         "alias": tuple(sorted(alias)),
         "formations": tuple(sorted(formations)),
-        "groupes": tuple(sorted(groupes & formations)),
+        "groupes": tuple(sorted(avec_nom_de_credit(groupes) & formations)),
     }
 
 

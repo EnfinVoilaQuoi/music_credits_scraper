@@ -153,7 +153,12 @@ class FileTaches(QObject):
         ne le tient. File restée en attente ou tâches interrompues = RETENUE
         jusqu'à ce que l'utilisateur dise « Lancer » (bandeau de rattrapage)."""
         from src.taches.hote import Hote
-        from src.taches.superviseur import Reglages, Superviseur, SuperviseurDejaLance
+        from src.taches.superviseur import (
+            SAUVEGARDE_RECENTE_S,
+            Reglages,
+            Superviseur,
+            SuperviseurDejaLance,
+        )
 
         stockage = Stockage(chemin or chemin_par_defaut())
         if racine is None:
@@ -165,9 +170,13 @@ class FileTaches(QObject):
         en_attente = sum(_peut_partir(t, maintenant) for t in stockage.lister([Etat.EN_ATTENTE]))
         orphelines = stockage.lister(ACTIFS)
         echues = tuple(p.titre for p in a_confirmer(stockage.planifications(), maintenant))
-        hote = Hote(
-            Superviseur(stockage, Reglages(racine=racine, planifier=True, budget_genius=True))
+        reglages = Reglages(
+            racine=racine,
+            planifier=True,
+            budget_genius=True,
+            sauvegarde_recente_s=SAUVEGARDE_RECENTE_S,
         )
+        hote = Hote(Superviseur(stockage, reglages))
         try:
             interrompues = hote.demarrer(retenue=bool(en_attente or orphelines or echues))
         except SuperviseurDejaLance:

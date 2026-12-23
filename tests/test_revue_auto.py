@@ -1,15 +1,20 @@
 """Panneau « À trancher », niveau FORMEL : corrections sans attendre, journal,
 « ↩ Rétablir » (`services/revue_auto`, 2026-09-27)."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.services import revue, revue_auto
+from src.services.panneau.correcteurs import deezer as correcteur_deezer
+from src.services.panneau.correcteurs import moteur
 from src.utils.corrections_fiches import (
     certifs_refusees,
     cle_certif,
     empreinte_lrc,
+    isrcs_refuses,
     lrc_refuses,
     mesures_songbpm_refusees,
 )
@@ -111,7 +116,7 @@ def test_apres_run_ne_leve_jamais(data_manager, artiste, monkeypatch):
     def casse(*_a, **_k):
         raise RuntimeError("boum")
 
-    monkeypatch.setattr(revue_auto, "corriger", casse)
+    monkeypatch.setattr(moteur, "corriger", casse)
     bilan = revue_auto.corriger_apres_run(data_manager, artiste)
     assert bilan.echecs and not bilan.appliquees
 
@@ -223,20 +228,15 @@ def _fiche_durees(dm, artiste, titre, gid, durees, **kw):
     dm.save_track(t)
 
 
-@pytest.fixture
-def regles(monkeypatch):
-    monkeypatch.setattr(revue_auto, "REGLES_BRANCHEES", True)
-
-
 def test_interrupteur_baisse_rien_par_regle(data_manager, artiste, monkeypatch):
-    monkeypatch.setattr(revue_auto, "REGLES_BRANCHEES", False)
+    monkeypatch.setattr(moteur, "FAMILLES_COUPEES", frozenset({"durees"}))
     durees = {"deezer": 146, "spotify_web": 146, "apple_music": 147, "youtube": 337}
     _fiche_durees(data_manager, artiste, "Chaos", 10, durees)
     _charger(data_manager, artiste)
     assert revue_auto.corriger(data_manager, artiste).appliquees == []
 
 
-def test_temoin_isole_d_un_original_marque_normal_par_regle(data_manager, artiste, regles):
+def test_temoin_isole_d_un_original_marque_normal_par_regle(data_manager, artiste):
     durees = {"deezer": 146, "spotify_web": 146, "apple_music": 147, "youtube": 337}
     _fiche_durees(data_manager, artiste, "Chaos", 10, durees)
     # Une VERSION aux mêmes durées reste à l'humain (décision utilisateur).
@@ -264,7 +264,7 @@ def test_temoin_isole_d_un_original_marque_normal_par_regle(data_manager, artist
     ]
 
 
-def test_id_spotify_d_un_autre_enregistrement_retire_puis_retabli(data_manager, artiste, regles):
+def test_id_spotify_d_un_autre_enregistrement_retire_puis_retabli(data_manager, artiste):
     from src.utils.corrections_fiches import ids_refuses, origine_du_refus
 
     durees = {
@@ -293,7 +293,7 @@ def test_id_spotify_d_un_autre_enregistrement_retire_puis_retabli(data_manager, 
     assert fiche.spotify_id == "SPX" and "SPX" not in ids_refuses(fiche)
 
 
-def test_un_id_accepte_a_la_main_n_est_pas_retire_par_regle(data_manager, artiste, regles):
+def test_un_id_accepte_a_la_main_n_est_pas_retire_par_regle(data_manager, artiste):
     """Kery James (2026-11-14) : l'ID accepté à la main de « Le Ghetto Français
     (version acoustique) » a été retiré et refusé par `compteur_partage`. Une
     règle ne défait pas un geste humain."""
@@ -346,7 +346,6 @@ def _id_propose(monkeypatch, verdict_du_gate: bool):
             gate=lambda *_: verdict_du_gate,
         ),
     )
-    monkeypatch.setattr(revue_auto, "REGLES_ID_PROPOSE_BRANCHEES", True)
     # Le correcteur revalide au moment d'écrire : même verdict que la politique.
     monkeypatch.setattr(
         "src.utils.spotify_identity.valider_identite", lambda *a, **k: verdict_du_gate
@@ -354,7 +353,7 @@ def _id_propose(monkeypatch, verdict_du_gate: bool):
 
 
 def test_id_propose_interrupteur_baisse_rien(data_manager, artiste, monkeypatch):
-    monkeypatch.setattr(revue_auto, "REGLES_ID_PROPOSE_BRANCHEES", False)
+    monkeypatch.setattr(moteur, "FAMILLES_COUPEES", frozenset({"id_propose"}))
     _fiche_proposee(data_manager, artiste, "Gold Digger", 20, "SPG")
     _charger(data_manager, artiste)
     assert revue_auto.corriger(data_manager, artiste).appliquees == []
@@ -396,7 +395,7 @@ def test_id_propose_refuse_par_le_gate_puis_retabli(data_manager, artiste, monke
     assert "SPG" not in ids_refuses(_charger(data_manager, artiste)["Gold Digger"])
 
 
-# ── Famille « écarts Deezer » (NON validée : interrupteur baissé) ────────────
+# ── Famille « écarts Deezer » ────────────────────────────────────────────────
 
 
 def _ecarts_deezer(dm, artiste, *pistes):
@@ -414,14 +413,13 @@ def test_deezer_interrupteur_baisse_rien(data_manager, artiste, monkeypatch):
 
     _ecarts_deezer(data_manager, artiste, ed.PisteDeezer(id=9, title="Inédit", duration=200))
     _charger(data_manager, artiste)
-    monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", False)
+    monkeypatch.setattr(moteur, "FAMILLES_COUPEES", frozenset({"deezer"}))
     assert revue_auto.corriger(data_manager, artiste).appliquees == []
 
 
-def test_deezer_fiche_absente_creee_puis_retablie(data_manager, artiste, monkeypatch):
+def test_deezer_fiche_absente_creee_puis_retablie(data_manager, artiste):
     from src.services import ecarts_deezer as ed
 
-    monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
     _ecarts_deezer(
         data_manager,
         artiste,
@@ -443,12 +441,109 @@ def test_deezer_fiche_absente_creee_puis_retablie(data_manager, artiste, monkeyp
     assert revue_auto.corriger(data_manager, artiste).appliquees == []
 
 
-def test_deux_editions_rejoignent_la_meme_fiche_en_une_passe(data_manager, artiste, monkeypatch):
+class TestRetablirNeSupprimeQueSaFiche:
+    """« Rétablir » une création Deezer supprimait la fiche qui porte son ID
+    Deezer AUJOURD'HUI : la page Genius, si la fiche créée y a été fusionnée
+    depuis (126 corrections exposées, revue du 2026-12-22, B1)."""
+
+    def _creer(self, dm, artiste):
+        from src.services import ecarts_deezer as ed
+
+        piste = ed.PisteDeezer(id=9, title="Inédit", duration=200, isrc="FRX1")
+        _ecarts_deezer(dm, artiste, piste)
+        _charger(dm, artiste)
+        assert len(revue_auto.corriger(dm, artiste).appliquees) == 1
+        (correction,) = dm.corrections_revue(artiste.id)
+        return _charger(dm, artiste)["Inédit"], correction
+
+    @staticmethod
+    def _ancienne(correction):
+        """La même, comme elle s'écrivait avant : l'ID Deezer seul."""
+        return {**correction, "annulation": {"type": "fiche_deezer", "deezer_id": 9}}
+
+    def test_l_annulation_note_la_fiche_creee(self, data_manager, artiste):
+        fiche, correction = self._creer(data_manager, artiste)
+        assert correction["annulation"]["creee"] == fiche.id
+        assert revue.fiches_creees_par_regle([correction], [fiche]).keys() == {fiche.id}
+
+    @pytest.mark.parametrize("ancienne", [False, True])
+    def test_la_page_genius_ou_elle_a_ete_fusionnee_reste(self, data_manager, artiste, ancienne):
+        fiche, correction = self._creer(data_manager, artiste)
+        page = Track(title="Make Her Say", artist=artiste, genius_id=3819)
+        data_manager.save_track(page)
+        assert data_manager.merge_tracks(page.id, fiche.id)
+        gardee = _charger(data_manager, artiste)["Make Her Say"]
+        assert gardee.deezer_id == 9  # l'ID de la fiche absorbée : le piège
+
+        correction = self._ancienne(correction) if ancienne else correction
+        with pytest.raises(LookupError):
+            revue_auto.retablir(data_manager, artiste, correction)
+        assert "Make Her Say" in _charger(data_manager, artiste)
+        assert data_manager.corrections_revue(artiste.id)  # toujours en vigueur
+
+    @pytest.mark.parametrize("ancienne", [False, True])
+    def test_la_page_genius_adoptee_depuis_reste(self, data_manager, artiste, ancienne):
+        fiche, correction = self._creer(data_manager, artiste)
+        fiche.genius_id = 77
+        data_manager.save_track(fiche)
+        correction = self._ancienne(correction) if ancienne else correction
+        with pytest.raises(LookupError, match="page Genius"):
+            revue_auto.retablir(data_manager, artiste, correction)
+        assert "Inédit" in _charger(data_manager, artiste)
+
+    def test_une_fiche_d_avant_la_correction_reste(self, data_manager, artiste):
+        from datetime import timedelta
+
+        fiche, correction = self._creer(data_manager, artiste)
+        correction = self._ancienne(correction)
+        correction["applied_at"] = fiche.created_at + timedelta(hours=1)
+        with pytest.raises(LookupError, match="existait avant"):
+            revue_auto.retablir(data_manager, artiste, correction)
+        assert "Inédit" in _charger(data_manager, artiste)
+
+    def test_une_fiche_qui_en_a_absorbe_une_autre_reste(self, data_manager, artiste):
+        from src.utils.corrections_fiches import memoriser_fusion
+
+        _fiche, correction = self._creer(data_manager, artiste)
+        memoriser_fusion(artiste.name, {"titre": "Inedit"}, {"titre": "Inédit"})
+        with pytest.raises(LookupError, match="fusionnée"):
+            revue_auto.retablir(data_manager, artiste, correction)
+        assert "Inédit" in _charger(data_manager, artiste)
+
+    def test_une_ancienne_correction_juste_se_defait_encore(self, data_manager, artiste):
+        _fiche, correction = self._creer(data_manager, artiste)
+        revue_auto.retablir(data_manager, artiste, self._ancienne(correction))
+        assert "Inédit" not in _charger(data_manager, artiste)
+
+    def test_rien_de_cree_rien_de_supprime(self, data_manager, artiste):
+        fiche, correction = self._creer(data_manager, artiste)
+        correction["annulation"]["creee"] = None
+        assert "rien n'est supprimé" in revue_auto.retablir(data_manager, artiste, correction)
+        assert "Inédit" in _charger(data_manager, artiste)
+
+    def test_kworb_une_fiche_retrouvee_n_est_pas_creee(self, data_manager, artiste):
+        """La décision Kworb peut tomber sur une fiche déjà en base."""
+        t = Track(title="Heartless (Remix)", artist=artiste, genius_id=5)
+        data_manager.save_track(t)
+        avant = data_manager.dernier_id_de_fiche()
+        annulation = revue_auto._annulation_kworb(
+            data_manager, artiste, "Heartless - Remix", t.id, avant
+        )
+        assert annulation["creee"] is None
+        cas = _cas_kworb("Heartless - Remix", {})
+        data_manager.journaliser_correction(
+            artiste.id, cas, "regle:kworb_version", "rattaché", annulation
+        )
+        (correction,) = data_manager.corrections_revue(artiste.id)
+        revue_auto.retablir(data_manager, artiste, correction)
+        assert t.title in _charger(data_manager, artiste)
+
+
+def test_deux_editions_rejoignent_la_meme_fiche_en_une_passe(data_manager, artiste):
     """La Fouine, « Aller retour (Intro) » sur *Aller Retour* et sa Digital
     Deluxe (2026-12-21) : la première rattachée, la seconde suit par l'ISRC."""
     from src.services import ecarts_deezer as ed
 
-    monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
     page = Track(title="Bois d’Arcy", artist=artiste, duration=201)
     page.album, page.genius_id = "Hourvari", 26378
     data_manager.save_track(page)
@@ -473,7 +568,6 @@ def test_son_disque_cree_aussi_la_piste_d_un_autre(data_manager, artiste, monkey
     fiche, à tort)."""
     from src.services import ecarts_deezer as ed
 
-    monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
     credits = {9: [{"id": 4680956, "name": "Garry"}], 10: [{"id": 77, "name": "Kanye West"}]}
     monkeypatch.setattr(
         "src.utils.deezer_identity.lire_piste_http",
@@ -505,13 +599,12 @@ def test_son_disque_cree_aussi_la_piste_d_un_autre(data_manager, artiste, monkey
     assert fiches["Dope Shit"].primary_artist_name is None
 
 
-def test_deezer_isrc_connu_rattache_malgre_le_descripteur(data_manager, artiste, monkeypatch):
+def test_deezer_isrc_connu_rattache_malgre_le_descripteur(data_manager, artiste):
     """« Love64 (Interlude) » n'est pas un titre d'original, mais son ISRC est
     celui de « Love64 » et les autres catalogues de la fiche soutiennent sa
     durée : rattachée. Une durée qu'ils ne soutiennent pas reste à l'humain."""
     from src.services import ecarts_deezer as ed
 
-    monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
     durees = {"spotify_web": 100, "youtube": 101}
     _fiche_durees(data_manager, artiste, "Love64", 40, durees, isrc="FRIDO2417302")
     _fiche_durees(data_manager, artiste, "Joe Le Taxi", 41, durees, isrc="FR2P70800140")
@@ -529,13 +622,12 @@ def test_deezer_isrc_connu_rattache_malgre_le_descripteur(data_manager, artiste,
     assert fiches["Love64"].deezer_id == 9 and fiches["Joe Le Taxi"].deezer_id is None
 
 
-def test_deezer_edition_au_sous_titre_omis_notee_puis_retablie(data_manager, artiste, monkeypatch):
+def test_deezer_edition_au_sous_titre_omis_notee_puis_retablie(data_manager, artiste):
     """Kid Cudi « Make Her Say (Album Version Edited) » (2026-10-31) : Deezer
     omet le sous-titre Genius « (I Poke Her Face) » — une édition de la fiche,
     pas une fiche à créer."""
     from src.services import ecarts_deezer as ed
 
-    monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
     durees = {"deezer": 238, "spotify_web": 238}
     _fiche_durees(data_manager, artiste, "Make Her Say (I Poke Her Face)", 40, durees, duration=238)
     _ecarts_deezer(
@@ -560,16 +652,13 @@ def test_deezer_edition_au_sous_titre_omis_notee_puis_retablie(data_manager, art
     assert revue_auto.corriger(data_manager, artiste).appliquees == []
 
 
-def test_deezer_piste_de_la_fiche_du_disque_rattachee_puis_retablie(
-    data_manager, artiste, monkeypatch
-):
+def test_deezer_piste_de_la_fiche_du_disque_rattachee_puis_retablie(data_manager, artiste):
     """Eminem « Em Calls Paul (Skit) [2004] » (2026-11-02) : Genius ajoute
     l'année au titre d'un skit récurrent ; la piste « absente » d'*Encore*,
     à la durée de la fiche du même disque, est la sienne — rattachée, pas
     créée."""
     from src.services import ecarts_deezer as ed
 
-    monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
     _fiche_durees(
         data_manager,
         artiste,
@@ -607,7 +696,7 @@ def _ecart_deezer(dm, artiste, nature, piste, album_titre="Hourvari", socle=None
     ed.enregistrer_signalements(dm, artiste, bilan)
 
 
-def test_deezer_edition_de_support_rattachee_puis_retablie(data_manager, artiste, monkeypatch):
+def test_deezer_edition_de_support_rattachee_puis_retablie(data_manager, artiste):
     """A1, Eminem « The King and I (From the Original Motion Picture
     Soundtrack ELVIS) » (2026-11-02) : le single de la bande originale, au
     même ISRC et à la durée de la page Deezer de la fiche, est une ÉDITION de
@@ -615,7 +704,6 @@ def test_deezer_edition_de_support_rattachee_puis_retablie(data_manager, artiste
     fiche (même valeur : `delier` l'emportait)."""
     from src.services import ecarts_deezer as ed
 
-    monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
     _fiche_durees(
         data_manager,
         artiste,
@@ -653,14 +741,11 @@ def test_deezer_edition_de_support_rattachee_puis_retablie(data_manager, artiste
     assert revue_auto.corriger(data_manager, artiste).appliquees == []
 
 
-def test_formation_mb_discogs_confirmee_en_collectif_puis_retablie(
-    data_manager, artiste, monkeypatch
-):
+def test_formation_mb_discogs_confirmee_en_collectif_puis_retablie(data_manager, artiste):
     """MusicBrainz et Discogs d'accord : « collectif », sans rien réunir de plus
     que la part du membre. Rétablir rend le lien « proposé », SANS la nature."""
     from src.models.artist import ArtistRelation
 
-    monkeypatch.setattr(revue_auto, "REGLES_ETENDUES_BRANCHEES", True)
     data_manager.propose_artist_relations(
         artiste.id,
         [
@@ -689,14 +774,11 @@ def test_formation_mb_discogs_confirmee_en_collectif_puis_retablie(
     assert revue_auto.corriger(data_manager, artiste).appliquees == []
 
 
-def test_formation_a_la_nature_deja_choisie_chez_un_autre_membre(
-    data_manager, artiste, monkeypatch
-):
+def test_formation_a_la_nature_deja_choisie_chez_un_autre_membre(data_manager, artiste):
     """La nature est une propriété de la formation : un groupe confirmé par un
     humain chez un membre le reste chez l'autre (`nature_connue_pour`)."""
     from src.models.artist import ArtistRelation
 
-    monkeypatch.setattr(revue_auto, "REGLES_ETENDUES_BRANCHEES", True)
     autre = data_manager.get_artist_by_name("Autre membre") or Artist(name="Autre membre")
     data_manager.save_artist(autre)
     data_manager.propose_artist_relations(
@@ -715,15 +797,12 @@ def test_formation_a_la_nature_deja_choisie_chez_un_autre_membre(
     assert iam.formation == "groupe"
 
 
-def test_edition_a_la_duree_de_l_id_spotify_rattachee_puis_retablie(
-    data_manager, artiste, monkeypatch
-):
+def test_edition_a_la_duree_de_l_id_spotify_rattachee_puis_retablie(data_manager, artiste):
     """Kery James « 28 Décembre 1977 » : la page de *92.2012* a la durée de l'ID
     Spotify. Notée en édition, elle garde la page de la fiche, et le
     `duree_spotify` tombe seul. Rétablir retire l'édition."""
     from src.services import ecarts_deezer as ed
 
-    monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
     _fiche_durees(
         data_manager,
         artiste,
@@ -769,14 +848,11 @@ def test_edition_a_la_duree_de_l_id_spotify_rattachee_puis_retablie(
     assert fiche.deezer_id == 100 and fiche.durations_observees["deezer"] == 581
 
 
-def test_deezer_version_sans_fiche_creee_en_secondaire_puis_retablie(
-    data_manager, artiste, monkeypatch
-):
+def test_deezer_version_sans_fiche_creee_en_secondaire_puis_retablie(data_manager, artiste):
     """A1 : le live Deezer d'une fiche, qu'aucune fiche ne porte (MC Solaar,
     *Le tour de la question*), devient une fiche, version de l'original."""
     from src.services import ecarts_deezer as ed
 
-    monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
     _fiche_durees(data_manager, artiste, "Caroline", 40, {"deezer": 260}, duration=260)
     socle = _charger(data_manager, artiste)["Caroline"]
     _ecart_deezer(
@@ -881,10 +957,6 @@ def test_retablir_un_rattachement_retire_l_autre_edition_deezer(data_manager, ar
 # ── Famille « liens Deezer » (délier ; branchée le 2026-10-29) ───────────────
 
 
-def test_liens_deezer_interrupteur_leve():
-    assert revue_auto.REGLES_LIENS_DEEZER_BRANCHEES is True
-
-
 def test_lien_deezer_dementi_delie_puis_retabli(data_manager, artiste):
     """Interrupteur levé d'office : la fin de run délie, « ↩ Rétablir » rend
     l'ID, sa durée et retire le refus de la règle."""
@@ -911,12 +983,11 @@ def test_lien_deezer_dementi_delie_puis_retabli(data_manager, artiste):
     assert fiche.durations_observees.get("deezer") == 262
 
 
-def test_alias_confirme_par_deux_sources_puis_retabli(data_manager, artiste, monkeypatch):
+def test_alias_confirme_par_deux_sources_puis_retabli(data_manager, artiste):
     """Familles étendues (2026-10-26) : « Yeezy », alias que MusicBrainz ET
     Discogs donnent, est confirmé par règle ; rétablir le rend « proposé »."""
     from src.models import ArtistRelation
 
-    monkeypatch.setattr(revue_auto, "REGLES_ETENDUES_BRANCHEES", True)
     data_manager.propose_artist_relations(
         artiste.id,
         [ArtistRelation(related_name="Yeezy", kind="alias", source="musicbrainz+discogs")],
@@ -934,14 +1005,13 @@ def test_alias_confirme_par_deux_sources_puis_retabli(data_manager, artiste, mon
     assert data_manager.get_artist_relations(artiste.id) == []
 
 
-def test_video_d_un_homonyme_retiree_par_regle_puis_retablie(data_manager, artiste, monkeypatch):
+def test_video_d_un_homonyme_retiree_par_regle_puis_retablie(data_manager, artiste):
     """2026-10-27 : la vidéo de Slum Village portée aussi par le « Selfish » de
     *DONDA 2* quitte celui-ci, refus de règle ; rétablir la rend, lien
     principal et durée tirée de la vidéo compris."""
     from src.models.track import TrackVideo
     from src.utils.corrections_fiches import origine_du_refus, videos_refusees
 
-    monkeypatch.setattr(revue_auto, "REGLES_ETENDUES_BRANCHEES", True)
     clip = TrackVideo(
         video_id="S_3ZQM_vLQo",
         url="https://www.youtube.com/watch?v=S_3ZQM_vLQo",
@@ -986,16 +1056,13 @@ def test_video_d_un_homonyme_retiree_par_regle_puis_retablie(data_manager, artis
     assert fiche.durations_observees.get("youtube") == 225
 
 
-def test_le_clip_quitte_l_edition_de_la_page_principale_puis_revient(
-    data_manager, artiste, monkeypatch
-):
+def test_le_clip_quitte_l_edition_de_la_page_principale_puis_revient(data_manager, artiste):
     """Décision utilisateur 2026-11-22 : le clip de « The Real Slim Shady »,
     porté aussi par sa page « - Clean(Ish) », quitte l'édition (refus de
     règle `regle:video_partagee`) ; rétablir le rend."""
     from src.models.track import TrackVideo
     from src.utils.corrections_fiches import origine_du_refus, videos_refusees
 
-    monkeypatch.setattr(revue_auto, "REGLES_ETENDUES_BRANCHEES", True)
     clip = TrackVideo(
         video_id="eJO5HU_7_1w",
         url="https://www.youtube.com/watch?v=eJO5HU_7_1w",
@@ -1029,9 +1096,34 @@ def test_le_clip_quitte_l_edition_de_la_page_principale_puis_revient(
     assert "eJO5HU_7_1w" not in videos_refusees(fiche)
 
 
-def test_video_de_recherche_d_un_autre_artiste_retiree_puis_retablie(
-    data_manager, artiste, monkeypatch
-):
+def test_video_etrangere_a_une_autre_duree_retiree(data_manager, artiste):
+    """2026-12-22 : « Dunk Contest » (211 s) sur « Grippy » (234 s) — le cas ne
+    liste pas ses fiches, la correction échouait en « aucune fiche »."""
+    from src.models.track import TrackVideo
+    from src.utils.corrections_fiches import origine_du_refus, videos_refusees
+
+    clip = TrackVideo(
+        video_id="-pSRoJYErwA",
+        source="ytm_album",
+        views=8_759_190,
+        title="Cash Cobain - Dunk Contest [Official Video]",
+        channel="Cash Cobain",
+        duration=211,
+    )
+    t = Track(title="Grippy", artist=artiste, genius_id=31, deezer_id=5, spotify_id="S" * 22)
+    t.observations += [Observation("duration", 234, s) for s in ("deezer", "spotify_web")]
+    data_manager.save_track(t)
+    data_manager.upsert_observations(t.id, t.observations)
+    data_manager.record_track_videos(t.id, [clip])
+    _charger(data_manager, artiste)
+    bilan = revue_auto.corriger(data_manager, artiste)
+    assert not bilan.echecs
+    fiche = next(x for x in data_manager.get_artist_tracks(artiste.id) if x.id == t.id)
+    assert not fiche.videos and "-pSRoJYErwA" in videos_refusees(fiche)
+    assert origine_du_refus(fiche, "video", "-pSRoJYErwA") == "regle:video_etrangere"
+
+
+def test_video_de_recherche_d_un_autre_artiste_retiree_puis_retablie(data_manager, artiste):
     """2026-10-29 : la recherche avait posé l'« In Common (Kaskade Remix) » sur
     le remix avec Kanye — un AUTRE remix, que le score refuse : le lien part,
     refus de règle ; rétablir le rend. Une ressemblance de titre trop faible
@@ -1039,7 +1131,6 @@ def test_video_de_recherche_d_un_autre_artiste_retiree_puis_retablie(
     from src.models.track import TrackVideo
     from src.utils.corrections_fiches import origine_du_refus, videos_refusees
 
-    monkeypatch.setattr(revue_auto, "REGLES_ETENDUES_BRANCHEES", True)
     kaskade = TrackVideo(
         video_id="1LPMUVgEDRI",
         source="search_auto",
@@ -1187,7 +1278,12 @@ def test_version_kworb_creee_par_regle_puis_retablie(data_manager, artiste, monk
     compte_rendu, annulation = revue_auto._kworb_version(data_manager, None, cas, artiste=artiste)
     fiches = _charger(data_manager, artiste)
     creee = fiches[titre]
-    assert annulation == {"type": "fiche_kworb", "kworb_title": titre, "creee": creee.id}
+    assert annulation == {
+        "type": "fiche_kworb",
+        "kworb_title": titre,
+        "creee": creee.id,
+        "genius_id": None,
+    }
     assert not creee.is_featuring
     assert [(r["type"], r["title"]) for r in creee.relationships] == [("version_of", remix.title)]
 
@@ -1272,6 +1368,9 @@ def test_l_isrc_et_l_apple_de_l_autre_page_partent_avec_l_id_refuse(data_manager
     eminem = next(t for t in artiste.tracks if t.genius_id == 1)
     assert game.isrc is None and game.apple_music_id is None and game.duration is None
     assert eminem.isrc == "USUM72024267" and eminem.apple_music_id == "1545468585"
+    # Refusé, pas seulement retiré : un run le reposait, la règle le retirait
+    # de nouveau (6 fois en décembre, B4).
+    assert isrcs_refuses(game) == {"USUM72024267"} and not isrcs_refuses(eminem)
 
     (correction,) = [
         c for c in data_manager.corrections_revue(artiste.id) if c["track_id"] == game.id
@@ -1280,7 +1379,7 @@ def test_l_isrc_et_l_apple_de_l_autre_page_partent_avec_l_id_refuse(data_manager
     _charger(data_manager, artiste)
     game = next(t for t in artiste.tracks if t.genius_id == 2)
     assert game.isrc == "USUM72024267" and game.apple_music_id == "1545468585"
-    assert game.duration == 222
+    assert game.duration == 222 and not isrcs_refuses(game)
 
 
 def test_l_edition_a_l_isrc_de_l_autre_page_lui_est_rendue(data_manager, artiste):
@@ -1320,9 +1419,7 @@ def test_l_edition_a_l_isrc_de_l_autre_page_lui_est_rendue(data_manager, artiste
     assert data_manager.get_track_editions(ids[1]) == []
 
 
-def test_deezer_isrc_d_un_membre_rattache_chez_le_membre_puis_retabli(
-    data_manager, artiste, monkeypatch
-):
+def test_deezer_isrc_d_un_membre_rattache_chez_le_membre_puis_retabli(data_manager, artiste):
     """*OSO / Hat Trick* (2026-11-20) : la réédition créditée à Caballero &
     JeanJass réunit les albums SOLO des deux membres ; l'ISRC est celui d'une
     fiche de Caballero. La parution va à SA fiche, chez lui ; rien n'est créé
@@ -1330,7 +1427,6 @@ def test_deezer_isrc_d_un_membre_rattache_chez_le_membre_puis_retabli(
     from src.models.artist import ArtistRelation
     from src.services import ecarts_deezer as ed
 
-    monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
     membre = Artist(name="Caballero")
     membre.id = data_manager.save_artist(membre)
     data_manager.save_track(Track(title="Ya no sé", artist=membre, genius_id=6662568, isrc="BEEO1"))
@@ -1504,3 +1600,55 @@ def test_un_geste_qui_ignore_la_fiche_du_cas_est_sans_fiche():
         if "_track" in inspect.signature(geste).parameters
     }
     assert ignorent - avec_fiche <= revue_auto._SANS_FICHE
+
+
+# ── Revue du 2026-12-22 : la chaîne des règles ───────────────────────────────
+
+
+@pytest.mark.parametrize("humain", [True, False])
+def test_une_garde_a_l_humain_arrete_la_chaine(monkeypatch, humain):
+    """« Pas ma règle » passe à la suivante ; « à l'humain », non (B2)."""
+    from src.services import politiques_revue as pol
+
+    suivante = pol.Arbitrage("rattacher", "deezer_appliquer", "même titre")
+    monkeypatch.setattr(pol, "arbitrage_deezer", lambda *a, **k: pol.A_L_HUMAIN if humain else None)
+    monkeypatch.setattr(pol, "arbitrage_etendu", lambda *a: suivante)
+    cas = revue.Cas("deezer_link_candidate", 1, "X", "", 0, {}, "k", nature=revue.DECISION)
+    panneau = SimpleNamespace(actifs=[cas])
+    rendu = revue_auto.cas_par_regle(panneau, {}, None, deezer=({}, set()))
+    assert rendu == ([] if humain else [(cas, suivante)])
+
+
+def test_le_correcteur_prend_la_fiche_designee(monkeypatch):
+    """Il la recherchait dans un autre ordre, et en trouvait une autre (B3)."""
+    a, b = Track(id=10, title="Interlude (HLM)"), Track(id=11, title="Interlude 2 (HLM)")
+    artiste = SimpleNamespace(id=1, tracks=[a, b])
+    monkeypatch.setattr(
+        correcteur_deezer, "_rattacher_a", lambda dm, art, preuve, fiche, par: (fiche.id, {})
+    )
+    cas = revue.Cas("deezer_absent", None, "Interlude", "", 0, {"ecart": {}}, "k")
+    rendu = revue_auto._deezer_rattacher_fiche(None, None, cas, artiste=artiste, cible_id=11)
+    assert rendu[0] == 11
+
+    monkeypatch.setattr(correcteur_deezer, "charger_contexte", lambda *a: None)
+    monkeypatch.setattr(correcteur_deezer, "cibles_des_rattachements", lambda ctx: [])
+    with pytest.raises(LookupError):
+        revue_auto._deezer_rattacher_fiche(None, None, cas, artiste=artiste, cible_id=99)
+
+
+def test_un_geste_sans_effet_rend_le_cas_normal(monkeypatch):
+    """« existe déjà — rien » revenait à chaque run, compté comme une correction (B4)."""
+    from src.services import revue_actions
+
+    tranches = []
+    dm = SimpleNamespace(
+        dernier_id_de_fiche=lambda: 0, trancher_cas=lambda *a, **k: tranches.append(a)
+    )
+    monkeypatch.setattr(
+        revue_actions, "_deezer_appliquer", lambda ctx, cas: "« X » existe déjà — rien"
+    )
+    cas = revue.Cas("deezer_absent", None, "X", "", 0, {"ecart": {"piste": {"id": 9}}}, "k")
+    _, annulation = revue_auto._deezer_appliquer(
+        dm, None, cas, artiste=SimpleNamespace(id=1, tracks=[])
+    )
+    assert annulation == {"type": "verdict"} and tranches == [(1, "deezer_absent", "k")]

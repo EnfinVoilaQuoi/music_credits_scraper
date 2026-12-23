@@ -89,14 +89,11 @@ _JS_EXPAND_CREDITS = """
 })();
 """
 
-# Condition JS : retourne true quand la section crédits est peuplée
-# (supporte l'ancien DOM SongInfo__ et le nouveau Credit__)
-_JS_WAIT_CREDITS = (
-    "() => document.querySelectorAll('[class*=\"Credit__Label\"]').length > 1"
-    " || document.querySelectorAll('[class*=\"SongInfo__Credit\"]').length > 2"
-    " || document.querySelectorAll('[class*=\"SongInfo__Label\"]').length > 1"
-    " || document.querySelector('.render_404') !== null"
-)
+#: « La vraie page est là » : des paroles, l'encart qui les remplace
+#: (instrumental, pas encore transcrites), ou la page supprimée. Attendre les
+#: seules paroles coûtait 15 s par page qui n'en a pas (2026-12-06 : 575 pages,
+#: 113 min).
+_PAGE_CHARGEE = f"css:[data-lyrics-container='true'], {_LYRICS_PLACEHOLDER_SEL}, .render_404"
 
 #: Page Genius SUPPRIMÉE (2026-11-23) : Genius sert « Oops! Page not found »
 #: (titre « Burrr! | Genius », bloc `render_404`), un HTML de ~350 Ko sans
@@ -162,7 +159,7 @@ class GeniusScraperV3(CrawlAIScraperBase):
         html = self._crawl_page(
             url=track.genius_url,
             js_before_wait=_JS_EXPAND_CREDITS,
-            wait_for="js:" + _JS_WAIT_CREDITS,
+            wait_for=_PAGE_CHARGEE,
             wait_timeout=15_000,
             page_timeout=30_000,
             delay_before_return=1.5,
@@ -276,8 +273,11 @@ class GeniusScraperV3(CrawlAIScraperBase):
         time.sleep(DELAY_BETWEEN_REQUESTS)
         return credits
 
-    def scrape_multiple_tracks(self, tracks, progress_callback=None) -> dict:
-        """Scrape plusieurs morceaux — même interface que GeniusScraper.scrape_multiple_tracks()."""
+    def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None) -> dict:
+        """Scrape plusieurs morceaux — même interface que GeniusScraper.scrape_multiple_tracks().
+
+        `should_stop` est testé ENTRE deux pages : les suivantes restent non lues,
+        ni échec ni constat."""
         results = {
             "success": 0,
             "failed": 0,
@@ -292,6 +292,9 @@ class GeniusScraperV3(CrawlAIScraperBase):
         }
         total = len(tracks)
         for i, track in enumerate(tracks):
+            if should_stop is not None and should_stop():
+                logger.info(f"⏹️ V3: arrêt demandé, {total - i} page(s) non lue(s)")
+                break
             try:
                 logger.info(f"V3: scraping {i+1}/{total}: {track.title}")
                 self.derniers_ecarts_api = None
@@ -335,9 +338,7 @@ class GeniusScraperV3(CrawlAIScraperBase):
         # chaque run (« This song is an instrumental » n'a pas de conteneur).
         html = self._crawl_page(
             url=track.genius_url,
-            wait_for=(
-                f"css:[data-lyrics-container='true'], {_LYRICS_PLACEHOLDER_SEL}, .render_404"
-            ),
+            wait_for=_PAGE_CHARGEE,
             wait_timeout=12_000,
             page_timeout=30_000,
             delay_before_return=1.0,
@@ -357,11 +358,14 @@ class GeniusScraperV3(CrawlAIScraperBase):
         time.sleep(DELAY_BETWEEN_REQUESTS)
         return lyrics
 
-    def scrape_lyrics_batch(self, tracks: list[Track], progress_callback=None) -> dict[str, Any]:
+    def scrape_lyrics_batch(
+        self, tracks: list[Track], progress_callback=None, should_stop=None
+    ) -> dict[str, Any]:
         """
         Scrape uniquement les paroles — même interface que GeniusScraper (v2).
         Optimisation v3 : les morceaux dont les paroles ont déjà été récupérées
         lors du scrape crédits (même crawl) ne sont pas re-crawlés.
+        `should_stop` est testé ENTRE deux pages.
         """
         results = {
             "success": 0,
@@ -375,6 +379,9 @@ class GeniusScraperV3(CrawlAIScraperBase):
         }
         total = len(tracks)
         for i, track in enumerate(tracks):
+            if should_stop is not None and should_stop():
+                logger.info(f"⏹️ V3: arrêt demandé, paroles de {total - i} morceau(x) non lues")
+                break
             try:
                 if not track.lyrics.page_genius_a_relire():
                     # Déjà récupérées pendant le scrape crédits, instrumental
@@ -477,7 +484,7 @@ class GeniusScraperV3(CrawlAIScraperBase):
                     track.is_featuring,
                     track.secondary_role,
                 ),
-                track.featured_artists,
+                track.featured_artists_list,
             )
 
             track.lyrics.text = lyrics

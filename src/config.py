@@ -33,6 +33,10 @@ VIGNETTE_IMAGES_DIR = IMAGES_DIR / "vignettes"
 # Photos The BACKPACKERZ (usage autorisé avec citation) : un dossier par artiste,
 # avec son sidecar `credits.json` — cf. `src/utils/backpackerz_photos.py`.
 BACKPACKERZ_IMAGES_DIR = IMAGES_DIR / "backpackerz"
+# Caches des sources (JSON reconstructibles). Sous `data/`, que le worktree figé
+# d'un lot partage par sa jonction : à la racine du code, chaque lot repartait de
+# caches vides et les perdait avec son worktree (2026-12-23).
+CACHES_DIR = DATA_DIR / "caches"
 ENV_FILE = BASE_DIR / ".env"
 
 # Charger .env comme FALLBACK sans écraser les variables Windows (override=False) :
@@ -80,13 +84,13 @@ class Settings(BaseSettings):
     # export automatique. Un chemin relatif part de la racine du dépôt. Le dépôt
     # public ne connaît aucun autre dépôt : le chemin vient de l'environnement.
     decisions_dir: str = ""
-    # Dossier des copies du BRUT (`data/brut/brut.db`, ~1 Go) : aucune autre
+    # Dossier des copies du BRUT (`data/brut/brut.db`, ~21 Go) : aucune autre
     # sauvegarde ne le couvre, et la lecture PRÉCÉDENTE d'une page ne se
-    # reconstruit pas (2026-10-20). Copie hebdomadaire en fin de run CLI, les 2
-    # dernières gardées (`src/persistence/brut_sauvegarde.py`). Idéalement un
+    # reconstruit pas (2026-10-20). Copie QUOTIDIENNE en fin de run CLI, les 2
+    # dernières gardées plus une d'environ une semaine (`src/persistence/brut_sauvegarde.py`). Idéalement un
     # AUTRE disque que `data/`. Vide → aucune copie (et le run le dit).
     brut_backup_dir: str = ""
-    brut_backup_jours: int = 7
+    brut_backup_jours: int = 1
     # Copie HORS DISQUE des sauvegardes de `music_credits.db` (`data/backups/`,
     # toutes sur le disque de la base) : la dernière de chaque jour sur 7 jours
     # + la dernière de chaque semaine sur 4 (`src/utils/sauvegardes_hors_disque`),
@@ -102,6 +106,9 @@ class Settings(BaseSettings):
     selenium_timeout: int = 30  # secondes
     max_retries: int = 3
     delay_between_requests: float = 1.0  # secondes
+    # API Deezer : 50 requêtes par 5 s admises. À 1 s, l'étape identité y passait 58 h
+    # en 30 jours (173 700 requêtes à 1,2 s, aucun quota dépassé, 2026-12-23).
+    deezer_delay: float = 0.15  # secondes
     # Attente d'un défi Cloudflare en fenêtre visible : 0 = sans limite (un humain le
     # résout). Un lot la borne (`scripts/lot_runs.py`) : personne n'est devant l'écran.
     fenetre_visible_max_s: int = 0
@@ -182,6 +189,8 @@ class Settings(BaseSettings):
     # peu de titres communs avec la base, ou ratio faible SANS album commun.
     ytm_identity_min_matched: int = 2  # plancher de titres YTM communs avec la base
     ytm_identity_min_ratio: float = 0.3  # part min des titres YTM retrouvés en base
+    #: Un disque ancien du canal ne change pas de pistes : relu au bout de ce délai.
+    ytm_disque_relecture_jours: int = 90
 
     # --- ReccoBeats : péremption du cache NÉGATIF ---
     # Un Spotify ID / ISRC inconnu de ReccoBeats est mémorisé comme tel. Sans
@@ -247,13 +256,14 @@ class Settings(BaseSettings):
     # sous ce plafond — 881 mesurés le 2026-09-23, le rattrapage s'étale.
     spotify_web_pages_sans_stream: int = 40
     # Les mêmes plafonds pour les REQUÊTES internes (`spotify_pathfinder`),
-    # DISTINCTS de ceux des pages (décision utilisateur 2026-11-20) : une requête
-    # coûte ~4 s, une page ~12 s ; un seul réglage relevé pour les requêtes
-    # laisserait un repli massif ouvrir autant de pages. Valeurs : la même durée
-    # au pire que les plafonds de pages (120 pages ≈ 360 requêtes). Les pages du
-    # repli restent sous `spotify_web_max_pages_per_run`, comptées à part.
-    spotify_pathfinder_max_requetes_par_run: int = 360
-    spotify_pathfinder_requetes_sans_stream: int = 120
+    # DISTINCTS de ceux des pages (décision utilisateur 2026-11-20) : un seul
+    # réglage relevé pour les requêtes laisserait un repli massif ouvrir autant de
+    # pages. Les pages du repli restent sous `spotify_web_max_pages_per_run`.
+    # 360 et 120 jusqu'au 2026-12-22, calculés sur ~4 s par requête ; mesuré sur
+    # cinq runs coupés : 0,4 à 0,55 s. Le plafond n'est plus qu'un cran d'arrêt
+    # (~25 min) : le plus gros artiste de la base a 1 143 fiches à ID Spotify.
+    spotify_pathfinder_max_requetes_par_run: int = 3000
+    spotify_pathfinder_requetes_sans_stream: int = 1500
 
     # --- BPI (certifications UK) : plafond de pagination ---
     # Le corpus fait ~26 500 lignes à 24 par page, soit ~1 105 pages (mesuré le
@@ -306,6 +316,8 @@ LOG_LEVEL = settings.log_level
 SELENIUM_TIMEOUT = settings.selenium_timeout
 MAX_RETRIES = settings.max_retries
 DELAY_BETWEEN_REQUESTS = settings.delay_between_requests
+#: Délai propre à un domaine, au lieu de `DELAY_BETWEEN_REQUESTS`.
+DELAIS_PAR_DOMAINE = {"api.deezer.com": settings.deezer_delay}
 
 # Genius API
 GENIUS_TIMEOUT = settings.genius_timeout

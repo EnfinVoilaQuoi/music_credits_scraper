@@ -27,6 +27,7 @@ from src.models.track import Credit, CreditRole  # noqa: E402
 from src.presentation import filtres, table  # noqa: E402
 from src.taches import modele as taches_modele  # noqa: E402
 from src.taches.stockage import Stockage  # noqa: E402
+from src.utils.database_backup import SauvegardeImpossible  # noqa: E402
 from src.utils.track_validation import Contexte  # noqa: E402
 
 
@@ -78,6 +79,26 @@ class TestEtatFinal:
 
     def test_resultat_sans_bilan_est_complet(self):
         assert etat_final(42, None, False)[0] is Etat.COMPLET
+
+
+def test_un_vrai_bilan_de_cycle_a_un_compte_rendu():
+    """Qt attendait un `resume()` qu'aucun bilan n'a : rien ne s'affichait
+    (G1, 2026-12-22)."""
+    from src.models import Artist
+    from src.services import cycle
+    from src.services.runtime import Bilan
+
+    bilan = cycle.BilanCycle(artist_name="Isha")
+    bilan.etapes["credits"] = Bilan(complete=False, motif="coupure réseau")
+    bilan.interrompu("étape(s) incomplète(s) : credits")
+    rendu = cycle.compte_rendu(bilan, cycle.OptionsCycle(), Artist(name="Isha"))
+    etat, message = etat_final(rendu, None, False)
+    assert etat is Etat.PARTIEL
+    assert "Cycle — Isha" in message and "coupure réseau" in message and not rendu.details
+
+    bilan.etapes["streams"] = Bilan(complete=False, motif="autre")
+    rendu = cycle.compte_rendu(bilan, cycle.OptionsCycle(), Artist(name="Isha"))
+    assert "autre" in rendu.details and "Cycle — Isha" in rendu.resume()
 
 
 # ── centre des tâches ────────────────────────────────────────────────────────
@@ -265,12 +286,12 @@ def test_fiche_sept_onglets(qtbot):
 @pytest.fixture
 def fenetre(qtbot, data_manager, tmp_path, monkeypatch):
     from src.gui_qt.fenetre import FenetrePrincipale
-    from src.services import revue
+    from src.services.panneau.detecteurs import analyse
     from src.utils.disabled_tracks_manager import DisabledTracksManager
 
     # Le panneau Décisions lit les pages désactivées du dossier RÉEL : jamais
     # dans un test.
-    monkeypatch.setattr(revue, "fiches_actives", lambda artiste: list(artiste.tracks or []))
+    monkeypatch.setattr(analyse, "fiches_actives", lambda artiste: list(artiste.tracks or []))
     # Ni les bases de certifs réelles (pastille au démarrage).
     monkeypatch.setattr(FenetrePrincipale, "_compter_certifs", lambda self: None)
     # Ni la vraie file des tâches : une file à part, sans superviseur (cliente).
@@ -539,18 +560,42 @@ def test_fenetre_artistes_supprime_apres_sauvegarde(qtbot, fenetre, monkeypatch)
     assert fenetre.runtime.data_manager.get_artist_by_name("Isha") is None
 
 
-def test_suppression_sans_sauvegarde_ne_fait_rien(qtbot, fenetre, monkeypatch):
+@pytest.mark.parametrize("ratee", ["rien", "leve"])
+def test_suppression_sans_sauvegarde_ne_fait_rien(qtbot, fenetre, monkeypatch, ratee):
     from PyQt6.QtWidgets import QMessageBox
 
     from src.gui_qt.artistes import FenetreArtistes
 
     qtbot.waitUntil(lambda: bool(fenetre.artistes), timeout=10_000)
-    d = FenetreArtistes(fenetre.runtime, fenetre.artistes, {}, lambda nom: None)
+
+    def sauvegarder(nom):
+        if ratee == "leve":
+            raise SauvegardeImpossible("disque plein")
+
+    d = FenetreArtistes(fenetre.runtime, fenetre.artistes, {}, sauvegarder)
     qtbot.addWidget(d)
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(QMessageBox, "critical", lambda *a, **k: None)
     d._supprimer("Isha")
     assert list(d.cartes) == ["Isha"]
+
+
+def test_aucun_artiste_supprime_pendant_un_run(qtbot, fenetre, monkeypatch):
+    """Le run réenregistrerait les fiches de l'artiste supprimé (G4)."""
+    from PyQt6.QtWidgets import QMessageBox
+
+    from src.gui_qt.artistes import FenetreArtistes
+
+    sauvegardes = []
+    qtbot.waitUntil(lambda: bool(fenetre.artistes), timeout=10_000)
+    d = FenetreArtistes(
+        fenetre.runtime, fenetre.artistes, {}, sauvegardes.append, occupe=lambda: True
+    )
+    qtbot.addWidget(d)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    d._supprimer("Isha")
+    assert sauvegardes == [] and list(d.cartes) == ["Isha"]
 
 
 # ── Ajout d'artiste ──────────────────────────────────────────────────────────
@@ -614,9 +659,13 @@ def _repondre_oui(monkeypatch):
     return boites, infos
 
 
-def test_les_boutons_mettent_en_file_et_suivent_le_run(qtbot, fenetre, monkeypatch):
+def test_les_boutons_mettent_en_file_et_suivent_le_run(qtbot, fenetre, monkeypatch, tmp_path):
+    from PyQt6.QtWidgets import QMessageBox
+
     _charger(qtbot, fenetre)
     boites, infos = _repondre_oui(monkeypatch)
+    details = []
+    monkeypatch.setattr(QMessageBox, "setDetailedText", lambda self, texte: details.append(texte))
     relus = []
     monkeypatch.setattr(fenetre, "_recharger", relus.append)
     fenetre.boutons_flux["enrich"].click()
@@ -646,11 +695,24 @@ def test_les_boutons_mettent_en_file_et_suivent_le_run(qtbot, fenetre, monkeypat
     stockage.noter_progression(enrich.id, 6, 10, "Morceau 6", "SongBPM")
     fenetre.file.relire()  # étape suivante : la table se relit pendant le run
     assert relus == ["Isha"]
-    stockage.changer_etat(enrich.id, taches_modele.Etat.OK, code=0, fin=datetime.now())
+    journal = tmp_path / "run.txt"
+    journal.write_text(
+        "récit\n\n──── enrich ────\nBPM : 3 remplis\nTonalité : 2\n\nautre récit\n"
+        "\n──── Audit des données ────\nrien de neuf\n\n",
+        encoding="utf-8",
+    )
+    stockage.changer_etat(
+        enrich.id, taches_modele.Etat.OK, code=0, fin=datetime.now(), journal=str(journal)
+    )
     fenetre.file.relire()
     assert not b.en_cours
     assert relus == ["Isha", "Isha"]
     assert boites == ["Données Tech. — Isha — terminé"]
+    # Le compte rendu du run, comme une étape lancée dans l'app (G1, 2026-12-22).
+    assert details == [
+        "──── enrich ────\nBPM : 3 remplis\nTonalité : 2\n\n"
+        "──── Audit des données ────\nrien de neuf"
+    ]
     assert fenetre.b_file.pastille == "1"
     fenetre._centre.close()
 

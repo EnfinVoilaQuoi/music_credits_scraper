@@ -1,8 +1,6 @@
-# src/utils/__init__.py
-"""Utilitaires et helpers"""
+"""Utilitaires et helpers.
 
-from .data_enricher import DataEnricher
-from .data_manager import DataManager
-from .logger import get_logger, log_api, log_error
-
-__all__ = ["get_logger", "log_error", "log_api", "DataManager", "DataEnricher"]
+VIDE exprès : ce fichier s'exécute au premier import de n'importe quel module du
+paquet. Il chargeait `DataManager` et `DataEnricher`, et mettait 132 modules dans
+un même cycle d'imports (2026-12-23) → garde : `tests/test_cycle_d_imports.py`.
+"""

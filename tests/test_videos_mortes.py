@@ -14,8 +14,10 @@ from src.api import ytmusic_api, ytmusic_brut
 from src.api.ytmusic_api import MetaVideos, YTMusicAPI
 from src.enrichment.observation import Observation
 from src.models import Artist, Track, TrackVideo
-from src.services import revue, revue_auto, videos_mortes
+from src.services import revue, revue_auto
+from src.services.panneau.detecteurs import analyse
 from src.utils import corrections_fiches as cf
+from src.utils import videos_mortes
 from src.utils.update_video_views import update_video_views
 
 _MORTE = "AAAAAAAAAAA"
@@ -128,7 +130,12 @@ class TestConstat:
         assert [f["id"] for f in videos_mortes.liens_sans_ligne(data_manager.engine)[_MORTE]] == [
             t.id
         ]
+        # Une ligne sans vue ne vaut pas mieux que pas de ligne (2026-12-22).
         data_manager.record_track_videos(t.id, [TrackVideo(video_id=_MORTE, source="genius_media")])
+        assert list(videos_mortes.liens_sans_ligne(data_manager.engine)) == [_MORTE]
+        data_manager.record_track_videos(
+            t.id, [TrackVideo(video_id=_MORTE, source="genius_media", views=10)]
+        )
         assert videos_mortes.liens_sans_ligne(data_manager.engine) == {}
 
 
@@ -147,7 +154,7 @@ def constatee(data_manager):
 
 class TestInterrupteur:
     def test_baisse_aucun_cas_et_rien_ne_part(self, data_manager, constatee, monkeypatch):
-        monkeypatch.setattr(revue, "VIDEOS_MORTES_BRANCHEES", False)
+        monkeypatch.setattr(analyse, "VIDEOS_MORTES_BRANCHEES", False)
         artiste = _artiste(data_manager, constatee)
         assert not [
             c for c in revue.analyser(data_manager, artiste).actifs if c.detecteur == "video_morte"
@@ -175,6 +182,18 @@ class TestRegle:
                 {"v": _MORTE},
             ).scalar()
         assert origine == "regle:video_morte"
+
+    @pytest.mark.parametrize(("vues", "part"), [(None, True), (1216078, False)])
+    def test_les_vues_relevees_avant_sa_disparition_restent(
+        self, data_manager, constatee, vues, part
+    ):
+        """Décision utilisateur du 2026-12-22 : retirée pour des droits, la vidéo
+        d'un morceau garde les vues qu'elle a eues ; sans vue, son lien ne sert à rien."""
+        data_manager.record_track_videos(
+            constatee.id, [TrackVideo(video_id=_MORTE, source="genius_media", views=vues)]
+        )
+        self._corriger(data_manager, constatee)
+        assert (_lien(data_manager, constatee.id)["youtube_url"] is None) is part
 
     def test_la_discographie_ne_le_repose_pas(self, data_manager, constatee):
         self._corriger(data_manager, constatee)
@@ -252,3 +271,46 @@ class TestRegle:
     def test_sans_constat_rien(self, data_manager):
         t = _fiche(data_manager, titre="Vivante", genius_id=5555)
         assert not self._corriger(data_manager, t).appliquees
+
+
+class TestPreuveDUneVideoDisparue:
+    """Ses vues comptent encore : ce qu'on avait lu d'elle doit prouver qu'elle
+    était bien celle du morceau (demande utilisateur du 2026-12-22)."""
+
+    @pytest.mark.parametrize(
+        ("titre", "cas"),
+        [("Kanye West - Lost Track (Audio)", 0), ("Pusha T - Santeria", 1), (None, 1)],
+    )
+    def test_le_titre_garde_fait_foi(self, data_manager, constatee, titre, cas):
+        from src.services import audit as au
+
+        data_manager.record_track_videos(
+            constatee.id,
+            [TrackVideo(video_id=_MORTE, source="genius_media", views=500, title=titre)],
+        )
+        with data_manager.engine.begin() as conn:
+            conn.execute(text("UPDATE tracks SET ytm_streams = 500"))
+        a = au.auditer(data_manager, ["Kanye West"], revue=False, persistance=False)
+        assert a.compte_critere().get("video_morte_sans_preuve", 0) == cas
+
+    def test_une_lecture_vide_n_efface_pas_la_preuve(self, data_manager, constatee):
+        pleine = TrackVideo(
+            video_id=_MORTE,
+            source="genius_media",
+            views=500,
+            title="Kanye West - Lost Track",
+            channel="Kanye West",
+            channel_id="UC1",
+            duration=200,
+        )
+        data_manager.record_track_videos(constatee.id, [pleine])
+        data_manager.record_track_videos(
+            constatee.id, [TrackVideo(video_id=_MORTE, source="genius_media")]
+        )
+        (v,) = _artiste(data_manager, constatee).tracks[0].videos
+        assert (v.title, v.channel, v.duration, v.views) == (
+            "Kanye West - Lost Track",
+            "Kanye West",
+            200,
+            500,
+        )

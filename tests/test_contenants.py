@@ -229,11 +229,11 @@ class TestEtapeCredits:
         lus = []
 
         class _Genius:
-            def scrape_multiple_tracks(self, tracks, progress_callback=None):
+            def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None):
                 lus.extend(t.title for t in tracks)
                 return {"success": len(tracks), "failed": 0, "errors": []}
 
-            def scrape_lyrics_batch(self, tracks, progress_callback=None):
+            def scrape_lyrics_batch(self, tracks, progress_callback=None, should_stop=None):
                 lus.extend(f"paroles:{t.title}" for t in tracks)
                 return {"success": len(tracks), "failed": 0, "errors": []}
 
@@ -275,11 +275,11 @@ class TestSansPageGenius:
         recus = []
 
         class _Genius:
-            def scrape_multiple_tracks(self, tracks, progress_callback=None):
+            def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None):
                 recus.extend(t.title for t in tracks)
                 return {"success": len(tracks), "failed": 0, "errors": []}
 
-            def scrape_lyrics_batch(self, tracks, progress_callback=None):
+            def scrape_lyrics_batch(self, tracks, progress_callback=None, should_stop=None):
                 recus.extend(f"paroles:{t.title}" for t in tracks)
                 return {"success": len(tracks), "failed": 0, "errors": []}
 
@@ -557,7 +557,7 @@ class TestVideoDeDisque:
 
     def test_ses_vues_ne_comptent_pas_a_la_fiche(self):
         """La piste titre « Reste Calme » : la vidéo la NOMME, et c'est l'EP."""
-        from src.services.vues_comptees import vue_comptee
+        from src.utils.vues_comptees import vue_comptee
 
         fiche = _fiche(1, "Reste Calme", "Reste Calme", artiste="Di-Meh")
         assert not vue_comptee(

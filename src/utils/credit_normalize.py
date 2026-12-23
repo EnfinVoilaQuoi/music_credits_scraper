@@ -19,6 +19,7 @@ Golden master : `tests/test_credit_normalize.py`.
 
 import re
 import unicodedata
+from functools import lru_cache
 
 # Caractères Unicode invisibles rencontrés en DB (un `.strip()` ne les attrape
 # pas) : zero-width space / non-joiner / joiner, word joiner, BOM.
@@ -70,6 +71,7 @@ def display_name(name: str | None) -> str:
     return sans_numero or text
 
 
+@lru_cache(maxsize=1 << 16)
 def identity_key(name: str | None) -> str:
     """Clé de regroupement agressive : deux graphies du même nom → même clé.
 
@@ -137,7 +139,7 @@ def credits_youtube_en_double(credits, artiste: str | None = None) -> list:
     précède. Le juge commun de l'écrivain, de l'audit (`credit_doublon`) et de
     la réparation (`scripts/retirer_credits_youtube_doublons.py`)."""
     vus = {
-        (_cle(c, artiste), _role(c))
+        (_cle(c, artiste), role_et_libelle(c))
         for c in credits
         if c.source not in SOURCES_YOUTUBE and _cle(c, artiste)
     }
@@ -146,12 +148,12 @@ def credits_youtube_en_double(credits, artiste: str | None = None) -> list:
     ids: dict[tuple, set[int]] = {}
     for c in credits:
         if gid := _id_genius(c):
-            ids.setdefault((_cle(c, artiste), _role(c)), set()).add(gid)
+            ids.setdefault((_cle(c, artiste), role_et_libelle(c)), set()).add(gid)
     en_double = []
     for c in credits:
         if c.source not in SOURCES_YOUTUBE:
             continue
-        cle = (_cle(c, artiste), _role(c))
+        cle = (_cle(c, artiste), role_et_libelle(c))
         if len(ids.get(cle, ())) > 1:
             continue
         if cle in vus:
@@ -239,11 +241,11 @@ def _youtube_a_fondre(credits, partis: set[int], artiste: str | None = None) -> 
     for p in credits_youtube_en_double(credits, artiste):
         if id(p) in partis:
             continue
-        cle = (_cle(p, artiste), _role(p))
+        cle = (_cle(p, artiste), role_et_libelle(p))
         porteurs = [
             c
             for c in credits
-            if c is not p and id(c) not in partis and (_cle(c, artiste), _role(c)) == cle
+            if c is not p and id(c) not in partis and (_cle(c, artiste), role_et_libelle(c)) == cle
         ]
         cible = next((c for c in porteurs if c.source not in SOURCES_YOUTUBE), None) or next(
             (c for c in porteurs if place[id(c)] < place[id(p)]), None
@@ -372,6 +374,16 @@ def cles_fondues(tracks) -> dict[str, str]:
 def _role(credit) -> str:
     role = credit.role
     return role if isinstance(role, str) else role.value
+
+
+def role_et_libelle(credit) -> str:
+    """Le rôle, avec son libellé pour un « Other » : « Recorder » et « Sound
+    Designer » d'une même personne sont deux rôles, comme dans la clé de la
+    table. Sans lui, la sauvegarde fondait le second (2026-12-23)."""
+    role = _role(credit)
+    if role == "Other" and credit.role_detail:
+        return f"{role}|{credit.role_detail.lower()}"
+    return role
 
 
 def _region(name: str | None) -> str | None:

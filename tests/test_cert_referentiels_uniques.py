@@ -171,6 +171,8 @@ class TestAucuneTableRECOPIEE:
             "riaa_validator.py",
             "snep_validator.py",
             "brma_validator.py",
+            "bpi_validator.py",
+            "cert_validation.py",
             "snep_cleaner.py",
             "snep_build.py",
             "update_riaa.py",

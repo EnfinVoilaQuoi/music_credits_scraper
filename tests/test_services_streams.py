@@ -56,6 +56,9 @@ class _Provider:
     def fetch_spotify(self, artist, dm):
         return self.spotify
 
+    def fetch_spotify_web(self, *a, **k):
+        return {"pages": 1}
+
     def fetch_ytm(self, *a, **k):
         return {"matched": 0}
 
@@ -156,6 +159,65 @@ class TestCanalYtmIntrouvable:
         assert bilan.erreurs == ["YouTube Music : aucun canal lisible"]
 
 
+class TestTotauxDAlbumYtm:
+    """Les actifs d'un artiste à page désactivée ne sont pas une sélection (E2)."""
+
+    def _lancer(self, monkeypatch, options):
+        recu, marques = {}, []
+        p = _Provider({"matched": 0})
+        p.fetch_ytm = lambda *a, **k: recu.update(k) or {"identity": {"status": "ok"}}
+        monkeypatch.setattr("src.services.regles.marquer", lambda dm, nom, cle: marques.append(cle))
+        dm = SimpleNamespace(get_artist_tracks=lambda aid: [])
+        rt = Runtime(
+            data_manager=dm, genius_api=None, data_enricher=None, deleted=None, disabled=None
+        )
+        a = _artist()
+        a.id = 1
+        streams.run(rt, a, options, Hooks(), provider=p)
+        return recu["totaux_d_album"], marques
+
+    def test_artiste_entier_actifs_et_selection(self, monkeypatch):
+        o = {"kworb": False, "spotify_web": False, "spotify_full": False}
+        actifs = frozenset({1, 2})
+        entier = (True, ["recherche_youtube"])
+        assert self._lancer(monkeypatch, streams.OptionsStreams(**o)) == entier
+        assert (
+            self._lancer(
+                monkeypatch, streams.OptionsStreams(**o, track_ids=actifs, tous_les_actifs=True)
+            )
+            == entier
+        )
+        assert self._lancer(monkeypatch, streams.OptionsStreams(**o, track_ids=actifs)) == (
+            False,
+            [],
+        )
+
+
+class TestPlafondSpotify:
+    def _bilan(self, resultat):
+        p = _Provider({"matched": 0})
+        p.fetch_spotify_web = lambda *a, **k: resultat
+        ytm = []
+        p.fetch_ytm = lambda *a, **k: ytm.append(1) or {"matched": 0}
+        dm = SimpleNamespace(get_artist_tracks=lambda aid: [])
+        rt = Runtime(
+            data_manager=dm, genius_api=None, data_enricher=None, deleted=None, disabled=None
+        )
+        a = _artist()
+        a.id = 1
+        options = streams.OptionsStreams(kworb=False)
+        return streams.run(rt, a, options, Hooks(), provider=p), ytm, options
+
+    def test_le_reste_rend_l_etape_incomplete_sans_sauter_ytm(self):
+        bilan, ytm, options = self._bilan({"non_lus": 676, "albums_reportes": 3})
+        assert not bilan.complete and "676 morceau(x) non lu(s)" in bilan.motif
+        assert ytm == [1]
+        assert "676" in streams.resume(bilan, options)
+
+    def test_tout_lu_l_etape_est_complete(self):
+        assert self._bilan({"non_lus": 0, "albums_reportes": 0})[0].complete
+
+
 class TestArretPendantYtm:
     def test_l_arret_en_route_rend_le_bilan_incomplet(self):
         """2026-12-06 : YouTube Music s'arrête en route ; le run ne se dit pas complet."""
@@ -179,3 +241,46 @@ class TestArretPendantYtm:
         )
         assert vu["stop"] == hooks.should_stop
         assert not bilan.complete and "YouTube Music" in bilan.motif
+
+
+class TestSourcesEnEchec:
+    """Trois sources en échec se disaient « complet » (E9, 2026-12-22)."""
+
+    def _lancer(self, provider, hooks=None, **options):
+        rt = Runtime(
+            data_manager=SimpleNamespace(get_artist_tracks=lambda aid: []),
+            genius_api=None,
+            data_enricher=None,
+            deleted=None,
+            disabled=None,
+        )
+        a = _artist()
+        a.id = 1
+        return streams.run(
+            rt, a, streams.OptionsStreams(**options), hooks or Hooks(), provider=provider
+        )
+
+    def test_chaque_echec_est_dit_et_les_autres_sources_tournent(self):
+        def casse(*a, **k):
+            raise OSError("réseau")
+
+        p = _Provider(None)
+        p.fetch_spotify = casse
+        p.fetch_spotify_web = lambda *a, **k: {"aborted": "page artiste illisible"}
+        p.fetch_ytm = casse
+        bilan = self._lancer(p)
+        assert not bilan.complete
+        assert bilan.motif.count("réseau") == 2 and "page artiste illisible" in bilan.motif
+        assert set(bilan.results) == {"spotify", "spotify_web", "ytm"}
+
+    def test_sans_id_spotify_ce_n_est_pas_une_panne(self):
+        p = _Provider({"error": "ID Spotify d'artiste manquant", "sans_identite": True})
+        bilan = self._lancer(p)
+        assert bilan.complete and "manquant" in bilan.erreurs[0]
+
+    def test_un_arret_pendant_spotify_se_dit_sans_ytm(self):
+        demande = []
+        p = _Provider({"matched": 1})
+        p.fetch_spotify_web = lambda *a, **k: demande.append(1) or {"pages": 1}
+        hooks = Hooks(should_stop=lambda: bool(demande))
+        assert "arrêt demandé" in self._lancer(p, hooks, ytm=False).motif

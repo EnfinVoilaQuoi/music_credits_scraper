@@ -34,7 +34,7 @@ from src.services.revue import (
     par_detecteur,
     tous_les_detecteurs,
 )
-from src.services.vues_comptees import apres_verdict
+from src.utils.vues_comptees import apres_verdict
 
 #: Au-delà, la fenêtre deviendrait lente à construire ; le tri par impact met
 #: de toute façon en haut ce qui compte.

@@ -76,7 +76,7 @@ artists = Table(
     Column("deezer_id", Integer),
     # e42 : provenance de `discogs_id` — 'manuelle' | 'disques' | 'musicbrainz'
     # (NULL = posé avant e42, tenu pour vérifié). Une identité 'musicbrainz'
-    # reste révisable par le vote des disques (`services/discogs_identite`).
+    # reste révisable par le vote des disques (`utils/discogs_identite`).
     Column("discogs_id_source", Text),
     sqlite_autoincrement=True,
 )
@@ -114,7 +114,6 @@ tracks = Table(
     Column("youtube_url", Text),
     Column("is_featuring", _BOOL, server_default=_FALSE),
     Column("primary_artist_name", Text),
-    Column("featured_artists", Text),
     Column("lyrics", Text),
     Column("has_lyrics", _BOOL, server_default=_FALSE),
     Column("lyrics_scraped_at", TIMESTAMP),
@@ -563,6 +562,16 @@ Index(
     unique=True,
 )
 
+# (e77) Même piège sur `external_track_id` : Discogs et la page Genius n'en ont pas.
+Index(
+    "ux_release_track_sources_cle",
+    release_track_sources.c.release_track_id,
+    release_track_sources.c.source,
+    text("IFNULL(external_track_id, '')"),
+    release_track_sources.c.matched_by,
+    unique=True,
+)
+
 Index(
     "ux_tracks_artist_genius",
     tracks.c.artist_id,
@@ -587,6 +596,12 @@ Index("ix_tracks_artist_id", tracks.c.artist_id)
 Index("ix_release_tracks_track_id", release_tracks.c.track_id)
 Index("ix_releases_projet_id", releases.c.projet_id)
 Index("ix_projets_artist_id", projets.c.artist_id)
+
+# « Qui porte cet ID Spotify ? » et « les identifiants de cette parution » (e76,
+# 2026-12-23) : 182 ms par ID vérifié sans index, 0,04 ms avec.
+Index("ix_tracks_spotify_id", tracks.c.spotify_id)
+Index("ix_track_spotify_ids_spotify_id", track_spotify_ids.c.spotify_id)
+Index("ix_release_identifiers_release_id", release_identifiers.c.release_id)
 
 
 # Vidéos YouTube d'un morceau (e20). Un morceau en a souvent DEUX — le clip

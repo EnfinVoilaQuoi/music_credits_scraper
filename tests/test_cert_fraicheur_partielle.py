@@ -2,9 +2,8 @@
 
 Un run partiel horodatait exactement comme un run complet. Le sidecar n'a qu'un
 seul lecteur en production — `cert_source.read_freshness`, qui alimente le
-panneau « État des certifications » — et aucune décision de scrape n'en dépend
-(`--auto` repart de la dernière date de certification connue, la détection de
-trous lit les dates dans les CSV bruts). L'enjeu est donc un affichage, mais un
+panneau « État des certifications » — et le départ de `--auto` n'en lit que le
+repère de couverture (`TestCouverture`). L'enjeu est donc un affichage, mais un
 affichage qui DURE : la coche verte survit à la boîte d'erreur qui la
 contredisait, et une semaine plus tard il ne reste qu'une date du jour
 rassurante.
@@ -21,6 +20,7 @@ signale plus rien.
 """
 
 import json
+from datetime import date, timedelta
 
 import pytest
 
@@ -149,3 +149,39 @@ class TestReadFreshness:
 
         assert fresh["last_global"] == "2026-01-01T00:00:00"
         assert fresh["partial"] == ""
+
+
+class TestCouverture:
+    """Jusqu'où la source a été lue sans trou (RIAA et BPI, 2026-12-22)."""
+
+    J = date(2026, 11, 16)
+
+    def _poser(self, meta):
+        cert_store.avancer_couverture(meta, self.J, self.J, amorce=True)
+
+    def test_seule_une_periode_qui_touche_le_repere_l_avance(self, meta):
+        self._poser(meta)
+        cert_store.avancer_couverture(meta, self.J + timedelta(days=1), date(2026, 12, 1))
+        assert cert_store.lire_couverture(meta) == self.J, "un trou a été enjambé"
+        cert_store.avancer_couverture(meta, self.J, date(2026, 12, 1))
+        assert cert_store.lire_couverture(meta) == date(2026, 12, 1)
+
+    def test_il_ne_recule_jamais(self, meta):
+        self._poser(meta)
+        cert_store.avancer_couverture(meta, date(2006, 1, 1), date(2006, 2, 1))
+        assert cert_store.lire_couverture(meta) == self.J
+
+    def test_sans_repere_une_periode_isolee_n_en_pose_pas(self, meta):
+        cert_store.avancer_couverture(meta, date(2006, 1, 1), date(2006, 2, 1))
+        assert cert_store.lire_couverture(meta) is None
+
+    def test_il_survit_a_une_ecriture_de_fraicheur(self, meta):
+        self._poser(meta)
+        cert_store.ecrire_fraicheur(meta, "ARTIST", count=3)
+        assert cert_store.lire_couverture(meta) == self.J
+
+    def test_un_sidecar_illisible_vaut_sans_repere(self, meta):
+        meta.write_text("{pas du JSON", encoding="utf-8")
+        assert cert_store.lire_couverture(meta) is None
+        cert_store.avancer_couverture(meta, self.J, self.J, amorce=True)
+        assert meta.read_text(encoding="utf-8") == "{pas du JSON"

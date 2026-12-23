@@ -3,6 +3,7 @@ par des demandes ; file retenue ; refus levé."""
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 import time
@@ -146,11 +147,17 @@ def test_un_controle_interrompu_est_tue(tmp_path):
     debut = time.monotonic()
     with pytest.raises(gardes.ControleInterrompu):
         gardes.lancer_interruptible(
-            [sys.executable, "-c", code], cwd=tmp_path, interrompre=lambda: True
+            [sys.executable, "-c", code],
+            cwd=tmp_path,
+            env=dict(os.environ),
+            interrompre=lambda: True,
         )
     assert time.monotonic() - debut < 15 and not temoin.exists()
     fini = gardes.lancer_interruptible(
-        [sys.executable, "-c", "print('ok')"], cwd=tmp_path, interrompre=lambda: False
+        [sys.executable, "-c", "print('ok')"],
+        cwd=tmp_path,
+        env=dict(os.environ),
+        interrompre=lambda: False,
     )
     assert fini.returncode == 0 and fini.stdout.strip() == "ok"
 

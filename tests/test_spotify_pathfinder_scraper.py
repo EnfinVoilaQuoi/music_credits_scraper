@@ -65,7 +65,8 @@ class _FauxClient:
     async def pistes_album(self, id_):
         self.appels.append(f"album:{id_}")
         self._peut_echouer()
-        return self.albums.get(id_)
+        pistes = self.albums.get(id_)
+        return None if pistes is None else (pistes, len(pistes))
 
     async def artiste(self, id_):
         self.appels.append(f"artiste:{id_}")
@@ -106,6 +107,14 @@ class TestMemeInterfaceQueLesPages:
         client = _FauxClient(pistes={"p": _piste("p", compteur=None)})
         page = _lire(_scraper(client).afetch_track(client, "p"))
         assert page["playcounts"] == {} and page["sans_compteur"] is True
+
+    def test_piste_indisponible_ou_a_zero_est_un_constat(self):
+        """« 0 » affiché n'est pas « personne ne l'a écoutée » (E7, 2026-12-22)."""
+        pistes = {"a": _piste("a", compteur=0), "b": _piste("b", compteur=5, jouable=False)}
+        client = _FauxClient(pistes=pistes)
+        for sid in pistes:
+            page = _lire(_scraper(client).afetch_track(client, sid))
+            assert page["playcounts"] == {} and page["sans_compteur"] is True
 
     def test_piste_inconnue(self):
         client = _FauxClient()
@@ -156,6 +165,36 @@ def test_le_total_d_album_ne_rouvre_aucune_piste():
     assert "zzzzzzzzzzzzzzzzzzzzzz" not in scraper.visited
     assert dm.album_calls and dm.album_calls[0]["streams"] == 600
     assert result["albums_totalises"] == 1
+
+
+def test_deux_pistes_au_meme_compteur_comptent_une_fois():
+    """« Ms. Jackson » et « Ms. Jackson - Radio Mix » servent le même compteur :
+    *Stankonia* valait 4,71 Md au lieu de 2,48 (revue du 2026-12-22, E1)."""
+    dm = _DataManager()
+    album = {
+        "title": None,
+        "tracks": [(_ID_A, "Dior"), (_ID_B, "Dior - Bonus"), ("z" * 22, "Interlude")],
+        "track_ids": [_ID_A, _ID_B, "z" * 22],
+        "announced": 3,
+        "indisponibles": 0,
+        "durations": {},
+        "playcounts": {_ID_A: 1_335_785_082, _ID_B: 1_335_785_082, "z" * 22: 300},
+    }
+    scraper = _Scraper(
+        _page_artiste(albums={"album00000000000000000x": "Mon Album"}),
+        album_pages={"album00000000000000000x": album},
+    )
+    _run(dm, scraper)
+    assert dm.album_calls[0]["streams"] == 1_335_785_382
+
+
+def test_compteurs_sans_doublon():
+    from src.utils.update_spotify_streams import COMPTEUR_PARTAGE_MIN, compteurs_sans_doublon
+
+    n = COMPTEUR_PARTAGE_MIN
+    assert compteurs_sans_doublon([n, n + 1, n, n]) == [n, n + 1]
+    # Petits compteurs : une égalité peut être un hasard.
+    assert compteurs_sans_doublon([0, 0, 412, 412]) == [0, 0, 412, 412]
 
 
 def test_les_compteurs_de_l_album_vont_aussi_aux_fiches():
@@ -337,20 +376,7 @@ class TestPlafonds:
         artiste = sp.ArtisteSpotify("artistid", "ISHA", 10, 1, (), ())
         client = _FauxClient(artiste=artiste, pistes={_ID_A: _piste(_ID_A), _ID_B: _piste(_ID_B)})
         scraper = _scraper(client)
-        result = {
-            "recorded": 0,
-            "harvested_foreign": 0,
-            "unknown_ids": 0,
-            "albums_totalises": 0,
-            "durees": 0,
-            "ids_resolus": 0,
-            "pages": 0,
-            "sans_stream": 0,
-            "monthly_listeners": None,
-            "artist_name": None,
-            "spotify_artist_id": None,
-            "aborted": None,
-        }
+        result = uss.resultat_vide()
         asyncio.run(uss._crawl(_Artist(), dm, scraper, "artistid", None, result))
         # Page artiste + UNE piste : sous le plafond des pages (1000), il en
         # aurait lu deux.
@@ -508,7 +534,7 @@ def _piste_d_album(id_, compteur, artiste_id, place):
 
 
 def _run_albums(pistes_album):
-    from src.utils.update_spotify_streams import _totaliser_albums
+    from src.utils.update_spotify_streams import _totaliser_albums, resultat_vide
 
     dm = _DataManagerProjets([_projet("Guernica", pistes=("p1", "p2"))])
     client = _FauxClient(
@@ -517,15 +543,7 @@ def _run_albums(pistes_album):
     )
     for p in client.pistes.values():
         object.__setattr__(p, "album_id", "albG")
-    result = {
-        "pages": 0,
-        "albums_totalises": 0,
-        "durees": 0,
-        "ids_resolus": 0,
-        "recorded": 0,
-        "harvested_foreign": 0,
-        "unknown_ids": 0,
-    }
+    result = resultat_vide()
     artiste = _Artist()
     artiste.spotify_id = _ARTISTE_SPOTIFY
     asyncio.run(

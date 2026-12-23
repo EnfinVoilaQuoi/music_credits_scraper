@@ -123,8 +123,9 @@ def verifier(runtime, artist, *, force: bool = False, maintenant=None) -> Verifi
     # pages non musicales) n'est pas « à récupérer » : sans ce filtre, le badge
     # le reproposait après chaque run Discographie.
     from src.services.discographie import genius_ids_ecartes
-    from src.utils.pages_genius import page_non_morceau
+    from src.utils.pages_genius import page_non_morceau, pistes_du_catalogue
 
+    catalogue = pistes_du_catalogue(getattr(artist, "tracks", None))
     connus = _ids_connus(runtime.data_manager, artist) | genius_ids_ecartes(runtime, artist)
     nouveautes = tuple(
         Nouveaute(
@@ -136,7 +137,7 @@ def verifier(runtime, artist, *, force: bool = False, maintenant=None) -> Verifi
         for c in chansons
         if c.get("id")
         and int(c["id"]) not in connus
-        and page_non_morceau(c.get("title") or "", None) != "non-musique"
+        and page_non_morceau(c.get("title") or "", None, catalogue) != "non-musique"
     )
     nouveautes_cache.ecrire(
         artist.id,

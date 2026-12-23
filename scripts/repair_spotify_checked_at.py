@@ -36,6 +36,7 @@ if sys.platform == "win32":
 
 from sqlalchemy import text
 
+from src.config import CACHES_DIR
 from src.utils.data_manager import DataManager
 from src.utils.database_backup import get_backup_manager
 
@@ -70,7 +71,7 @@ def candidats(dm: DataManager, cache: dict) -> tuple[list[tuple], Counter]:
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--apply", action="store_true", help="écrire (backup avant)")
-    p.add_argument("--cache", default="spotify_ids_cache.json")
+    p.add_argument("--cache", default=str(CACHES_DIR / "spotify_ids_cache.json"))
     a = p.parse_args()
 
     fichier = Path(a.cache)

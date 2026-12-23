@@ -155,7 +155,8 @@ async def resoudre_async(client, http, dm, artist, *, force_id: int | None = Non
     """L'identifiant Deezer de l'artiste — mémorisé, forcé, ou tranché par l'oracle.
 
     N'écrit JAMAIS sur une ambiguïté : `ArtisteDeezerAmbigu` remonte les
-    candidats. `client` = `DeezerAPI`, `http` = la session async partagée
+    candidats. Une PANNE lève `SansReponse` : elle passait pour « pas sur
+    Deezer » ou pour une ambiguïté (2026-12-22). `client` = `DeezerAPI`, `http` = la session async partagée
     (`runtime.data_enricher.http`, propriétaire = l'enricher).
     """
     if force_id:
@@ -201,7 +202,7 @@ async def resoudre_async(client, http, dm, artist, *, force_id: int | None = Non
     a_comparer = bool(albums_base or album_ids_base or any(t.deezer_id for t in tracks))
     if len(candidats) > 1 or a_comparer:
         for t in [t for t in tracks if t.deezer_id][:_MAX_PISTES_VOTE]:
-            fiche = await client.get_track_async(http, int(t.deezer_id))
+            fiche = await client.get_track_async(http, int(t.deezer_id), exiger=True)
             if not fiche:
                 continue
             credites = {int(c["id"]) for c in fiche.get("contributors") or [] if c.get("id")}

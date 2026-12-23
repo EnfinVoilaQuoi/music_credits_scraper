@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import cached_property
 
 from src.models.track import _PRODUCER_ROLES, _WRITER_ROLES, Credit, CreditRole
 from src.utils.title_matching import names_match_as_words
@@ -365,17 +366,29 @@ class IndexSocles:
                 self.sans_horaire.setdefault(reste, []).append(t)
             if parse_variant(t.title or "").kind == Kind.NONE:
                 self.nues.add(id(t))
+        self._fiches = fiches
+
+    @cached_property
+    def par_id(self) -> dict:
+        """Les fiches par ID, pour une relation Genius (`socle_designe`)."""
+        return {t.id: t for t in self._fiches}
+
+    @cached_property
+    def par_url(self) -> dict:
+        return {t.genius_url: t for t in self._fiches if t.genius_url}
 
 
 #: Relations Genius qui désignent l'original d'une version.
 TYPES_DESIGNANT_L_ORIGINAL = ("remix_of", "version_of")
 
 
-def socle_designe(version, fiches) -> object | None:
+def socle_designe(version, fiches, index: IndexSocles | None = None) -> object | None:
     """PUR. L'original que GENIUS désigne pour la version : relation
     `remix_of` / `version_of` vers une fiche de `fiches` (même artiste), par
     son `track_id` ou l'adresse de sa page ; une seule. Jamais pour un medley
-    « A / B » : il a plusieurs originaux."""
+    « A / B » : il a plusieurs originaux. `index` : celui des mêmes `fiches`
+    (rebâtir les deux dictionnaires par version coûtait 4 des 4,3 s du calcul
+    de Kanye West, C13 de la revue du 2026-12-22)."""
     import json
 
     from src.utils.contenants import parties_du_titre
@@ -388,12 +401,18 @@ def socle_designe(version, fiches) -> object | None:
             relations = json.loads(relations)
         except ValueError:
             return None
-    par_id = {f.id: f for f in fiches}
-    par_url = {f.genius_url: f for f in fiches if f.genius_url}
+    relations = [
+        r for r in relations if isinstance(r, dict) and r.get("type") in TYPES_DESIGNANT_L_ORIGINAL
+    ]
+    if not relations:
+        return None
+    if index is None:
+        par_id = {f.id: f for f in fiches}
+        par_url = {f.genius_url: f for f in fiches if f.genius_url}
+    else:
+        par_id, par_url = index.par_id, index.par_url
     trouves = set()
     for r in relations:
-        if not isinstance(r, dict) or r.get("type") not in TYPES_DESIGNANT_L_ORIGINAL:
-            continue
         f = par_id.get(r.get("track_id")) or par_url.get(r.get("url"))
         if f is not None and f.id != version.id:
             trouves.add(f.id)
@@ -410,7 +429,7 @@ def socle_de_version(version, fiches, index: IndexSocles | None = None) -> objec
     souvent la moins renseignée : la mettre devant retirait 20 crédits justes
     (« Scott Mescudi (Writer) » des remixes de « Day 'N' Nite », la production
     de « Fugitif (Instrumental) ») — le titre garde la main."""
-    return socle_parmi(version.title, fiches, index) or socle_designe(version, fiches)
+    return socle_parmi(version.title, fiches, index) or socle_designe(version, fiches, index)
 
 
 def socle_parmi(titre: str | None, fiches, index: IndexSocles | None = None) -> object | None:

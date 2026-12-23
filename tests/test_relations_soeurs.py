@@ -122,3 +122,28 @@ def test_reparation_retire_les_cles_locales(data_manager, soeurs):
     assert _relations(data_manager, kanye.id) == _relations(data_manager, cudi.id)
     assert _divergences(data_manager) == []
     assert data_manager.retirer_cles_locales_des_relations() == []
+
+
+def test_une_relation_vers_une_fiche_disparue_se_voit_et_se_repointe(data_manager):
+    """13 en base le 2026-12-23, invisibles : le lien vit dans un JSON (A7)."""
+    from contextlib import closing
+
+    dm = data_manager
+    relation = '[{"type": "version_of", "title": "Socle", "track_id": 99}, {"type": "sample"}]'
+    with dm.engine.begin() as conn:
+        conn.exec_driver_sql("INSERT INTO artists (id, name) VALUES (1, 'X')")
+        for tid, titre, rel in ((1, "Socle", None), (2, "Socle (Live)", relation)):
+            conn.exec_driver_sql(
+                "INSERT INTO tracks (id, title, artist_id, relationships) VALUES (?, ?, 1, ?)",
+                (tid, titre, rel),
+            )
+
+    def vus():
+        with closing(dm.engine.raw_connection()) as brute:
+            return [(x.libelle, x.pistes) for x in audit.orphelins(brute.driver_connection)]
+
+    assert vus() == [("relations : 1 ligne(s) sans fiche", [2])]
+    with pytest.raises(ValueError):
+        dm.repointer_relations({99: 98})  # une cible absente laisserait le même défaut
+    dm.repointer_relations({99: 1})
+    assert vus() == [] and dm.relations_pendantes() == []

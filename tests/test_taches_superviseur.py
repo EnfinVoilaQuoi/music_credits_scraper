@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from src.taches.superviseur import (
     SuperviseurDejaLance,
     Verrou,
 )
+from src.utils.database_backup import SauvegardeImpossible
 
 
 class FauxProc:
@@ -43,6 +45,7 @@ class Monde:
         self.tues: list[int] = []
         self.activite = 1000.0
         self.refus_verdicts: str | None = None
+        self.sauvegardes: list[float] = []
         self.veille: list[bool] = []
 
     def lancer(self, cmd, cwd, env, sortie):
@@ -66,6 +69,7 @@ class Monde:
             retirer=lambda racine, dossier: None,
             hors_du_fige=lambda racine: [],
             controler=lambda code, noms, _: self.refus_verdicts,
+            sauvegarder=lambda racine, recente_s: self.sauvegardes.append(recente_s),
             anti_veille=self.veille.append,
             navigateur=lambda: None,
             python="python",
@@ -300,6 +304,46 @@ class TestGardes:
         assert "12 fiche(s) changent" in etat_superviseur(stockage).message
         sup.tour()
         assert not monde.procs  # le refus tient jusqu'au prochain démarrage
+
+    def test_la_base_se_sauvegarde_une_fois_par_session(self, monde, stockage, sup):
+        """2026-12-22 (`main`) : `identite` fusionne des fiches sans copie à elle."""
+        ajouter(stockage, "certifs", "update", "SNEP")
+        sup.tour()
+        assert monde.procs and monde.sauvegardes == []  # n'écrit pas la base
+        ajouter(stockage, "identite", "X", "--fiches", "1")
+        ajouter(stockage, "credits", "X", "--fiches", "1")
+        sup.tour()
+        assert monde.sauvegardes == [0.0]
+        for _ in range(4):
+            for p in monde.procs:
+                p.returncode = 0
+            sup.tour()
+        assert sup.session is None and monde.sauvegardes == [0.0]
+        ajouter(stockage, "credits", "X", "--fiches", "2")
+        sup.tour()
+        assert monde.sauvegardes == [0.0, 0.0]  # session suivante
+
+    def test_sans_sauvegarde_rien_ne_part(self, monde, stockage):
+        def ratee(racine, recente_s):
+            raise SauvegardeImpossible("disque plein")
+
+        sup = Superviseur(stockage, Reglages(racine=monde.racine), monde.dep())
+        sup.dep.sauvegarder = ratee
+        sup.demarrer()
+        t = ajouter(stockage, "identite", "X", "--fiches", "1")
+        sup.tour()
+        assert not monde.procs and stockage.tache(t.id).etat is Etat.EN_ATTENTE
+        assert sup.code_refus == 2 and "disque plein" in etat_superviseur(stockage).message
+        sup.dep.sauvegarder = lambda racine, recente_s: "copie"
+        sup.reessayer()
+        sup.tour()
+        assert len(monde.procs) == 1
+
+    def test_les_runs_importent_le_code_de_la_session(self, monde, stockage, sup):
+        ajouter(stockage, "credits", "X", "--fiches", "1")
+        sup.tour()
+        chemins = monde.procs[0].env["PYTHONPATH"].split(os.pathsep)
+        assert chemins[0] == str(monde.racine.resolve())
 
     def test_code_vivant_sans_figer_ni_controle(self, monde, stockage):
         reglages = Reglages(racine=monde.racine, figer=False, controler_verdicts=False)

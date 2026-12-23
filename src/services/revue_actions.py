@@ -115,6 +115,17 @@ def _partager_compteur(ctx: ContexteAction, cas: Cas) -> str:
     return f"compteur Spotify de « {track.title} » compté sur l'autre fiche"
 
 
+def _recompter(ctx: ContexteAction, cas: Cas) -> str:
+    """🧮 `compteur_separe` : la fiche compte de nouveau son propre compteur."""
+    from src.utils.corrections_fiches import oublier_compteur_refuse
+
+    track = _fiche(ctx, cas)
+    if not oublier_compteur_refuse(track, cas.preuves["spotify_id"]):
+        raise LookupError("le compteur n'est plus compté ailleurs")
+    ctx.data_manager.recalculer_streams(track.id)
+    return f"« {track.title} » compte de nouveau son compteur Spotify"
+
+
 def _retirer_spotify(ctx: ContexteAction, cas: Cas) -> str:
     from src.utils.corrections_fiches import memoriser_id_refuse
     from src.utils.spotify_audit import rejeter_spotify_id
@@ -422,7 +433,7 @@ def _deezer_edition(ctx: ContexteAction, cas: Cas) -> str:
     """Une version Deezer qui est une ÉDITION de son morceau d'origine (radio
     edit, bonus, « Main Version » — décision utilisateur 2026-10-19 : une
     fiche, l'édition avec SA durée) : notée sur la fiche d'origine."""
-    from src.services import editions
+    from src.utils import editions
 
     ecart = cas.preuves["ecart"]
     socle = ctx.tracks.get(ecart.get("socle_id"))
@@ -557,7 +568,7 @@ def _noter_en_edition(garder_l_autre: bool):
     (`editions.absorber` : jamais `merge_tracks` seul)."""
 
     def executer(ctx: ContexteAction, cas: Cas) -> str:
-        from src.services import editions
+        from src.utils import editions
 
         fiche, autre = _fiche(ctx, cas), _autre_fiche(ctx, cas)
         socle, edition = (autre, fiche) if garder_l_autre else (fiche, autre)
@@ -572,7 +583,7 @@ def _noter_en_edition(garder_l_autre: bool):
 def _actions_noter_en_edition(cas: Cas) -> list[Action]:
     """Le sens que les titres désignent (`editions.gardee_par_le_titre` : la
     fiche au titre qui distingue est gardée), sinon les deux sens, au choix."""
-    from src.services.editions import gardee_par_le_titre
+    from src.utils.editions import gardee_par_le_titre
 
     titre, titre_autre = cas.morceau, cas.preuves.get("titre_autre")
     if not titre_autre:
@@ -652,6 +663,8 @@ def actions_pour(cas: Cas) -> list[Action]:
                 "découlent partent avec lui, et il ne sera plus reposé.",
             ),
         ]
+    if d == "compteur_separe":
+        return [Action("recompter", "🧮 Compter ici", _recompter)]
     if d in _CODES_ID_SPOTIFY and cas.preuves.get("spotify_id"):
         return [
             Action(

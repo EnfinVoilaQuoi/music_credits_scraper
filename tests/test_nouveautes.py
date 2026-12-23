@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 import requests
 
+from src.models import Track
 from src.services import nouveautes
 from src.utils import nouveautes_cache
 
@@ -61,7 +62,7 @@ def _song(sid, titre):
 
 def test_titres_inconnus_sont_des_nouveautes():
     genius = _Genius([_song(1, "Durag"), _song(2, "Karma"), _song(3, "Inédit")])
-    base = [SimpleNamespace(genius_id=1), SimpleNamespace(genius_id=2)]
+    base = [Track(title="X", genius_id=1), Track(title="X", genius_id=2)]
     v = nouveautes.verifier(_runtime(genius, base), _artist())
     assert [n.titre for n in v.nouveautes] == ["Inédit"]
     assert v.concluante and v.nombre == 1 and not v.depuis_le_cache
@@ -105,12 +106,12 @@ def test_un_morceau_du_groupe_en_base_n_est_pas_une_nouveaute():
 
     def reunie(artist):
         vus.append(artist.id)
-        return [SimpleNamespace(genius_id=5007547)]  # ligne d'IAM
+        return [Track(title="X", genius_id=5007547)]  # ligne d'IAM
 
     rt = _runtime(genius)
     rt.data_manager.discographie_reunie = reunie
     # Comme `get_artist_by_name` : les seules lignes PROPRES sont chargées.
-    propres = [SimpleNamespace(genius_id=42)]
+    propres = [Track(title="X", genius_id=42)]
     v = nouveautes.verifier(rt, _artist(tracks=propres))
     assert [n.titre for n in v.nouveautes] == ["Vrai inédit"]
     assert vus == [7]
@@ -118,7 +119,7 @@ def test_un_morceau_du_groupe_en_base_n_est_pas_une_nouveaute():
 
 def test_rien_a_signaler_rend_une_liste_vide():
     genius = _Genius([_song(1, "Durag")])
-    v = nouveautes.verifier(_runtime(genius, [SimpleNamespace(genius_id=1)]), _artist())
+    v = nouveautes.verifier(_runtime(genius, [Track(title="X", genius_id=1)]), _artist())
     assert v.nouveautes == () and v.concluante
     assert "Aucun titre" in nouveautes.resume(v, "Isha")
 
@@ -128,7 +129,7 @@ def test_la_discographie_chargee_sert_de_reference():
     ils sont là, on ne relit pas la base pour rien."""
     genius = _Genius([_song(1, "Durag")])
     rt = _runtime(genius, tracks=[])
-    v = nouveautes.verifier(rt, _artist(tracks=[SimpleNamespace(genius_id=1)]))
+    v = nouveautes.verifier(rt, _artist(tracks=[Track(title="X", genius_id=1)]))
     assert v.nouveautes == ()
 
 

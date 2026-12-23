@@ -10,17 +10,20 @@ ligne EST le code). Aucune base réelle, aucun processus réel compté comme éc
 
 import importlib.util
 import itertools
+import os
 import shlex
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 from src.taches import gardes
-from src.taches.modele import Etat
+from src.taches.modele import Etat, Tache
 from src.taches.stockage import Stockage
-from src.taches.superviseur import Dependances, Verrou
+from src.taches.superviseur import Dependances, Reglages, Superviseur, Verrou
+from src.utils.database_backup import SauvegardeImpossible
 
 RACINE = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("lot_runs", RACINE / "scripts" / "lot_runs.py")
@@ -167,6 +170,7 @@ def _dep(**kw) -> Dependances:
         "lancer": _lancer_python_c(),
         "processus": lambda: [],
         "controler": lambda *_: None,
+        "sauvegarder": lambda racine, recente_s: None,
         "anti_veille": lambda actif: None,
         "navigateur": lambda: None,
     }
@@ -402,6 +406,28 @@ class TestCodeRefuse:
         assert [t.etat for t in Stockage(depot / "data" / "taches.db").lister()] == [Etat.ANNULEE]
 
 
+def test_la_base_du_lot_est_sauvegardee(tmp_path):
+    import sqlite3
+
+    (tmp_path / "data").mkdir()
+    base = tmp_path / "data" / "music_credits.db"
+    assert gardes.sauvegarder_avant_lot(tmp_path) is None  # pas de base : rien à protéger
+    base.write_bytes(b"pas une base" * 100)
+    with pytest.raises(SauvegardeImpossible, match="impossible"):
+        gardes.sauvegarder_avant_lot(tmp_path)
+    base.unlink()
+    conn = sqlite3.connect(base)
+    conn.execute("CREATE TABLE artists (id INTEGER)")
+    conn.commit()
+    conn.close()
+    copie = gardes.sauvegarder_avant_lot(tmp_path, recente_s=3600)
+    copies = [f.name for f in (tmp_path / "data" / "backups").glob("backup_before_lot_*.db.zst")]
+    assert copies == [copie]
+    # L'app : une copie récente suffit ; un lot en veut toujours une à lui.
+    assert gardes.sauvegarder_avant_lot(tmp_path, recente_s=3600) is None
+    assert gardes.sauvegarder_avant_lot(tmp_path)
+
+
 def _depot_git(tmp_path):
     """Un petit dépôt : un module, un fichier suivi sous `data/`, la « base » et
     un `.env` non suivis."""
@@ -470,12 +496,28 @@ class TestCodeFige:
         argv = [str(lot), "--sortie", str(tmp_path / "s"), *options]
         return lot_runs.main(argv, dep=dep, intervalle_s=0.1)
 
-    def test_le_lot_tourne_sur_le_fige_et_le_retire(self, tmp_path, monkeypatch):
+    def test_le_lot_ne_part_pas_sans_sauvegarde(self, tmp_path, monkeypatch, capsys):
+        """2026-12-22 : `identite` fusionne des fiches sans copie à elle."""
         depot, _ = _depot_git(tmp_path)
         lances = []
-        assert (
-            self._main(depot, tmp_path, monkeypatch, dep=_dep(lancer=_lancer_python_c(lances))) == 0
+
+        def ratee(racine, recente_s):
+            raise SauvegardeImpossible("disque trop plein")
+
+        dep = _dep(lancer=_lancer_python_c(lances), sauvegarder=ratee)
+        assert self._main(depot, tmp_path, monkeypatch, dep=dep) == 2 and not lances
+        assert "disque trop plein" in capsys.readouterr().out
+        assert not list((depot / gardes.DOSSIER_FIGES).glob("*"))  # le code figé est retiré
+
+    def test_le_lot_tourne_sur_le_fige_et_le_retire(self, tmp_path, monkeypatch):
+        depot, _ = _depot_git(tmp_path)
+        lances, sauvees = [], []
+        dep = _dep(
+            lancer=_lancer_python_c(lances), sauvegarder=lambda *a: sauvees.append(a) or "copie"
         )
+        assert self._main(depot, tmp_path, monkeypatch, dep=dep) == 0
+        assert sauvees == [(depot, 0.0)]  # une fois, avant le premier run
+        assert "SAUVEGARDE : copie" in (tmp_path / "s" / "lot.log").read_text(encoding="utf-8")
         _, cwd, existait, _ = lances[0]
         assert existait and cwd.parent == depot / gardes.DOSSIER_FIGES
         assert "figé au commit" in (tmp_path / "s" / "lot.log").read_text(encoding="utf-8")
@@ -597,3 +639,106 @@ class TestVerdictsAJour:
         dep = _dep(controler=lambda *_: "3 fiche(s) changent", lancer=_lancer_python_c(lances))
         code, journal, _ = _lot(tmp_path, ["print('a')"], dep=dep, monkeypatch=monkeypatch)
         assert code == 4 and not lances and "3 fiche(s) changent" in journal
+
+
+def _joindre(cible, lien):
+    cible.mkdir(parents=True, exist_ok=True)
+    gardes._creer_jonction(cible, lien)
+
+
+def _disjoindre(lien):
+    os.rmdir(lien) if sys.platform == "win32" else lien.unlink()
+
+
+class TestUnScriptDuLotLitLeCodeDuLot:
+    """`python <script>.py` met le dossier du script en tête du chemin : `import
+    src` tombait sur le dépôt principal, installé en `-e` (contrôle des verdicts,
+    mises à jour de certifs ; revue du 2026-12-22, H1)."""
+
+    @staticmethod
+    def _code(tmp_path):
+        code = tmp_path / "fige"
+        (code / "src").mkdir(parents=True)
+        (code / "scripts").mkdir()
+        (code / "src" / "__init__.py").write_text("N = 7\n", encoding="utf-8")
+        return code
+
+    def test_un_run_et_ses_sous_processus(self, tmp_path):
+        code = self._code(tmp_path)
+        vu = tmp_path / "vu.txt"
+        (code / "scripts" / "petit.py").write_text(
+            f"import pathlib, src\npathlib.Path({str(vu)!r}).write_text(src.__file__)\n",
+            encoding="utf-8",
+        )
+        (code / "scripts" / "run.py").write_text(
+            "import subprocess, sys\nsubprocess.run([sys.executable, 'scripts/petit.py'])\n",
+            encoding="utf-8",
+        )
+        depot = tmp_path / "depot"
+        stockage = Stockage(depot / "data" / "taches.db")
+        stockage.ajouter(Tache(args=("scripts/run.py",), titre="run"))
+
+        def lancer(cmd, cwd, env, sortie):
+            script = "import sys" if cmd[3] == "fin-de-run" else None
+            args = ["-c", script] if script else [cmd[3]]
+            return subprocess.Popen([sys.executable, *args], cwd=cwd, env=env, stdout=sortie)
+
+        dep = _dep(lancer=lancer, figer=lambda *a: (code, "a" * 40), hors_du_fige=lambda racine: [])
+        dep.retirer = lambda *a: None
+        _joindre(depot / "data", code / "data")
+        try:
+            Superviseur(stockage, Reglages(racine=depot, intervalle_s=0.1), dep).servir(
+                jusqu_a_vide=True
+            )
+        finally:
+            _disjoindre(code / "data")
+        assert {t.etat for t in stockage.lister()} == {Etat.OK}
+        assert Path(vu.read_text()).resolve().is_relative_to(code.resolve())
+
+    def test_le_controle_des_verdicts(self, tmp_path):
+        code = self._code(tmp_path)
+        (code / "scripts" / "rematerialiser.py").write_text(
+            "import src\nprint(f'{src.N} fiche(s) changent : ici')\n", encoding="utf-8"
+        )
+        assert gardes.controler_verdicts(code).startswith("7 fiche(s) changent")
+
+    def test_un_chemin_deja_pose_reste_derriere(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("PYTHONPATH", "ailleurs")
+        chemins = gardes.environnement_du_code(tmp_path)["PYTHONPATH"].split(os.pathsep)
+        assert chemins == [str(tmp_path.resolve()), "ailleurs"]
+
+
+def test_un_run_deja_mene_au_bout_est_signale(tmp_path):
+    dossier = tmp_path / "20261220_010000"
+    dossier.mkdir()
+    (dossier / "lot.log").write_text(
+        "=== 2026-12-20 01:10:00 FIN (ok, 9 min) : credits A --fiches 1\n"
+        "=== 2026-12-20 02:10:00 FIN (code 4, 9 min) : enrich A --fiches 1\n"
+        "=== 2026-12-20 03:10:00 FIN (code 2, 9 min) : streams A --fiches 1\n"
+        "=== 2026-12-01 03:10:00 FIN (ok, 9 min) : disco A\n",
+        encoding="utf-8",
+    )
+    runs = [
+        ["credits", "A", "--fiches", "1"],
+        ["enrich", "A", "--fiches", "1"],
+        ["streams", "A", "--fiches", "1"],
+        ["disco", "A"],
+        ["credits", "A", "--fiches", "2"],
+    ]
+    assert gardes.deja_passes(runs, tmp_path, datetime(2026, 12, 10)) == [
+        "2026-12-20 01:10 : credits A --fiches 1",
+        "2026-12-20 02:10 : enrich A --fiches 1",
+    ]
+    avis = gardes.avis_deja_passes(runs, tmp_path, datetime(2026, 12, 21))
+    assert "2 run(s) déjà mené(s) au bout" in avis[0] and len(avis) == 3
+    assert gardes.avis_deja_passes(runs[-1:], tmp_path, datetime(2026, 12, 21)) == []
+
+
+def test_le_lot_dit_ce_qui_a_deja_tourne(tmp_path, monkeypatch, capsys):
+    _lot(tmp_path, ["print('a')"], monkeypatch=monkeypatch)
+    lots = tmp_path / "depot" / "data" / "logs" / "lots" / "20261220_010000"
+    lots.mkdir(parents=True)
+    (tmp_path / "sortie" / "lot.log").replace(lots / "lot.log")
+    assert "déjà mené" not in capsys.readouterr().out
+    _lot(tmp_path, ["print('a')"], monkeypatch=monkeypatch)
+    assert "1 run(s) déjà mené(s) au bout" in capsys.readouterr().out

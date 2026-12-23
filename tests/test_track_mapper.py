@@ -61,7 +61,6 @@ _COLUMNS = [
     "last_scraped",
     "is_featuring",
     "primary_artist_name",
-    "featured_artists",
     "secondary_role",
     "lyrics",
     "anecdotes",

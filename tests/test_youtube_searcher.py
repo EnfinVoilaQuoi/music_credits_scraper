@@ -57,6 +57,34 @@ def _resultat_ytm(titre="Bande organisée", artiste="Jul", vid="V1", duree="3:34
     }
 
 
+class TestRequetesUtiles:
+    """Trois formes de requête partaient même quand la première suffisait (E5)."""
+
+    class _Client:
+        def __init__(self, pages):
+            self.pages, self.requetes = list(pages), []
+
+        def search(self, query, filter=None, limit=None):  # noqa: A002
+            self.requetes.append(query)
+            return self.pages.pop(0) if self.pages else []
+
+    def _chercher(self, searcher, pages, max_results=5):
+        searcher.ytmusic, searcher.ytmusic_available = self._Client(pages), True
+        rendu = searcher._search_with_ytmusic("Jul", "Bande organisée", max_results)
+        return [r["video_id"] for r in rendu], len(searcher.ytmusic.requetes)
+
+    def test_un_score_plein_arrete(self, searcher):
+        assert self._chercher(searcher, [[_resultat_ytm()]]) == (["V1"], 1)
+
+    def test_le_nombre_voulu_arrete(self, searcher):
+        page = [_resultat_ytm("Autre", "Tiers", f"X{i}") for i in range(3)]
+        assert self._chercher(searcher, [page], max_results=3) == (["X0", "X1", "X2"], 1)
+
+    def test_sinon_les_autres_formes_partent(self, searcher):
+        pages = [[_resultat_ytm("Autre", "Tiers", "X")], [_resultat_ytm()]]
+        assert self._chercher(searcher, pages) == (["X", "V1"], 2)
+
+
 class TestCache:
     def test_table_creee(self, searcher):
         conn = sqlite3.connect(searcher.cache_db)
@@ -298,7 +326,8 @@ class TestPurgeDuCache:
     def test_la_cle_est_la_meme_a_la_lecture_et_a_la_purge(self, searcher):
         """Casse et espaces : la purge doit viser l'entrée que la recherche a
         écrite, pas une clé voisine."""
-        searcher.search_track("JUL", "Bande Organisée")
+        searcher._cache_result(ys.cache_key("JUL", "Bande Organisée"), [{"video_id": "v"}])
+        assert searcher.search_track("JUL", "Bande Organisée") == [{"video_id": "v"}]
         assert searcher.forget("jul", "bande organisée") is True
 
 
@@ -609,7 +638,7 @@ class TestRefusATortDuScore:
         from types import SimpleNamespace
 
         from src.config import YOUTUBE_CONFIDENCE_THRESHOLD
-        from src.services.vues_comptees import recherche_valide
+        from src.utils.vues_comptees import recherche_valide
         from src.youtube.youtube_searcher import relevance_score, sans_prefixe_d_episode
 
         for video, fiche in (
@@ -634,7 +663,7 @@ class TestRefusATortDuScore:
             title="93 Empire",
             album="#JeSuisPasséChezSo",
             primary_artist_name="Sofiane",
-            featured_artists="Kalash Criminel",
+            featured_artists_list=["Kalash Criminel"],
             artist=SimpleNamespace(name="Sofiane"),
             durations_observees={},
         )

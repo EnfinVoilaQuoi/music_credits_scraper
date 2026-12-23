@@ -1,8 +1,8 @@
 """Passage à BLANC des règles d'arbitrage VALIDÉES (« À trancher », 2026-10-20).
 
-Les règles de `politiques_revue.REGLES_VALIDEES` ne s'appliquent qu'une fois
-`revue_auto.REGLES_BRANCHEES` levé — après l'accord de l'utilisateur sur CE
-passage à blanc. Le script les applique pour de vrai, mais sur une COPIE de la
+Une famille de `politiques_revue.REGLES` à la fois, les autres coupées
+(`revue_auto.FAMILLES_COUPEES`), pour l'accord de l'utilisateur sur CE passage à
+blanc. Le script les applique pour de vrai, mais sur une COPIE de la
 base (sauvegarde SQLite en ligne : sûre même pendant un run ; la vraie base
 n'est que lue) et sur une copie des pages désactivées et supprimées
 (`data/disabled_tracks/`, `data/deleted_tracks/`, lus seulement), artiste par
@@ -35,8 +35,21 @@ from src.config import DATA_DIR
 
 BASE = Path(DATA_DIR) / "music_credits.db"
 
-#: Familles validées par l'utilisateur (leur interrupteur est levé dans `revue_auto`).
-FAMILLES_VALIDEES = ("durees", "id_spotify_propose", "deezer", "liens_deezer")
+#: Familles validées par l'utilisateur, et leur nom dans `politiques_revue.REGLES`.
+FAMILLES_VALIDEES = {
+    "durees": "durees",
+    "id_spotify_propose": "id_propose",
+    "deezer": "deezer",
+    "liens_deezer": "liens_deezer",
+}
+
+
+def couper_les_autres(famille: str) -> None:
+    """Seule `famille` juge ; les corrections formelles tournent toujours."""
+    from src.services import politiques_revue
+    from src.services.panneau.correcteurs import moteur
+
+    moteur.FAMILLES_COUPEES = frozenset(politiques_revue.REGLES) - {FAMILLES_VALIDEES[famille]}
 
 
 def copier_la_base(copie: Path) -> None:
@@ -94,7 +107,7 @@ def main(argv=None) -> int:
     p.add_argument("--apply", action="store_true", help="appliquer sur la VRAIE base")
     p.add_argument(
         "--famille",
-        choices=("durees", "id_spotify_propose", "deezer", "liens_deezer"),
+        choices=tuple(FAMILLES_VALIDEES),
         default="durees",
         help="la famille à passer : durées (validée) ou ID Spotify proposé (en essai)",
     )
@@ -110,7 +123,6 @@ def main(argv=None) -> int:
         copier_la_base(copie)
         copier_les_magasins(Path(DATA_DIR), dossier)
         import src.utils.data_manager as module_dm
-        from src.services import revue_auto
         from src.utils import corrections_fiches
 
         module_dm.DATABASE_URL = f"sqlite:///{copie.as_posix()}"
@@ -120,10 +132,7 @@ def main(argv=None) -> int:
         if ouverte != copie.resolve() or refus != copie.resolve():
             print(f"❌ la base ouverte n'est pas la copie : {ouverte} / refus {refus}")
             return 1
-        revue_auto.REGLES_BRANCHEES = a.famille == "durees"
-        revue_auto.REGLES_ID_PROPOSE_BRANCHEES = a.famille == "id_spotify_propose"
-        revue_auto.REGLES_DEEZER_BRANCHEES = a.famille == "deezer"
-        revue_auto.REGLES_LIENS_DEEZER_BRANCHEES = a.famille == "liens_deezer"
+        couper_les_autres(a.famille)
         lignes = simuler(dm, a.artiste, famille=a.famille)
         dm.engine.dispose()
     finally:
@@ -136,7 +145,6 @@ def main(argv=None) -> int:
 
 
 def appliquer(a) -> int:
-    from src.services import revue_auto
     from src.utils.data_manager import DataManager
     from src.utils.database_backup import get_backup_manager
 
@@ -149,10 +157,7 @@ def appliquer(a) -> int:
         return 1
     print(f"💾 {backup}")
     # Une famille à la fois, comme au passage à blanc qui l'a fait valider.
-    revue_auto.REGLES_BRANCHEES = a.famille == "durees"
-    revue_auto.REGLES_ID_PROPOSE_BRANCHEES = a.famille == "id_spotify_propose"
-    revue_auto.REGLES_DEEZER_BRANCHEES = a.famille == "deezer"
-    revue_auto.REGLES_LIENS_DEEZER_BRANCHEES = a.famille == "liens_deezer"
+    couper_les_autres(a.famille)
     dm = DataManager()  # (une famille à la fois, même en --apply)
     lignes = simuler(dm, a.artiste, famille=a.famille)
     lignes[0] = lignes[0].replace("Passage à blanc", "APPLICATION")

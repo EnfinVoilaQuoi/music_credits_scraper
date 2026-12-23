@@ -184,7 +184,11 @@ class TestVeilles:
         veille.rattrapages(stockage, a_faire, MIDI + timedelta(days=6), {"Isha"}, muet)
         assert len(stockage.lister()) == n
 
-    def test_les_fiches_a_rattraper_viennent_de_l_audit(self, data_manager, tmp_path):
+    def test_les_fiches_a_rattraper_viennent_de_l_audit(self, data_manager, tmp_path, monkeypatch):
+        from src.services.familles_audit import reference
+
+        # Le dossier par défaut, comme la commande : son nom a déménagé une fois (2026-12-23).
+        monkeypatch.setattr(reference, "_dossier_references", lambda: tmp_path)
         isha = Artist(name="Isha")
         data_manager.save_artist(isha)
         fiches = []
@@ -218,7 +222,7 @@ class TestVeilles:
         ]
         (tmp_path / "artiste_1.json").write_text(json.dumps({"cas": cas}), encoding="utf-8")
         (tmp_path / "artiste_2.json").write_text("{tronqué", encoding="utf-8")
-        assert service.fiches_a_rattraper(data_manager.db_path, {desactivee}, tmp_path) == {
+        assert service.fiches_a_rattraper(data_manager.db_path, {desactivee}) == {
             ("streams", "Isha"): [sans],
             ("credits", "Isha"): [credits_],
         }

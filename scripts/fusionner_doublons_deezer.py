@@ -11,7 +11,8 @@ titre générique) ; la fiche GENIUS est gardée, l'autre y est fusionnée par
 réunis ; vues YouTube Music recalculées).
 
 Une paire est AMBIGUË — plusieurs pages Genius au titre équivalent pour une
-même fiche Deezer, ou l'inverse — et alors listée sans être fusionnée.
+même fiche Deezer, ou l'inverse — et alors listée sans être fusionnée. Chaque
+fusion est consignée (`corrections_fiches.fusionner_et_consigner`).
 
     python scripts/fusionner_doublons_deezer.py            # dry-run (défaut)
     python scripts/fusionner_doublons_deezer.py --apply    # backup + écriture
@@ -23,6 +24,7 @@ import argparse
 import collections
 import sys
 
+from src.utils.corrections_fiches import fusionner_et_consigner
 from src.utils.data_manager import DataManager
 from src.utils.database_backup import get_backup_manager
 from src.utils.title_matching import normalize_title
@@ -97,7 +99,7 @@ def main(argv=None) -> int:
         print("❌ Backup impossible — abandon (règle projet : jamais d'écriture sans backup).")
         return 1
     print(f"💾 Backup : {backup}")
-    faites = sum(1 for garde, absorbee, _ in sures if dm.merge_tracks(garde.id, absorbee.id))
+    faites = sum(1 for garde, absorbee, _ in sures if fusionner_et_consigner(dm, garde, absorbee))
     print(f"✅ {faites} fusion(s) faite(s)")
     return 0
 

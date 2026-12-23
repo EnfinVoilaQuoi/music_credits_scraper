@@ -12,6 +12,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+import pytest
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import create_engine
 
@@ -263,6 +264,48 @@ def test_e33_la_parution_heritee_rejoint_sa_jumelle_deezer(tmp_path):
         ).fetchall() == [(3,)]
 
 
+def test_e77_une_source_sans_id_de_piste_est_unique(tmp_path):
+    """A13 : deux NULL étant distincts pour SQLite, chaque relecture de Discogs
+    ajoutait sa ligne. La plus ancienne reste ; la colonne morte part."""
+    path = str(tmp_path / "sources.db")
+    _upgrade_to(path, "e76_index_id_spotify")
+    sources = [
+        (1, "discogs", None, "title"),
+        (1, "discogs", None, "title"),  # le doublon
+        (1, "discogs", None, "manual"),
+        (1, "deezer", "9", "title"),
+        (2, "discogs", None, "title"),
+    ]
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("INSERT INTO artists (id, name) VALUES (1, 'A')")
+        conn.execute(
+            "INSERT INTO tracks (id, title, artist_id, featured_artists) VALUES (1, 'T', 1, 'B')"
+        )
+        conn.execute(
+            "INSERT INTO releases (id, artist_id, title, scope, identity_key) "
+            "VALUES (1, 1, 'D', 'own', 'k'), (2, 1, 'E', 'own', 'l')"
+        )
+        conn.execute(
+            "INSERT INTO release_tracks (id, release_id, track_id, source, matched_by) "
+            "VALUES (1, 1, 1, 'discogs', 'title'), (2, 2, 1, 'discogs', 'title')"
+        )
+        poser = (
+            "INSERT OR IGNORE INTO release_track_sources "
+            "(release_track_id, source, external_track_id, matched_by) VALUES (?, ?, ?, ?)"
+        )
+        conn.executemany(poser, sources)
+        assert conn.execute("SELECT COUNT(*) FROM release_track_sources").fetchone() == (5,)
+    _upgrade_to(path, "e77_sources_uniques_et_invites")
+    with closing(sqlite3.connect(path)) as conn, conn:
+        ids = "SELECT id FROM release_track_sources ORDER BY id"
+        assert conn.execute(ids).fetchall() == [(1,), (3,), (4,), (5,)]
+        conn.executemany(poser, sources)
+        assert conn.execute(ids).fetchall() == [(1,), (3,), (4,), (5,)]
+        colonnes = {r[1] for r in conn.execute("PRAGMA table_info(tracks)")}
+        assert "featured_artists" not in colonnes and "primary_artist_name" in colonnes
+        assert conn.execute("SELECT title FROM tracks").fetchall() == [("T",)]
+
+
 def test_e4_backfill_bpm_key_mode(tmp_path):
     """La révision e4 crée `observations` et backfill le trio audio depuis les
     colonnes `*_source` : 1 obs par `bpm_source` non nul, key/mode = 2 obs (même
@@ -405,7 +448,7 @@ class TestBackupAvantUpgrade:
     """
 
     def _backups(self, dossier: Path) -> list[Path]:
-        return sorted(dossier.glob("*.db"))
+        return sorted(dossier.glob("*.db.zst"))
 
     def test_une_base_a_jour_ne_declenche_rien(self, tmp_path, monkeypatch):
         """No-op au démarrage normal : c'est ce qui rend l'appel gratuit."""
@@ -437,6 +480,32 @@ class TestBackupAvantUpgrade:
 
         assert chemin is not None
         assert len(self._backups(dossier)) == 1
+
+    @pytest.mark.parametrize("chemin", ["app", "terminal"])
+    def test_une_sauvegarde_ratee_arrete_la_migration(self, tmp_path, monkeypatch, chemin):
+        """A3 (2026-12-22) : disque plein, la migration réécrivait les tables
+        sans filet, par l'app comme par `alembic upgrade head`."""
+        from alembic import command
+        from src.persistence import bootstrap
+        from src.utils.database_backup import DatabaseBackupManager, SauvegardeImpossible
+
+        db = str(tmp_path / "retard.db")
+        _upgrade_to(db, "e17_spotify_id_checked")
+        self._pointer_backups(tmp_path, monkeypatch)
+        avant = _current_revision(db)
+
+        def _boom(src, dest):
+            raise OSError("disque plein")
+
+        monkeypatch.setattr(DatabaseBackupManager, "_sqlite_copy", staticmethod(_boom))
+        with pytest.raises(SauvegardeImpossible, match="disque plein"):
+            if chemin == "app":
+                bootstrap.upgrade_to_head(db)
+            else:
+                config = bootstrap.make_alembic_config()
+                config.set_main_option("sqlalchemy.url", f"sqlite:///{Path(db).as_posix()}")
+                command.upgrade(config, "head")
+        assert _current_revision(db) == avant
 
     @staticmethod
     def _pointer_backups(tmp_path, monkeypatch) -> Path:

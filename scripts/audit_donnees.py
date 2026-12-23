@@ -30,6 +30,7 @@ from pathlib import Path
 
 from src.services import audit as audit_mod
 from src.services.audit_au_fil import chemin_partiel
+from src.services.familles_audit import images
 from src.utils.data_manager import DataManager
 
 DOSSIERS_LUS = ("disabled_tracks", "brut", "images")
@@ -59,7 +60,7 @@ def viser(base: Path, donnees: Path) -> None:
     dm.DATABASE_URL = f"sqlite:///{base.as_posix()}"
     dtm.DATA_DIR = donnees
     brut.CHEMIN = donnees / "brut" / "brut.db"
-    audit_mod.DOSSIER_IMAGES = donnees / "images"
+    images.DOSSIER_IMAGES = donnees / "images"
 
 
 def main(argv=None) -> int:

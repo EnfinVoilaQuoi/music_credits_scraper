@@ -182,8 +182,7 @@ def test_temoins_lus_en_base(data_manager, swing):
     assert lp.cle("Siméon Zuyten") in t.artiste.civils and not t.a_des_membres
 
 
-def test_membre_d_une_personne_refuse_par_regle_puis_retabli(data_manager, swing, monkeypatch):
-    monkeypatch.setattr(revue_auto, "REGLES_ETENDUES_BRANCHEES", True)
+def test_membre_d_une_personne_refuse_par_regle_puis_retabli(data_manager, swing):
     bilan = revue_auto.corriger(data_manager, swing)
     assert any("Eric Kwok" in a for a in bilan.appliquees)
     statuts = {r.related_name: r.status for r in data_manager.get_artist_relations(swing.id, None)}
@@ -197,8 +196,7 @@ def test_membre_d_une_personne_refuse_par_regle_puis_retabli(data_manager, swing
     assert statuts["Eric Kwok"] == "proposed"
 
 
-def test_nom_civil_garde_pour_info_par_regle_puis_retabli(data_manager, monkeypatch):
-    monkeypatch.setattr(revue_auto, "REGLES_ETENDUES_BRANCHEES", True)
+def test_nom_civil_garde_pour_info_par_regle_puis_retabli(data_manager):
     a = Artist(name="Swift Guad")
     a.id = data_manager.save_artist(a)
     data_manager.propose_artist_relations(

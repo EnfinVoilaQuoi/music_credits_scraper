@@ -64,3 +64,44 @@ def test_pytest_s_arrete_sur_le_src_d_ailleurs(tmp_path):
     texte = sortie.stdout + sortie.stderr
     assert sortie.returncode == 4, texte
     assert "Mauvais code sous test" in texte and "PYTHONPATH" in texte
+
+
+def test_un_script_de_worktree_refuse_le_src_du_checkout_principal(tmp_path):
+    """H10 (2026-12-23) : `python scripts/x.py` dans un worktree importait en
+    silence le code du checkout principal."""
+    from src import script_d_un_autre_checkout as juge
+
+    principal, worktree, studio = (tmp_path / n for n in ("principal", "worktree", "studio"))
+    for dossier in (principal, worktree):
+        (dossier / "src").mkdir(parents=True)
+        (dossier / "src" / "__init__.py").write_text("", encoding="utf-8")
+    script = str(worktree / "scripts" / "x.py")
+    assert "PYTHONPATH" in juge(script, principal.resolve())
+    assert juge(script, worktree.resolve()) is None
+    # Le code figé d'un lot, désigné par PYTHONPATH, est voulu.
+    chemins = os.pathsep.join(["ailleurs", str(principal)])
+    assert juge(script, principal.resolve(), chemins) is None
+    # Un script du studio, un module (`python -m src.cli`), une console.
+    assert juge(str(studio / "scripts" / "x.py"), principal.resolve()) is None
+    assert juge(str(worktree / "src" / "cli.py"), principal.resolve()) is None
+    assert juge(None, principal.resolve()) is None
+
+
+def test_le_refus_arrive_a_l_import(tmp_path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "scripts").mkdir()
+    script = tmp_path / "scripts" / "x.py"
+    script.write_text(
+        f"import sys\nsys.path.insert(0, {str(RACINE)!r})\nimport src\n", encoding="utf-8"
+    )
+    env = {c: v for c, v in os.environ.items() if c != "PYTHONPATH"}
+    fini = subprocess.run(
+        [sys.executable, str(script)],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    assert fini.returncode == 1 and "PYTHONPATH" in fini.stderr

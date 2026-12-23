@@ -25,6 +25,7 @@ import re
 import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from playwright.sync_api import Error as PlaywrightError
 from sqlalchemy.exc import SQLAlchemyError
@@ -342,6 +343,17 @@ def somme_connue(valeurs) -> int | None:
 #: Écart relatif sous lequel deux compteurs Spotify sont le MÊME compteur (lus
 #: à quelques heures d'intervalle).
 ECART_MEME_COMPTEUR = 0.001
+#: Le même, quand le titre de la ligne est EXACTEMENT celui de la fiche, suivi
+#: d'une provenance (« - From <film> », « - Music From… », « - studio ») :
+#: Kworb et Spotify sont alors lus à des semaines d'écart (2026-12-22 : 0,3 à
+#: 0,8 % sur les neuf lignes de ce type).
+ECART_MEME_COMPTEUR_AU_TITRE_EXACT = 0.01
+#: Ce qui suit le titre et dit d'où vient la parution, pas quelle version c'est.
+_PROVENANCE = re.compile(
+    r"\s+-\s+(?:music\s+)?from\b.*$|\s+-\s+studio$|"
+    r"\s*\([^()]*\b(?:soundtrack|motion picture)\b[^()]*\)$",
+    re.IGNORECASE,
+)
 
 
 def compteur_d_une_fiche_reliee(titre: str, streams, reliees) -> object | None:
@@ -351,15 +363,22 @@ def compteur_d_une_fiche_reliee(titre: str, streams, reliees) -> object | None:
     Spotify montre le compteur (« Last One Standing … - From Venom » 226 M,
     « Venom - Music From The Motion Picture » 984 M, « Costa Rica (with Bas &
     JID …) » 240 M ; décision utilisateur 2026-11-14). Rien n'y manque : ce
-    n'est pas un cas `kworb_non_relie`. `reliees` = `[(fiche, streams)]`."""
+    n'est pas un cas `kworb_non_relie`. `reliees` = `[(fiche, streams)]`.
+    À 1 % près quand seule une provenance suit le titre exact de la fiche."""
     from src.utils.title_matching import contains_as_words, normalize_title, strip_featuring
     from src.utils.version_descriptors import titre_de_base
 
     if not streams:
         return None
     ligne = normalize_title(strip_featuring(titre or ""))
+    sans_provenance, n = _PROVENANCE.subn("", titre or "")
+    nu = normalize_title(strip_featuring(sans_provenance)) if n else None
     for fiche, compteur in reliees:
-        if not compteur or abs(compteur - streams) > ECART_MEME_COMPTEUR * max(compteur, streams):
+        if not compteur:
+            continue
+        exact = nu is not None and nu == normalize_title(strip_featuring(fiche.title or ""))
+        ecart = ECART_MEME_COMPTEUR_AU_TITRE_EXACT if exact else ECART_MEME_COMPTEUR
+        if abs(compteur - streams) > ecart * max(compteur, streams):
             continue
         base = normalize_title(titre_de_base(fiche.title) or fiche.title or "")
         if base and contains_as_words(base, ligne):
@@ -395,7 +414,7 @@ def _socle_au_sous_titre(titre: str, fiches) -> object | None:
     Une candidate dont les sous-titres CONTIENNENT strictement ceux d'une autre
     en est une déclinaison (« … (Nightmare) (Prime Day Show x Kid Cudi) », une
     prestation) : elle s'efface devant elle."""
-    from src.services.editions import titre_sans_edition
+    from src.utils.editions import titre_sans_edition
     from src.utils.version_descriptors import (
         meme_titre_normalise,
         sous_titres,
@@ -1102,6 +1121,14 @@ def _revient_au_titre(entry, fiche, page) -> bool:
     )
 
 
+def _generique_d_un_autre_disque(sid: str | None, fiche) -> bool:
+    """PUR. L'édition d'un titre GÉNÉRIQUE va-t-elle à une fiche qui a déjà son
+    propre ID ? Chaque disque a son intro : « Intro - Remasterisé » (Oxmo) allait
+    à l'« Intro » de *Lafiya Sessions*, seule fiche à ce titre nu (2026-12-22)."""
+    propres = {fiche.spotify_id, *(e.spotify_id for e in fiche.spotify_id_entries or [])} - {None}
+    return titre_generique(fiche.title) and bool(propres) and sid not in propres
+
+
 def rapprocher(
     entry, index: Index, artist, decisions: dict, lire_identite, page=()
 ) -> Rapprochement:
@@ -1153,12 +1180,12 @@ def rapprocher(
     # l'original et ses streams S'ADDITIONNENT (décision utilisateur 2026-09-24).
     # Une fiche qui porte EXACTEMENT ce titre (pas encore fusionnée) garde la main.
     if not index.by_title.get(norm):
-        from src.services.editions import socle_de
+        from src.utils.editions import socle_de
 
         socle_ed = socle_de(entry["title"], index.tracks) or _socle_au_sous_titre(
             entry["title"], index.tracks
         )
-        if socle_ed is not None:
+        if socle_ed is not None and not _generique_d_un_autre_disque(sid, socle_ed):
             return Rapprochement(track=socle_ed, via="edition")
     if sid and sid in index.by_rendition_id:
         devenue = index.by_title.get(norm) or []
@@ -1247,7 +1274,7 @@ def rapprocher(
             return Rapprochement(track=cand, via="duree", score=score)
         # Le titre de la fiche sous une autre graphie (2026-11-06).
         equivalente = _fiche_equivalente(entry, index, lire_identite)
-        if equivalente is not None:
+        if equivalente is not None and not _generique_d_un_autre_disque(sid, equivalente):
             return Rapprochement(track=equivalente, via="equivalent")
         if verdict == "autre":
             return Rapprochement(motif="autre_duree")
@@ -1399,6 +1426,35 @@ def autre_upload_que_la_fiche(
     return not compteur_de_la_fiche_sur_la_page(track, sid, lus_web, lignes)
 
 
+def editions_seules_sur_la_page(
+    track, lignes: list[dict], total: int, ids_page: set, lus_web: dict[int, int], page=None
+) -> bool:
+    """PUR. Kworb ne liste que d'AUTRES parutions de la fiche : son ID principal n'est
+    sur aucune ligne de la page, et Spotify le lit à plus du double de leur somme.
+    Même critère que `autre_upload_que_la_fiche`, pour des lignes rapprochées par
+    leur ID d'édition : « Wanna Move » de Big Boi, deux fois sur *Press Play* chez
+    Spotify, 967 793 à l'ID de la fiche et 232 124 à l'autre, le seul que Kworb
+    suive (2026-12-23). En deçà du double, Kworb reste : c'est le plus souvent le
+    même compteur, relevé un autre jour (49 fiches sur 53).
+
+    Ni quand une autre ligne au même titre porte le compteur lu sur l'ID de la
+    fiche (`compteur_de_la_fiche_sur_la_page`) : cet ID peut être celui d'un AUTRE
+    morceau (« Nice » de The Game portait l'ID de « Nice » de Chris Brown). Un ID
+    d'édition ACCEPTÉ à la main n'y change rien : l'accord porte sur l'identité,
+    pas sur le total ; un titre Kworb confirmé à la main, si."""
+    principal = track.spotify_id
+    if not principal or principal in ids_page:
+        return False
+    if any(ligne.get("spotify_id") in (None, principal) for ligne in lignes):
+        return False
+    if lus_web.get(track.id, 0) <= 2 * (total or 0):
+        return False
+    return not any(
+        compteur_de_la_fiche_sur_la_page(track, ligne["spotify_id"], lus_web, page)
+        for ligne in lignes
+    )
+
+
 def _oublier_observations_perimees(
     data_manager, index: Index, ecrits: set, result: dict, refusees_titre: set = frozenset()
 ) -> None:
@@ -1547,7 +1603,7 @@ def relier_ids_kworb(artist, data_manager, scraper=None, lire_identite=None) -> 
         if via == "edition":
             # L'ID de l'édition est noté SUR l'édition, jamais comme ID principal
             # de l'original (la récolte Spotify lui attribuerait son compteur).
-            from src.services.editions import rattacher
+            from src.utils.editions import rattacher
 
             rattacher(data_manager, track, entry["title"], "kworb", spotify_id=sid)
             res["editions"] += 1
@@ -1618,7 +1674,43 @@ def verdict_vers_dict(entry, r: "Rapprochement") -> dict:
     }
 
 
-def update_kworb_streams(artist, data_manager, scraper=None, lire_identite=None) -> dict:
+#: Relectures de compteur par artiste, au plus (`_relire_si_perimee`).
+RELECTURES_MAX = 20
+
+
+def _relire_si_perimee(
+    track, data_manager, lus_web: dict, dates: dict, relues: set, relire_compteur
+) -> bool:
+    """La lecture Spotify qui ferait écarter une ligne Kworb est PÉRIMÉE : la
+    refaire, et rendre True si elle a répondu (`lus_web` est alors à jour).
+
+    Spotify peut séparer deux compteurs qu'il additionnait (« Back Like That
+    (Remix) », 24,2 M en novembre, 10,0 M le 2026-12-22, comme la ligne écartée).
+    Une seule relecture par fiche ; `relire_compteur` None : hors ligne."""
+    from src.config import settings
+
+    if relire_compteur is None or not track.spotify_id or track.id in relues:
+        return False
+    if len(relues) >= RELECTURES_MAX:
+        return False
+    vu = dates.get(track.id)
+    vu = datetime.fromisoformat(vu) if isinstance(vu, str) else vu
+    if vu is not None and (datetime.now() - vu).days < settings.spotify_web_freshness_days:
+        return False
+    relues.add(track.id)
+    compteur = relire_compteur(track.spotify_id)
+    if compteur is None:
+        return False
+    data_manager.record_spotify_streams(
+        track.id, compteur, "spotify_web", updated_at=datetime.now()
+    )
+    lus_web[track.id] = compteur
+    return True
+
+
+def update_kworb_streams(
+    artist, data_manager, scraper=None, lire_identite=None, relire_compteur=None
+) -> dict:
     """Scrape kworb.net et met à jour les streams des morceaux et albums de l'artiste.
 
     Args:
@@ -1679,6 +1771,7 @@ def update_kworb_streams(artist, data_manager, scraper=None, lire_identite=None)
             f"❌ Pas d'ID Spotify pour '{artist.name}' — lancer l'étape Identité. Abandon."
         )
         result["error"] = "ID Spotify d'artiste manquant (étape Identité)"
+        result["sans_identite"] = True
         return result
 
     logger.info(f"🎵 Mise à jour Kworb pour '{artist.name}' (spotify_id={spotify_artist_id})")
@@ -1696,6 +1789,7 @@ def update_kworb_streams(artist, data_manager, scraper=None, lire_identite=None)
             result["absent_de_kworb"] = True
         else:
             logger.error("❌ Impossible d'obtenir une page Kworb validée. Aucune écriture.")
+            result["error"] = "page Kworb illisible ou d'un autre artiste"
         return result
 
     result["artist_name"] = page_songs["artist_name"]
@@ -1780,6 +1874,16 @@ def update_kworb_streams(artist, data_manager, scraper=None, lire_identite=None)
     lus_web = data_manager.get_stream_observation_values("spotify_web")
     ids_page = {e["spotify_id"] for e in page_songs["entries"] if e.get("spotify_id")}
     refusees_titre: set[int] = set()
+    dates_web = data_manager.get_stream_observation_dates("spotify_web") if relire_compteur else {}
+    relues: set[int] = set()
+
+    def _autre_upload(track, sid, streams) -> bool:
+        """`autre_upload_que_la_fiche`, sur un compteur à jour."""
+        args = (track, sid, streams, ids_page, lus_web, page_songs["entries"])
+        return autre_upload_que_la_fiche(*args) and not (
+            _relire_si_perimee(track, data_manager, lus_web, dates_web, relues, relire_compteur)
+            and not autre_upload_que_la_fiche(*args)
+        )
 
     for entry in page_songs["entries"]:
         r = rapprocher(entry, index, artist, _decisions, lire_identite, page_songs["entries"])
@@ -1826,10 +1930,8 @@ def update_kworb_streams(artist, data_manager, scraper=None, lire_identite=None)
                 "sous_titre",
             )
             and sid
-            and autre_upload_que_la_fiche(
-                track, sid, entry["streams"], ids_page, lus_web, page_songs["entries"]
-            )
             and not lien_tranche(entry, track, _decisions)
+            and _autre_upload(track, sid, entry["streams"])
         ):
             refusees_titre.add(track.id)
             result["lignes_ecartees"].append((entry["title"], entry["streams"], track.title))
@@ -1988,6 +2090,17 @@ def update_kworb_streams(artist, data_manager, scraper=None, lire_identite=None)
                 f"enregistrement que « {track.title} » (durée)"
             )
         somme = sommer_editions(retenues)
+        if editions_seules_sur_la_page(
+            track, retenues, somme["streams"], ids_page, lus_web, page_songs["entries"]
+        ) and not any(
+            lien_tranche({"title": ligne["title"]}, track, _decisions) for ligne in retenues
+        ):
+            refusees_titre.add(track_id)
+            logger.info(
+                f"Kworb ne suit qu'une autre parution de « {track.title} » "
+                f"({somme['streams']:,}) ; son ID {track.spotify_id} est lu sur Spotify"
+            )
+            continue
         agg_by_track[track_id] = {"streams": somme["streams"], "daily": somme["daily"]}
         # Kworb déclare ce qu'il a vu ; c'est le repository qui ARBITRE la valeur
         # de la colonne à partir de toutes les observations du morceau. Cet
@@ -2029,6 +2142,13 @@ def update_kworb_streams(artist, data_manager, scraper=None, lire_identite=None)
         (index.by_id[tid], agg["streams"])
         for tid, agg in agg_by_track.items()
         if tid in index.by_id
+    ]
+    # Une fiche que Kworb ne liste que sous sa bande originale (« Venom ») n'a de
+    # compteur que celui des pages Spotify.
+    reliees += [
+        (index.by_id[tid], lu)
+        for tid, lu in lus_web.items()
+        if tid in index.by_id and tid not in agg_by_track
     ]
     for titre, streams in result["unmatched_details"]:
         meme = compteur_d_une_fiche_reliee(titre, streams, reliees)

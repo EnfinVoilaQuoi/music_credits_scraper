@@ -38,6 +38,9 @@ _FIELDS = [
     ("discogs_id", "Discogs ID"),
     ("youtube_url", "Lien YouTube"),
 ]
+# Identité : comparée et montrée, mais recopiée par `merge_tracks` SEUL, qui lit
+# les refus. Recopiée ici, un ID refusé revenait sur la fiche gardée (2026-12-22).
+_IDENTITE = ("spotify_id", "isrc", "discogs_id", "youtube_url", "youtube_url_source")
 # Champs volumineux : comparés par contenu mais affichés par longueur
 _TEXT_FIELDS = [("lyrics.text", "Paroles (texte)"), ("lyrics.synced", "Paroles synchronisées")]
 # Champs recopiés silencieusement si manquants sur la fiche gardée
@@ -181,24 +184,26 @@ def fusionner_paire(app, t1, t2):
 
 def _do_merge(app, keep, other):
     # 1. Backup AVANT toute opération destructive (règle projet)
-    try:
-        from src.utils.database_backup import DatabaseBackupManager
+    # Une fusion ne se défait que par elle : sans sauvegarde, pas de fusion.
+    from src.utils.database_backup import DatabaseBackupManager, SauvegardeImpossible
 
+    try:
         DatabaseBackupManager(db_path=str(app.data_manager.db_path)).create_backup(
             "before_merge_tracks"
         )
-    except Exception as e:
-        logger.warning(f"Backup avant fusion impossible: {e}")
-        if not messagebox.askyesno(
-            "Fusion", "Le backup préalable a échoué.\nFusionner quand même ?"
-        ):
-            return
+    except SauvegardeImpossible as e:
+        report.show_error(app, "Fusion annulée", str(e))
+        return
 
     # 2. Compléter les champs manquants de la fiche gardée depuis l'autre
     for attr, _label in _FIELDS + _TEXT_FIELDS:
+        if attr in _IDENTITE:
+            continue
         if _norm(_get(keep, attr)) is None and _norm(_get(other, attr)) is not None:
             _set(keep, attr, _get(other, attr))
     for attr in _FILL_ONLY:
+        if attr in _IDENTITE:
+            continue
         kv = _get(keep, attr)
         if kv in (None, "", False) and _get(other, attr) not in (None, "", False):
             _set(keep, attr, _get(other, attr))
@@ -220,7 +225,11 @@ def _do_merge(app, keep, other):
 
     memoriser_fusion(app.current_artist.name, designation_de(other), designation_de(keep))
 
-    # 5. Rafraîchir la GUI
+    # 5. L'identité telle que la fusion l'a écrite, puis la GUI
+    relues = app.data_manager.get_artist_tracks(app.current_artist.id)
+    if (relue := next((t for t in relues if t.id == keep.id), None)) is not None:
+        for attr in _IDENTITE:
+            _set(keep, attr, _get(relue, attr))
     try:
         app.current_artist.tracks.remove(other)
     except ValueError:

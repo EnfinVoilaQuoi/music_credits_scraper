@@ -13,6 +13,7 @@ import customtkinter as ctk
 from src.concurrency.lifecycle import run_worker, stop_requested
 from src.enrichment.providers.streams import StreamsProvider
 from src.gui.dialogs import report
+from src.gui.workers import verrou
 from src.observability import source_usage
 from src.observability.registry import Flow
 from src.services import cycle
@@ -180,8 +181,8 @@ def run_streams_update(
     cochés. Les morceaux DÉSACTIVÉS en sont retirés (2026-09-14 : la GUI ne
     les filtrait pas ici, seule fenêtre à les ignorer).
     """
-    if hasattr(app, "streams_button"):
-        app.streams_button.configure(state="disabled")
+    if verrou.occupe(app):
+        return
     artist = app.current_artist
     options = streams_service.OptionsStreams(
         kworb=fetch_kworb,
@@ -190,6 +191,7 @@ def run_streams_update(
         ytm=fetch_ytm,
         ytm_channel=ytm_channel_raw,
         track_ids=streams_service.track_ids_actifs(app.runtime, artist, track_ids),
+        tous_les_actifs=track_ids is None,
     )
 
     def progress(courant, total, libelle, tache=""):
@@ -225,10 +227,15 @@ def run_streams_update(
             app.root.after(0, lambda: messagebox.showerror("Erreur Streams", err_msg))
         finally:
             app.root.after(0, app._hide_progress_bar)
-            app.root.after(0, app._update_buttons_state)
 
     def run_observe():
-        with source_usage.run_scope(Flow.STREAMS, artist_id=artist.id, artist_name=artist.name):
-            return run()
+        try:
+            with source_usage.run_scope(Flow.STREAMS, artist_id=artist.id, artist_name=artist.name):
+                return run()
+        finally:
+            verrou.rendre(app)
 
+    # Réservé une fois les options calculées : une erreur là ne bloque rien.
+    if not verrou.reserver(app, "Streams"):
+        return
     run_worker(run_observe, name="streams")

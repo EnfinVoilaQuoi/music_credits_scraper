@@ -12,7 +12,7 @@ Deux outils :
   · `en_fond(fonction, rappel)` — un appel ponctuel hors du fil de l'interface
     (charger un artiste, compter « À trancher »), par `lifecycle.start_worker`.
 
-Un seul run qui ÉCRIT à la fois, comme la GUI CustomTkinter (`is_scraping`) :
+Un seul run qui ÉCRIT à la fois, comme la GUI CustomTkinter (`workers/verrou.py`) :
 deux flux qui écrivent la même discographie se marcheraient dessus.
 """
 
@@ -245,7 +245,16 @@ def en_fond(
     def fini(_=None):
         _appels.discard(appel)
 
-    appel.ok.connect(rappel)
+    def rappeler(resultat):
+        try:
+            rappel(resultat)
+        except RuntimeError as e:
+            # Fenêtre fermée pendant le travail : plus rien à mettre à jour.
+            if "has been deleted" not in str(e):
+                raise
+            logger.debug(f"{nom} : fenêtre déjà fermée")
+
+    appel.ok.connect(rappeler)
     appel.ok.connect(fini)
     if en_cas_d_echec is not None:
         appel.echec.connect(en_cas_d_echec)

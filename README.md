@@ -1,6 +1,6 @@
 # théRAPie - Music_Credit_Scraper
 
-## Contruis une Base de Données Complète pour un artiste donné
+## Construis une Base de Données Complète pour un artiste donné
 
 ## Fonctionnement
 

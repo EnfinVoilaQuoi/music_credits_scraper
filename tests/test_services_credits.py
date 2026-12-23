@@ -39,13 +39,13 @@ class _Genius:
         self.credits_calls = 0
         self.lyrics_calls = 0
 
-    def scrape_multiple_tracks(self, tracks, progress_callback=None):
+    def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None):
         self.credits_calls += 1
         for t in tracks:
             t.credits.append(Credit(name="Beat", role=CreditRole.PRODUCER, source="genius"))
         return {"success": len(tracks), "failed": 0, "errors": []}
 
-    def scrape_lyrics_batch(self, tracks, progress_callback=None):
+    def scrape_lyrics_batch(self, tracks, progress_callback=None, should_stop=None):
         self.lyrics_calls += 1
         for t in tracks:
             if not t.lyrics.text:
@@ -187,7 +187,7 @@ class TestForcer:
 
     def test_force_paroles_sans_reponse_garde_le_texte(self):
         class _GeniusMuet(_Genius):
-            def scrape_lyrics_batch(self, tracks, progress_callback=None):
+            def scrape_lyrics_batch(self, tracks, progress_callback=None, should_stop=None):
                 self.lyrics_calls += 1
                 return {"success": 0, "failed": len(tracks), "errors": []}
 
@@ -346,7 +346,7 @@ def test_le_run_ne_passe_au_scraper_que_les_pages_a_relire():
     lues = []
 
     class _GeniusTrace(_Genius):
-        def scrape_multiple_tracks(self, tracks, progress_callback=None):
+        def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None):
             lues.extend(t.title for t in tracks)
             return super().scrape_multiple_tracks(tracks, progress_callback)
 
@@ -375,7 +375,7 @@ class TestPagesGeniusUtiles:
         lues = []
 
         class _GeniusTrace(_Genius):
-            def scrape_multiple_tracks(self, tracks, progress_callback=None):
+            def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None):
                 lues.extend(t.title for t in tracks)
                 return super().scrape_multiple_tracks(tracks, progress_callback)
 
@@ -406,6 +406,34 @@ class TestPagesGeniusUtiles:
 
     def test_forcer_relit_tout(self):
         assert self._lues([self._complete("Complète")], force_credits=True)[0] == ["Complète"]
+
+
+class TestDisquesLusSansCredit:
+    """D10 (2026-12-22) : un disque trouvé sans crédit pour la piste ne laissait
+    aucun constat ; ~6 800 fiches au disque connu redemandées à chaque run."""
+
+    def test_le_run_pose_le_constat_et_le_leve(self):
+        from src.services.runtime import ABSENCE_CREDITS_DISCOGS, SOURCES_DU_MANQUE, Manque
+
+        sans, avec, introuvable = _track("Sans"), _track("Avec"), _track("Introuvable")
+
+        class _Client:
+            def enrich_track_data(self, track, force_update=False, fiches=None):
+                if track is avec:
+                    track.credits.append(
+                        Credit(name="Beat", role=CreditRole.PRODUCER, source="discogs")
+                    )
+                return False if track is introuvable else "not_needed"
+
+        cl, _, _ = _clients()
+        cl.discogs = _Client
+        opts = credits.OptionsCredits(
+            genius=False, discogs=True, paroles_genius=False, paroles_ytm=False, sync_lrclib=False
+        )
+        credits.run(_rt(), Artist(name="Swing"), [sans, avec, introuvable], opts, Hooks(), cl)
+        ((cle, poser, retirer),) = [c for c in CONSTATS if c[0] == ABSENCE_CREDITS_DISCOGS]
+        assert [tid for tid, _ in poser] == [sans.id] and retirer == [avec.id]
+        assert cle in SOURCES_DU_MANQUE[Manque.CREDITS_DISCOGS]
 
 
 class TestPagesLuesSansCredit:
@@ -440,7 +468,7 @@ class TestPagesLuesSansCredit:
         vide, pleine = _track("Vide"), _track("Pleine")
 
         class _GeniusVide(_Genius):
-            def scrape_multiple_tracks(self, tracks, progress_callback=None):
+            def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None):
                 for t in tracks:
                     t.last_scraped = datetime.now()
                     if t is pleine:

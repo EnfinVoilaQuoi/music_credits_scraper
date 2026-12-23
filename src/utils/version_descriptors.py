@@ -90,6 +90,8 @@ RENDITION_WORDS = frozenset(
         "bonus",
         "remaster",
         "remastered",
+        "remasterise",  # Oxmo « Le tango des belles dames - Remasterisé »
+        "remasterisee",
         "sped",
         "slowed",
         "chopped",
@@ -140,6 +142,13 @@ _MOTS_COMPOSES = (
     # de « Sped Up » (SDM « Catalina (Speed up) », Kanye « Jesus (Speed Up) »
     # passaient pour l'original). « Speed » seul n'est pas un descripteur.
     (re.compile(r"\bspeed\s*up\b|\bspedup\b"), "sped"),
+    # 2026-12-23 — les graphies d'« a cappella » (« (Acappella) » d'Outkast,
+    # « (Accapella) » de Youssoupha) et « Instru » : hors du vocabulaire, elles
+    # se fondaient dans l'original (« Menace de mort (Instru) » rattachée en
+    # édition de « Menace de mort »). « Instru » en FIN seulement : « (instru :
+    # Fonky Flav') » nomme le beatmaker d'un clip chanté (1995).
+    (re.compile(r"\bac{1,2}ap{1,2}el{1,2}as?\b"), "acapella"),
+    (re.compile(r"\binstrus?\s*$"), "instrumental"),
 )
 
 #: Un groupe qui porte l'un de ces mots n'est PAS une version : « Return of the
@@ -194,6 +203,7 @@ DIFFUSION_FORTS = frozenset(
     {
         "radio",
         "clean",
+        "superclean",  # Eminem « Shake That (Album Version Edited - SUPERCLEAN) »
         "explicit",
         "dirty",
         "album",
@@ -201,6 +211,8 @@ DIFFUSION_FORTS = frozenset(
         "edited",
         "remaster",
         "remastered",
+        "remasterise",
+        "remasterisee",
         "remast",  # abréviation du SNEP (« JE DANSE LE MIA REMAST 2016 »)
         # « (Bonus Track) » : le même enregistrement rangé en fin de disque
         # (décision utilisateur 2026-10-15). Mesuré le 2026-10-14 : Deezer et
@@ -215,10 +227,13 @@ DIFFUSION_FORTS = frozenset(
     }
 )
 _DIFFUSION_COMPAGNONS = frozenset({"version", "edit", "mix", "the", "track"})
+#: Le degré d'une version CENSURÉE (« Super Clean », « Extra Clean ») : seulement
+#: à côté de « clean », sinon ces mots gardent leur sens (2026-12-22).
+_DEGRES_DE_CENSURE = frozenset({"super", "extra", "squeaky"})
 #: Le jubilé d'un REMASTER (« 30 Years Remaster », « 25th Anniversary
 #: Remaster ») n'en fait pas une autre prise ; sans lui, « 25 Year Remix » et
 #: « 30 Years » gardent leur sens (House of Pain, 2026-11-25).
-_REMASTERS = frozenset({"remaster", "remastered"})
+_REMASTERS = frozenset({"remaster", "remastered", "remasterise", "remasterisee"})
 _JUBILE_RE = re.compile(r"years?|anniversary|\d+(?:st|nd|rd|th)")
 
 _VOCABULAIRE = RENDITION_WORDS | frozenset(REMIX_WORDS) | DIFFUSION_FORTS
@@ -334,7 +349,7 @@ def titre_sans_sous_titre(titre: str | None) -> str | None:
     descripteur (« (Live) », « (Remix) ») reste, lui. None s'il n'y a rien à
     retirer, ou si ce qui reste est vide ou GÉNÉRIQUE (« Intro (A2) » : la
     parenthèse seule le distingue). Sert la RESSEMBLANCE du score de recherche
-    YouTube (2026-10-25) ; le juge des vidéos Genius (`revue.video_nomme`),
+    YouTube (2026-10-25) ; le juge des vidéos Genius (`video_nommee.video_nomme`),
     qui ne juge pas la version, retire, lui, TOUS les groupes."""
     if not titre:
         return None
@@ -417,16 +432,49 @@ def _sans_fermantes_en_trop(titre: str) -> str:
     return titre
 
 
+_OUVRANTES = {")": "(", "]": "["}
+#: Une captation nommée par son année, devant « (Live) » : « Bercy 2008 (Live) ».
+_CAPTATION = re.compile(r"^\S+ (?:19|20)\d\d\s*[(\[]live\b", re.IGNORECASE)
+_PREMIER_GROUPE = re.compile(r"[(\[].*$", re.DOTALL)
+
+
 def _couper_au_tiret(titre: str) -> list[str]:
-    """Le titre coupé à son premier ` - ` HORS d'un groupe fermé : celui de
-    « ATLiens (Bad Boy Remix - Instrumental) » appartient à la parenthèse, le
-    couper donnait le socle « ATLiens (Bad Boy » (2026-12-19). Une parenthèse
-    jamais refermée ne protège rien."""
+    """Le titre coupé au ` - ` qui ouvre son DESCRIPTEUR : le premier dont le
+    segment porte lui-même un mot de version. Coupé au premier tiret venu, « Enfant
+    du destin - David - Acoustic » avait pour socle « Enfant du destin », et les
+    sept acoustiques de Médine n'étaient qu'un morceau (2026-12-22 : deux portaient
+    les paroles d'une autre).
+
+    Un mot de version dans le groupe FINAL (« A - B (Remix) ») n'est pas celui du
+    segment : le groupe se pèle ensuite, sans couper. Sinon (« A - B (Hydro Remix)
+    FREE DL », « Booba - Du biff (Instrumental) (Son Officiel) »), le premier
+    tiret, comme avant.
+
+    Jamais dans un groupe fermé : le tiret d'« ATLiens (Bad Boy Remix -
+    Instrumental) » appartient à la parenthèse (2026-12-19). Une parenthèse jamais
+    refermée ne protège rien. Une captation nommée (« X - Bercy 2008 (Live) »)
+    reste un descripteur entier."""
+    tirets = []
     for m in _TIRET_RE.finditer(titre):
         avant, apres = titre[: m.start()], titre[m.end() :]
         if not any(avant.count(o) > avant.count(f) and f in apres for o, f in ("()", "[]")):
-            return [avant, apres]
-    return [titre]
+            tirets.append(m)
+    if not tirets:
+        return [titre]
+    premier = [titre[: tirets[0].start()], titre[tirets[0].end() :]]
+    if _porte_vocabulaire(premier[0]):
+        # « Throw It In The Bag Remix - Digital 45 - Explicit Version » : la version
+        # est déjà dans le titre, la suite n'en est que le support.
+        return premier
+    for m, suivant in zip(tirets, [*tirets[1:], None], strict=True):
+        segment = titre[m.end() : suivant.start() if suivant else len(titre)]
+        # « X - (Demo V2) » : le segment n'est QUE son groupe.
+        if _porte_vocabulaire(_PREMIER_GROUPE.sub("", segment).strip() or segment):
+            return [titre[: m.start()], titre[m.end() :]]
+    final = titre[titre.rstrip().rfind(_OUVRANTES.get(titre.rstrip()[-1:], " ")) :]
+    if final[:1] in "([" and _porte_vocabulaire(final) and not _CAPTATION.search(premier[1]):
+        return [titre]
+    return premier
 
 
 def _sans_edition_au_tiret(contenu: str) -> list[str]:
@@ -547,10 +595,12 @@ def est_edition_de_diffusion(descripteur: str) -> bool:
     if not mots or not any(t in DIFFUSION_FORTS for t in mots):
         return False
     jubile = bool(_REMASTERS & set(mots))
+    censure = "clean" in mots
     return all(
         t in DIFFUSION_FORTS
         or t in _DIFFUSION_COMPAGNONS
         or (jubile and _JUBILE_RE.fullmatch(t) is not None)
+        or (censure and t in _DEGRES_DE_CENSURE)
         for t in mots
     )
 
@@ -649,10 +699,13 @@ _FAMILLES_RENDITION = {
     # ou « chopped » avec elles faisait de « Jesus Walks - Live Version » la
     # même prise que « Jesus Walks (Demo) ».
     "edition": frozenset({"radio", "edit", "edited", "version", "bonus", "extended", "mixed"}),
-    "remaster": frozenset({"remaster", "remastered"}),
+    "remaster": _REMASTERS,
     "vitesse": frozenset({"sped", "slowed"}),
     "chopped": frozenset({"chopped", "screwed", "crewed"}),
 }
+
+
+_VITESSES = frozenset({"sped", "slowed"})
 
 
 def _mots_de_rendition(v: Variant) -> set[str]:
@@ -848,6 +901,158 @@ def _prises(v: Variant) -> set[str]:
     return familles - {"edition", "remaster"}
 
 
+#: Prises qu'un NOM distingue : qui la chante (démo, « reference »), où (live).
+_PRISES_NOMMEES = ("demo", "reference", "live")
+#: Mots d'un tel descripteur qui ne nomment ni personne ni lieu.
+_MOTS_SANS_NOM = (
+    RENDITION_WORDS
+    | _MOTS_NEUTRES
+    | _MOTS_DU_SUPPORT
+    | _MOTS_DU_MONTAGE
+    | _MOTS_DE_LIAISON
+    | _MOTS_DE_CAPTATION
+    | frozenset(
+        [
+            "at",
+            "from",
+            "in",
+            "on",
+            "au",
+            "aux",
+            "en",
+            "par",
+            "by",
+            "with",
+            "avec",
+            "feat",
+            "ft",
+            "for",
+            "pour",
+            "et",
+            "l",
+            "d",
+            "un",
+            "une",
+            "concert",
+            "concerts",
+            "show",
+            "performance",
+            "freestyle",
+            "studios",
+            "arena",
+            "stadium",
+            "stade",
+            "hall",
+            "theatre",
+            "theater",
+            "opera",
+            "house",
+            "club",
+            "festival",
+            "tournee",
+            "tour",
+            "room",
+            "salle",
+            "scene",
+            "early",
+            "old",
+            "new",
+            "first",
+            "second",
+            "third",
+            "rough",
+            "alternative",
+            "unreleased",
+            "leak",
+            "leaked",
+            "cdq",
+            "audio",
+            "officiel",
+            "officielle",
+            "lyrics",
+            "hd",
+            "hq",
+            "take",
+            "part",
+            "pt",
+            "vol",
+            "demos",
+            "references",
+            "rare",
+            "movie",
+            "film",
+            "special",
+            "lounge",
+            "public",
+            "publique",
+            "direct",
+            "enregistre",
+        ]
+    )
+)
+#: Le même concert sous deux noms : la salle et le quartier, la salle et
+#: l'événement, la salle et le disque. Lus à la simulation du 2026-12-22.
+_MEMES_CONCERTS = (
+    frozenset({"apollo", "harlem"}),
+    frozenset({"kia", "pop"}),  # The Pop Out, Kendrick Lamar, au Kia Forum
+    frozenset({"manchester", "days"}),  # Demon Days Live, à l'opéra de Manchester
+)
+_ORDINAL = re.compile(r"^(\d{1,2})(?:st|nd|rd|th|er|e|eme)$")
+_ROMAINS_DE_PRISE = {"i": "1", "ii": "2", "iii": "3", "iv": "4"}
+
+
+def _mots_bruts(texte: str) -> list[str]:
+    """`_tokens`, l'apostrophe recollée (« Noodle’s » = « Noodle's »)."""
+    return _tokens(re.sub(r"[’'`´]", "", texte))
+
+
+def _noms_de_prise(v: Variant) -> tuple[frozenset[str], frozenset[str]]:
+    """PUR. `(mots, numéros)` qui NOMMENT une démo, une « reference » ou un live :
+    « Live at Abbey Road Studios » → abbey, road ; « 2nd KIRBY Reference » →
+    kirby, 2. Une année n'est pas un nom (« Live 2006 » ≈ « Live au Zénith »)."""
+    noms, numeros = set(), set()
+    mots = _mots_bruts(_qualificatif(v))
+    if ("reference", "track") in zip(mots, mots[1:], strict=False):
+        return frozenset(), frozenset()  # « Drake Reference Track » : POUR Drake, pas par lui
+    for m in mots:
+        ordinal = _ORDINAL.match(m)
+        if ordinal or m in _ROMAINS_DE_PRISE or (m.isdigit() and len(m) < 3):
+            numeros.add(ordinal[1] if ordinal else _ROMAINS_DE_PRISE.get(m, m))
+        elif not (len(m) < 2 or m.isdigit() or m in _MOTS_SANS_NOM or _NUMERO_DE_VERSION.match(m)):
+            noms.add(m)
+    return frozenset(noms), frozenset(numeros)
+
+
+def _prises_nommees_autrement(a: Variant, b: Variant) -> bool:
+    """PUR. Deux démos, deux « references » ou deux lives NOMMÉS des deux côtés
+    (décision utilisateur 2026-12-22) sont deux enregistrements :
+      · un autre numéro (« Demo 1 » / « Demo 2 ») ;
+      · aucun nom de l'un nulle part dans l'autre titre — un titre de vidéo dit le
+        nom hors de la parenthèse, un sigle vaut ses mots (« SNL ») ;
+      · deux lieux d'une même enseigne : deux mots au moins de chaque côté
+        (« Movistar Arena Bogota, Colombia » / « … Santiago, Chile ») ; un seul
+        serait une graphie (« Allianz Park » / « Parque »)."""
+    communes = _familles_de_rendition(a) & _familles_de_rendition(b)
+    if not communes.intersection(_PRISES_NOMMEES):
+        return False
+    (na, ia), (nb, ib) = _noms_de_prise(a), _noms_de_prise(b)
+    if ia and ib and ia != ib:
+        return True
+    if not (na and nb) or any(na & c and nb & c for c in _MEMES_CONCERTS):
+        return False
+    mots_a = _mots_bruts(f"{a.socle} {a.descriptor or ''}")
+    mots_b = _mots_bruts(f"{b.socle} {b.descriptor or ''}")
+    communs = {n for n in na if _dit(n, mots_b)} | {n for n in nb if _dit(n, mots_a)}
+    if not communs:
+        return True
+    return "live" in communes and len(na - communs) > 1 and len(nb - communs) > 1
+
+
+def _dit(nom: str, mots: list[str]) -> bool:
+    """`nom` est l'un de ces mots, ou le sigle de plusieurs (« snl »)."""
+    return nom in mots or (len(nom) > 2 and nom in "".join(m[0] for m in mots))
+
+
 def qualificatifs_incompatibles(a: Variant, b: Variant, *, compter: bool = True) -> bool:
     """PUR. Deux descripteurs d'une même famille qui désignent pourtant deux
     enregistrements — décisions utilisateur du 2026-10-12, chacune mesurée
@@ -870,7 +1075,12 @@ def qualificatifs_incompatibles(a: Variant, b: Variant, *, compter: bool = True)
       le mix d'un DJ non), ou deux versions NOMMÉES autrement
       (Kanye « Hurricane (Big Sean Version) » ≠ « (Sunday Service Choir
       Version) », « Heads Off (Version 2) » ≠ « (Version 3) ») — règle revue
-      le 2026-10-13, mesurée sur le corpus : 44 paires de fiches basculées.
+      le 2026-10-13, mesurée sur le corpus : 44 paires de fiches basculées ;
+    - deux NUMÉROS de version (« [V3] » ≠ « [V10] »), ou accéléré face à
+      ralenti (« Sped Up » ≠ « Slowed »), 2026-12-22 ;
+    - deux démos, deux « references » ou deux lives aux NOMS différents
+      (« KayCyy Reference » ≠ « Pusha T Reference », « Bataclan » ≠ « Zénith »,
+      décision utilisateur 2026-12-22) ; un seul côté nommé ne sépare rien.
     """
     da, db = a.descriptor or "", b.descriptor or ""
     if bool(_EXTENDED.search(da)) != bool(_EXTENDED.search(db)):
@@ -879,6 +1089,15 @@ def qualificatifs_incompatibles(a: Variant, b: Variant, *, compter: bool = True)
         return True
     ya, yb = set(_ANNEE.findall(da)), set(_ANNEE.findall(db))
     if ya and yb and ya != yb:
+        return True
+    ta, tb = set(_tokens(da)), set(_tokens(db))
+    va = {t for t in ta if _NUMERO_DE_VERSION.match(t)}
+    vb = {t for t in tb if _NUMERO_DE_VERSION.match(t)}
+    if va and vb and va != vb:
+        return True
+    if _prises_nommees_autrement(a, b):
+        return True
+    if {_VITESSES & ta, _VITESSES & tb} == {frozenset({"sped"}), frozenset({"slowed"})}:
         return True
     if (
         "live" in _familles_de_rendition(a)
@@ -960,6 +1179,19 @@ def _numero_de_remix(v: Variant) -> str | None:
     return m.group(1).lower() if m else None
 
 
+def _instrumental_du_remixeur(remix: Variant, autre: Variant) -> bool:
+    """« Sam Interface Instrumental » est l'instrumental du « Sam Interface Remix
+    Instrumental » : la plateforme omet le mot « Remix » (KNEECAP « H.O.O.D »,
+    2026-12-07, ID Spotify juste refusé). Le nom doit être EXACTEMENT celui du
+    remixeur : « Piano Instrumental », « Original Instrumental » ne nomment
+    personne, la taxonomie ne les lit donc pas comme des remix."""
+    if remix.kind != Kind.REMIX_NAMED or autre.kind != Kind.RENDITION:
+        return False
+    if _prises(remix) != {"instrumental"}:
+        return False
+    return _tokens(autre.descriptor or "") == [*_tokens(remix.remixer or ""), "instrumental"]
+
+
 def meme_famille(a: Variant, b: Variant, *, compter_qualificatifs: bool = True) -> bool:
     """Deux titres désignent-ils la même VERSION d'un morceau ?
 
@@ -988,7 +1220,7 @@ def meme_famille(a: Variant, b: Variant, *, compter_qualificatifs: bool = True) 
             )
         return True
     if a.kind != b.kind:
-        return False
+        return _instrumental_du_remixeur(a, b) or _instrumental_du_remixeur(b, a)
     if a.kind == Kind.RENDITION:
         # Le MÊME descripteur des deux côtés est la même version, même hors du
         # vocabulaire des familles : « Intro (Black Album) » face à lui-même
@@ -1012,22 +1244,25 @@ def meme_famille(a: Variant, b: Variant, *, compter_qualificatifs: bool = True) 
 #: paroles. (La garde de la recherche YouTube, `youtube_searcher.
 #: numeros_de_partie`, est plus large à dessein : elle compare un titre de
 #: VIDÉO à une fiche, où « Vol. 2 » distingue deux vidéos.)
+#: Un numéro de partie : des chiffres, ou un romain BIEN FORMÉ de 1 à 39. La
+#: classe « [ivx]{1,4} » laissait passer « XII » et « VIX », que la table (1 à
+#: 10) ne connaissait pas : `cle_titre("Chapitre XII")` levait (2026-12-22).
+NUMERO_DE_PARTIE = r"\d{1,3}|x{1,3}(?:ix|iv|v?i{0,3})|ix|iv|vi{0,3}|i{1,3}"
+
 _PARTIE_DU_MORCEAU = re.compile(
-    r"\b(?:part|pt|partie|chapitre|chapter|episode|épisode)\b\.?\s*(\d{1,3}|[ivx]{1,4})\b",
+    r"\b(?:part|pt|partie|chapitre|chapter|episode|épisode)\b\.?\s*(" + NUMERO_DE_PARTIE + r")\b",
     re.IGNORECASE,
 )
-_ROMAINS = {
-    "i": 1,
-    "ii": 2,
-    "iii": 3,
-    "iv": 4,
-    "v": 5,
-    "vi": 6,
-    "vii": 7,
-    "viii": 8,
-    "ix": 9,
-    "x": 10,
-}
+
+
+def valeur_de_partie(numero: str) -> int:
+    """PUR. La valeur d'un `NUMERO_DE_PARTIE` : « 12 », « XII » → 12."""
+    if numero.isdigit():
+        return int(numero)
+    valeurs = [{"i": 1, "v": 5, "x": 10}[c] for c in numero.lower()]
+    return sum(
+        -v if v < suivant else v for v, suivant in zip(valeurs, [*valeurs[1:], 0], strict=True)
+    )
 
 
 #: Chiffre romain FINAL, en capitales et d'au moins deux lettres : « Solaar
@@ -1049,20 +1284,18 @@ def partie_finale(texte: str | None) -> int | None:
     if m := re.search(r"\s(\d{1,3})$", principal):
         return int(m.group(1))
     if m := _ROMAIN_FINAL.search(principal):
-        return _ROMAINS[m.group(1).lower()]
+        return valeur_de_partie(m.group(1))
     return None
 
 
+@lru_cache(maxsize=1 << 16)
 def parties_du_morceau(titre: str | None) -> frozenset[int]:
     """PUR. Les numéros de PARTIE d'un titre : après « Pt », « Part »,
     « Partie », « Chapitre », « Épisode » — où qu'ils soient, descripteur
     compris —, plus un nombre ou un chiffre romain isolé en FIN de titre
     principal (« Le chill 2 », « Solaar Pleure II » : `partie_finale`)."""
     texte = titre or ""
-    numeros = set()
-    for m in _PARTIE_DU_MORCEAU.finditer(texte):
-        brut = m.group(1).lower()
-        numeros.add(_ROMAINS[brut] if brut in _ROMAINS else int(brut))
+    numeros = {valeur_de_partie(m.group(1)) for m in _PARTIE_DU_MORCEAU.finditer(texte)}
     if (n := partie_finale(texte)) is not None:
         numeros.add(n)
     return frozenset(numeros)
@@ -1212,10 +1445,29 @@ def premiere_partie(titres: Sequence[str]) -> int | None:
     return numeros.index(min(numeros))
 
 
+def _partie_ecrite(m: re.Match) -> str:
+    """« Pt. XII », « Partie 12 » → « part 12 » : une seule graphie."""
+    mot = normalize_title(m.group(0))
+    genre = "part" if mot.startswith(("part", "pt")) else mot[:4]
+    return f" {genre} {valeur_de_partie(m.group(1))} "
+
+
+def _souche_ecrite(k: CleTitre) -> str:
+    """La souche telle qu'écrite, toutes écritures : casse, espaces et
+    ponctuation retirées, sauf quand elle n'est QUE ponctuation."""
+    texte = _PARTIE_DU_MORCEAU.sub(_partie_ecrite, k.variant.socle or k.titre)
+    texte = unicodedata.normalize("NFKC", texte).casefold()
+    return "".join(c for c in texte if c.isalnum()) or "".join(texte.split())
+
+
 def meme_enregistrement(a: CleTitre, b: CleTitre) -> bool:
     """Le MÊME morceau dans la MÊME version (voir `titres_equivalents`)."""
     if not a.titre or not b.titre:
         return False
+    if not a.socle and not b.socle:
+        # Rien ne reste des deux souches (« 愛 », « ??? », « Chapitre 1 ») : deux
+        # vides ne sont pas une égalité (2026-12-22), les titres écrits jugent.
+        return _souche_ecrite(a) == _souche_ecrite(b) and meme_famille(a.variant, b.variant)
     if a.norme and a.norme == b.norme:
         return True
     # Apple masque les gros mots (« F****d Up 3 ») que Deezer et Genius
@@ -1376,6 +1628,53 @@ def titres_equivalents(a: str | None, b: str | None) -> bool:
     importe déjà (cycle sinon).
     """
     return meme_enregistrement(cle_titre(a), cle_titre(b))
+
+
+@lru_cache(maxsize=1 << 16)
+def _cles_de_presselection(titre: str | None) -> frozenset[str]:
+    """PUR. Deux titres équivalents (`meme_enregistrement`) ont au moins une de
+    ces clés en commun — une par façon de l'être. L'inverse est faux : elles
+    présélectionnent, le juge tranche. Une règle ajoutée au juge s'ajoute ici
+    (`test_la_preselection_ne_rate_aucun_equivalent`)."""
+    cles: set[str] = set()
+    recu = titre or ""
+    for t in {recu, elisions_developpees(recu)}:
+        k = cle_titre(t)
+        cles |= {k.norme, "s:" + _sans_espaces(k.socle), "c:" + _en_chiffres(k.norme)}
+        cles.add("l:" + " ".join(m for m in k.norme.split() if m not in _LIAISONS))
+        # L'invité entre parenthèses, avec ou sans « feat. ».
+        cles.add("f:" + normalize_title(strip_featuring(t)))
+        if g := re.search(r"[\(\[]([^\)\]]+)[\)\]]\s*$", t):
+            cles.add("f:" + normalize_title(t[: g.start()]))
+    return frozenset(cles)
+
+
+@lru_cache(maxsize=8)
+def _positions_par_cle(titres: tuple) -> tuple[dict[str, list[int]], tuple[int, ...]]:
+    """PUR. `({clé: positions}, positions des titres aux lettres masquées)`."""
+    par_cle: dict[str, list[int]] = {}
+    for i, titre in enumerate(titres):
+        for cle in _cles_de_presselection(titre):
+            par_cle.setdefault(cle, []).append(i)
+    # Un titre masqué (« F****d Up ») est un MOTIF : aucune clé ne le range.
+    masques = tuple(i for i, titre in enumerate(titres) if cle_titre(titre).censure)
+    return par_cle, masques
+
+
+def au_titre_equivalent(titre: str | None, fiches: Sequence) -> list:
+    """PUR. Les `fiches` (dans leur ordre) au titre équivalent à `titre`, sans
+    juger toute la discographie : 44 à 82 ms par morceau chez Kanye West, à
+    chaque fiche enrichie (C13 de la revue du 2026-12-22)."""
+    fiches = list(fiches)
+    if cle_titre(titre).censure:
+        positions = range(len(fiches))
+    else:
+        par_cle, masques = _positions_par_cle(tuple(f.title for f in fiches))
+        positions = sorted(
+            {i for cle in _cles_de_presselection(titre) for i in par_cle.get(cle, ())}
+            | set(masques)
+        )
+    return [fiches[i] for i in positions if titres_equivalents(fiches[i].title, titre)]
 
 
 def titres_confondus(a: str | None, b: str | None) -> bool:
@@ -1554,6 +1853,13 @@ def prise_acoustique(titre: str | None) -> bool:
 _DISQUE_LIVE_EN_TETE = re.compile(r"^live\s+(?:at|in|from|au|aux|à|a|du|de)\b", re.IGNORECASE)
 
 
+#: Le même, au LIEU seulement : ce qu'un gate peut tenir pour un concert sans
+#: autre preuve. « Live in My Bed », *Live From Section 8* et *Live From Compton*
+#: (mixtapes) ne sont pas live ; les 8 « Live at / au / à » du brut Deezer le sont
+#: (2026-12-23).
+_DISQUE_LIVE_AU_LIEU = re.compile(r"^live\s+(?:at|au|aux|à)\s", re.IGNORECASE)
+
+
 def disque_live(titre: str | None, *, live: bool = False) -> bool:
     """PUR. Le disque est live : MusicBrainz le dit (`live`, e64), son titre
     est une prise live (`prise_live`) ou commence par « Live at… »."""
@@ -1603,14 +1909,15 @@ def studio_sur_disque_live(
 ) -> bool:
     """PUR. Une piste du disque `disque`, LIVE (`live` : MusicBrainz le dit,
     e64 ; ou son titre, `prise_live`), désignerait-elle une fiche STUDIO —
-    titre sans version, disque Genius ni live ni le même ? Alors ce n'est pas
+    titre sans version, disque Genius ni live ni le même ? « Live à Paris » en
+    est un aussi (`_DISQUE_LIVE_AU_LIEU`). Alors ce n'est pas
     son enregistrement : MC Solaar « Les temps changent » (*Paradisiaque*,
     197 s) portait les ID Deezer, Apple et Spotify du live de *Le tour de la
     question* (219 s), corrigé à la main le 2026-10-31. La page Genius d'une
     piste du live (« Galaktika », disque *Le tour de la question*) en est une."""
-    if not (live or prise_live(disque)):
+    if not (live or prise_live(disque) or _DISQUE_LIVE_AU_LIEU.match(disque or "")):
         return False
-    if porte_une_version(titre) or prise_live(album):
+    if porte_une_version(titre) or disque_live(album):
         return False
     return not meme_disque(album, disque)
 
@@ -1949,6 +2256,7 @@ def _mot_d_edition(mot: str) -> bool:
     return mot in _MOTS_D_EDITION or mot in _ORDINAUX or mot.isdigit()
 
 
+@lru_cache(maxsize=1 << 14)
 def _coeur_de_disque(titre: str) -> str:
     """Le CŒUR d'un nom de disque : sans ses groupes d'édition, sans « Vol. »,
     sans une fin faite de mots d'édition (« Infinite EP », « Sol Invictus
@@ -2294,17 +2602,21 @@ def descripteur_du_titre(titre: str | None) -> str | None:
     return cle_titre(titre).variant.descriptor
 
 
+def _dit_instrumental(v: Variant) -> bool:
+    return any(t.startswith("instrumental") for t in _tokens(v.descriptor or ""))
+
+
 def rendition_instrumentale(titre: str | None) -> bool:
     """PUR. Une RENDITION dont le descripteur dit « instrumental »
     (« Boulbi (Instrumental) »)."""
     v = cle_titre(titre).variant
-    return v.kind == Kind.RENDITION and "instrumental" in normalize_title(v.descriptor or "")
+    return v.kind == Kind.RENDITION and _dit_instrumental(v)
 
 
 def version_instrumentale(titre: str | None) -> bool:
     """PUR. Le descripteur de version dit « instrumental », remix compris
     (« X (Remix) [Instrumental] », que `rendition_instrumentale` range en remix)."""
-    return "instrumental" in normalize_title(cle_titre(titre).variant.descriptor or "")
+    return _dit_instrumental(cle_titre(titre).variant)
 
 
 _MOT_CONCERT = re.compile(r"\bconcerts?\b", re.IGNORECASE)

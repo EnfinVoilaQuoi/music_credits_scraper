@@ -65,11 +65,29 @@ def test_la_valeur_en_colonne_est_un_ENTIER(data_manager, morceau):
     assert isinstance(_colonnes(data_manager, morceau)["spotify_streams"], int)
 
 
-def test_le_maitre_gagne_meme_avec_la_valeur_la_plus_basse(data_manager, morceau):
-    """Le cœur du dispositif : ce n'est pas le plus grand nombre qui gagne."""
+@pytest.mark.parametrize(
+    "spotify, lu_le, attendu",
+    [
+        (9999, datetime(2020, 2, 1), 9999),  # plus récent et plus haut
+        (9999, datetime(2020, 1, 1), 1000),  # plus haut, mais plus ancien
+        (500, datetime(2020, 2, 1), 1000),  # plus bas : Kworb somme des éditions
+    ],
+)
+def test_spotify_ne_devance_kworb_que_plus_recent_et_plus_haut(
+    data_manager, morceau, spotify, lu_le, attendu
+):
+    """Décision utilisateur 2026-12-23 (E6) ; avant, Kworb gagnait toujours."""
     data_manager.record_spotify_streams(morceau, 1000, "kworb", _KWORB_DATE)
-    data_manager.record_spotify_streams(morceau, 9999, "spotify_web", datetime.now())
-    assert _colonnes(data_manager, morceau)["spotify_streams"] == 1000
+    data_manager.record_spotify_streams(morceau, spotify, "spotify_web", lu_le)
+    assert _colonnes(data_manager, morceau)["spotify_streams"] == attendu
+
+
+def test_le_rythme_de_kworb_borne_la_hausse(data_manager, morceau):
+    """« 365 jours (Version instrumentale) » : 24 streams par jour chez Kworb,
+    puis le compteur de l'original. Le rythme vaut dès la lecture qui l'apporte."""
+    data_manager.record_spotify_streams(morceau, 7_106_145, "spotify_web", datetime(2020, 7, 1))
+    data_manager.record_spotify_streams(morceau, 244_487, "kworb", _KWORB_DATE, daily_streams=24)
+    assert _colonnes(data_manager, morceau)["spotify_streams"] == 244_487
 
 
 def test_l_ordre_des_sources_est_sans_effet(data_manager):
@@ -95,13 +113,13 @@ def test_bascule_du_maitre(data_manager, morceau, monkeypatch):
     from src.config import settings
 
     data_manager.record_spotify_streams(morceau, 1000, "kworb", _KWORB_DATE)
-    data_manager.record_spotify_streams(morceau, 9999, "spotify_web", datetime.now())
+    data_manager.record_spotify_streams(morceau, 900, "spotify_web", datetime.now())
     assert _colonnes(data_manager, morceau)["spotify_streams"] == 1000
 
     monkeypatch.setattr(settings, "streams_master", "spotify_web")
     # Une nouvelle écriture rejoue l'arbitrage sur les observations existantes.
-    data_manager.record_spotify_streams(morceau, 9999, "spotify_web", datetime.now())
-    assert _colonnes(data_manager, morceau)["spotify_streams"] == 9999
+    data_manager.record_spotify_streams(morceau, 900, "spotify_web", datetime.now())
+    assert _colonnes(data_manager, morceau)["spotify_streams"] == 900
 
 
 def test_spotify_seul_sert_quand_kworb_est_muet(data_manager, morceau):
@@ -123,7 +141,7 @@ def test_la_date_est_celle_de_l_observation_gagnante(data_manager, morceau):
     en réalité de la dernière mise à jour de Kworb — un chiffre vieux de
     plusieurs mois présenté comme frais."""
     data_manager.record_spotify_streams(morceau, 1000, "kworb", _KWORB_DATE)
-    data_manager.record_spotify_streams(morceau, 9999, "spotify_web", datetime.now())
+    data_manager.record_spotify_streams(morceau, 900, "spotify_web", datetime.now())
     vue_le = str(_colonnes(data_manager, morceau)["spotify_streams_updated"])
     assert vue_le.startswith("2020-01-15")
 
@@ -272,7 +290,7 @@ def test_la_fusion_n_invente_rien_sans_observation(data_manager):
 def test_retirer_kworb_rend_la_main_a_spotify_web(data_manager, morceau):
     """Kanye « Runaway » : 35 M Kworb périmés, 1,26 Md lus sur Spotify."""
     data_manager.record_spotify_streams(morceau, 35, "kworb", _KWORB_DATE, daily_streams=3)
-    data_manager.record_spotify_streams(morceau, 1260, "spotify_web", datetime.now())
+    data_manager.record_spotify_streams(morceau, 1260, "spotify_web", datetime(2020, 1, 16))
     assert _colonnes(data_manager, morceau)["spotify_streams"] == 35
     assert data_manager.forget_spotify_streams_observation(morceau, "kworb") is True
     col = _colonnes(data_manager, morceau)
@@ -292,3 +310,19 @@ def test_rien_a_retirer_ne_touche_a_rien(data_manager, morceau):
     data_manager.record_spotify_streams(morceau, 1260, "spotify_web", datetime.now())
     assert data_manager.forget_spotify_streams_observation(morceau, "kworb") is False
     assert _colonnes(data_manager, morceau)["spotify_streams"] == 1260
+
+
+def test_un_zero_affiche_n_est_pas_une_mesure(data_manager, morceau):
+    """Spotify sert « 0 » pour une piste indisponible (E7, 2026-12-22) : la
+    colonne reste vide, et Kworb n'est jamais battu par un 0."""
+    data_manager.record_spotify_streams(morceau, 0, "spotify_web", datetime(2026, 12, 1))
+    assert _colonnes(data_manager, morceau)["spotify_streams"] is None
+    data_manager.record_spotify_streams(morceau, 150_000, "kworb", _KWORB_DATE)
+    assert _colonnes(data_manager, morceau)["spotify_streams"] == 150_000
+
+
+def test_un_zero_deja_pose_quitte_la_colonne_au_recalcul(data_manager, morceau):
+    data_manager.record_spotify_streams(morceau, 900, "spotify_web", datetime(2026, 11, 1))
+    assert _colonnes(data_manager, morceau)["spotify_streams"] == 900
+    data_manager.record_spotify_streams(morceau, 0, "spotify_web", datetime(2026, 12, 1))
+    assert _colonnes(data_manager, morceau)["spotify_streams"] is None

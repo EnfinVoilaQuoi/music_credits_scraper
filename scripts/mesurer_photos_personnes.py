@@ -147,10 +147,6 @@ def classer(
     return Verdict(INCONNUE_CONTRE_PREUVE if preuves else INCONNUE_SANS_PREUVE, **verdict)
 
 
-def _noms_du_csv(valeur: str | None) -> list[str]:
-    return [n.strip() for n in (valeur or "").split(",") if n.strip()]
-
-
 def personnes_de_la_base(conn: sqlite3.Connection) -> dict[str, Personne]:
     """Clé de fichier → la personne : ses noms, ses pistes Deezer, ses ID tranchés."""
     personnes: dict[str, Personne] = {}
@@ -163,11 +159,6 @@ def personnes_de_la_base(conn: sqlite3.Connection) -> dict[str, Personne]:
             personne.pistes.setdefault(int(piste))
 
     # Les invités d'abord : Deezer les crédite ; un producteur, rarement.
-    for csv, piste in conn.execute(
-        "SELECT featured_artists, deezer_id FROM tracks WHERE featured_artists IS NOT NULL"
-    ):
-        for nom in _noms_du_csv(csv):
-            noter(nom, "invite", piste)
     roles = {
         CreditRole.FEATURED.value: "invite",
         CreditRole.PRODUCER.value: "producteur",

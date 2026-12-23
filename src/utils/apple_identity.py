@@ -22,15 +22,9 @@ from __future__ import annotations
 
 import re
 
-from src.utils.duree_youtube import segment_de_dj_mix
-from src.utils.spotify_identity import remixeur_etranger_a_la_fiche
+from src.utils.objection_commune import generique_d_un_autre_disque, titre_servi_pour
+from src.utils.spotify_identity import objection_a_la_fiche
 from src.utils.title_matching import contains_as_words, names_match_as_words, normalize_name
-from src.utils.version_descriptors import (
-    meme_disque,
-    meme_disque_a_la_graphie_pres,
-    titre_generique,
-    titres_equivalents,
-)
 
 #: Champ d'observation de l'identifiant PROPOSÉ par Genius (déclaré, jamais arbitré).
 CHAMP_APPLE_PROPOSE = "apple_music_id_propose"
@@ -50,7 +44,7 @@ def titre_sans_invites(titre: str | None) -> str:
 
 def noms_de_la_fiche(track) -> list[str]:
     noms = [track.artist.name if track.artist else "", track.primary_artist_name or ""]
-    noms += [n.strip() for n in re.split(r",|&", track.featured_artists or "")]
+    noms += track.featured_artists_list
     return [n for n in noms if n]
 
 
@@ -60,10 +54,7 @@ def _generique_d_un_autre_disque(track, fiche: dict) -> bool:
     qui a entraîné Deezer, l'ISRC et les certifs, 2026-12-17). Simulé sur les 115
     génériques à ID Apple : 4 refusés, tous sur le disque d'un autre artiste.
     Sans album d'un côté, rien à comparer."""
-    album, collection = track.album, fiche.get("collectionName")
-    if not titre_generique(track.title) or not album or not collection:
-        return False
-    if meme_disque(album, collection) or meme_disque_a_la_graphie_pres(album, collection):
+    if not generique_d_un_autre_disque(track.title, track.album, fiche.get("collectionName")):
         return False
     duree = duree_de(fiche)
     return not any(
@@ -85,21 +76,18 @@ def fiche_concorde(track, fiche: dict | None) -> tuple[bool, str]:
         for nom in noms_de_la_fiche(track)
     ):
         return False, f"artiste : iTunes crédite « {artiste} »"
-    if not titres_equivalents(track.title, titre_sans_invites(titre)):
+    disque = fiche.get("collectionName")
+    if not titre_servi_pour(track.title, track.album, titre_sans_invites(titre), disque):
         return False, f"titre : iTunes sert « {titre} »"
     # Le remix d'un remixeur qui n'est aucun des artistes de la fiche (2026-10-25 :
     # le lien Apple de la page Genius « Stand Up (Remix) », le remix de mixtape
     # avec Kanye, servait « Stand Up (feat. Shawnna) [Fatboy Slim Remix] »).
-    remixeur = remixeur_etranger_a_la_fiche(track, titre_sans_invites(titre))
-    if remixeur:
-        return False, f"remix : iTunes sert « {titre} », remixé par {remixeur}"
     # Le segment d'un DJ mix (« Lose Yourself (Remix) [Mixed] », disque « … (DJ
     # Mix) », 92 s) n'est pas la page d'un remix (2026-11-04, deux « Drum & Bass
-    # Remix » d'Eminem à 93 s pour 800 mots).
-    if segment_de_dj_mix(titre, fiche.get("collectionName")) and not segment_de_dj_mix(
-        track.title, track.album
-    ):
-        return False, f"DJ mix : iTunes sert « {titre} » de « {fiche.get('collectionName')} »"
+    # Remix » d'Eminem à 93 s pour 800 mots). La piste d'un album live (2026-12-23).
+    dementi = objection_a_la_fiche(track, titre_sans_invites(titre), disque)
+    if dementi:
+        return False, dementi
     if _generique_d_un_autre_disque(track, fiche):
         return False, (
             f"titre générique : piste de « {fiche.get('collectionName')} », "
@@ -114,7 +102,11 @@ def fiche_concorde(track, fiche: dict | None) -> tuple[bool, str]:
 def parution_de(track, fiche: dict | None):
     """PUR. La parution iTunes d'un identifiant VÉRIFIÉ, avec la PLACE de la
     piste (`trackNumber`, `discNumber`) — numérotation fiable, comparable à
-    elle-même seulement (`positions_disque`, 2026-10-14). None sans album."""
+    elle-même seulement (`positions_disque`, 2026-10-14). None sans album.
+
+    Sans date : la `releaseDate` d'une piste est la sienne (celle du single paru
+    avant l'album), et une parution garde la plus ancienne vue. *Trop tôt pour
+    mourir* de Dosseh datait de « RS-28 » (2026-12-22)."""
     from src.models import ReleaseObservation
 
     fiche = fiche or {}
@@ -125,12 +117,10 @@ def parution_de(track, fiche: dict | None):
         v = fiche.get(cle)
         return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None
 
-    date = str(fiche.get("releaseDate") or "")[:10] or None
     return ReleaseObservation(
         title=fiche["collectionName"],
         source=SOURCE_APPLE,
         credited_artist_name=fiche.get("collectionArtistName") or fiche.get("artistName"),
-        release_date=date,
         scope="appearance" if track.is_featuring else "own",
         external_release_id=fiche["collectionId"],
         external_track_id=fiche.get("trackId"),

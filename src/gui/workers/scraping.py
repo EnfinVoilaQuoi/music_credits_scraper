@@ -11,6 +11,7 @@ from tkinter import messagebox
 
 from src.concurrency.lifecycle import run_worker, stop_requested
 from src.gui.dialogs import report
+from src.gui.workers import verrou
 from src.observability import source_usage
 from src.observability.registry import Flow
 from src.services import credits
@@ -69,10 +70,7 @@ def start_combined_scraping(
     if not selected_tracks_list:
         messagebox.showwarning("Attention", "Tous les morceaux sélectionnés sont désactivés")
         return
-    if app.is_scraping:
-        messagebox.showinfo(
-            "Scraping en cours", "Un scraping est déjà en cours. Veuillez patienter."
-        )
+    if verrou.occupe(app):
         return
 
     disabled_count = len(app.selected_tracks) - len(selected_tracks_list)
@@ -109,9 +107,9 @@ def start_combined_scraping(
     if not messagebox.askyesno("Crédits & Paroles", confirm_msg):
         return
 
+    if not verrou.reserver(app, "Crédits & Paroles"):
+        return
     app._show_progress_bar()
-    app.is_scraping = True
-    app._update_buttons_state()
     app.scrape_button.configure(state="disabled", text="Scraping...")
     app.progress_bar.set(0)
     artist = app.current_artist
@@ -148,16 +146,19 @@ def start_combined_scraping(
                 0, lambda: messagebox.showerror("Erreur", f"Erreur lors du scraping: {error_msg}")
             )
         finally:
-            app.is_scraping = False
             app.root.after(
                 0, lambda: app.scrape_button.configure(state="normal", text="Crédits & Paroles")
             )
             app.root.after(0, app._hide_progress_bar)
             app.root.after(0, lambda: app.progress_label.configure(text=""))
-            app.root.after(0, app._update_buttons_state)
 
     def scrape_observe():
-        with source_usage.run_scope(Flow.ENRICHMENT, artist_id=artist.id, artist_name=artist.name):
-            return scrape()
+        try:
+            with source_usage.run_scope(
+                Flow.ENRICHMENT, artist_id=artist.id, artist_name=artist.name
+            ):
+                return scrape()
+        finally:
+            verrou.rendre(app)
 
     run_worker(scrape_observe, name="scraping")

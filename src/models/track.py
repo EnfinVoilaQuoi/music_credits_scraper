@@ -744,7 +744,6 @@ class Track:
     # valeur en base (un `Track` neuf sauvé sur une fiche existante la
     # repassait en principal). False/True sont des affirmations et s'écrivent.
     is_featuring: bool | None = None
-    featured_artists: str | None = None  # Liste des artistes en featuring
     primary_artist_name: str | None = None  # Nom de l'artiste principal si différent
     secondary_role: str | None = (
         None  # Rôle secondaire (ex: "Additional Voices") si l'artiste n'est ni primary ni feat — rempli = contribution secondaire
@@ -830,6 +829,10 @@ class Track:
     # chargement : `participation` y lit qu'un disque cosigné avec l'une d'elles est
     # celui du collectif, même pour un appelant qui ne les lui passe pas (2026-11-10).
     formations_artiste: tuple = field(default=(), repr=False)
+    #: Les seuls GROUPES confirmés parmi elles (jamais un collectif), posés au même
+    #: chargement : une vidéo au nom du groupe peut être celle de la fiche de son
+    #: membre (`vues_comptees.recherche_valide`, 2026-12-22).
+    groupes_artiste: tuple = field(default=(), repr=False)
     #: Alias CONFIRMÉS de l'artiste trop courts pour être un nom de recherche
     #: (« Ye » de Kanye West, « Em » d'Eminem : `ALIAS_LETTRES_MIN`), posés au
     #: chargement : ils ne valent que par ÉGALITÉ avec l'interprète de la fiche.
@@ -971,10 +974,10 @@ class Track:
 
     @property
     def featured_artists_list(self):
-        """Liste des featured artists : champ dédié (string CSV) sinon crédits FEATURED."""
-        if self.featured_artists:
-            return [a.strip() for a in self.featured_artists.split(",") if a.strip()]
-        return [c.name for c in self.get_credits_by_role(CreditRole.FEATURED)]
+        """Les invités : les crédits « Featured Artist », leur seule source (la
+        colonne `featured_artists` de `tracks`, plus écrite, est partie avec e77)."""
+        noms = (c.name for c in self.get_credits_by_role(CreditRole.FEATURED) if c.name)
+        return list(dict.fromkeys(noms))
 
     def has_complete_credits(self) -> bool:
         """Vérifie si les crédits semblent complets.
@@ -996,7 +999,7 @@ class Track:
 
         `noms` : le nom de la personne ET ses alias connus, en clair. Le
         rapprochement se fait par MOTS ENTIERS, ce qui est indispensable ici :
-        `featured_artists` est une liste (« S.Pri Noir, Eazy Dew, 3010, Josman »)
+        un crédit peut être une liste (« S.Pri Noir, Eazy Dew, 3010, Josman »)
         où il faut reconnaître un nom sans qu'« IAM » ne matche « Williams ».
 
         Ce que la règle rate ASSUME de le rater : un morceau où la personne joue
@@ -1015,7 +1018,7 @@ class Track:
                 names_match_as_words(nom, credit.name) for nom in noms
             ):
                 return True
-        for champ in (self.featured_artists, self.primary_artist_name):
+        for champ in (*self.featured_artists_list, self.primary_artist_name):
             if champ and any(names_match_as_words(nom, champ) for nom in noms):
                 return True
         return False
@@ -1119,7 +1122,7 @@ class Track:
             "duration": self.duration,
             "genre": self.genre,
             "is_featuring": is_featuring,
-            "featured_artists": self.featured_artists,
+            "featured_artists": ", ".join(self.featured_artists_list) or None,
             "primary_artist_name": self.primary_artist_name,
             "secondary_role": self.secondary_role,
             "popularity": self.popularity,

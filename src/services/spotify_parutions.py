@@ -104,7 +104,7 @@ def relier_par_parution(
     """① puis ② pour les albums Deezer de ce run (`BilanEcarts.albums`).
     `sans_delais` : un constat « pas d'album Spotify » daté est redemandé
     quel que soit son âge (option de run, 2026-11-22)."""
-    from src.services.runtime import constat_perime
+    from src.utils.peremption import constat_perime
 
     bilan = BilanSpotifyParutions()
     if mb is None:

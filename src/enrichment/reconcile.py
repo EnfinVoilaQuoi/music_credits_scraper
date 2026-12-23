@@ -19,11 +19,13 @@ Stratégies par champ :
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from src.utils.bpm_vote import BPM_SOURCE_RANK, reconcile_bpm, sanitize_bpm
 from src.utils.logger import get_logger
 from src.utils.lyrics_sync import compare_synced
+from src.utils.sources_par_id import CATALOGUES
 
 logger = get_logger(__name__)
 
@@ -208,8 +210,6 @@ _VIDEOS_ORDINAIRES = frozenset({"youtube_video", "youtube_officiel"})
 #: pas visée : c'est alors la page Genius qui peut être la fausse.
 _LUES_PAR_LE_TITRE = _VIDEOS_ORDINAIRES | frozenset({"songbpm", "discogs", "legacy"})
 
-#: Catalogues dont la durée est lue PAR L'IDENTIFIANT de la fiche.
-_CATALOGUES_PAR_ID = frozenset({"spotify_web", "deezer", "apple_music"})
 #: Au-delà, une durée YouTube Music trouvée par le TITRE (recherche de paroles)
 #: que démentent les catalogues lus par ID, sans qu'aucun la soutienne, n'est
 #: pas celle du morceau (2026-11-24 : 6 colonnes tenues contre Spotify, toutes
@@ -224,7 +224,7 @@ def ytm_dementie_par_les_catalogues(d: int, observations: list) -> bool:
     (± 2 s) par aucun."""
     from src.utils.track_mapper import _clean_duration
 
-    catalogues = [_clean_duration(o.value) for o in observations if o.source in _CATALOGUES_PAR_ID]
+    catalogues = [_clean_duration(o.value) for o in observations if o.source in CATALOGUES]
     catalogues = [c for c in catalogues if c]
     return (
         bool(catalogues)
@@ -444,14 +444,15 @@ def resolve_by_priority(observations: list, field: str, ordre) -> Resolution | N
 
 
 def resoudre_date_de_sortie(observations: list, ordre=None) -> Resolution | None:
-    """Verdict de `release_date` : la PRÉCISION d'abord, l'ordre ensuite.
+    """Verdict de `release_date` : l'ordre des sources, puis la PRÉCISION.
 
     Genius est en tête de l'ordre des sources, mais il fabrique
     `datetime(année, 1, 1)` dès que `release_date_components` n'a que l'année
     (719 dates en base tombent au 1ᵉʳ janvier). Le suivre aveuglément ferait
-    perdre le « 2018-05-02 » de Deezer, qui est la vraie date. On groupe donc
-    par précision, la maximale gagne, et l'ordre des sources ne départage que
-    DANS ce groupe.
+    perdre le « 2018-05-02 » de Deezer, qui est la vraie date. Une source plus
+    précise PRÉCISE donc celle de tête, quand elle dit la même année (le même
+    mois si la tête en a un). Sinon c'est une RESSORTIE : « 16 rimes » de Booba,
+    1996 chez Genius, affichait le 2017 de Deezer (36 fiches, 2026-12-22).
 
     ⚠️ La précision est la FORME de la valeur (`"2018"` / `"2018-05"` /
     `"2018-05-14"`) : c'est le producteur qui la déclare. Une source qui écrit
@@ -480,26 +481,89 @@ def resoudre_date_de_sortie(observations: list, ordre=None) -> Resolution | None
             return None
         return Resolution("release_date", legacy[0].value, legacy[0].source, legacy[0].confidence)
 
-    plus_precise = max(_dates.precision(o.value) for o in reelles)
-    candidates = {o.source: o for o in reelles if _dates.precision(o.value) == plus_precise}
-    for source in ordre:
-        obs = candidates.get(source)
-        if obs is not None:
-            return Resolution("release_date", obs.value, source, obs.confidence)
-    obs = next(iter(candidates.values()))
-    return Resolution("release_date", obs.value, obs.source, obs.confidence)
+    rang = {source: i for i, source in enumerate(ordre)}
+    par_ordre = sorted(reelles, key=lambda o: rang.get(o.source, len(rang)))
+    tete = par_ordre[0]
+    if _dates.precision(tete.value) != _dates.JOUR:
+        debut = str(tete.value).strip()
+        memes = [o for o in par_ordre if _dates.normaliser_observation(o.value).startswith(debut)]
+        # `max` garde le premier à égalité : l'ordre des sources.
+        tete = max(memes or [tete], key=lambda o: _dates.precision(o.value))
+    return Resolution("release_date", tete.value, tete.source, tete.confidence)
 
 
-def reconcile_spotify_streams(observations: list, master: str) -> Any:
+#: Hausse de Kworb à Spotify au-delà de laquelle ce n'est plus le même compteur,
+#: en multiples du rythme quotidien que donne Kworb. Mesuré le 2026-12-23 sur
+#: 5 698 enregistrements : les hausses vraies vont jusqu'à 5,2 ; au-delà de 26,
+#: quatre cas, dont deux compteurs d'un AUTRE enregistrement (« 365 jours (Version
+#: instrumentale) » d'Oxmo Puccino, que Spotify a fondu dans l'original : 0,24 M →
+#: 7,1 M ; « AMERICA HAS A PROBLEM », le remix chez Kworb, l'original chez Spotify).
+HAUSSE_MAX_EN_RYTHMES = 10
+#: En deçà de cette part, une hausse n'est jamais suspecte : le rythme de Kworb
+#: tombe parfois à 1 par jour (« Acacia » de Vald, +0,06 %). Les quatre cas
+#: ci-dessus vont de +20 % à +2 800 %.
+HAUSSE_TOUJOURS_ADMISE = 0.15
+
+
+def spotify_devance_kworb(kworb, spotify, rythme: int | None) -> bool:
+    """PUR. L'observation Spotify, lue APRÈS celle de Kworb et plus HAUTE, est la
+    plus fraîche du même compteur (décision utilisateur 2026-12-23, E6 de la revue
+    du 2026-12-22 : Kworb figeait des compteurs vieux de plusieurs mois). Un
+    compteur ne fait que croître : plus bas, Kworb somme des éditions et reste
+    maître. `rythme` : les streams quotidiens de Kworb, inconnus pour un artiste
+    hors de ses listes ; connus, ils bornent la hausse (`HAUSSE_MAX_EN_RYTHMES`)."""
+    if kworb is None or spotify is None:
+        return False
+    try:
+        avant, apres = float(kworb.value), float(spotify.value)
+    except (TypeError, ValueError):
+        return False
+    lu_k, lu_s = _instant(kworb.seen_at), _instant(spotify.seen_at)
+    if lu_k is None or lu_s is None or lu_s <= lu_k or apres <= avant:
+        return False
+    if not rythme or apres - avant <= HAUSSE_TOUJOURS_ADMISE * avant:
+        return True
+    jours = max((lu_s - lu_k).total_seconds() / 86400, 1)
+    return apres - avant <= HAUSSE_MAX_EN_RYTHMES * rythme * jours
+
+
+def _instant(vu) -> datetime | None:
+    """`seen_at` d'une observation (datetime, ou chaîne telle que stockée)."""
+    if vu is None:
+        return None
+    try:
+        lu = vu if isinstance(vu, datetime) else datetime.fromisoformat(str(vu))
+    except ValueError:
+        return None
+    return lu.replace(tzinfo=None)
+
+
+def reconcile_spotify_streams(observations: list, master: str, rythme: int | None = None) -> Any:
     """Valeur à inscrire en colonne pour les streams Spotify.
 
     Cas particulier de `resolve_by_priority` : la source MAÎTRE est un réglage
     (`settings.streams_master`), l'autre son repli. L'écart entre Kworb et le
     scrape des pages Spotify est un décalage de FRAÎCHEUR — Kworb porte sa date
-    « Last updated », parfois vieille de plusieurs mois.
+    « Last updated », parfois vieille de plusieurs mois. Kworb maître cède donc à
+    un Spotify plus récent ET plus haut (`spotify_devance_kworb`).
+
+    Un « 0 » n'est pas une mesure : Spotify le sert pour une piste indisponible
+    ou sous son seuil d'affichage (2026-12-22). Une saisie humaine, si.
     """
     ordre = (master, *(s for s in STREAMS_SOURCES if s != master))
-    return resolve_by_priority(observations, SPOTIFY_STREAMS_FIELD, ordre)
+    mesures = [o for o in observations if o.source == MANUAL_SOURCE or not _est_zero(o.value)]
+    if master == "kworb":
+        par_source = {o.source: o for o in mesures}
+        if spotify_devance_kworb(par_source.get("kworb"), par_source.get("spotify_web"), rythme):
+            ordre = ("spotify_web", "kworb")
+    return resolve_by_priority(mesures, SPOTIFY_STREAMS_FIELD, ordre)
+
+
+def _est_zero(valeur) -> bool:
+    try:
+        return float(valeur) == 0
+    except (TypeError, ValueError):
+        return False
 
 
 def _best(observations: list) -> Any:
@@ -850,6 +914,7 @@ def reconcile(
     paroles: str | None = None,
     instrumental: bool = False,
     titre: str | None = None,
+    rythme_streams: int | None = None,
 ) -> dict[str, Resolution]:
     """Arbitre les observations d'UN morceau → verdict par champ.
 
@@ -862,7 +927,8 @@ def reconcile(
     le moteur reste pur (aucune lecture de `Track`). Les deux appelants passent
     `track.duration`. `paroles` (le texte Genius) écarte les LRC qu'il dément ;
     `instrumental` (constat) n'en retient aucun. `titre` juge les durées
-    d'extraits (`resoudre_duree`).
+    d'extraits (`resoudre_duree`). `rythme_streams` : les streams quotidiens que
+    donne Kworb (`reconcile_spotify_streams`).
     """
     by_field: dict[str, list] = {}
     for obs in observations:
@@ -898,7 +964,7 @@ def reconcile(
 
     streams_obs = by_field.get(SPOTIFY_STREAMS_FIELD, [])
     if streams_obs:
-        streams_res = reconcile_spotify_streams(streams_obs, streams_master)
+        streams_res = reconcile_spotify_streams(streams_obs, streams_master, rythme_streams)
         if streams_res is not None:
             resolutions[SPOTIFY_STREAMS_FIELD] = streams_res
 

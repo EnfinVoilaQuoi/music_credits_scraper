@@ -46,7 +46,7 @@ _SEULES_CREDITS = dict(
 class _GeniusTue(_Genius):
     """Lit les pages une à une, puis le processus est tué avant la dernière."""
 
-    def scrape_multiple_tracks(self, tracks, progress_callback=None):
+    def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None):
         for i, t in enumerate(tracks[:-1], 1):
             t.lyrics.text = "lu"
             progress_callback(i, len(tracks), t.title)
@@ -100,6 +100,49 @@ class TestSauvegardeAuFil:
         with pytest.raises(_Tue):
             credits.run(_rt(dm), Artist(name="Swing"), tracks, opts, Hooks(), cl)
         assert dm.saved == ["A"]
+
+    @pytest.mark.parametrize("force, sauvees", [(False, ["A"]), (True, [])])
+    def test_un_run_tue_pendant_les_paroles_genius(self, a_chaque_fiche, force, sauvees):
+        """Écrite d'un bloc jusqu'au 2026-12-23 (D18). Forcée, elle a vidé
+        d'avance : rien ne s'écrit avant `_retablir_sans_reponse`."""
+
+        class _Paroles(_Genius):
+            def scrape_lyrics_batch(self, tracks, progress_callback=None, should_stop=None):
+                tracks[0].lyrics.text, tracks[0].lyrics.present = "lu", True
+                progress_callback(1, len(tracks), tracks[0].title)
+                raise _Tue()
+
+        dm = _DM()
+        tracks = [_track("A"), _track("B")]
+        for t in tracks:
+            t.genius_url = f"https://genius.com/{t.title}-lyrics"
+            if force:
+                t.lyrics.text, t.lyrics.present = "vieux", True
+        cl, _, _ = _clients(genius=_Paroles())
+        opts = credits.OptionsCredits(
+            **{**_SEULES_CREDITS, "genius": False, "paroles_genius": True}, force_paroles=force
+        )
+        with pytest.raises(_Tue):
+            credits.run(_rt(dm), Artist(name="Swing"), tracks, opts, Hooks(), cl)
+        assert dm.saved == sauvees
+        assert tracks[0].lyrics.source == "genius"
+
+    @pytest.mark.parametrize("option, lues", [(False, 0), (True, 1)])
+    def test_sans_delais_relit_une_page_recente(self, option, lues):
+        """`--sans-delais` n'avait aucun effet sur les pages Genius (D11)."""
+        vues = []
+
+        class _Lit(_Genius):
+            def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None):
+                vues.extend(tracks)
+                return {}
+
+        t = _track("A")
+        t.genius_url, t.last_scraped = "https://genius.com/A-lyrics", datetime.now()
+        cl, _, _ = _clients(genius=_Lit())
+        opts = credits.OptionsCredits(**_SEULES_CREDITS, sans_delais=option)
+        credits.run(_rt(_DM()), Artist(name="Swing"), [t], opts, Hooks(), cl)
+        assert len(vues) == lues
 
     def test_une_synchro_forcee_n_ecrit_rien_avant_de_retablir(self, a_chaque_fiche):
         """Forcer vide d'avance ce que `_retablir_sans_reponse` rend à la fin :
@@ -181,7 +224,7 @@ class TestRejeuGenius:
         class _GeniusRejeu(_Genius):
             health_key = "genius_scrape"
 
-            def scrape_multiple_tracks(self, tracks, progress_callback=None):
+            def scrape_multiple_tracks(self, tracks, progress_callback=None, should_stop=None):
                 vus["rejeu"], vus["lues"] = brut.rejeu_actif(), [t.title for t in tracks]
                 return super().scrape_multiple_tracks(tracks, progress_callback)
 

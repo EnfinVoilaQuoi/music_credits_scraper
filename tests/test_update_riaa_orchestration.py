@@ -42,15 +42,6 @@ class TestDerniereDate:
         assert updater.get_last_update_date() == datetime(2017, 10, 1)
 
 
-class TestFusion:
-    def test_fusion_qui_leve_rend_zero(self, updater, monkeypatch):
-        def casse(rows):
-            raise ValueError("colonne manquante")
-
-        monkeypatch.setattr(u, "_merge_certif_csv", casse)
-        assert updater.update_from_scraped_data([{"artist": "A"}]) == (0, 0)
-
-
 def _scraper_vide(sans_resultat):
     class _Scraper:
         def __init__(self, headless=True):
@@ -95,7 +86,7 @@ class TestFetchArtist:
 
         monkeypatch.setattr("src.scrapers.riaa_scraper_v2.RIAAScraperV2", _Scraper)
         monkeypatch.setattr(u, "_flatten_records", lambda r: [{"Artist": "Drake"}])
-        monkeypatch.setattr(u, "_merge_certif_csv", lambda rows: (10, 1))
+        monkeypatch.setattr(u, "_merge_certif_csv", lambda rows, source: (10, 1))
         verdict = u.fetch_artist("Drake")
         assert verdict.issue is Issue.CERTIFIE and verdict.lignes == 1 and vus["details"] is True
 

@@ -17,6 +17,7 @@ from src.models import Artist, Track
 from src.models.track import _PRODUCER_ROLES, _WRITER_ROLES
 from src.observability import source_usage
 from src.services.runtime import (
+    ABSENCE_CREDITS_DISCOGS,
     ABSENCE_CREDITS_GENIUS,
     Bilan,
     Hooks,
@@ -256,6 +257,25 @@ def constater_pages_sans_credits(runtime: Runtime, tracks) -> int:
     return len(poser)
 
 
+def constater_disques_sans_credits(runtime: Runtime, trouves) -> int:
+    """Pose le constat « disque Discogs lu, aucun crédit pour cette piste » des
+    morceaux `trouves` (leur disque vient d'être lu), ou le lève s'ils en ont ;
+    rend le nombre de constats posés. Un disque introuvable a déjà le sien,
+    sous la clé `discogs`."""
+    from src.services import runtime as module_runtime
+
+    lus = [t for t in trouves if t.id]
+    sans = [t.id for t in lus if est_manquant(t, Manque.CREDITS_DISCOGS)]
+    avec = [t.id for t in lus if t.id not in sans]
+    maintenant = datetime.now()
+    module_runtime.constater_absences(
+        runtime, ABSENCE_CREDITS_DISCOGS, [(tid, maintenant) for tid in sans], avec
+    )
+    if sans:
+        logger.info(f"Discogs : {len(sans)} disque(s) lu(s) sans crédit pour la piste")
+    return len(sans)
+
+
 def constater_pages_supprimees(runtime: Runtime, introuvables, lues) -> int:
     """Le constat des pages servies « Page not found » (`pages_supprimees`) ;
     celui d'une page constatée supprimée et LUE (relecture forcée, page
@@ -380,11 +400,10 @@ def _cle_youtube(credit, artiste: str | None = None) -> tuple[str, str]:
     la fiche ne l'a pas déjà SOUS UNE AUTRE GRAPHIE (« Lucci » contre
     « Lucci’ (FRA) » : 55 doublons mesurés le 2026-11-03). Même clé que l'audit
     `credit_doublon` (`credit_normalize.cle_de_doublon`)."""
-    from src.utils.credit_normalize import cle_de_doublon
+    from src.utils.credit_normalize import cle_de_doublon, role_et_libelle
 
-    role = credit.role.value
-    cle = cle_de_doublon(credit.name, role, credit.source, artiste)
-    return (cle or credit.name.lower().strip(), role)
+    cle = cle_de_doublon(credit.name, credit.role.value, credit.source, artiste)
+    return (cle or credit.name.lower().strip(), role_et_libelle(credit))
 
 
 def _phase_youtube(
@@ -627,7 +646,6 @@ def lrc_sans_duree_audio(observations) -> bool:
     return "lrclib" in lrc - avec_duree
 
 
-@etape_de_flux("Crédits & paroles")
 def _recalculer_heritage(runtime: Runtime, artist: Artist) -> None:
     """L'héritage des versions se recalcule (ce qui n'a plus de source part,
     2026-11-10), sur TOUTE la discographie — l'original d'une version n'est
@@ -639,6 +657,7 @@ def _recalculer_heritage(runtime: Runtime, artist: Artist) -> None:
     heriter_versions(runtime.data_manager, runtime.data_manager.get_artist_tracks(artist.id))
 
 
+@etape_de_flux("Crédits & paroles")
 def run(
     runtime: Runtime,
     artist: Artist,
@@ -695,7 +714,7 @@ def run(
                     f"Genius : {bilan.genius_complets} page(s) déjà lue(s), crédits Genius "
                     "en base, non relue(s) (forcer pour tout relire)"
                 )
-            a_lire = pages_a_relire(besoin, force=options.force_credits)
+            a_lire = pages_a_relire(besoin, force=options.force_credits or options.sans_delais)
             bilan.genius_recents = len(besoin) - len(a_lire)
             if bilan.genius_recents:
                 logger.info(
@@ -713,7 +732,9 @@ def run(
                 a_lire = gardees
             with _rejeu_si(options.rejeu_genius_depuis):
                 bilan.genius = scraper.scrape_multiple_tracks(
-                    a_lire, progress_callback=au_fil.rappel(a_lire, hooks, "Genius")
+                    a_lire,
+                    progress_callback=au_fil.rappel(a_lire, hooks, "Genius"),
+                    should_stop=hooks.should_stop,
                 )
             au_fil.sauver()
             # « Page not found » : une RÉPONSE, constat daté ; une page LUE lève
@@ -777,6 +798,7 @@ def run(
                 if t.id not in lus:
                     solder_sans_besoin(echecs_discogs, t.id)
             ok = ko = 0
+            trouves = []
             n_discogs = len(a_lire)
             for i, t in enumerate(a_lire, 1):
                 if hooks.should_stop():
@@ -790,14 +812,17 @@ def run(
                         )
                     if trouve:
                         ok += 1
+                        trouves.append(t)
                     else:
                         ko += 1
                 except Exception:
                     logger.exception(f"Erreur Discogs pour {t.title}")
                     ko += 1
                 au_fil.fiche_finie(t)
-            if bilan.complete:  # sinon `_sauver` suit, qui écrit tout
-                au_fil.sauver()
+            # Même arrêté : à la fermeture de l'app le temps est compté, ce qui
+            # vient d'être lu passe avant `_sauver`, qui réécrit tout.
+            au_fil.sauver()
+            constater_disques_sans_credits(runtime, trouves)
             bilan.discogs = {"success": ok, "failed": ko}
             if not bilan.complete:
                 return _sauver(runtime, artist, tracks, bilan)
@@ -826,12 +851,22 @@ def run(
                         runtime, avec_page, force=options.force_paroles or options.sans_delais
                     )
                     scraper = scraper or clients.genius()
+
+                    def progres(c, tot, nom, fiches=avec_page):
+                        hooks.progress(c, tot, nom, "Paroles (Genius)")
+                        t = fiches[c - 1]
+                        if t.lyrics.present and t.lyrics.text and not t.lyrics.source:
+                            t.lyrics.source = "genius"
+                        if not avant:
+                            # Rien de vidé par un forçage (cf. la synchro) : la
+                            # fiche s'écrit au fil de l'eau (D18, 2026-12-22).
+                            au_fil.fiche_finie(t)
+
                     bilan.paroles = scraper.scrape_lyrics_batch(
-                        avec_page,
-                        progress_callback=lambda c, tot, nom: hooks.progress(
-                            c, tot, nom, "Paroles (Genius)"
-                        ),
+                        avec_page, progress_callback=progres, should_stop=hooks.should_stop
                     )
+                    if hooks.should_stop():
+                        bilan.interrompu("arrêt demandé pendant les paroles Genius")
                     introuvables = bilan.paroles.get("introuvables") or ()
                     pages_mortes |= set(introuvables)
                     bilan.genius_introuvables += constater_pages_supprimees(
@@ -926,6 +961,8 @@ def run(
                             logger.warning("Fermeture provider paroles échouée", exc_info=True)
 
             _retablir_sans_reponse(runtime, tracks, options, avant, synchro_obtenue)
+            if not bilan.complete:
+                au_fil.sauver()  # les fiches finies d'abord (voir Discogs)
             if bilan.paroles is None:
                 n_ok = sum(1 for t in tracks if t.lyrics.present and t.lyrics.text)
                 n_instru = sum(1 for t in tracks if t.lyrics.instrumental)

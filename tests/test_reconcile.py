@@ -7,6 +7,8 @@ Le moteur est PUR : il prend des `Observation` et rend un verdict par champ.
 - défaut : « meilleure confiance » puis fiabilité de source.
 """
 
+import pytest
+
 from src.enrichment.observation import Observation
 from src.enrichment.reconcile import (
     LEGACY_SOURCE,
@@ -493,6 +495,42 @@ class TestArbitrageStreamsSpotify:
         """Le point du dispositif : ce n'est PAS le plus grand nombre qui gagne."""
         obs = [self._obs("kworb", 100), self._obs("spotify_web", 999)]
         assert reconcile_spotify_streams(obs, "kworb").value == 100
+
+    @staticmethod
+    def _lues(kworb, spotify, lu_k="2026-06-06 00:00:00", lu_s="2026-06-16 00:00:00"):
+        return [
+            Observation("spotify_streams", kworb, "kworb", seen_at=lu_k),
+            Observation("spotify_streams", spotify, "spotify_web", seen_at=lu_s),
+        ]
+
+    @pytest.mark.parametrize(
+        "obs, rythme, attendu",
+        [
+            # Plus récent ET plus haut : la lecture la plus fraîche du compteur.
+            ((100, 150), 5, 150),
+            ((100, 150), None, 150),
+            # Plus bas : Kworb somme des éditions (« Day 'N' Nite »).
+            ((300, 150), 5, 300),
+            # Plus haut mais plus ANCIEN, ou de date inconnue : Kworb.
+            ((100, 150, "2026-06-16 00:00:00", "2026-06-06 00:00:00"), 5, 100),
+            ((100, 150, None), 5, 100),
+            # « 365 jours (Version instrumentale) » : fondu dans l'original.
+            ((244_487, 7_106_145, "2026-06-06", "2026-11-25 15:03:54"), 24, 244_487),
+            # « AMERICA HAS A PROBLEM » : le remix chez Kworb, l'original ici.
+            ((144_992_065, 203_446_822, "2026-12-21", "2026-12-22 11:55:05"), 20_973, 144_992_065),
+            # « La Symphonie Des Chargeurs » : 3 fois le rythme, une vraie hausse.
+            ((302_001, 349_430, "2026-03-18", "2026-12-17 00:00:00"), 58, 349_430),
+            # « Acacia » de Vald : un rythme de 1 par jour ne dément pas +0,06 %.
+            ((5_888_324, 5_891_912, "2026-12-04", "2026-12-18 22:03:19"), 1, 5_891_912),
+        ],
+    )
+    def test_spotify_plus_recent_et_plus_haut_devance_kworb(self, obs, rythme, attendu):
+        """Décision utilisateur 2026-12-23 (E6)."""
+        assert reconcile_spotify_streams(self._lues(*obs), "kworb", rythme).value == attendu
+
+    def test_une_saisie_reste_devant_la_plus_fraiche(self):
+        obs = [*self._lues(100, 150), self._obs("manual", 5)]
+        assert reconcile_spotify_streams(obs, "kworb", 5).value == 5
 
     def test_la_bascule_tient_en_un_reglage(self):
         obs = [self._obs("kworb", 100), self._obs("spotify_web", 999)]

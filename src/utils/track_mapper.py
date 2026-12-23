@@ -249,7 +249,6 @@ def track_from_row(row, artist: Artist, observations=None) -> Track | None:
     # Propriétés featuring
     track.is_featuring = bool(_clean(row["is_featuring"], False))
     track.primary_artist_name = _clean(row["primary_artist_name"])
-    track.featured_artists = _clean(row["featured_artists"])
     track.secondary_role = _clean(row["secondary_role"])
 
     # Propriétés paroles
@@ -310,6 +309,7 @@ def track_from_row(row, artist: Artist, observations=None) -> Track | None:
                 paroles=paroles_de_reference(track.lyrics.text, track.lyrics.source),
                 instrumental=bool(track.lyrics.instrumental),
                 titre=track.title,
+                rythme_streams=track.streams.spotify_daily_streams,
             ),
         )
         track.durations_observees = {

@@ -59,7 +59,7 @@ class _Client:
     async def get_artist_albums_async(self, http, artist_id):
         return self.albums.get(artist_id, [])
 
-    async def get_track_async(self, http, track_id):
+    async def get_track_async(self, http, track_id, *, exiger=False):
         return self.pistes.get(track_id)
 
 

@@ -7,7 +7,6 @@ Compatible avec le système de gestion unifié des certifications
 import argparse
 import re
 import sys
-import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -117,211 +116,43 @@ class RIAADatabaseUpdater:
         # colonne de date — on repart de la base historique, comme à l'amorçage.
         return datetime(2017, 10, 1)
 
-    def update_from_scraped_data(self, data: list[dict]) -> tuple:
-        """Accumule les données scrapées dans le brut riaa_raw.csv puis dérive le
-        clean certif_riaa.csv (lu par le matcher). Plus de base riaa.db.
-        Retourne (ajoutées_au_brut, 0)."""
-        try:
-            _total, added = _merge_certif_csv(_flatten_records(data))
-        except (OSError, ValueError, KeyError, TypeError) as e:
-            self.logger.error(f"Fusion certif_riaa.csv : {e}")
-            return 0, 0
-        return added, 0
-
     def update_recent_certifications(self, months_back: int = 1) -> bool:
-        """
-        Met à jour les certifications récentes
-
-        Args:
-            months_back: Nombre de mois à récupérer
-
-        Returns:
-            bool: True si succès, False sinon
-        """
-        try:
-            # Calcul de la période
-            end_date = datetime.now()
-            start_date = end_date - timedelta(days=30 * months_back)
-
-            # Format pour RIAA (MM/DD/YYYY)
-            start_str = start_date.strftime("%m/%d/%Y")
-            end_str = end_date.strftime("%m/%d/%Y")
-
-            self.logger.info("=== MISE À JOUR RIAA ===")
-            self.logger.info(f"Période: {start_str} - {end_str}")
-
-            # Initialise le scraper
-            self.scraper = RIAAScraper(headless=True)
-            self.scraper.init_driver()
-
-            try:
-                # Scrape les certifications récentes
-                self.logger.info("Scraping des certifications en cours...")
-                results = self.scraper.scrape_by_date_range(start_str, end_str, "certification")
-
-                self.logger.info(f"Trouvé {len(results)} certifications")
-                if not results:
-                    self.logger.error(
-                        "RIAA : aucune certification vue sur la période — scraper cassé "
-                        "ou site modifié. Fraîcheur NON horodatée."
-                    )
-                    return False
-
-                # Met à jour la base de données
-                added, updated = self.update_from_scraped_data(results)
-
-                # Fraîcheur = date de dernière vérification (sidecar meta).
-                _write_riaa_meta(source="GLOBAL")
-
-                self.logger.info(f"✓ Ajoutées: {added}")
-                self.logger.info(f"✓ Mises à jour: {updated}")
-
-                return True
-
-            finally:
-                self.scraper.close_driver()
-
-        except Exception:
-            # Dernier ressort de l'orchestrateur (subprocess certifs) : trace + statut.
-            self.logger.exception("Erreur mise à jour")
-            _write_riaa_meta(source="GLOBAL")
-            return False
+        """Relit les `months_back` derniers mois (30 jours chacun)."""
+        fin = date.today()
+        debut = fin - timedelta(days=30 * months_back)
+        return self._lire_periode(debut, fin)
 
     def update_missing_months(self) -> bool:
-        """Met à jour tous les mois manquants depuis la dernière mise à jour"""
-        try:
-            # Détermine la dernière date
-            last_date = self.get_last_update_date()
-            if last_date is None:
-                self.logger.error(
-                    "certif_riaa.csv présent mais illisible : MàJ REFUSÉE (un repli "
-                    "sur 2017 rescraperait neuf ans sans le dire)"
-                )
-                return False
-            self.logger.info(f"Dernière mise à jour: {last_date:%Y-%m-%d}")
+        """Relit tout ce qui suit le dernier jour LU (`cert_store.depart_auto`).
 
-            # Écart en JOURS : un trou < 30 j (ex. 28 j entre le 02/06 et fin juin)
-            # doit aussi déclencher la récup. L'ancien `//30` arrondissait à 0 et
-            # concluait à tort « déjà à jour », laissant le mois courant non scrapé.
-            gap_days = (datetime.now() - last_date).days
-
-            if gap_days <= 0:
-                self.logger.info("Base de données déjà à jour")
-                # Fraîcheur = date de dernière VÉRIFICATION : horodater même si
-                # rien à récupérer (sinon la GUI affiche une MàJ périmée).
-                _write_riaa_meta(source="GLOBAL")
-                return True
-
-            self.logger.info(f"{gap_days} jour(s) à récupérer")
-
-            # Met à jour par tranches mensuelles pour éviter timeout.
-            # `now` est FIGÉ ici : sinon, en fin de boucle, current_date rattrape
-            # l'instant T mais datetime.now() a déjà avancé (durée du scrape) →
-            # la condition reste vraie et on re-scrape le mois courant à l'infini.
-            now = datetime.now()
-            current_date = last_date
-            total_added = 0
-            total_updated = 0
-            # Lignes VUES, distinctes des lignes AJOUTÉES. « 0 ajoutée » est le
-            # régime normal d'un ré-run ; « 0 vue » sur plusieurs tranches d'un
-            # mois ne l'est jamais (la RIAA certifie chaque semaine) et
-            # signalait, en juillet 2026, un parseur mort que personne n'a vu
-            # passer — la MàJ concluait « à jour » et horodatait la fraîcheur.
-            total_seen = 0
-            periodes = lues = 0
-
-            while current_date < now:
-                # Période d'un mois
-                start_date = current_date
-                end_date = min(current_date + timedelta(days=30), now)
-
-                # Format pour RIAA
-                start_str = start_date.strftime("%m/%d/%Y")
-                end_str = end_date.strftime("%m/%d/%Y")
-
-                self.logger.info(f"Traitement période: {start_str} - {end_str}")
-
-                # Initialise le scraper pour cette période
-                if not self.scraper:
-                    self.scraper = RIAAScraper(headless=True)
-                    self.scraper.init_driver()
-
-                periodes += 1  # TENTÉE — compter les seules réussies rendait
-                # la garde ci-dessous inopérante DANS LE PIRE DES CAS (voir plus bas).
-                try:
-                    results = self.scraper.scrape_by_date_range(start_str, end_str, "certification")
-                    lues += 1
-                    total_seen += len(results)
-
-                    if results:
-                        added, updated = self.update_from_scraped_data(results)
-                        total_added += added
-                        total_updated += updated
-                        self.logger.info(
-                            f"  -> {len(results)} vues, {added} ajoutées, {updated} mises à jour"
-                        )
-                    else:
-                        self.logger.warning(
-                            f"  -> AUCUNE certification vue sur {start_str}-{end_str}"
-                        )
-
-                    # Pause entre les requêtes
-                    time.sleep(5)
-
-                except Exception:
-                    # Boucle par période résiliente : trace + on passe à la suivante.
-                    self.logger.exception(f"Erreur période {start_str}-{end_str}")
-
-                # Garde-fou anti-stagnation : si la tranche n'avance pas, on sort.
-                if end_date <= current_date:
-                    break
-                current_date = end_date
-
-            # Ferme le scraper
-            if self.scraper:
-                self.scraper.close_driver()
-                self.scraper = None
-
-            self.logger.info(
-                f"Total: {total_seen} vues, {total_added} ajoutées, "
-                f"{total_updated} mises à jour ({lues}/{periodes} période(s) lue(s))"
+        Elle partait de la dernière certification du clean, que les recherches
+        par artiste avancent, et parcourait la période par une boucle à elle qui
+        ne voyait ni une page non lue ni une tranche tronquée (2026-12-22).
+        """
+        derniere = self.get_last_update_date()
+        if derniere is None:
+            self.logger.error(
+                "certif_riaa.csv présent mais illisible : MàJ REFUSÉE (un repli "
+                "sur 2017 rescraperait neuf ans sans le dire)"
             )
-
-            if periodes and not lues:
-                # AUCUNE période n'a pu être lue : le scraper lève à chaque appel
-                # (navigateur absent, Cloudflare). C'est le pire des cas, et
-                # c'était le SEUL que la garde ne couvrait pas — elle testait
-                # `periodes and total_seen == 0` en ne comptant `periodes` qu'en
-                # cas de SUCCÈS, si bien qu'un échec intégral la court-circuitait
-                # par sa propre garde et horodatait la fraîcheur.
-                self.logger.error(
-                    f"RIAA : {periodes} période(s) demandée(s), AUCUNE lue — "
-                    "scraper cassé, navigateur absent ou accès bloqué. "
-                    "Fraîcheur NON horodatée."
-                )
-                return False
-
-            if total_seen == 0:
-                # Des pages ont été lues, mais pas une seule certification : le
-                # parseur ne comprend plus la page. C'est exactement ce qui a
-                # masqué la refonte du site pendant deux mois.
-                self.logger.error(
-                    f"RIAA : aucune certification vue sur {lues} période(s) lue(s) — "
-                    "scraper cassé ou site modifié. Fraîcheur NON horodatée "
-                    "(re-capturer les fixtures : scripts/capture_fixtures.py --only riaa)."
-                )
-                return False
-
-            # Fraîcheur = date de dernière VÉRIFICATION : horodater à la fin du
-            # run même si aucune nouvelle certif (_merge_certif_csv ne le fait que
-            # lorsqu'il ajoute des lignes).
-            _write_riaa_meta(source="GLOBAL")
-
-            return True
-
-        except Exception:
-            self.logger.exception("Erreur mise à jour complète")
             return False
+        fin = date.today()
+        debut = min(cert_store.depart_auto(RIAA_META, derniere.date()), fin - timedelta(days=1))
+        return self._lire_periode(debut, fin, amorce=True)
+
+    def _lire_periode(self, debut: date, fin: date, *, amorce: bool = False) -> bool:
+        """`fetch_periode`, tracée dans `update_log.txt`, sans exception."""
+        self.logger.info(f"MàJ RIAA : lecture du {debut} au {fin}")
+        try:
+            complet = fetch_periode(debut.isoformat(), fin.isoformat(), amorce=amorce)
+        except Exception:
+            # Dernier ressort de l'orchestrateur (subprocess certifs) : trace + statut.
+            self.logger.exception("Erreur mise à jour RIAA")
+            return False
+        self.logger.info(
+            f"MàJ RIAA du {debut} au {fin} : {'complète' if complet else 'INCOMPLÈTE'}"
+        )
+        return complet
 
     def manual_update(self):
         """Interface de mise à jour manuelle"""
@@ -547,6 +378,11 @@ def _align_columns(df: pd.DataFrame) -> pd.DataFrame:
     df = df[CERTIF_COLUMNS]
     for colonne in ("Artist", "Title", "Label"):
         df[colonne] = df[colonne].map(lambda s: _SAUT_DE_LIGNE.sub(" ", str(s)).strip())
+    # « Genre: None » de la timeline : écrit tel quel, relu VIDE par pandas, il
+    # tombait à la fusion suivante sur sa jumelle au genre vide, et la recherche
+    # d'après le rajoutait (JAY-Z & Kanye « WATCH THE THRONE », ajouté puis perdu
+    # quatre fois le 2026-12-22) : du neuf annoncé où il n'y en avait pas.
+    df["Genre"] = df["Genre"].replace({"None": ""})
     return df
 
 
@@ -554,7 +390,10 @@ def _load_riaa_raw() -> pd.DataFrame:
     """Charge le brut riaa_raw.csv (union permanente). Seedé depuis le clean
     existant au premier appel (meilleur historique dispo)."""
     if RIAA_RAW.exists():
-        return _align_columns(pd.read_csv(RIAA_RAW, encoding="utf-8-sig", dtype=str).fillna(""))
+        # `keep_default_na=False` : un titre « NULL » ou « NA » n'est pas un vide.
+        return _align_columns(
+            pd.read_csv(RIAA_RAW, encoding="utf-8-sig", dtype=str, keep_default_na=False).fillna("")
+        )
     if CERTIF_CSV.exists():
         return _align_columns(pd.read_csv(CERTIF_CSV, encoding="utf-8-sig", dtype=str).fillna(""))
     return pd.DataFrame(columns=CERTIF_COLUMNS)
@@ -571,6 +410,11 @@ def _write_riaa_raw(df: pd.DataFrame, backup: bool = True) -> None:
     if backup:
         cert_store.sauvegarder(RIAA_RAW)
     cert_store.ecrire_csv(df, RIAA_RAW)
+
+
+def _cle_du_titre(titre: str) -> str:
+    """Le titre d'un award, normalisé et sans ses invités."""
+    return normalize_text(strip_featuring(str(titre))) or normalize_text(titre)
 
 
 def _clean_from_raw(raw_df: pd.DataFrame, report: dict | None = None) -> pd.DataFrame:
@@ -592,10 +436,6 @@ def _clean_from_raw(raw_df: pd.DataFrame, report: dict | None = None) -> pd.Data
             for r in vides.head(20).itertuples()
         ]
     df = df[(df["Artist"].str.strip() != "") & (df["Title"].str.strip() != "")]
-    # La timeline affiche « Genre: None » quand il n'y en a pas : le brut le garde
-    # tel que servi, le clean le vide — sans quoi la ligne relue doublait celle
-    # déjà connue (21 paliers de Trisha Yearwood, mise à jour du 2026-10-11).
-    df["Genre"] = df["Genre"].replace({"None": ""})
 
     if report is not None:
         report["format_changes"] = _compter_changements(df["Format_Type"], _norm_format)
@@ -627,10 +467,13 @@ def _clean_from_raw(raw_df: pd.DataFrame, report: dict | None = None) -> pd.Data
     # DAKOTA) » et « FAST CAR FEAT. DAKOTA » sont la même certification écrite
     # par l'import et par le site (mesuré le 2026-09-15 : 3 clés, 6 lignes, et
     # rien d'autre ne bouge sur 48 254). Format et niveau restent en upper.
+    # Le titre SANS ses invités (2026-12-22) : le site écrit « LOVE GALORE
+    # (FEAT. TRAVIS SCOTT) » là où l'import écrit « LOVE GALORE » ; 106 lignes
+    # en trop sur 47 573, une seule famille d'award dans chaque groupe.
     df["_k"] = (
         df["Artist"].map(normalize_text)
         + "|"
-        + df["Title"].map(normalize_text)
+        + df["Title"].map(_cle_du_titre)
         + "|"
         + df["Format_Type"].map(norm)
         + "|"
@@ -715,7 +558,7 @@ def _ecarter_paliers_mal_dates(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataF
     cle = (
         df["Artist"].map(normalize_text)
         + "|"
-        + df["Title"].map(lambda t: normalize_text(strip_featuring(str(t))) or normalize_text(t))
+        + df["Title"].map(_cle_du_titre)
         + "|"
         + df["Format_Type"].astype(str).str.upper()
         + "|"
@@ -857,12 +700,17 @@ def _compter_clean() -> int:
         return 0
 
 
-def _merge_certif_csv(new_rows: list[dict], backup: bool = True, *, partial: str = "") -> tuple:
+def _merge_certif_csv(
+    new_rows: list[dict], backup: bool = True, *, partial: str = "", source: str = "GLOBAL"
+) -> tuple:
     """Accumule les lignes scrapées dans le BRUT (riaa_raw.csv, dédup EXACTE) puis
     dérive le CLEAN certif_riaa.csv. Retourne (total_clean, ajoutées_au_brut).
 
     `backup=False` : voir `_write_riaa_raw`. Le balayage par tranches sauvegarde
-    à sa PREMIÈRE fusion et pas aux suivantes.
+    à sa PREMIÈRE fusion et pas aux suivantes. `source` : la clé de fraîcheur ;
+    une recherche par artiste passe « ARTIST », sinon elle rajeunit la mise à
+    jour globale et efface son motif d'incomplétude. « ARTIST » sans ligne
+    nouvelle n'écrit que la fraîcheur (`cert_store.a_jour`).
     """
     if not new_rows:
         return (0, 0)
@@ -877,13 +725,17 @@ def _merge_certif_csv(new_rows: list[dict], backup: bool = True, *, partial: str
     combined = (
         pd.concat([raw, new_df], ignore_index=True) if not raw.empty else new_df
     ).drop_duplicates(ignore_index=True)
+    if source == "ARTIST" and len(combined) == before and cert_store.a_jour(CERTIF_CSV, RIAA_RAW):
+        total = _compter_clean()
+        _write_riaa_meta(source=source, count=total, partial=partial)
+        return (total, 0)
     _write_riaa_raw(combined, backup=backup)
 
     clean = _clean_from_raw(combined)
     if backup:
         cert_store.sauvegarder(CERTIF_CSV)
     cert_store.ecrire_csv(clean, CERTIF_CSV)
-    _write_riaa_meta(source="GLOBAL", count=len(clean), partial=partial)
+    _write_riaa_meta(source=source, count=len(clean), partial=partial)
 
     # Le magasin a changé sur disque : le matcher, s'il est vivant dans CE
     # processus, sert encore l'état d'avant. SNEP et BPI le rafraîchissaient
@@ -921,7 +773,7 @@ def fetch_artist(artist: str) -> Verdict:
         print(verdict.texte())
         return verdict
     rows = _flatten_records(records)
-    total, added = _merge_certif_csv(rows)
+    total, added = _merge_certif_csv(rows, source="ARTIST")
     print(f"✅ RIAA {artist} : {added} ligne(s) ajoutée(s) (total {total})")
     return Verdict(artist, Issue.CERTIFIE, lignes=len(rows), motif=f"{added} nouvelle(s) au brut")
 
@@ -994,13 +846,14 @@ def _jour(s: str) -> date:
     return lire_jour_cli(s)
 
 
-def fetch_periode(debut: str, fin: str, *, cible: int = _CIBLE_LIGNES) -> bool:
+def fetch_periode(
+    debut: str, fin: str, *, cible: int = _CIBLE_LIGNES, amorce: bool = False
+) -> bool:
     """Rescrape une période et la fusionne dans le corpus — en la DÉCOUPANT.
 
-    `--auto` repart toujours de la dernière certification connue : il ne sait
-    pas revenir en arrière. Or les trous que signale la validation sont
-    justement DERRIÈRE cette date (un mois de 2006 manquant ne sera jamais
-    rattrapé par une MàJ de 2026). D'où cette entrée, qui vise une fenêtre.
+    Entrée de `--from/--to` (combler un trou que signale la validation) ET de
+    `--auto`, qui lui donne la fenêtre à lire depuis le repère de couverture.
+    `amorce` : voir `cert_store.avancer_couverture`.
 
     **Le découpage est fait ICI, pas par l'utilisateur.** Une requête RIAA rend
     au plus ~6 000 lignes : demander « 2000 → 2026 » d'un bloc rendait le bout
@@ -1134,6 +987,10 @@ def fetch_periode(debut: str, fin: str, *, cible: int = _CIBLE_LIGNES) -> bool:
     # moitiés comptent : sans l'effacement, le drapeau du dernier balayage
     # collerait au suivant et le panneau crierait pour toujours.
     _write_riaa_meta(source="GLOBAL", partial=" ; ".join(motifs))
+    # Une période incomplète ne bouge pas le repère : la prochaine MàJ automatique
+    # la relira en entier.
+    if not motifs:
+        cert_store.avancer_couverture(RIAA_META, d0, d1, amorce=amorce)
     return not motifs
 
 

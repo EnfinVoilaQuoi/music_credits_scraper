@@ -7,11 +7,16 @@ jusqu'à `song.album.url` == l'URL, puis `/albums/{id}` + `/tracks`.
 Mesuré sur Josman « M.A.N » : 9 requêtes, 9,7 s, 19 morceaux.
 """
 
+from types import SimpleNamespace
+
+import pytest
 import requests
 
 from src.api.genius_api import GeniusAPI
+from src.models import Artist, Track
 from src.observability import source_usage
 from src.observability.issues import IssueKind
+from src.services.tracklists_genius import importer_album
 
 URL = "https://genius.com/albums/Josman/M-a-n-black-roses-lost-feelings"
 
@@ -226,3 +231,103 @@ class TestResolution:
     def test_url_invalide(self, monkeypatch):
         g = _brancher(monkeypatch, _Api({}, {}))
         assert g.get_album_tracks_from_url("https://genius.com/Josman-intro-lyrics") is None
+
+    def test_un_album_de_plus_de_50_pistes_est_lu_en_entier(self, monkeypatch):
+        """Seul `next_page` fait foi : l'import s'arrêtait à la première page."""
+        api = _Api(
+            recherches={"Josman M a n black roses lost feelings": [_hit(13, "Josman")]},
+            songs={13: _song(URL)},
+        )
+        pages = {
+            1: {"tracks": [{"number": 1, "song": {"id": 1, "title": "A"}}], "next_page": 2},
+            2: {"tracks": [{"number": 51, "song": {"id": 2, "title": "B"}}], "next_page": None},
+        }
+        servir = api.__class__.__call__
+
+        def appel(source, url, params=None, headers=None, timeout=None):
+            if url.endswith("/tracks"):
+                return _Reponse({"response": pages[params["page"]]})
+            return servir(api, source, url, params, headers, timeout)
+
+        g = _brancher(monkeypatch, appel)
+        data = g.get_album_tracks_from_url(URL)
+        assert [t["track_number"] for t in data["tracks"]] == [1, 51]
+        assert len(data["pistes"]) == 2
+
+
+# ── Le versement en base (`tracklists_genius.importer_album`, G9) ───────────
+
+LUCIO, MANI, GROUPE = 10, 20, 30
+
+
+def _data(signataire, pistes):
+    return {
+        "fiche": {
+            "artist_name": "X",
+            "id": 5,
+            "name": "Disque",
+            "primary_artist_ids": {signataire},
+            "release_date": "2022-03-18",
+            "release_date_for_display": "March 18, 2022",
+        },
+        "pistes": [
+            {
+                "number": n,
+                "song": {
+                    "id": 100 + n,
+                    "title": titre,
+                    "primary_artist": {"id": principal, "name": f"artiste {principal}"},
+                    "featured_artists": [{"id": i} for i in invites],
+                },
+            }
+            for n, (titre, principal, invites) in enumerate(pistes, 1)
+        ],
+    }
+
+
+@pytest.fixture
+def lucio(data_manager):
+    artiste = Artist(name="Lucio Bukowski", genius_id=LUCIO)
+    artiste.id = data_manager.save_artist(artiste)
+    return artiste
+
+
+def test_la_piste_d_un_autre_sur_son_disque_n_est_pas_un_feat(data_manager, lucio):
+    """« Interlude » de Mani Deïz chez Lucio Bukowski naissait « feat »."""
+    data = _data(LUCIO, [("Titre", LUCIO, []), ("Interlude", MANI, []), ("Duo", MANI, [LUCIO])])
+    bilan = importer_album(data_manager, lucio, data)
+    assert len(bilan.crees) == 3
+    fiches = {t.title: t for t in data_manager.get_artist_tracks(lucio.id)}
+    assert not fiches["Interlude"].is_featuring
+    assert fiches["Interlude"].primary_artist_name == f"artiste {MANI}"
+    assert fiches["Duo"].is_featuring
+    # Sans date de piste, celle de l'album.
+    assert str(fiches["Titre"].release_date).startswith("2022-03-18")
+
+
+def test_sur_le_disque_d_un_tiers_seule_sa_participation(data_manager, lucio):
+    data = _data(MANI, [("À lui", MANI, []), ("Ensemble", MANI, [LUCIO]), ("Solo", LUCIO, [])])
+    bilan = importer_album(data_manager, lucio, data)
+    assert [t.title for t in bilan.crees] == ["Ensemble", "Solo"]
+    assert bilan.etrangeres == ["À lui"]
+
+
+def test_une_piste_connue_recoit_son_rang_et_une_supprimee_ne_revient_pas(data_manager, lucio):
+    connue = Track(title="Titre", artist=lucio, genius_id=101)
+    data_manager.save_track(connue)
+    lucio.tracks = data_manager.get_artist_tracks(lucio.id)
+    data = _data(LUCIO, [("Titre", LUCIO, []), ("Jetée", LUCIO, [])])
+    bilan = importer_album(data_manager, lucio, data, exclus={102})
+    assert (bilan.deja_en_base, bilan.numerotes, bilan.supprimes, bilan.crees) == (1, 1, 1, [])
+    (fiche,) = data_manager.get_artist_tracks(lucio.id)
+    assert fiche.track_number == 1
+
+
+def test_l_album_de_sa_formation_s_importe_chez_elle(data_manager, lucio, monkeypatch):
+    groupe = Artist(name="Oster Lapwass", genius_id=GROUPE)
+    groupe.id = data_manager.save_artist(groupe)
+    relation = SimpleNamespace(kind="member_of", formation="groupe", related_name="Oster Lapwass")
+    monkeypatch.setattr(data_manager, "get_artist_relations", lambda _i: [relation])
+    bilan = importer_album(data_manager, lucio, _data(GROUPE, [("Titre", GROUPE, [])]))
+    assert bilan.chez_la_formation == "Oster Lapwass"
+    assert data_manager.get_artist_tracks(lucio.id) == []

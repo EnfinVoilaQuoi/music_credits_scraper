@@ -216,6 +216,7 @@ class _FauxRoot:
 class _FauxApp:
     def __init__(self):
         self.root = _FauxRoot()
+        self.run_en_cours = None
         self.current_artist = type("A", (), {"id": 1, "name": "ISHA"})()
         self.data_manager = _Faux()
         self.runtime = SimpleNamespace(

@@ -17,7 +17,7 @@ Deux gestes, aucun ID écrit sans contrôle :
     ou la durée concorde ; c'est 3c (`fiche_concorde`) qui le juge et l'écrit.
 
 Une recherche répondue est datée (`releases.apple_checked_at`, e56) et n'est
-refaite qu'à expiration (`runtime.constat_perime`) : ~3 s par album au premier
+refaite qu'à expiration (`peremption.constat_perime`) : ~3 s par album au premier
 passage, puis seulement les nouveaux.
 
 Quand iTunes laisse le code-barres AMBIGU (plusieurs albums au bon nombre de
@@ -177,9 +177,9 @@ def rattacher_parutions_apple(
     puis les propositions d'ID par la place. `mb` : client MusicBrainz
     (`parutions_par_code_barres`), créé seulement si un ambigu le demande."""
     from src.api.itunes_api import ITunesAPI, album_du_code_barres
-    from src.services.runtime import constat_perime
     from src.utils.apple_identity import CHAMP_APPLE_PROPOSE
     from src.utils.corrections_fiches import albums_apple_refuses, cle_album_apple
+    from src.utils.peremption import constat_perime
 
     bilan = BilanApple()
     refuses = albums_apple_refuses(artist.name)

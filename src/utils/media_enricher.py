@@ -7,10 +7,11 @@ de `track.relationships`) mais **ne sauve pas** — l'appelant (worker Discograp
 auto / fenêtre Export studio) sauve ensuite.
 
 Idempotence : une catégorie est sautée si le champ est déjà rempli ET le fichier
-présent sur disque ; `force=True` re-télécharge tout. `time.sleep(DELAY_BETWEEN_REQUESTS)`
-UNIQUEMENT entre recherches API (Deezer/Genius), jamais entre purs downloads CDN
-(covers/vignettes dont l'URL est déjà connue). `should_stop()` est testé entre
-chaque unité pour laisser `_on_closing` interrompre proprement.
+présent sur disque ; `force=True` re-télécharge tout. Une recherche Deezer restée
+sans résultat ne se refait pas avant le délai des constats (`Introuvables`). Pause
+de politesse après un appel Genius seulement : `DeezerAPI` a son propre limiteur
+(50 requêtes / 5 s), les downloads CDN n'en ont pas besoin. `should_stop()` est
+testé entre chaque unité pour laisser `_on_closing` interrompre proprement.
 
 Frontières réseau (couche ③) : les clients Deezer/Genius et `download_image`
 avalent leurs exceptions et renvoient None/False — `apply_images` ne lève pas.
@@ -20,10 +21,12 @@ import re
 import time
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from src.config import DELAY_BETWEEN_REQUESTS, IMAGES_DIR
 from src.utils.credit_normalize import cle_de_doublon, display_name, identity_key
+from src.utils.fichiers_json import ecrire_atomique, lire_cache
 from src.utils.image_downloader import (
     artist_image_path,
     cover_image_path,
@@ -122,6 +125,43 @@ def _index_des_ids(ids: Mapping[str, int] | None) -> dict[str, int]:
     return {cle: i for cle, i in index.items() if cle not in ambigues}
 
 
+class Introuvables:
+    """Les questions auxquelles Deezer a répondu « rien », datées, à côté des images
+    (`introuvables.json`) : `{question: date}`.
+
+    Le FICHIER est l'état d'une image trouvée ; une image introuvable n'en laisse
+    pas, et se recherchait donc à chaque run et à chaque lot (Kanye West : 2 299
+    recherches vaines, 55 min, 2026-12-22). La clé est la question POSÉE : un autre
+    titre ou une autre piste est une autre question. Seule une RÉPONSE se note, un
+    échec réseau jamais. C'est un cache : perdu, il se refait."""
+
+    def __init__(self, chemin: Path):
+        self._chemin = chemin
+        self._dates: dict[str, str] = lire_cache(chemin)
+        self._change = False
+
+    def connu(self, question: str, sortie=None) -> bool:
+        """« Rien » répondu dans le délai (`peremption.constat_perime`)."""
+        from src.utils.peremption import constat_perime
+
+        le = self._dates.get(question)
+        return le is not None and not constat_perime(le, sortie)
+
+    def noter(self, question: str) -> None:
+        self._dates[question] = datetime.now().isoformat(timespec="seconds")
+        self._change = True
+
+    def ecrire(self) -> None:
+        """Garde ce qui a été appris, sans les constats que plus aucun délai ne couvre."""
+        from src.utils.peremption import constat_perime
+
+        if not self._change:
+            return
+        self._dates = {q: le for q, le in self._dates.items() if not constat_perime(le, None)}
+        ecrire_atomique(self._chemin, self._dates, indent=0)
+        self._change = False
+
+
 @dataclass
 class MediaReport:
     """Compteurs (téléchargées / sautées / échouées) par catégorie + erreurs."""
@@ -174,6 +214,7 @@ class _MediaRun:
         self.deezer_ids_connus = _index_des_ids(deezer_ids_connus)
         self.pistes_des_fiches = pistes_des_fiches or {}
         self._contributeurs_lus: dict[int, list[dict]] = {}
+        self.introuvables = Introuvables(IMAGES_DIR / "introuvables.json")
 
     # ── Utilitaires ──────────────────────────────────────────────────────────
     def _rel(self, path: Path) -> str:
@@ -181,13 +222,23 @@ class _MediaRun:
         return path.relative_to(IMAGES_DIR).as_posix()
 
     def _sleep(self) -> None:
-        """Politesse entre recherches API (jamais entre downloads CDN)."""
+        """Politesse après un appel Genius (`DeezerAPI` a son propre limiteur)."""
         time.sleep(DELAY_BETWEEN_REQUESTS)
 
-    def _deezer_track_cover(self, artist_name: str, title: str) -> str | None:
-        """Cover XL d'un morceau via une recherche Deezer (compte comme API)."""
+    def _interprete(self, track) -> str:
+        """Chez qui chercher la pochette : l'interprète principal d'un featuring,
+        pas l'artiste du run (Deezer range le morceau chez lui)."""
+        return (track.is_featuring and track.primary_artist_name) or self.artist.name
+
+    def _deezer_track_cover(self, artist_name: str, title: str, sortie=None) -> str | None:
+        """Cover XL d'un morceau via une recherche Deezer (compte comme API).
+        `sortie` : la date du morceau, pour le délai d'une recherche vaine."""
         if not self.deezer or not artist_name or not title:
             return None
+        question = f"pochette:{artist_name}|{title}"
+        if not self.force and self.introuvables.connu(question, sortie):
+            return None
+        echecs = self.deezer.echecs
         try:
             result = self.deezer.search_track(artist_name, title)
         # `DeezerAPI._make_request` avale deja reseau et JSON et rend None :
@@ -195,27 +246,30 @@ class _MediaRun:
         except (AttributeError, KeyError, TypeError) as e:
             self.report.errors.append(f"Deezer search_track '{artist_name} - {title}': {e}")
             return None
-        finally:
-            self._sleep()
         if not result:
+            if self.deezer.echecs == echecs:
+                self.introuvables.noter(question)
             return None
         data = self.deezer.extract_enrichment_data(result)
         return data.get("deezer_cover_xl") or data.get("deezer_picture")
 
     # ── Orchestration ────────────────────────────────────────────────────────
     def run(self) -> MediaReport:
-        for step in (
-            self._artist_photo,
-            self._feat_photos,
-            self._producer_photos,
-            self._album_and_single_covers,
-            self._sample_covers,
-            self._vignettes,
-        ):
-            if self.should_stop():
-                logger.info("⏹️ apply_images interrompu (should_stop)")
-                break
-            step()
+        try:
+            for step in (
+                self._artist_photo,
+                self._feat_photos,
+                self._producer_photos,
+                self._album_and_single_covers,
+                self._sample_covers,
+                self._vignettes,
+            ):
+                if self.should_stop():
+                    logger.info("⏹️ apply_images interrompu (should_stop)")
+                    break
+                step()
+        finally:
+            self.introuvables.ecrire()
         return self.report
 
     # ── 1. Photo de l'artiste principal ──────────────────────────────────────
@@ -246,8 +300,6 @@ class _MediaRun:
             except (AttributeError, KeyError, TypeError) as e:
                 self.report.errors.append(f"Deezer search_artist '{artist.name}': {e}")
                 found = None
-            finally:
-                self._sleep()
             if found:
                 url = found.get("picture_xl")
         result = download_image(url, base)
@@ -277,8 +329,6 @@ class _MediaRun:
         # ce qui peut encore remonter est une FORME de reponse inattendue.
         except (AttributeError, KeyError, TypeError) as e:
             self.report.errors.append(f"Deezer track ({label}) {track_id}: {e}")
-        finally:
-            self._sleep()
         self._contributeurs_lus[track_id] = contributeurs
         return contributeurs
 
@@ -296,8 +346,16 @@ class _MediaRun:
         pistes = (t.deezer_id or self.pistes_des_fiches.get(t.id) for t in tracks)
         ids = list(dict.fromkeys(p for p in pistes if p))
         deja_lues = [i for i in ids if i in self._contributeurs_lus]
-        a_lire = [i for i in ids if i not in self._contributeurs_lus]
+        # Une piste qui ne crédite pas cette personne ne se relit pas pour elle : le
+        # plafond passe aux suivantes.
+        a_lire = [
+            i
+            for i in ids
+            if i not in self._contributeurs_lus
+            and (self.force or not self.introuvables.connu(f"contributeur:{i}|{cle}"))
+        ]
         for track_id in deja_lues + a_lire[:_MAX_PISTES_PAR_PERSONNE]:
+            echecs = self.deezer.echecs
             contributeur = next(
                 (
                     c
@@ -309,6 +367,8 @@ class _MediaRun:
             if contributeur:
                 yield contributeur
                 break
+            if track_id not in deja_lues and self.deezer.echecs == echecs:
+                self.introuvables.noter(f"contributeur:{track_id}|{cle}")
         connu = self.deezer_ids_connus.get(identity_key(name))
         if connu:
             try:
@@ -316,8 +376,6 @@ class _MediaRun:
             except (AttributeError, KeyError, TypeError) as e:
                 self.report.errors.append(f"Deezer artist ({label}) {connu}: {e}")
                 profil = None
-            finally:
-                self._sleep()
             if profil:
                 yield profil
 
@@ -332,8 +390,6 @@ class _MediaRun:
         except (AttributeError, KeyError, TypeError) as e:
             self.report.errors.append(f"Deezer albums ({label}) {personne_id}: {e}")
             return photo
-        finally:
-            self._sleep()
 
         def lire(disque_id):
             try:
@@ -341,8 +397,6 @@ class _MediaRun:
             except (AttributeError, KeyError, TypeError) as e:
                 self.report.errors.append(f"Deezer album ({label}) {disque_id}: {e}")
                 return None
-            finally:
-                self._sleep()
 
         return photo_d_un_projet_a_lui(personne_id, photo, disques or [], lire)
 
@@ -430,7 +484,10 @@ class _MediaRun:
             self.progress(f"Cover album : {album}")
             # Deezer (recherche d'un morceau de l'album → cover_xl), puis fallback
             # Genius (album_cover_url transitoire posé par genius_api).
-            url = self._deezer_track_cover(self.artist.name, album_tracks[0].title)
+            premier = album_tracks[0]
+            url = self._deezer_track_cover(
+                self._interprete(premier), premier.title, premier.release_date
+            )
             if not url:
                 url = next(
                     (
@@ -460,8 +517,17 @@ class _MediaRun:
                 self.report.skipped[CAT_COVER] += 1
                 continue
             self.progress(f"Cover single : {track.title}")
-            url = track.media.artwork_url or self._deezer_track_cover(self.artist.name, track.title)
-            result = download_image(url, base)
+            # Une pochette Genius peut être une adresse YouTube collée par un
+            # contributeur (« 2025 », « Lost In Time ») : Deezer prend le relais
+            # quand elle ne se télécharge pas (D14, 2026-12-22).
+            result = None
+            if track.media.artwork_url:
+                result = download_image(track.media.artwork_url, base)
+            if not result:
+                url = self._deezer_track_cover(
+                    self._interprete(track), track.title, track.release_date
+                )
+                result = download_image(url, base)
             if result:
                 track.media.cover_path = self._rel(result)
                 self.report.downloaded[CAT_COVER] += 1

@@ -21,10 +21,10 @@ if TYPE_CHECKING:
 if sys.platform == "win32" and "pytest" not in sys.modules:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from src.config import BASE_DIR
+from src.config import CACHES_DIR
 from src.observability import source_usage
 from src.persistence import brut
-from src.utils.fichiers_json import ecrire_atomique, lire_cache
+from src.utils.fichiers_json import CacheEspace, lire_cache
 
 # Import logger
 from src.utils.logger import get_logger
@@ -89,8 +89,9 @@ class GetSongBPMFetcher:
                 "Obtenez votre clé sur: https://getsongbpm.com/api"
             )
         # Ancré sur la racine du projet, pas sur le dossier courant.
-        self.cache_file = cache_file or str(BASE_DIR / "getsongbpm_cache.json")
+        self.cache_file = cache_file or str(CACHES_DIR / "getsongbpm_cache.json")
         self.cache = self._load_cache()
+        self._ecriture = CacheEspace(self.cache_file)
         self.session = requests.Session()
         # Le brut (chantier E) : gardé, rejouable hors ligne.
         brut.garder_session(self.session, _SOURCE)
@@ -118,10 +119,11 @@ class GetSongBPMFetcher:
         """Charge le cache depuis le fichier"""
         return lire_cache(self.cache_file)
 
-    def _save_cache(self):
-        """Sauvegarde le cache dans le fichier"""
+    def _save_cache(self, *, fin: bool = False):
+        """Sauvegarde le cache, au plus toutes les 30 s (`CacheEspace`) ; `fin` :
+        ce qui attendait."""
         try:
-            ecrire_atomique(self.cache_file, self.cache)
+            (self._ecriture.terminer if fin else self._ecriture.ecrire)(self.cache)
         except (OSError, TypeError) as e:
             logger.warning(f"GetSongBPM : échec de sauvegarde du cache : {e}")
 
@@ -392,21 +394,33 @@ class GetSongBPMFetcher:
         album: str | None = None,
         garde=None,
         refusees: frozenset[str] | set[str] = frozenset(),
+        force_refresh: bool = False,
     ) -> SongData:
         """Voie async (seule voie depuis le 2026-10-13, la sync `fetch_track_bpm` est retirée) (même cache, même sélection).
 
         Avec une `garde` (fiche à JUMELLE, `titre_annee`), le cache n'est pas
         lu : il ne garde pas le titre du hit choisi, choisi sans la garde. Ni
-        avec des chansons `refusees` (IDs retirés de la fiche)."""
+        avec des chansons `refusees` (IDs retirés de la fiche). `force_refresh`
+        redemande ; sans réponse de la source, le hit gardé vaut toujours."""
         cached = self._cached_song(artist, title, album) if garde is None and not refusees else None
-        if cached is not None:
+        if cached is not None and not force_refresh:
             return cached  # servi par le cache : aucune sollicitation de la source
 
         with source_usage.observe(_SOURCE, label=f"{artist} — {title}") as obs:
             track_data = await self._search_track_async(http, artist, title, album, garde, refusees)
             if track_data is None:
                 obs.absent("aucun hit validé")
+                if not source_usage.a_repondu(obs):
+                    # Une panne n'écrase pas le hit gardé, et ne se mémorise pas.
+                    return cached or SongData(
+                        artist=artist, title=title, error="GetSongBPM sans réponse"
+                    )
             return self._song_from_track_data(artist, title, track_data, album)
+
+    def close(self) -> None:
+        """Écrit le cache en attente et ferme la session (fin de run)."""
+        self._save_cache(fin=True)
+        self.session.close()
 
     def get_attribution_html(self) -> str:
         """

@@ -3,7 +3,7 @@ d'un interprète ou page d'album YTM, ET durée indépendante à 2 s (2026-11-06
 
 from types import SimpleNamespace
 
-from src.services.revue import video_nomme
+from src.utils.video_nommee import video_nomme
 
 
 def _fiche(titre, artiste, durees, album=None):
@@ -94,7 +94,7 @@ def test_un_juge_change_recalcule_les_totaux_des_videos_genius(data_manager):
     from src.models import Artist, Track, TrackVideo
     from src.services import regles
 
-    assert "src.services.revue" in regles.PORTIERS["recherche_youtube"]
+    assert any("video_nomme" in m for m in regles.PORTIERS["recherche_youtube"])
     artiste = Artist(name="Eminem")
     artiste.id = data_manager.save_artist(artiste)
     fiche = Track(title="8 Mile: Lotto vs B-Rabbit", artist=artiste, genius_id=7)

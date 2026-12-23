@@ -6,6 +6,7 @@ La table est faite des titres RÉELS rencontrés sur les pages Kworb et en base 
 
 import pytest
 
+import src.utils.version_descriptors as vd
 from src.utils.title_matching import normalize_title, strip_featuring
 from src.utils.version_descriptors import (
     Kind,
@@ -22,6 +23,7 @@ from src.utils.version_descriptors import (
     socle_normalise,
     titre_sans_edition,
     titres_equivalents,
+    version_instrumentale,
 )
 from src.utils.version_heritage import famille_de
 
@@ -170,6 +172,84 @@ def test_une_fermante_en_trop_ne_cache_pas_la_version():
     v = parse_variant("H.O.O.D (Sam Interface Remix Instrumental))")
     assert (v.socle, v.kind, v.remixer) == ("H.O.O.D", Kind.REMIX_NAMED, "Sam Interface")
     assert parse_variant("Durag (Live)").socle == "Durag"
+
+
+@pytest.mark.parametrize(
+    "titre",
+    [
+        "Shake That (Album Version Edited - SUPERCLEAN)",
+        "Godzilla (Super Clean)",
+        "Beautiful (Super Clean Radio Edit)",
+        "Beautiful (Extra Clean)",
+    ],
+)
+def test_une_version_super_censuree_est_une_edition(titre):
+    v = parse_variant(titre)
+    assert v.kind == Kind.NONE and v.edition
+
+
+@pytest.mark.parametrize(
+    "titre",
+    [
+        "Guilty Conscience (Radio Extra Clean W/New Hook)",  # un autre refrain
+        "X (Super Version)",  # sans « clean », « super » nomme une version
+        "Any Man (Radio Clean Acapella)",
+    ],
+)
+def test_le_degre_de_censure_ne_vaut_qu_avec_clean_seul(titre):
+    assert parse_variant(titre).kind != Kind.NONE
+
+
+@pytest.mark.parametrize("mot", ["Remasterisé", "Remasterisée", "Version remasterisée"])
+def test_le_remaster_en_francais_est_une_edition(mot):
+    # Oxmo « Le tango des belles dames - Remasterisé » (1,16 M, 2026-12-22).
+    v = parse_variant(f"Le tango des belles dames - {mot}")
+    assert (v.socle, v.kind, v.edition) == ("Le tango des belles dames", Kind.NONE, mot)
+
+
+@pytest.mark.parametrize(
+    "mention", ["Acappella", "Accapella", "Acapella", "A cappella", "Version accapella"]
+)
+def test_les_graphies_d_a_cappella_sont_une_version(mention):
+    # Youssoupha « Menace de mort (Accapella) », Outkast « Ms. Jackson
+    # (Acappella) » passaient pour l'original (2026-12-23).
+    v = parse_variant(f"Ms. Jackson ({mention})")
+    assert (v.socle, v.kind) == ("Ms. Jackson", Kind.RENDITION)
+
+
+def test_instru_en_fin_de_mention_seulement():
+    assert version_instrumentale("Menace de mort (Instru)")
+    # Le beatmaker d'un clip chanté (1995) n'en fait pas un instrumental.
+    assert parse_variant("Comme un grand (instru : Fonky Flav')").kind == Kind.NONE
+    assert parse_variant("L’instru à la fin du son").kind == Kind.NONE
+
+
+class TestInstrumentalDuRemixeur:
+    """KNEECAP « H.O.O.D » (2026-12-07) : l'ID Spotify juste était refusé."""
+
+    REMIX = "H.O.O.D (Sam Interface Remix Instrumental)"
+
+    def test_la_plateforme_omet_le_mot_remix(self):
+        spotify = "H.O.O.D - Sam Interface Instrumental"
+        assert titres_equivalents(self.REMIX, spotify)
+        assert titres_equivalents(spotify, self.REMIX)
+
+    @pytest.mark.parametrize(
+        "autre",
+        [
+            "H.O.O.D (Instrumental)",
+            "H.O.O.D (Piano Instrumental)",
+            "H.O.O.D (Original Instrumental)",
+            "H.O.O.D (Sam Interface Live Instrumental)",
+        ],
+    )
+    def test_un_autre_instrumental_reste_refuse(self, autre):
+        assert not titres_equivalents(self.REMIX, autre)
+
+    def test_le_remix_chante_n_est_pas_son_instrumental(self):
+        assert not titres_equivalents(
+            "H.O.O.D (Sam Interface Remix)", "H.O.O.D - Sam Interface Instrumental"
+        )
 
 
 def test_socle_normalise_rapproche_les_formes():
@@ -812,3 +892,134 @@ class TestSymbolesMonetaires:
         from src.utils.version_descriptors import symboles_en_toutes_lettres
 
         assert symboles_en_toutes_lettres(titre) == titre
+
+
+class TestTiretDuDescripteur:
+    """Le tiret qui coupe est celui de la VERSION, pas le premier (2026-12-22) : les
+    sept « Enfant du destin - … - Acoustic » de Médine n'étaient qu'un morceau."""
+
+    @pytest.mark.parametrize(
+        ("titre", "socle", "descripteur"),
+        [
+            ("Enfant du destin - David - Acoustic", "Enfant du destin - David", "Acoustic"),
+            ("Enfant du destin - Daoud (Acoustic)", "Enfant du destin - Daoud", "Acoustic"),
+            ("La Boulette - Pt. 2 - Live 2006", "La Boulette - Pt. 2", "Live 2006"),
+            # Inchangés : le premier tiret ouvre bien le descripteur…
+            ("Hier - Live - Paris La Défense", "Hier", "Live - Paris La Défense"),
+            ("On est encore là - Bercy 2008 (Live)", "On est encore là", "Bercy 2008 (Live)"),
+            # … ou la version n'est ni dans un segment, ni dans le groupe final.
+            ("A - B (Hydro Remix) FREE DL", "A", "B (Hydro Remix) FREE DL"),
+        ],
+    )
+    def test_coupe(self, titre, socle, descripteur):
+        v = parse_variant(titre)
+        assert (v.socle, v.descriptor) == (socle, descripteur)
+
+    def test_deux_morceaux_de_la_serie_ne_sont_pas_le_meme(self):
+        david, jihad = (f"Enfant du destin - {n} - Acoustic" for n in ("David", "Jihad"))
+        assert not titres_equivalents(david, jihad)
+        assert titres_equivalents(david, "Enfant du destin - David (Acoustic)")
+
+
+class TestRevueDu20261222:
+    @pytest.mark.parametrize(
+        ("a", "b"),
+        [
+            ("née-nah (sped up)", "née-nah (slowed down)"),  # C2
+            ("Dark Fantasy [V5]", "Dark Fantasy [V6]"),
+            ("Vent [V14] (Crown Demo)", "Vent [V7]"),
+            ("愛", "死"),  # C6 : deux souches vides
+            ("Обновить", "Ярик и Лёня"),
+            ("愛 (Remix)", "死 (Remix)"),
+            ("???", "!!!"),
+            ("Chapitre 1", "Part. 1"),
+        ],
+    )
+    def test_deux_enregistrements(self, a, b):
+        assert not vd.titres_equivalents(a, b)
+
+    @pytest.mark.parametrize(
+        ("a", "b"),
+        [
+            ("née-nah (sped up)", "née-nah - Sped Up"),
+            ("Dark Fantasy [V5]", "Dark Fantasy (V5)"),
+            ("SMUCKERS [V3]", "SMUCKERS (Alternate)"),
+            ("Обновить", "обновить"),
+            ("愛 (Remix)", "愛 - Remix"),
+            ("Chapitre XII", "Chapitre 12"),  # C5
+        ],
+    )
+    def test_le_meme(self, a, b):
+        assert vd.titres_equivalents(a, b)
+
+    @pytest.mark.parametrize(
+        ("titre", "parties"),
+        [
+            ("Chapitre XII", {12}),
+            ("Part XI", {11}),
+            ("Episode XV", {15}),
+            ("Pt. XXXIX", {39}),
+            ("Pt. IV", {4}),
+            ("Part VIX", set()),  # mal formé : pas un numéro
+        ],
+    )
+    def test_les_parties_en_romains(self, titre, parties):
+        assert vd.parties_du_morceau(titre) == parties
+        vd.cle_titre(titre)  # levait ValueError au-delà de X
+
+
+class TestPrisesNommeesAutrement:
+    """Démos, « references » et lives aux noms différents : deux enregistrements
+    (décision utilisateur 2026-12-22). Simulé sur la base : 281 paires séparées,
+    dont 45 des 74 aux durées connues à plus de 10 s."""
+
+    @pytest.mark.parametrize(
+        ("a", "b"),
+        [
+            ("Highlights (Madonna Demo)", "Highlights (Young Thug Demo)"),
+            ("Nightcrawler (Demo 1)", "Nightcrawler (Demo 2)"),
+            ("Praise God (KayCyy Reference)", "Praise God (Pusha T Reference)"),
+            ("Bad People [Malik Yusef Reference 1]", "Bad People [Malik Yusef Reference 2]"),
+            ("New Angels (1st KIRBY Reference)", "New Angels (2nd KIRBY Reference)"),
+            ("YUKON (LIVE FROM COACHELLA - Weekend I)", "YUKON (LIVE FROM COACHELLA - Weekend II)"),
+            (
+                "Pour un nouveau massacre (Live au Bataclan 1995)",
+                "Pour un nouveau massacre (Live au Zénith de Paris 1995)",
+            ),
+            (
+                "Unbreakable (Live from Movistar Arena Bogota, Colombia)",
+                "Unbreakable (Live from Movistar Arena Santiago, Chile)",
+            ),
+        ],
+    )
+    def test_deux_enregistrements(self, a, b):
+        assert not vd.titres_equivalents(a, b) and not vd.titres_equivalents(b, a)
+
+    @pytest.mark.parametrize(
+        ("a", "b"),
+        [
+            # Un seul côté nommé, ou un nom de plus d'un seul côté.
+            ("LIFESTYLE (Demo)", "LIFESTYLE (Kanye Demo)"),
+            ("Waves (Demo)", "Waves (Original Demo)"),
+            ("Freeee (Demo)", "Freeee (Demo 2)"),
+            ("DJ (Live au Zénith)", "DJ (Live au Zénith de Paris)"),
+            # L'année d'un côté, le lieu de l'autre (décision du 2026-10-12).
+            ("DJ - Live 2006", "DJ (Live au Zénith)"),
+            # Des graphies.
+            ("Feel Good Inc. (Noodle’s Demo)", "Feel Good Inc. (Noodle's Demo)"),
+            (
+                "Plentiful (Live from Allianz Park Sao Paulo Brazil)",
+                "Plentiful (Live From Allianz Parque Sao Paulo Brazil)",
+            ),
+            ("Power (Saturday Night Live Version)", "Power (Live on SNL)"),
+            ("Cosmo (Live; Version public)", "Cosmo - L'Everest à l'Orange Vélodrome; Live"),
+            # Le même concert, sous la salle et sous le quartier.
+            ("Feel Good Inc. (Live from the Apollo Theater)", "Feel Good Inc. - Live in Harlem"),
+        ],
+    )
+    def test_le_meme(self, a, b):
+        assert vd.titres_equivalents(a, b) and vd.titres_equivalents(b, a)
+
+    def test_pour_qui_est_la_maquette_ne_dit_pas_qui_la_chante(self):
+        a, b = "Tell Me (Drake Reference)", "Tell Me (Detox Reference Track)"
+        assert vd.titres_equivalents(a, b)

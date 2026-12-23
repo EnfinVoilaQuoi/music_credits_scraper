@@ -13,13 +13,14 @@ from types import SimpleNamespace
 
 import src.utils.update_ytmusic as mod
 from src.utils.title_matching import normalize_title as _n
+from tests.aides_ytm import constats  # noqa: F401 — fixture d'office
 
 # ── Fonctions pures ──────────────────────────────────────────────────────────
 
 
 def _tba(*albums):
-    """{albumTitle: [{'title': t}, ...]} depuis des listes de titres."""
-    return {f"Alb{i}": [{"title": t} for t in titles] for i, titles in enumerate(albums)}
+    """Les pistes de chaque disque, depuis des listes de titres."""
+    return [[{"title": t} for t in titles] for titles in albums]
 
 
 def test_report_matching_normalise():
@@ -139,6 +140,8 @@ class FakeAPI:
 
 
 class FakeDM:
+    engine = None  # les constats sont faux (`aides_ytm`)
+
     def __init__(self, tracks, channel_info=(None, None)):
         self._tracks = tracks
         self._channel = channel_info
@@ -154,6 +157,13 @@ class FakeDM:
 
     def get_artist_tracks(self, artist_id):
         return self._tracks
+
+    def noms_de_lartiste(self, artist_id, nom):
+        return {nom}
+
+    def oublier_auditeurs_ytm(self, artist_id):
+        self.auditeurs_oublies = True
+        return True
 
     def set_artist_ytm_channel(self, artist_id, channel_id, source="manual"):
         self.set_calls.append((channel_id, source))

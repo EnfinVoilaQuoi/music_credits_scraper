@@ -50,6 +50,11 @@ class OptionsStreams:
     ytm: bool = True
     ytm_channel: str = ""
     track_ids: frozenset[int] | None = None
+    #: `track_ids` est l'ensemble des morceaux ACTIFS (l'artiste a une page
+    #: désactivée), pas une sélection : les totaux de l'artiste restent entiers.
+    #: Confondus, plus aucun total d'album YouTube Music ne s'écrivait pour les
+    #: 71 artistes concernés (2026-12-22).
+    tous_les_actifs: bool = False
     #: Les fiches NOMMÉES (`--fiches`), à part de `track_ids` : celui-ci est
     #: aussi l'ensemble des actifs dès qu'un artiste a une page désactivée, et
     #: ne dit donc pas « ces seules fiches ». Restreint le crawl Spotify à
@@ -94,6 +99,8 @@ def run(
     dm = runtime.data_manager
     provider = provider or StreamsProvider()
     results = bilan.results
+    # Un ARRÊT saute la suite ; une source en échec, non.
+    arrete = False
     try:
         demandees = {"kworb": options.kworb, "spotify_web": options.spotify_web_effectif}
         if any(demandees.values()):
@@ -102,6 +109,7 @@ def run(
                     continue
                 if hooks.should_stop():
                     bilan.interrompu(f"arrêt demandé avant {source}")
+                    arrete = True
                     break
                 label = "Spotify (Kworb)" if source == "kworb" else libelle_spotify()
                 hooks.progress(0, 0, artist.name, label)
@@ -121,23 +129,32 @@ def run(
                         )
                 except Exception as e:
                     logger.exception(f"Source streams {source} en échec")
-                    results[cle] = {"error": str(e)}
+                    results[cle] = {"error": str(e) or type(e).__name__}
+                _dire_l_echec(bilan, label, results[cle])
+            if not arrete and demandees["spotify_web"] and hooks.should_stop():
+                bilan.signaler("arrêt demandé pendant les sources Spotify")
+                arrete = True
 
-        if options.ytm and bilan.complete:
+        if options.ytm and not arrete:
             if hooks.should_stop():
-                bilan.interrompu("arrêt demandé avant YouTube Music")
+                bilan.signaler("arrêt demandé avant YouTube Music")
             else:
                 hooks.progress(0, 0, artist.name, "YouTube Music")
                 try:
                     if options.ytm_channel:
                         _epingler_canal_ytm(runtime, artist, options.ytm_channel)
                     ids = set(options.track_ids) if options.track_ids is not None else None
+                    artiste_entier = ids is None or options.tous_les_actifs
                     results["ytm"] = provider.fetch_ytm(
-                        artist, dm, track_ids=ids, stop_requested=hooks.should_stop
+                        artist,
+                        dm,
+                        track_ids=ids,
+                        totaux_d_album=artiste_entier,
+                        stop_requested=hooks.should_stop,
                     )
                     if results["ytm"].get("interrompu"):
-                        bilan.interrompu("arrêt demandé pendant YouTube Music")
-                    elif ids is None and (results["ytm"].get("identity") or {}).get(
+                        bilan.signaler("arrêt demandé pendant YouTube Music")
+                    elif artiste_entier and (results["ytm"].get("identity") or {}).get(
                         "status"
                     ) not in ("aborted", None):
                         # Tous les totaux de l'artiste viennent du verdict ACTUEL
@@ -170,7 +187,12 @@ def run(
                             bilan.erreurs.append("vues vidéos")
                 except Exception as e:
                     logger.exception("YouTube Music en échec")
-                    results["ytm"] = {"error": str(e)}
+                    results["ytm"] = {"error": str(e) or type(e).__name__}
+                    _dire_l_echec(bilan, "YouTube Music", results["ytm"])
+
+        # Après YouTube Music, que sauterait un bilan déjà incomplet.
+        if reste := reste_du_plafond(results.get("spotify_web") or {}):
+            bilan.signaler(f"Spotify : plafond de lectures atteint, {reste}")
 
         # Rapprochements INCERTAINS Kworb (ex. « Matrix » ≈ « Matrix (Intro) ») :
         # à faire confirmer par un humain — le hook décide comment.
@@ -181,6 +203,31 @@ def run(
     finally:
         provider.close()
     return bilan
+
+
+def _dire_l_echec(bilan: Bilan, label: str, resultat: dict | None) -> None:
+    """Une source en erreur ou abandonnée rend l'étape INCOMPLÈTE : trois sources
+    en échec se disaient « complet » (2026-12-22). Un artiste sans ID Spotify n'est
+    pas une panne : dit, l'étape reste complète."""
+    motif = (resultat or {}).get("error") or (resultat or {}).get("aborted")
+    if not motif:
+        return
+    if resultat.get("sans_identite"):
+        bilan.erreurs.append(f"{label} : {motif}")
+    else:
+        bilan.signaler(f"{label} : {motif}")
+
+
+def reste_du_plafond(resultat: dict) -> str:
+    """PUR. Ce que le plafond de lectures Spotify a laissé, ou une chaîne vide.
+    L'étape se disait complète (2026-12-22 : Future, 359 morceaux lus sur 1 035)."""
+    morceaux, albums = resultat.get("non_lus") or 0, resultat.get("albums_reportes") or 0
+    parties = []
+    if morceaux:
+        parties.append(f"{morceaux} morceau(x) non lu(s)")
+    if albums:
+        parties.append(f"{albums} total(aux) d'album reporté(s)")
+    return " et ".join(parties)
 
 
 def _signalements_kworb(dm, artist: Artist, resultat: dict) -> None:
@@ -397,6 +444,8 @@ def build_summary(results: dict, *, spotify_full_crawl: bool) -> str:
                     "   ⚠️ requêtes internes en échec de suite : le reste du run est passé "
                     "par les pages du navigateur"
                 )
+            if reste := reste_du_plafond(r):
+                lines.append(f"   ⚠️ plafond de lectures atteint : {reste} — relancer")
             for ligne in r.get("chrono") or []:
                 lines.append(f"   ⏱️ {ligne}")
             if r.get("sans_stream"):
@@ -445,7 +494,12 @@ def build_summary(results: dict, *, spotify_full_crawl: bool) -> str:
             status = identity.get("status")
             matched = identity.get("matched", 0)
             ytm_titles = identity.get("ytm_titles", 0)
-            if status == "aborted":
+            if r.get("sans_chaine_a_lui"):
+                lines.append(
+                    "📺 Aucune page d'albums YouTube Music à son nom : pas d'auditeurs mensuels "
+                    "(les vidéos connues restent comptées). Le champ « Canal YTM » en épingle une."
+                )
+            elif status == "aborted":
                 lines.append(
                     f"🚨 Canal YTM suspect ({matched}/{ytm_titles} titres) — "
                     "rien n'a été écrit. Renseigne le champ « Canal YTM » "

@@ -2,8 +2,8 @@
 
 Discogs et Genius se recouvrent : quand les DEUX créditent la même personne sur
 le même morceau, ce que Genius en dit renseigne sur le libellé Discogs. C'est ce
-qui a permis, le 2026-09-03, de trancher les alias de `role_mapping`
-(`discogs_api`) sur mesure plutôt qu'à l'intuition — et de démentir deux
+qui a permis, le 2026-09-03, de trancher les alias de Discogs
+(`credit_roles._DISCOGS`) sur mesure plutôt qu'à l'intuition — et de démentir deux
 propositions plausibles : « Music By » n'est pas COMPOSER (Genius dit Producer /
 Mixing Engineer) et « Realization » n'est pas sans équivalent.
 
@@ -28,9 +28,9 @@ import sys
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from src.api.discogs_api import DiscogsClient
 from src.models.track import CreditRole
 from src.utils.credit_normalize import identity_key
+from src.utils.credit_roles import roles_discogs
 
 DB_PATH = "data/music_credits.db"
 
@@ -64,7 +64,6 @@ def couverture(conn):
 
 def oracle(conn, tous: bool):
     """Pour chaque libellé Discogs, ce que Genius dit des mêmes personnes."""
-    client = DiscogsClient.__new__(DiscogsClient)
     cur = conn.cursor()
 
     genius = collections.defaultdict(set)
@@ -98,8 +97,8 @@ def oracle(conn, tous: bool):
             detail = ", ".join(f"{r} ×{c}" for r, c in v.most_common(3))
             tete = v.most_common(1)[0][1]
             detail += "   [UNANIME]" if tete == total else "   [partagé]"
-        mappe = client._map_discogs_role_to_enum(libelle)
-        marque = "" if mappe == CreditRole.OTHER else f" → {mappe.value}"
+        mappes = [r.value for r, _ in roles_discogs(libelle) if r != CreditRole.OTHER]
+        marque = f" → {', '.join(mappes)}" if mappes else ""
         print(f"   {n:4}  {libelle!r:32}{marque}")
         print(f"         oracle sur {total:3} : {detail}")
 
@@ -115,7 +114,7 @@ def main() -> int:
         oracle(conn, args.tous)
         print(
             "\nℹ️  Un verdict UNANIME sur un volume suffisant justifie un alias dans"
-            "\n    `role_mapping` (src/api/discogs_api.py). Un verdict PARTAGÉ, ou sans"
+            "\n    `_DISCOGS` (src/utils/credit_roles.py). Un verdict PARTAGÉ, ou sans"
             "\n    recoupement, ne justifie rien : laisser en Other est plus honnête que"
             "\n    d'inventer une précision que la donnée n'a pas."
         )

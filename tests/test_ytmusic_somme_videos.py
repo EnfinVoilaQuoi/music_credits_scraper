@@ -20,6 +20,7 @@ import pytest
 
 import src.utils.update_ytmusic as mod
 from src.models import TrackVideo
+from tests.aides_ytm import constats  # noqa: F401 — fixture d'office
 
 _ARTIST = SimpleNamespace(id=1, name="Isha")
 
@@ -49,7 +50,7 @@ def _track(
         streams=SimpleNamespace(spotify_streams=spotify_streams, ytm_streams=None),
         is_featuring=False,
         primary_artist_name=None,
-        featured_artists=None,
+        featured_artists_list=[],
         get_music_credits=list,
         youtube_url=youtube_url,
         youtube_url_source="genius_media" if youtube_url else None,
@@ -88,6 +89,8 @@ class FakeAPI:
 
 
 class FakeDM:
+    engine = None  # les constats sont faux (`aides_ytm`)
+
     def __init__(self, tracks):
         self._tracks = tracks
         self.album_writes = []
@@ -358,6 +361,16 @@ class TestSelectionDeMorceaux:
         mod.update_ytmusic_streams(_ARTIST, dm, api=self._api(), track_ids={1})
         assert dm.album_writes == []
 
+    def test_les_actifs_ne_sont_pas_une_selection(self, sans_recherche):
+        """Une page désactivée fait passer l'ensemble des ACTIFS par `track_ids` :
+        les totaux d'album s'écrivent quand même (2026-12-22 : 71 artistes n'en
+        recevaient plus aucun)."""
+        dm = FakeDM(self._tracks())
+        mod.update_ytmusic_streams(
+            _ARTIST, dm, api=self._api(), track_ids={1, 2}, totaux_d_album=True
+        )
+        assert dm.album_writes == [("Alb", 1300)]
+
     def test_sans_selection_rien_ne_change(self, sans_recherche):
         dm = FakeDM(self._tracks())
         mod.update_ytmusic_streams(_ARTIST, dm, api=self._api())
@@ -414,6 +427,16 @@ class TestVideoPartagee:
         assert dm.oublis == [(2, "clipdouble0")]
         assert result["videos_partagees"] == []
         assert dm.totaux() == {1: 100 + 5252528, 2: 200}
+
+    def test_un_lien_pose_a_la_main_ne_se_retire_pas(self, sans_recherche):
+        """La même vidéo, donnée par l'humain au morceau qu'elle ne nomme pas : elle
+        reste, partagée, et c'est lui qui tranche (2026-12-23)."""
+        api, tracks = self._clip_double()
+        titre = "B.B. Jacques - Donjon"
+        tracks[0].videos = [TrackVideo(video_id="clipdouble0", title=titre)]
+        tracks[1].videos = [TrackVideo(video_id="clipdouble0", title=titre, source="manual")]
+        dm, _ = _lancer(api, tracks)
+        assert getattr(dm, "oublis", []) == []
 
     def test_sans_titre_connu_le_lien_suffit_a_verifier(self, sans_recherche):
         _, result = _lancer(*self._clip_double())
@@ -882,6 +905,58 @@ class TestVideoDeLaRecherche:
         assert dm.durees == []
 
 
+class TestQuiChercher:
+    """E5 (2026-12-22) : 80 % des recherches portaient sur des fiches qui avaient
+    déjà leur audio, trois requêtes à chaque fois."""
+
+    @staticmethod
+    def _audio(source, vid="audioaudioa"):
+        recherche = {"titre": "Feat", "artistes": ["Isha"], "album": "Alb"}
+        return TrackVideo(
+            video_id=vid,
+            source=source,
+            kind="audio",
+            title="Feat",
+            recherche=recherche if source == "search_auto" else None,
+        )
+
+    def test_la_regle(self):
+        fiche = _track(1, "Feat")
+        assert mod.a_chercher(fiche, set(), True)  # sans audio : toujours
+        for source in ("search_auto", "ytm_album", "manual"):
+            fiche.videos = [self._audio(source)]
+            assert not mod.a_chercher(fiche, set(), False)
+            # Un audio dont les vues ne comptent pas n'en est pas un.
+            assert mod.a_chercher(fiche, {"audioaudioa"}, False)
+        fiche.videos = [self._audio("genius_media")]
+        assert mod.a_chercher(fiche, set(), False)  # il n'est pas toujours le seul
+        assert not mod.a_chercher(fiche, set(), True)
+
+    def test_l_audio_de_genius_ne_se_cherche_qu_une_fois(self, sans_recherche, monkeypatch):
+        import src.youtube.youtube_searcher as ys
+
+        cherches = []
+
+        class _Chercheur:
+            def search_track(self, artist, title, **_k):
+                cherches.append(title)
+                if title == "Bridé":
+                    return []  # YTM n'a pas répondu : aucun constat
+                return [{"video_id": "autreautrea", "title": "Autre", "relevance_score": 0.1}]
+
+        monkeypatch.setattr(ys, "YouTubeSearcher", _Chercheur)
+        tracks = [
+            _track(1, "Feat", spotify_streams=9, videos=[self._audio("genius_media")]),
+            _track(
+                2, "Bridé", spotify_streams=9, videos=[self._audio("genius_media", "bbbbbbbbbbb")]
+            ),
+        ]
+        dm = FakeDM(tracks)
+        for _ in range(2):
+            mod.update_ytmusic_streams(_ARTIST, dm, api=FakeAPI(raw_tracks=[], vues={}))
+        assert cherches == ["Feat", "Bridé", "Bridé"]
+
+
 class TestTitreGenerique:
     """Un titre générique ne se rattache qu'à la fiche du même disque
     (2026-10-29 : l'« Outro » de *444 Nuits* posé sur celui de *Reste Calme*)."""
@@ -957,3 +1032,29 @@ class TestArretDemande:
             _ARTIST, dm, api=api, should_stop=lambda: bool(cherches)
         )
         assert result["interrompu"] and cherches == ["Premier"] and ecrites == [1]
+
+
+def test_deux_disques_au_meme_titre_sont_lus_tous_les_deux(sans_recherche):
+    """Un single au nom de l'album écrasait la tracklist déjà lue (E3, 2026-12-22)."""
+    a, b = _track(1, "Un"), _track(2, "Deux")
+    api = FakeAPI([], {"va": 10, "vb": 20})
+    api.get_artist_info = lambda cid: {
+        "albums": [
+            {"title": "Alb", "browseId": "ALBUM"},
+            {"title": "Alb", "browseId": "SINGLE"},
+            {"title": "Alb", "browseId": "SINGLE"},
+        ],
+        "monthly_listeners": None,
+    }
+    lus = []
+    pistes = {
+        "ALBUM": [{"title": "Un", "video_id": "va"}],
+        "SINGLE": [{"title": "Deux", "video_id": "vb"}],
+    }
+    api.get_album_tracks_raw = lambda bid: lus.append(bid) or pistes[bid]
+    dm = FakeDM([a, b])
+
+    mod.update_ytmusic_streams(_ARTIST, dm, api=api)
+
+    assert dm.totaux() == {1: 10, 2: 20}
+    assert lus == ["ALBUM", "SINGLE"]  # le même disque n'est pas relu

@@ -759,7 +759,7 @@ class UltratopUpdater:
 
     def _write_clean(self, clean_df):
         """Écrit le clean `certif_brma.csv` (backup du clean avant, atomique)."""
-        # `self.existing_db.to_csv(...)` re-SÉRIALISAIT l'état chargé au
+        # Écrire `self.existing_db` re-SÉRIALISAIT l'état chargé au
         # démarrage au lieu de COPIER le fichier : ce qui était sauvegardé
         # n'était pas ce qui était écrasé, et deux enregistrements successifs
         # dans la même session sauvegardaient deux fois le même état initial.

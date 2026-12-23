@@ -52,6 +52,13 @@ class TestNomsDeRecherche:
     def test_le_principal_vient_toujours_en_tete(self):
         assert noms_de_recherche("Shurik'N", ["IAM"]) == ["Shurik'N", "IAM"]
 
+    def test_le_suffixe_de_genius_ne_se_cherche_pas(self):
+        """« DA Uzi (FRA) » : aucun organisme n'écrit « (FRA) » (2026-12-22)."""
+        assert noms_de_recherche("DA Uzi (FRA)", ["DA Uzi", "Groupe (UK)"]) == [
+            "DA Uzi",
+            "Groupe",
+        ]
+
     def test_doublons_ecartes_sans_egard_a_la_casse_ni_aux_bords(self):
         assert noms_de_recherche("IAM", [" iam ", "IAm", "Akhenaton"]) == ["IAM", "Akhenaton"]
 

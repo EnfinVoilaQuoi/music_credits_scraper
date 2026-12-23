@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from functools import lru_cache
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 
 from src.utils.projets_disques import (
     Edition,
@@ -175,11 +175,91 @@ def reunies_par_regle(conn, artist_id: int, editions: list[Edition]) -> frozense
     return frozenset(paires)
 
 
-def reunies_des_apparitions(conn, artist_id: int, editions: list[Edition]) -> frozenset:
-    """Les paires forcées des éditions d'apparition : par l'hôte, puis par la règle."""
+#: Les éditions qui portent le MÊME identifiant de disque (Genius, Deezer,
+#: Apple, Spotify) qu'un disque PROPRE d'un autre artiste. Bornée par `{filtre}`.
+SQL_DISQUES_PARTAGES = """
+SELECT DISTINCT m.artist_id AS artiste, m.id AS edition, m.title AS titre, m.projet_id AS projet,
+       h.artist_id AS hote, h.id AS edition_hote, h.projet_id AS projet_hote
+FROM release_identifiers mi
+JOIN releases m ON m.id = mi.release_id AND m.status = 'confirmed'
+JOIN release_identifiers hi ON hi.source = mi.source AND hi.external_id = mi.external_id
+     AND hi.artist_id != mi.artist_id
+JOIN releases h ON h.id = hi.release_id AND h.status = 'confirmed' AND h.scope = 'own'
+WHERE {filtre}
+"""
+
+
+def disques_divergents(lignes) -> list[tuple[int, int, dict[int, str]]]:
+    """PUR. `[(artiste, hôte, {édition: titre})]` : les éditions que l'hôte a dans
+    UN projet et l'artiste dans plusieurs (`lignes` : `SQL_DISQUES_PARTAGES`)."""
+    groupes: dict[tuple, dict[int, tuple]] = {}
+    for artiste, edition, titre, projet, hote, _, projet_hote in lignes:
+        if projet is not None and projet_hote is not None:
+            groupes.setdefault((artiste, hote, projet_hote), {})[edition] = (titre, projet)
+    return [
+        (artiste, hote, {e: titre for e, (titre, _) in sorted(eds.items())})
+        for (artiste, hote, _), eds in sorted(groupes.items())
+        if len({projet for _, projet in eds.values()}) > 1
+    ]
+
+
+def _reunies_sans_partage(conn, artist_id: int, editions: list[Edition]) -> frozenset:
+    """Les paires forcées hors identifiant : par l'hôte, puis par la règle."""
     return reunies_par_l_hote(conn, artist_id, editions) | reunies_par_regle(
         conn, artist_id, editions
     )
+
+
+def reunies_par_identifiant(
+    conn, artist_id: int, editions: list[Edition], deja: frozenset = frozenset()
+) -> frozenset:
+    """Les éditions que l'artiste dont c'est le disque réunit, reconnues par leur
+    IDENTIFIANT (décision utilisateur 2026-12-22).
+
+    `reunies_par_l_hote` cherche l'hôte par le nom du crédit et du disque : un
+    crédit à deux noms lui échappe (« ISHA & Limsa D'aulnay », *Bitume Caviar*
+    chez JeanJass), comme un titre écrit autrement (*ZushiBoyz* / *Zushiboyz,
+    volume 1*) ou une édition `own` chez les deux. Le même identifiant est le
+    même disque : les interdits de nom (`_jamais_ensemble`), déjà jugés chez
+    l'hôte, n'ont plus d'objet. Mesuré le jour même : 96 réunions, relues une à
+    une. L'hôte n'est cru que sur un disque à lui (`own`).
+
+    Ses projets sont RECALCULÉS sans cette règle : deux artistes qui se copient
+    garderaient sinon une réunion que plus rien ne justifie. Seulement pour les
+    disques qu'il réunit en base et que `deja` laisse séparés ici (0,2 s par
+    hôte, et le regroupement se rejoue à chaque parution neuve)."""
+    lignes = conn.execute(
+        text(SQL_DISQUES_PARTAGES.format(filtre="mi.artist_id = :a")), {"a": artist_id}
+    ).all()
+    if not lignes:
+        return frozenset()
+    groupe = {i: n for n, ids in enumerate(regrouper(editions, deja).projets) for i in ids}
+    hotes = {
+        hote
+        for _, hote, eds in disques_divergents(
+            (a, e, t, groupe.get(e), h, eh, ph) for a, e, t, _, h, eh, ph in lignes
+        )
+    }
+    paires = set()
+    for hote in sorted(hotes):
+        liens: dict[int, set[int]] = {}
+        for _, edition, _, _, h, edition_hote, _ in lignes:
+            if h == hote:
+                liens.setdefault(edition_hote, set()).add(edition)
+        siennes = _editions(conn, hote)
+        forcees = reunies_a_la_main(conn, hote) | _reunies_sans_partage(conn, hote, siennes)
+        for ids in regrouper(siennes, forcees).projets:
+            miennes = sorted(set().union(*(liens.get(i, set()) for i in ids)))
+            paires |= {frozenset(p) for p in zip(miennes, miennes[1:], strict=False)}
+    return frozenset(paires)
+
+
+def reunies_des_apparitions(conn, artist_id: int, editions: list[Edition]) -> frozenset:
+    """Les paires forcées des disques partagés : par l'hôte, par la règle, puis par
+    l'identifiant du disque."""
+    paires = _reunies_sans_partage(conn, artist_id, editions)
+    deja = paires | reunies_a_la_main(conn, artist_id)
+    return paires | reunies_par_identifiant(conn, artist_id, editions, deja)
 
 
 def reunies_par_l_hote(conn, artist_id: int, editions: list[Edition]) -> frozenset:
@@ -312,13 +392,15 @@ def regrouper_en_base(
         ).all()
     )
     existants = {
-        pid
-        for (pid,) in conn.execute(
-            text("SELECT id FROM projets WHERE artist_id = :a"), {"a": artist_id}
+        pid: (titre, ref)
+        for pid, titre, ref in conn.execute(
+            text("SELECT id, titre, edition_reference_id FROM projets WHERE artist_id = :a"),
+            {"a": artist_id},
         )
     }
     bilan = BilanProjets(a_trancher=regroupement.a_trancher, vides_purgees=bilan_vides)
     pris: set[int] = set()
+    nouveau: dict[int, int] = {}
     # Les plus gros groupes choisissent leur ID d'abord : un projet qui se
     # scinde garde son ID pour la part la plus grande.
     for ids in sorted(regroupement.projets, key=lambda g: (-len(g), g)):
@@ -333,13 +415,14 @@ def regrouper_en_base(
         titre = par_id[ref].titre
         if candidats:
             pid = candidats[0]
-            conn.execute(
-                text(
-                    "UPDATE projets SET titre = :t, edition_reference_id = :r, updated_at = :n "
-                    "WHERE id = :p AND (titre IS NOT :t OR edition_reference_id IS NOT :r)"
-                ),
-                {"t": titre, "r": ref, "n": maintenant, "p": pid},
-            )
+            if existants[pid] != (titre, ref):
+                conn.execute(
+                    text(
+                        "UPDATE projets SET titre = :t, edition_reference_id = :r, "
+                        "updated_at = :n WHERE id = :p"
+                    ),
+                    {"t": titre, "r": ref, "n": maintenant, "p": pid},
+                )
         else:
             pid = conn.execute(
                 text(
@@ -350,6 +433,7 @@ def regrouper_en_base(
             ).lastrowid
             bilan.crees += 1
         pris.add(pid)
+        nouveau.update(dict.fromkeys(ids, pid))
         bilan.projets += 1
         bilan.reunis += len(ids) > 1
         for i in ids:
@@ -363,14 +447,8 @@ def regrouper_en_base(
         if rid not in par_id:
             conn.execute(text("UPDATE releases SET projet_id = NULL WHERE id = :r"), {"r": rid})
             bilan.deplacees += 1
-    nouveau: dict[int, int] = {}
-    for ids in regroupement.projets:
-        pid = conn.execute(
-            text("SELECT projet_id FROM releases WHERE id = :r"), {"r": ids[0]}
-        ).scalar()
-        nouveau.update(dict.fromkeys(ids, pid))
     certifs_en_base = _table_existe(conn, "projet_certifications")
-    for pid in sorted(existants - pris):
+    for pid in sorted(existants.keys() - pris):
         heritier = None
         if donnees:
             heritiers = [nouveau[i] for i, p in actuel.items() if p == pid and i in nouveau]
@@ -391,8 +469,7 @@ def regrouper_en_base(
         conn.execute(text("DELETE FROM projets WHERE id = :p"), {"p": pid})
         bilan.retires += 1
     if donnees:
-        for pid in sorted(pris):
-            recalculer_nature(conn, pid, maintenant=maintenant)
+        recalculer_natures(conn, pris, maintenant=maintenant)
     if certifs_en_base and (bilan.deplacees or bilan.retires or bilan.crees):
         # Le legs garde les certifs ; leur juste répartition (G1, G3, projet
         # scindé) se refait à l'étape certifs : la règle est marquée à rejouer.
@@ -424,9 +501,9 @@ def _certifs_a_rejouer(conn, artist_id: int) -> None:
         return
     nom = conn.execute(text("SELECT name FROM artists WHERE id = :a"), {"a": artist_id}).scalar()
     if nom:
-        from src.services import regles
+        from src.utils.regles_a_rejouer import marquer_a_rejouer
 
-        regles.marquer_a_rejouer(conn, nom, "certifs")
+        marquer_a_rejouer(conn, nom, "certifs")
 
 
 def artistes_a_parutions(conn) -> list[int]:
@@ -517,41 +594,62 @@ def _leguer(conn, de: int, a: int) -> None:
 # ── Nature (e68) ──────────────────────────────────────────────────────────────
 
 
+#: Projets lus par requête (SQLite borne le nombre de paramètres).
+_PAQUET = 500
+
+
 def recalculer_nature(conn, projet_id: int, *, maintenant: datetime | None = None) -> None:
-    """La nature du projet : une saisie MANUELLE ne bouge pas ; sinon celle
+    """La nature d'UN projet (`recalculer_natures`)."""
+    recalculer_natures(conn, [projet_id], maintenant=maintenant)
+
+
+def recalculer_natures(conn, projet_ids, *, maintenant: datetime | None = None) -> None:
+    """La nature de chaque projet : une saisie MANUELLE ne bouge pas ; sinon celle
     que Deezer déclare pour l'édition de référence, puis pour les autres
-    éditions à ID Deezer (plus anciennes d'abord), puis toute nature connue."""
-    ligne = conn.execute(
-        text("SELECT nature, nature_source, edition_reference_id FROM projets WHERE id = :p"),
-        {"p": projet_id},
-    ).first()
-    if ligne is None or ligne[1] == "manual":
-        return
-    trouvee = conn.execute(
+    éditions à ID Deezer (plus anciennes d'abord), puis toute nature connue.
+
+    Lue par paquets : deux requêtes par projet en faisaient 2 400 pour Kanye, à
+    chaque suppression ou fusion de fiche (A10 de la revue du 2026-12-22)."""
+    ids = sorted(set(projet_ids))
+    for debut in range(0, len(ids), _PAQUET):
+        _recalculer_paquet(conn, ids[debut : debut + _PAQUET], maintenant or datetime.now())
+
+
+def _recalculer_paquet(conn, ids: list[int], maintenant: datetime) -> None:
+    dans = bindparam("ids", expanding=True)
+    projets = conn.execute(
         text(
-            "SELECT record_type, deezer_album_id FROM releases WHERE projet_id = :p "
-            "AND record_type IS NOT NULL "
-            "ORDER BY deezer_album_id IS NULL, id <> :ref, release_date IS NULL, "
-            "release_date, id"
-        ),
-        {"p": projet_id, "ref": ligne[2]},
-    ).first()
-    nature = trouvee[0] if trouvee else None
-    # `deezer` : déclarée par Deezer pour une édition ; `parution` : lue
-    # ailleurs (Genius, Apple…) sur une édition sans ID Deezer.
-    source = None if nature is None else ("deezer" if trouvee[1] is not None else "parution")
-    if nature != ligne[0] or source != ligne[1]:
-        conn.execute(
-            text(
-                "UPDATE projets SET nature = :n, nature_source = :s, nature_maj = :q WHERE id = :p"
-            ),
-            {
-                "n": nature,
-                "s": source,
-                "q": maintenant or datetime.now(),
-                "p": projet_id,
-            },
-        )
+            "SELECT id, nature, nature_source, edition_reference_id FROM projets "
+            "WHERE id IN :ids AND nature_source IS NOT 'manual' ORDER BY id"
+        ).bindparams(dans),
+        {"ids": ids},
+    ).all()
+    reference = {pid: ref for pid, _, _, ref in projets}
+    trouvees: dict[int, tuple] = {}
+    for pid, rid, rtype, deezer, jour in conn.execute(
+        text(
+            "SELECT projet_id, id, record_type, deezer_album_id, release_date FROM releases "
+            "WHERE projet_id IN :ids AND record_type IS NOT NULL"
+        ).bindparams(dans),
+        {"ids": ids},
+    ):
+        if pid not in reference:
+            continue
+        rang = (deezer is None, rid != reference[pid], jour is None, str(jour or ""), rid)
+        if pid not in trouvees or rang < trouvees[pid][0]:
+            # `deezer` : déclarée par Deezer pour une édition ; `parution` : lue
+            # ailleurs (Genius, Apple…) sur une édition sans ID Deezer.
+            trouvees[pid] = (rang, rtype, "parution" if deezer is None else "deezer")
+    for pid, nature, source, _ in projets:
+        _, voulue, sa_source = trouvees.get(pid, (None, None, None))
+        if (voulue, sa_source) != (nature, source):
+            conn.execute(
+                text(
+                    "UPDATE projets SET nature = :n, nature_source = :s, nature_maj = :q "
+                    "WHERE id = :p"
+                ),
+                {"n": voulue, "s": sa_source, "q": maintenant, "p": pid},
+            )
 
 
 def poser_nature_edition(conn, artist_id: int, deezer_album_id: int, nature: str | None) -> int:

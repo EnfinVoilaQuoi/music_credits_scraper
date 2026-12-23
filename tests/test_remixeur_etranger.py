@@ -14,14 +14,15 @@ from src.models import Artist, Credit, CreditRole, Track
 from src.services.apple_parutions import propositions_par_place
 from src.services.ecarts_deezer import Ecart, PisteDeezer, _deja_en_base
 from src.services.revue import id_spotify_autre_version
-from src.services.vues_comptees import recherche_valide
 from src.utils.apple_identity import fiche_concorde
 from src.utils.deezer_identity import hit_concorde
 from src.utils.deezer_identity import variante_etrangere as variante_deezer
 from src.utils.spotify_identity import artistes_connus, variante_etrangere
 from src.utils.title_matching import noms_de_meme_graphie
 from src.utils.version_heritage import remixeur_etranger, remixeurs_du_titre
+from src.utils.vues_comptees import recherche_valide
 from src.youtube.youtube_searcher import relevance_score
+from tests.aide_invites import feats
 
 FICHE = "In Common (Remix)"
 ARTISTES = ["Travis Scott", "Alicia Keys", "Kanye West"]
@@ -78,7 +79,7 @@ class TestSpotify:
         assert not variante_etrangere(fiche, identite)
 
     def test_les_invites_comptent(self):
-        fiche = _fiche(featured_artists="Kanye West, Travis Scott")
+        fiche = _fiche(credits=feats("Kanye West, Travis Scott"))
         assert {"Travis Scott", "Alicia Keys", "Kanye West"} <= set(artistes_connus(fiche))
         assert not variante_etrangere(fiche, {"name": "In Common - Kanye West Remix"})
 
@@ -158,10 +159,10 @@ class TestYouTube:
             album=None,
             artist=SimpleNamespace(name="Travis Scott"),
             primary_artist_name="Alicia Keys",
-            featured_artists="Kanye West",
+            featured_artists_list=["Kanye West"],
         )
         assert not recherche_valide(fiche, recherche)
-        fiche.featured_artists = "Kanye West, Kaskade"
+        fiche.featured_artists_list = ["Kanye West", "Kaskade"]
         assert recherche_valide(fiche, {**recherche, "titre": "In Common (Remix)"})
 
 

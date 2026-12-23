@@ -152,9 +152,9 @@ def _brut_isole(tmp_path, monkeypatch):
 def _images_isolees(tmp_path, monkeypatch):
     """AUCUN test ne lit `data/images/` réel : l'audit y juge les photos
     (`audit.photos_par_defaut`, ~1 min sur le vrai dossier, 2026-11-10)."""
-    from src.services import audit
+    from src.services.familles_audit import images
 
-    monkeypatch.setattr(audit, "DOSSIER_IMAGES", tmp_path / "images")
+    monkeypatch.setattr(images, "DOSSIER_IMAGES", tmp_path / "images")
 
 
 @pytest.fixture(autouse=True)
@@ -162,9 +162,36 @@ def _magasin_des_certifs_vide(monkeypatch):
     """AUCUN audit de test ne lit les CSV de certifs réels (`data/certifications/`,
     ~20 s de chargement) : la famille `certif_non_reliee` reçoit un magasin
     absent. Un test qui l'exerce injecte le sien."""
-    from src.services import audit
+    from src.services.familles_audit import assemblage
 
-    monkeypatch.setattr(audit, "magasin_des_certifs", lambda: None)
+    monkeypatch.setattr(assemblage, "magasin_des_certifs", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _caches_des_sources_isoles(tmp_path, monkeypatch):
+    """AUCUN test ne lit ni ne purge les vrais caches des sources : onze le
+    faisaient (rejets d'ID Spotify, `oublier_identifiant`), sans bruit tant que le
+    fichier vivait à la racine du code, hors de la garde de `data/` (2026-12-23)."""
+    from src.api import getsongbpm_api, reccobeats_api
+    from src.scrapers import spotify_id_scraper_v2
+    from src.utils import ytm_disques
+
+    for module in (getsongbpm_api, reccobeats_api, spotify_id_scraper_v2, ytm_disques):
+        monkeypatch.setattr(module, "CACHES_DIR", tmp_path / "caches")
+
+
+@pytest.fixture(autouse=True)
+def _corpus_de_certifs_vide(tmp_path_factory, monkeypatch):
+    """AUCUN test ne charge le corpus de certifs réel par `get_cert_matcher` : ses
+    CSV sont versionnés, la garde de `data/` les laisse donc passer, et une fin de
+    discographie en test coûtait 14 s et dépendait du corpus du jour (2026-12-23).
+    Un test du matcher pose ses propres CSV et son `DATA_PATH`."""
+    from src.utils import cert_matcher
+
+    monkeypatch.setattr(cert_matcher, "DATA_PATH", str(tmp_path_factory.getbasetemp() / "vide"))
+    monkeypatch.setattr(cert_matcher, "_instance", None)
+    monkeypatch.setattr(cert_matcher, "_etat_charge", None)
+    monkeypatch.setattr(cert_matcher, "_a_verifier", False)
 
 
 @pytest.fixture(autouse=True)
@@ -342,6 +369,60 @@ def _aucune_lecture_de_data_reel(monkeypatch, request, _versionnes_de_data):
     yield fautes  # un test de la garde vide la liste
     if fautes:
         pytest.fail(f"{request.node.nodeid} ouvre le data/ réel : {sorted(set(fautes))[:5]}")
+
+
+def adresse_locale(hote) -> bool:
+    """PUR. Un hôte de la machine même (`socketpair` d'asyncio sous Windows,
+    serveur de test) ; tout autre nom ou adresse est le réseau."""
+    if isinstance(hote, bytes):
+        hote = hote.decode("ascii", "replace")
+    if hote is None or hote == "":
+        return True
+    texte = str(hote).lower()
+    return texte in ("localhost", "::1") or texte.startswith("127.")
+
+
+@pytest.fixture(autouse=True)
+def _aucun_reseau(monkeypatch, request):
+    """AUCUN test ne parle au réseau : ni résolution de nom, ni connexion hors de
+    la machine. Les crans plus haut neutralisent chaque source CONNUE ; celui-ci
+    attrape les autres (règle restée « leçon seule » jusqu'au 2026-12-23, H10 de
+    la revue).
+
+    Comme pour `data/`, l'appel lève ET la faute est notée : un `except OSError`
+    du code testé ne la cache pas. Hors de portée : les clients natifs (`wreq`,
+    un navigateur), qui n'utilisent pas `socket` de Python.
+    """
+    import socket
+
+    fautes: list[str] = []
+
+    def refuser(hote):
+        fautes.append(str(hote))
+        raise OSError(f"test : réseau interdit ({hote})")
+
+    def garde_connexion(reelle):
+        def connecter(self, adresse, *a, **k):
+            # Une adresse qui n'est pas un couple (hôte, port) est un socket local.
+            if isinstance(adresse, tuple) and not adresse_locale(adresse[0]):
+                refuser(adresse[0])
+            return reelle(self, adresse, *a, **k)
+
+        return connecter
+
+    resoudre = socket.getaddrinfo
+
+    def getaddrinfo(hote, *a, **k):
+        if not adresse_locale(hote):
+            refuser(hote)
+        return resoudre(hote, *a, **k)
+
+    monkeypatch.setattr(socket.socket, "connect", garde_connexion(socket.socket.connect))
+    monkeypatch.setattr(socket.socket, "connect_ex", garde_connexion(socket.socket.connect_ex))
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    yield fautes  # un test de la garde vide la liste
+    if fautes:
+        pytest.fail(f"{request.node.nodeid} parle au réseau : {sorted(set(fautes))[:5]}")
 
 
 @pytest.fixture(scope="session")

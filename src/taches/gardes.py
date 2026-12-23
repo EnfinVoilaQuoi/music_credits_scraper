@@ -11,6 +11,7 @@ garde ces fonctions et le lot de bout en bout).
 - un seul ÉCRIVAIN : un autre processus Python du projet qui tient la base ;
 - runs CIBLÉS : une étape ciblable sur l'artiste entier est refusée à la mise en file ;
 - verdicts à jour : `rematerialiser.py` à blanc ne doit rien changer ;
+- base SAUVEGARDÉE avant le premier run qui écrit ;
 - anti-veille (Windows).
 """
 
@@ -23,7 +24,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Iterable, Sequence
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import psutil
@@ -51,6 +54,14 @@ ATTENTE_MORTS_S = 120
 FICHIER_ARRET = "ARRET"
 
 
+#: Une ligne « FIN » d'un run mené au bout, dans un `lot.log`.
+_FIN_COMPLETE = re.compile(
+    r"=== (?P<le>\d{4}-\d\d-\d\d \d\d:\d\d):\d\d FIN \((?:ok|code 4), [^)]*\) : (?P<run>.*)$"
+)
+#: Un run plus ancien se relance sans qu'on le signale.
+DEJA_PASSE_JOURS = 14
+
+
 def run_non_cible(args: Sequence[str]) -> bool:
     """PUR. Étape ciblable lancée sur l'artiste entier, sans option qui cible
     ni la marque `--artiste-entier` (règle « Un run de rattrapage est CIBLÉ »)."""
@@ -72,6 +83,35 @@ def lire_lot(texte: str) -> list[list[str]]:
         if ligne and not ligne.startswith("#"):
             runs.append(shlex.split(ligne, posix=True))
     return runs
+
+
+def deja_passes(runs: list[list[str]], journaux: Path, depuis: datetime) -> list[str]:
+    """Les lignes du lot qu'un lot précédent a déjà menées au bout (« ok », ou 4 :
+    complet, audit en hausse) depuis `depuis`, avec la date de la dernière fois.
+    Un avis, jamais un refus : relancer peut être voulu (« run dit manquant »
+    alors qu'il avait tourné, H10 de la revue du 2026-12-22)."""
+    voulues = {" ".join(run) for run in runs}
+    vues: dict[str, str] = {}
+    for journal in sorted(journaux.glob("*/lot.log")):
+        if datetime.fromtimestamp(journal.stat().st_mtime) < depuis:
+            continue
+        for ligne in journal.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = _FIN_COMPLETE.match(ligne)
+            if m and m["run"] in voulues and m["le"] >= f"{depuis:%Y-%m-%d %H:%M}":
+                vues[m["run"]] = max(m["le"], vues.get(m["run"], ""))
+    return [f"{le} : {run}" for run, le in sorted(vues.items(), key=lambda v: v[1])]
+
+
+def avis_deja_passes(
+    runs: list[list[str]], journaux: Path, maintenant: datetime | None = None
+) -> list[str]:
+    """Les lignes à montrer avant de mettre un lot en file, vide si rien n'est refait."""
+    depuis = (maintenant or datetime.now()) - timedelta(days=DEJA_PASSE_JOURS)
+    faits = deja_passes(runs, journaux, depuis)
+    if not faits:
+        return []
+    entete = f"⚠ {len(faits)} run(s) déjà mené(s) au bout depuis {DEJA_PASSE_JOURS} jours :"
+    return [entete, *(f"  {ligne}" for ligne in faits)]
 
 
 def arret_demande(fichier: Path, runs: list[list[str]], n: int) -> str | None:
@@ -111,6 +151,10 @@ def nom_de_journal(n: int, args: Sequence[str]) -> str:
     return f"run_{n:04d}_" + "".join(c if c.isalnum() or c in "._-" else "_" for c in brut) + ".txt"
 
 
+#: Un bloc de compte rendu finit à la première ligne vide.
+_BILAN = re.compile(r"^──── .+ ────\n(?:.*\S.*\n?)*", re.M)
+
+
 def sources_muettes_du_run(journal: Path) -> list[str]:
     """Les lignes « 🔇 Source muette : … » du journal d'un run, sans doublon."""
     try:
@@ -118,6 +162,18 @@ def sources_muettes_du_run(journal: Path) -> list[str]:
     except OSError:
         return []
     return list(dict.fromkeys(re.findall(r"🔇 Source muette[^\x1b\r\n]+", texte)))
+
+
+def bilans_du_run(journal: str | None) -> str:
+    """Les comptes rendus (« ──── étape ──── », `cli._imprimer_bilan`) du journal d'un
+    run, pour l'app : le run est un autre processus, son bilan n'est que là."""
+    if not journal:
+        return ""
+    try:
+        texte = Path(journal).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    return "\n\n".join(m.strip() for m in _BILAN.findall(texte))
 
 
 def verdict(
@@ -316,6 +372,45 @@ def refus_du_code(code: Path, racine: Path) -> str | None:
     return None
 
 
+def environnement_du_code(code: Path) -> dict[str, str]:
+    """L'environnement qui fait importer le `src` de `code` à TOUT processus du lot.
+
+    `python -m src.cli` prend le dossier courant, mais `python <script>.py` met en
+    tête celui du SCRIPT : `import src` tombait alors sur le dépôt principal,
+    installé en `-e`. Un lot « figé » lançait ainsi le contrôle des verdicts et les
+    mises à jour de certifs avec le code vivant (revue du 2026-12-22, H1)."""
+    chemins = [str(code.resolve()), os.environ.get("PYTHONPATH", "")]
+    return {**os.environ, "PYTHONPATH": os.pathsep.join(c for c in chemins if c)}
+
+
+# ── sauvegarde ──
+SAUVEGARDE_D_AVANT_LOT = "before_lot"
+
+
+def sauvegarder_avant_lot(racine: Path, recente_s: float = 0.0) -> str | None:
+    """Sauvegarde la base avant le premier run qui écrit : `identite` fusionne des
+    fiches sans copie à elle (2026-12-22). Rend le nom de la copie ; None s'il n'y a
+    rien à protéger, ou si une copie d'avant lot a moins de `recente_s` secondes.
+    Lève `SauvegardeImpossible`."""
+    from src.utils.database_backup import (
+        DatabaseBackupManager,
+        fichiers_de_sauvegarde,
+        operation_de,
+    )
+
+    sauvegardes = DatabaseBackupManager(str(racine / "data" / "music_credits.db"))
+    if recente_s:
+        derniere = derniere_activite(
+            f
+            for f in fichiers_de_sauvegarde(Path(sauvegardes.backup_dir))
+            if operation_de(f.name) == SAUVEGARDE_D_AVANT_LOT
+        )
+        if time.time() - derniere < recente_s:
+            return None
+    copie = sauvegardes.create_backup(SAUVEGARDE_D_AVANT_LOT)
+    return copie.name if copie else None
+
+
 # ── verdicts à jour ──
 _CHANGEMENTS = re.compile(r"^(\d+) fiche\(s\) changent", re.M)
 
@@ -330,12 +425,14 @@ class ControleInterrompu(Exception):
 
 
 def lancer_interruptible(
-    cmd: Sequence[str], *, cwd: Path, interrompre: Callable[[], bool]
+    cmd: Sequence[str], *, cwd: Path, env: dict[str, str], interrompre: Callable[[], bool]
 ) -> subprocess.CompletedProcess:
     """`subprocess.run` qui se laisse interrompre : `interrompre()` vrai, l'arbre
     du processus est tué (le python.exe du venv n'est que le lanceur)."""
     with tempfile.TemporaryFile() as sortie:
-        proc = subprocess.Popen(list(cmd), cwd=cwd, stdout=sortie, stderr=subprocess.DEVNULL)
+        proc = subprocess.Popen(
+            list(cmd), cwd=cwd, env=env, stdout=sortie, stderr=subprocess.DEVNULL
+        )
         while True:
             try:
                 code = proc.wait(timeout=0.2)
@@ -365,6 +462,7 @@ def controler_verdicts(
     fini = lancer(
         [sys.executable, "scripts/rematerialiser.py", *choix],
         cwd=code,
+        env=environnement_du_code(code),
         interrompre=interrompre,
     )
     n = fiches_a_rematerialiser(fini.stdout)

@@ -8,6 +8,9 @@ from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.services import politiques_revue as pol
 from src.services import revue, revue_auto
+from src.services.panneau.correcteurs import moteur
+from src.services.panneau.detecteurs import durees as detecteur
+from src.services.panneau.regles import durees
 from src.utils import vote_durees
 from src.utils.vote_durees import INDECISE, ISOLEE, editions_distinctes, voter
 
@@ -88,7 +91,7 @@ class TestReccoBeatsLuParIsrc:
         assert "youtube 226 s" in revue.duree_isolee(t)[0]
 
     def test_interrupteur_baisse(self, monkeypatch):
-        monkeypatch.setattr(revue, "RECCOBEATS_ISRC_HORS_VOIX", False)
+        monkeypatch.setattr(detecteur, "RECCOBEATS_ISRC_HORS_VOIX", False)
         t = _t("Erase Me", recco="isrc", spotify_id="SP", durations_observees=dict(self.DUREES))
         assert revue.duree_spotify_dementie(t) is not None
 
@@ -125,7 +128,7 @@ class TestEditionSpotify:
         assert pol.arbitrage_valide(_cas("duree_spotify", t), t, None).action == "retirer_spotify"
 
     def test_interrupteur_baisse(self, monkeypatch):
-        monkeypatch.setattr(pol, "EDITION_SPOTIFY_NORMALE", False)
+        monkeypatch.setattr(durees, "EDITION_SPOTIFY_NORMALE", False)
         t = self._fiche()
         assert pol.arbitrage_valide(_cas("duree_spotify", t), t, None) is None
 
@@ -324,8 +327,7 @@ def _fiche_durees(dm, artiste, titre, gid, durees):
     dm.save_track(t)
 
 
-def test_video_marquee_normal_par_regle_puis_retablie(data_manager, artiste, monkeypatch):
-    monkeypatch.setattr(revue_auto, "REGLES_VIDEO_BRANCHEES", True)
+def test_video_marquee_normal_par_regle_puis_retablie(data_manager, artiste):
     durees = {"apple_music": 224, "youtube_video": 245, "ytmusic": 224}
     _fiche_durees(data_manager, artiste, "Only One", 10, durees)
     artiste.tracks = data_manager.get_artist_tracks(artiste.id)
@@ -344,7 +346,7 @@ def test_video_marquee_normal_par_regle_puis_retablie(data_manager, artiste, mon
 
 
 def test_video_interrupteur_baisse(data_manager, artiste, monkeypatch):
-    monkeypatch.setattr(revue_auto, "REGLES_VIDEO_BRANCHEES", False)
+    monkeypatch.setattr(moteur, "FAMILLES_COUPEES", frozenset({"video"}))
     _fiche_durees(
         data_manager,
         artiste,

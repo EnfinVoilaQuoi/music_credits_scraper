@@ -309,10 +309,37 @@ class TestSingleton:
         try:
             first = cm.get_cert_matcher()
             assert cm.get_cert_matcher() is first
+            # Les CSV n'ont pas changé : rien à relire (F5, 2026-12-23).
             cm.reset_cert_matcher()
-            assert cm.get_cert_matcher() is not first
+            assert cm.get_cert_matcher() is first
+            _write(data_path, "snep", "certif_snep.csv", _SNEP_HEADER, _SNEP_ROWS[:3])
+            assert cm.get_cert_matcher() is first  # personne n'a dit de relire
+            cm.reset_cert_matcher()
+            relu = cm.get_cert_matcher()
+            assert relu is not first
+            assert (relu.df["body"] == "SNEP").sum() == 3
         finally:
             # Ne pas laisser une instance branchée sur tmp_path aux autres tests.
+            cm.reset_cert_matcher()
+
+    def test_un_csv_apparu_ou_illisible_se_relit(self, data_path, monkeypatch):
+        """Une lecture ratée ne reste pas en mémoire comme un magasin vide."""
+        cm.reset_cert_matcher()
+        try:
+            cm.get_cert_matcher()
+            _write(data_path, "snep", "certif_snep.csv", _SNEP_HEADER, _SNEP_ROWS[:2])
+            lire = cm.pd.read_csv
+
+            def verrouille(*a, **k):
+                raise OSError("fichier verrouillé")
+
+            monkeypatch.setattr(cm.pd, "read_csv", verrouille)
+            cm.reset_cert_matcher()
+            assert cm.get_cert_matcher().df.empty
+            monkeypatch.setattr(cm.pd, "read_csv", lire)
+            cm.reset_cert_matcher()
+            assert not cm.get_cert_matcher().df.empty
+        finally:
             cm.reset_cert_matcher()
 
 
@@ -437,3 +464,19 @@ class TestSousEnsembleParArtiste:
         matcher.get_track_certifications("JUL", "My World")
         matcher.get_track_certifications("Drake", "Views")
         assert {"JUL", "DRAKE"} <= set(matcher._cache_artiste)
+
+
+def test_un_nom_de_symboles_se_cherche_tel_quel(tmp_path, monkeypatch):
+    """« ¥$ » se normalise en « S » : 415 certifs d'autres artistes (2026-12-22)."""
+    lignes = [
+        "¥$ KANYE WEST & TY DOLLA $IGN,CARNIVAL,L,Singles,Or,2024-02-10,2024-06-01",
+        "S CLUB 7,REACH,L,Singles,Or,2000-05-22,2000-08-01",
+        "DESTINY'S CHILD,SURVIVOR,L,Singles,Or,2001-03-06,2001-08-01",
+    ]
+    _write(tmp_path, "snep", "certif_snep.csv", _SNEP_HEADER, lignes)
+    monkeypatch.setattr(cm, "DATA_PATH", str(tmp_path))
+    matcher = CertMatcher()
+
+    assert [c["title"] for c in matcher.get_artist_certifications("¥$")] == ["CARNIVAL"]
+    audit = matcher.audit_artist_certifications("Kanye West", ["Carnival"], autres_noms=["¥$"])
+    assert audit["total"] == 1

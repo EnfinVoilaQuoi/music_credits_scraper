@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from src.models import Artist, Track
 from src.services import audit as au
+from src.services.familles_audit import images
 
 
 @pytest.fixture
@@ -1889,10 +1890,10 @@ class TestPhotoParDefaut:
 
     def test_photo_de_profil_et_photo_de_personne(self, data_manager, isha):
         a, _ = isha
-        images = au.DOSSIER_IMAGES
-        self._image(images / "artistes" / "Isha.png", silhouette=True)
-        self._image(images / "artistes" / "Laylow.png", silhouette=True)
-        self._image(images / "artistes" / "Niro.png", silhouette=False)
+        dossier = images.DOSSIER_IMAGES
+        self._image(dossier / "artistes" / "Isha.png", silhouette=True)
+        self._image(dossier / "artistes" / "Laylow.png", silhouette=True)
+        self._image(dossier / "artistes" / "Niro.png", silhouette=False)
         data_manager.set_artist_image_path(a.id, "artistes/Isha.png")
 
         par_artiste = au.auditer(data_manager, ["Isha"], revue=False)
@@ -1906,7 +1907,7 @@ class TestPhotoParDefaut:
 
     def test_une_vraie_photo_n_est_rien(self, data_manager, isha):
         a, _ = isha
-        self._image(au.DOSSIER_IMAGES / "artistes" / "Isha.png", silhouette=False)
+        self._image(images.DOSSIER_IMAGES / "artistes" / "Isha.png", silhouette=False)
         data_manager.set_artist_image_path(a.id, "artistes/Isha.png")
         audit = au.auditer(data_manager, revue=False)
         assert not [c for c in audit.cas if c.famille == "photo_par_defaut"]
@@ -1939,7 +1940,7 @@ class TestPochettePhoto:
         self._page(4242, "https://g/photo.png", "https://g/photo.png")
         self._page(4343, "https://g/pochette.png", "https://g/photo.png")
         for titre in ("Durag", "Ailleurs"):
-            fichier = au.DOSSIER_IMAGES / "covers" / cover_image_path("Isha", titre).name
+            fichier = images.DOSSIER_IMAGES / "covers" / cover_image_path("Isha", titre).name
             fichier = fichier.with_suffix(".png")
             fichier.parent.mkdir(parents=True, exist_ok=True)
             fichier.write_bytes(titre.encode())

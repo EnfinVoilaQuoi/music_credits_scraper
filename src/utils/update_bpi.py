@@ -137,7 +137,12 @@ def _load_bpi_raw() -> pd.DataFrame:
     """Brut permanent. Seedé depuis le clean au premier appel (meilleur dispo)."""
     for chemin in (BPI_RAW, CERTIF_CSV):
         if chemin.exists():
-            return _align_columns(pd.read_csv(chemin, encoding="utf-8-sig", dtype=str).fillna(""))
+            # `keep_default_na=False` : un titre « NULL » ou « NA » n'est pas un vide.
+            return _align_columns(
+                pd.read_csv(chemin, encoding="utf-8-sig", dtype=str, keep_default_na=False).fillna(
+                    ""
+                )
+            )
     return pd.DataFrame(columns=CERTIF_COLUMNS)
 
 
@@ -245,13 +250,20 @@ def _compter_changements(colonne, canoniser) -> dict[str, int]:
     return change
 
 
+def _compter_clean() -> int | None:
+    """Nombre de lignes du clean sur disque, `None` s'il est absent ou illisible."""
+    if not CERTIF_CSV.exists():
+        return None
+    try:
+        return len(pd.read_csv(CERTIF_CSV, encoding="utf-8-sig", dtype=str))
+    except (OSError, ValueError):
+        return None
+
+
 def _write_bpi_meta(source: str = "GLOBAL", count: int | None = None, *, partial: str = "") -> None:
     """Sidecar de fraîcheur — la FORME est portée par `cert_store`."""
-    if count is None and CERTIF_CSV.exists():
-        try:
-            count = len(pd.read_csv(CERTIF_CSV, encoding="utf-8-sig", dtype=str))
-        except (OSError, ValueError):
-            count = None
+    if count is None:
+        count = _compter_clean()
     cert_store.ecrire_fraicheur(BPI_META, source, count=count, partial=partial)
 
 
@@ -299,6 +311,16 @@ def _merge_certif_csv(
         pd.concat([raw, new_df], ignore_index=True) if not raw.empty else new_df
     ).drop_duplicates(subset=_COLONNES_IDENTITE, keep="first", ignore_index=True)
     ajoutees = len(combine) - len(raw)
+    if (
+        source == "ARTIST"
+        and not ajoutees
+        and not purgees
+        and cert_store.a_jour(CERTIF_CSV, BPI_RAW)
+    ):
+        # Rien de neuf : la fraîcheur seule (F6 de la revue du 2026-12-22).
+        total = _compter_clean()
+        _write_bpi_meta(source=source, count=total)
+        return (total, 0)
     _write_bpi_raw(combine, backup=backup)
 
     clean = _clean_from_raw(combine)
@@ -435,11 +457,12 @@ def fetch_artists(noms: list[str]) -> bool:
     return code == 0
 
 
-def fetch_periode(debut: str, fin: str) -> bool:
+def fetch_periode(debut: str, fin: str, *, amorce: bool = False) -> bool:
     """Rescrape une fenêtre PRÉCISE (dates de dernière certification).
 
     ⚠️ Ne reconstitue pas l'historique : un titre réhaussé depuis ne ressort pas
     dans la fenêtre de son palier d'origine. Pour l'historique, `--full`.
+    `amorce` : voir `cert_store.avancer_couverture`.
     """
     try:
         d0, d1 = lire_jour_cli(debut), lire_jour_cli(fin)
@@ -463,14 +486,19 @@ def fetch_periode(debut: str, fin: str) -> bool:
         _write_bpi_meta(source="SCRAPE", partial=f"{debut} → {fin} : plafond atteint")
         return False
     _write_bpi_meta(source="SCRAPE")
+    cert_store.avancer_couverture(BPI_META, d0, d1, amorce=amorce)
     return True
 
 
 def update_auto(months: int = 1) -> bool:
-    """Fenêtre glissante des N derniers mois."""
+    """Les N derniers mois, ou plus : tout ce qui suit le dernier jour LU.
+
+    La fenêtre était fixe : deux runs espacés de plus d'un mois laissaient un
+    trou (BPI presque vide du 31/08 au 11/10/2026).
+    """
     fin = datetime.now().date()
-    debut = fin - timedelta(days=31 * max(1, months))
-    return fetch_periode(debut.isoformat(), fin.isoformat())
+    debut = min(fin - timedelta(days=31 * max(1, months)), cert_store.depart_auto(BPI_META, fin))
+    return fetch_periode(debut.isoformat(), fin.isoformat(), amorce=True)
 
 
 def full_sweep(get_details: bool = True) -> bool:

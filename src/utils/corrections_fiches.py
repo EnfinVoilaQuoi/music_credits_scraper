@@ -577,10 +577,15 @@ def credits_refuses_par_personne(track) -> set[tuple[str, str]]:
     graphies d'une même personne sur un morceau. Comparer des noms normalisés
     laissait une autre source reposer la personne sous une autre graphie
     (« Lucci » refusé, « Lucci’ (FRA) » écrit ; CORRECTIFS 2026-11-25)."""
+    return _cles_de_credits_refuses(_lignes(track, "credit"))
+
+
+def _cles_de_credits_refuses(lignes) -> set[tuple[str, str]]:
+    """PUR. Les clés de `credits_refuses_par_personne` de lignes de refus."""
     from src.utils.credit_normalize import cle_de_doublon
 
     cles = set()
-    for r in _lignes(track, "credit"):
+    for r in lignes:
         nom_cle, role = json.loads(r["valeur"])
         detail = json.loads(r["detail"]) if r["detail"] else {}
         cle = cle_de_doublon(detail.get("nom") or nom_cle, role)
@@ -597,6 +602,18 @@ def genius_ids_absorbes(artiste: str) -> set[int]:
         for e in charger().get(artiste, [])
         if e.get("fusionner_dans") and (e.get("fiche") or {}).get("genius_id") is not None
     }
+
+
+def est_cible_de_fusion(track) -> bool:
+    """Une autre fiche a été fusionnée dans `track` (décision consignée)."""
+    artiste = track.artist.name if track.artist else None
+    return any(
+        designe(
+            e["fusionner_dans"], genius_id=track.genius_id, titre=track.title, album=track.album
+        )
+        for e in charger().get(artiste, [])
+        if e.get("fusionner_dans")
+    )
 
 
 def titres_absorbes(track) -> set[str]:
@@ -696,6 +713,42 @@ def memoriser_fusion(artiste: str, absorbee: dict, gardee: dict) -> None:
         return
     entrees.append({"fiche": absorbee, "fusionner_dans": gardee})
     ecrire_atomique(FICHIER, donnees, fin="\n")
+
+
+def fusionner_et_consigner(dm, gardee, absorbee) -> bool:
+    """`merge_tracks`, puis la consigne de la fusion : la porte des scripts de
+    réparation (`tests/test_fusions_consignees.py`). Rend False si la fusion est
+    refusée ou en échec.
+
+    La consigne porte l'artiste de la fiche GARDÉE, où `titres_absorbes` et
+    `est_cible_de_fusion` la cherchent (une copie du membre rejoint la fiche de
+    son groupe). Deux fiches désignées de la même façon (même page Genius, même
+    titre et même album) ne laissent pas de consigne : elle se désignerait
+    elle-même."""
+    # Lues AVANT : la fusion peut donner à la gardée la page de l'absorbée.
+    de, vers = designation_de(absorbee), designation_de(gardee)
+    if not dm.merge_tracks(gardee.id, absorbee.id):
+        return False
+    if gardee.artist is not None and gardee.artist.name and de != vers:
+        memoriser_fusion(gardee.artist.name, de, vers)
+    return True
+
+
+def oublier_fusion(conn, genius_id, titre: str | None, album: str | None) -> int:
+    """Retire la consigne d'une fusion DÉFAITE, dans la transaction de l'appelant :
+    sinon le prochain import refondrait la fiche rendue. Rend le nombre retiré."""
+    from sqlalchemy import text
+
+    cles = {_cle_fiche({"titre": titre, "album": album})}
+    if genius_id is not None:
+        cles.add(_cle_fiche({"genius_id": genius_id}))
+    return sum(
+        conn.execute(
+            text("DELETE FROM corrections WHERE action = 'fusionner_dans' AND cle_fiche = :c"),
+            {"c": cle},
+        ).rowcount
+        for cle in cles
+    )
 
 
 def memoriser_contenus(artiste: str, contenant: dict, contenus: list[dict]) -> list[dict]:
@@ -1280,9 +1333,22 @@ def videos_refusees(track) -> set[str]:
 
 def videos_refusees_des_lignes(conn, track_ids: list[int]) -> dict[int, set[str]]:
     """`{track_id: vidéos refusées}` lus DANS la transaction de l'appelant
-    (`track_soeurs.unir_videos`) : même désignation que `videos_refusees`, un
-    refus par page Genius vaut chez tout artiste, un refus par titre + album
-    pour la fiche de cet artiste seulement."""
+    (`track_soeurs.unir_videos`)."""
+    refus = _refus_des_lignes(conn, track_ids, "video")
+    return {tid: {r["valeur"] for r in lignes} for tid, lignes in refus.items()}
+
+
+def credits_refuses_des_lignes(conn, track_ids: list[int]) -> dict[int, set[tuple[str, str]]]:
+    """`{track_id: clés de crédits_refuses_par_personne}` lus DANS la transaction
+    de l'appelant (`track_soeurs._unir_credits`)."""
+    refus = _refus_des_lignes(conn, track_ids, "credit")
+    return {tid: _cles_de_credits_refuses(lignes) for tid, lignes in refus.items()}
+
+
+def _refus_des_lignes(conn, track_ids: list[int], nature: str) -> dict[int, list]:
+    """`{track_id: lignes de refus de cette nature}` : même désignation que
+    `_lignes`, un refus par page Genius vaut chez tout artiste, un refus par
+    titre + album pour la fiche de cet artiste seulement."""
     from sqlalchemy import text
 
     if not track_ids:
@@ -1299,7 +1365,7 @@ def videos_refusees_des_lignes(conn, track_ids: list[int]) -> dict[int, set[str]
         .mappings()
         .all()
     )
-    resultat: dict[int, set[str]] = {f["id"]: set() for f in fiches}
+    resultat: dict[int, list] = {f["id"]: [] for f in fiches}
     gids = {f["genius_id"] for f in fiches if f["genius_id"] is not None}
     noms = {f["artiste"] for f in fiches if f["artiste"]}
     if not gids and not noms:
@@ -1327,10 +1393,10 @@ def videos_refusees_des_lignes(conn, track_ids: list[int]) -> dict[int, set[str]
     lignes = (
         conn.execute(
             text(
-                "SELECT genius_id, artiste, titre, album, valeur FROM refus "  # noqa: S608
-                f"WHERE nature = 'video' AND ({portee})"
+                "SELECT genius_id, artiste, titre, album, valeur, detail FROM refus "  # noqa: S608
+                f"WHERE nature = :nature AND ({portee})"
             ),
-            params,
+            {**params, "nature": nature},
         )
         .mappings()
         .all()
@@ -1347,7 +1413,7 @@ def videos_refusees_des_lignes(conn, track_ids: list[int]) -> dict[int, set[str]
                     album=f["album"],
                 )
             if vise:
-                resultat[f["id"]].add(r["valeur"])
+                resultat[f["id"]].append(r)
     return resultat
 
 

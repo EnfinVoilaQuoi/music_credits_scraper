@@ -68,27 +68,30 @@ def _normalize(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
+#: Un compteur YTM en tête de texte : le nombre, puis son unité s'il est arrondi.
+_COMPTEUR = re.compile(r"(\d[\d.,\s]*)(?:(mds?|b|m|k)\b)?", re.IGNORECASE)
+_UNITES = {"md": 1_000_000_000, "mds": 1_000_000_000, "b": 1_000_000_000}
+_UNITES |= {"m": 1_000_000, "k": 1_000}
+
+
 def _parse_views(text: str) -> int | None:
     """Convertit une chaîne YTMusic formatée en entier (fallback sans API key).
 
-    Exemples : "1,2 M" → 1200000 | "500 k" → 500000 | "1 234 567" → 1234567
-    Gère l'espace insécable (\\xa0) utilisé par YTMusic comme séparateur.
+    Exemples : "1,2 M" → 1200000 | "763K plays" → 763000 | "1 234 567" → 1234567
+    L'unité suit le nombre, elle ne finit pas forcément le texte : « 3.2M plays »
+    était lu 32 (E8 de la revue du 2026-12-22). `\\s` couvre l'espace insécable
+    que YTMusic met comme séparateur.
     """
-    text = text.strip().replace("\xa0", " ")
-    for suffix, mult in [
-        ("md", 1_000_000_000),
-        ("b", 1_000_000_000),
-        ("m", 1_000_000),
-        ("k", 1_000),
-    ]:
-        if text.lower().endswith(suffix):
-            num_part = text[: -len(suffix)].strip().replace(",", ".").replace(" ", "")
-            try:
-                return int(float(num_part) * mult)
-            except ValueError:
-                return None
-    cleaned = re.sub(r"[^\d]", "", text)
-    return int(cleaned) if cleaned else None
+    m = _COMPTEUR.match(text.strip())
+    if not m:
+        return None
+    nombre, unite = re.sub(r"\s", "", m[1]), m[2]
+    if not unite:
+        return int(re.sub(r"\D", "", nombre))
+    try:
+        return round(float(nombre.replace(",", ".")) * _UNITES[unite.lower()])
+    except ValueError:
+        return None
 
 
 def _channel_from_votes(votes, names: dict | None = None) -> str | None:
@@ -307,8 +310,10 @@ class YTMusicAPI:
 
         Returns:
             {
-              'albums': [{'title': str, 'browseId': str}],
+              'albums': [{'title': str, 'browseId': str}],  # 10 par rayon AU PLUS
+              'suites': [(browseId, params)],  # les rayons qui continuent
               'monthly_listeners': int|None,
+              'nom': str|None,  # l'artiste que la page ANNONCE
             }
         """
         try:
@@ -335,7 +340,16 @@ class YTMusicAPI:
                 f"YTMusic get_artist_info: {len(albums)} albums, "
                 f"auditeurs/mois={monthly_listeners}"
             )
-            return {"albums": albums, "monthly_listeners": monthly_listeners}
+            return {
+                "albums": albums,
+                "suites": [
+                    (rayon["browseId"], rayon["params"])
+                    for rayon in (artist.get("albums") or {}, artist.get("singles") or {})
+                    if rayon.get("browseId") and rayon.get("params")
+                ],
+                "monthly_listeners": monthly_listeners,
+                "nom": artist.get("name"),
+            }
         except json.JSONDecodeError as e:
             # Réponse VIDE : le bridage de YTM (cf. `get_album_tracks_raw`).
             logger.warning(f"YTM bridé : réponse vide (get_artist_info {channel_id}) ({e})")
@@ -352,6 +366,34 @@ class YTMusicAPI:
             logger.error(f"Erreur get_artist_info ({channel_id}): {e}")
             return {"albums": [], "monthly_listeners": None}
 
+    def suite_des_disques(self, info: dict) -> tuple[list[dict], bool]:
+        """`(disques absents de la page artiste, tout a été lu)`.
+
+        La page artiste ne montre que dix albums et dix singles : 108 canaux sur 149
+        en ont d'autres (5 140 disques contre 2 256, 2026-12-23). Un rayon qui ne
+        répond pas laisse la tête de liste, et le dit."""
+        connus = {a["browseId"] for a in info.get("albums") or []}
+        suite: list[dict] = []
+        complet = True
+        for browse_id, params in info.get("suites") or []:
+            try:
+                rayon = self.yt.get_artist_albums(browse_id, params, limit=None)
+            except json.JSONDecodeError as e:
+                logger.warning(f"YTM bridé : réponse vide (suite des disques {browse_id}) ({e})")
+                complet = False
+                continue
+            except (YTMusicError, requests.RequestException, KeyError, TypeError) as e:
+                logger.error(f"Erreur suite_des_disques ({browse_id}): {e!r}")
+                complet = False
+                continue
+            for disque in rayon:
+                if disque.get("browseId") and disque["browseId"] not in connus:
+                    connus.add(disque["browseId"])
+                    suite.append(
+                        {"title": disque.get("title") or "", "browseId": disque["browseId"]}
+                    )
+        return suite, complet
+
     # ── Étape 1 : tracks raw (ytmusicapi, zéro quota YT) ──────────────────────
 
     def get_album_tracks_raw(self, browse_id: str) -> list[dict] | None:
@@ -360,9 +402,10 @@ class YTMusicAPI:
         N'appelle PAS YouTube Data API — zéro consommation de quota.
 
         Returns:
-            [{'title': str, 'video_id': str|None, 'views_str': str|None}], ou
-            None quand YTM a rendu une réponse VIDE (bridage) : l'album n'a pas
-            été lu, ce qui n'est pas un album sans pistes.
+            [{'title': str, 'video_id': str|None, 'views_str': str|None,
+              'duree': int|None}], ou
+            None quand l'album n'a pas été LU (réponse vide du bridage, erreur
+            réseau, page illisible) : ce n'est pas un album sans pistes.
         """
         try:
             album = self.yt.get_album(browse_id)
@@ -371,6 +414,7 @@ class YTMusicAPI:
                     "title": t.get("title", ""),
                     "video_id": t.get("videoId"),
                     "views_str": t.get("views"),
+                    "duree": t.get("duration_seconds"),
                 }
                 for t in album.get("tracks", [])
             ]
@@ -382,7 +426,7 @@ class YTMusicAPI:
             return None
         except (YTMusicError, requests.RequestException, KeyError, TypeError) as e:
             logger.error(f"Erreur get_album_tracks_raw ({browse_id}): {e}")
-            return []
+            return None
 
     # ── Paroles (YTMusic, sans quota, source primaire) ───────────────────────
 

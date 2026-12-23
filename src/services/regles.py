@@ -27,7 +27,8 @@ from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-#: Les modules dont le CODE décide de chaque portier.
+#: Les modules dont le CODE décide de chaque portier. « module:f, g » : seulement
+#: ces fonctions et ce qu'elles appellent DANS le module (`code_atteint`).
 PORTIERS: dict[str, tuple[str, ...]] = {
     "certifs": (
         "src.utils.cert_titres",
@@ -48,14 +49,19 @@ PORTIERS: dict[str, tuple[str, ...]] = {
     # Les vidéos posées par la recherche ne comptent leurs vues que si ce que
     # la recherche a vu passe le score COURANT (`vues_comptees`, 2026-10-20) :
     # le score change, les totaux YTM de l'artiste se recalculent. Le juge
-    # `revue.video_nomme` décide de même pour les vidéos Genius : changé le
+    # `video_nommee.video_nomme` décide de même pour les vidéos Genius : changé le
     # 2026-11-06, il laissait 4 totaux décrochés (`colonne_verdict`).
     "recherche_youtube": (
         "src.youtube.youtube_searcher",
-        "src.services.vues_comptees",
+        "src.utils.vues_comptees",
         # Les titres des fiches absorbées par une fusion (règle A, 2026-11-19).
-        "src.utils.corrections_fiches",
-        "src.services.revue",
+        "src.utils.corrections_fiches:titres_absorbes",
+        # Hors de `revue.py` : lu en entier, il refaisait tous les totaux à chaque détecteur :
+        # 292 rejeux, 66 min en décembre 2026, pour ces deux fonctions (B8).
+        "src.utils.video_nommee:video_nomme",
+        "src.utils.cles_revue:cle_du_cas",
+        # La vidéo d'un disque entier ne compte pas : même portier.
+        "src.utils.contenants:video_de_disque",
         "src.utils.version_descriptors",
         "src.utils.version_heritage",
         "src.utils.title_matching",
@@ -84,14 +90,52 @@ def empreinte_du_code(source: str) -> str:
     return hashlib.sha1(ast.dump(arbre, annotate_fields=False).encode("utf-8")).hexdigest()
 
 
+def _noms_definis(noeud: ast.stmt) -> list[str]:
+    if isinstance(noeud, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        return [noeud.name]
+    if isinstance(noeud, ast.Import | ast.ImportFrom):
+        return [a.asname or a.name.split(".")[0] for a in noeud.names]
+    cibles = noeud.targets if isinstance(noeud, ast.Assign) else [getattr(noeud, "target", None)]
+    return [n.id for c in cibles if c is not None for n in ast.walk(c) if isinstance(n, ast.Name)]
+
+
+def code_atteint(source: str, noms: list[str]) -> str:
+    """PUR. Le code du module que `noms` atteignent : leurs définitions et, de
+    proche en proche, celles des noms du module qu'elles utilisent. Lève si un
+    nom n'y est plus (renommé, déplacé) : l'empreinte ne le suivrait plus."""
+    arbre = ast.parse(source)
+    definitions: dict[str, list[ast.stmt]] = {}
+    for noeud in arbre.body:
+        for nom in _noms_definis(noeud):
+            definitions.setdefault(nom, []).append(noeud)
+    if perdus := [n for n in noms if n not in definitions]:
+        raise LookupError(f"absents du module : {', '.join(perdus)}")
+    atteints, a_voir = set(), list(noms)
+    while a_voir:
+        nom = a_voir.pop()
+        if nom in atteints:
+            continue
+        atteints.add(nom)
+        for noeud in definitions[nom]:
+            a_voir += [
+                n.id for n in ast.walk(noeud) if isinstance(n, ast.Name) and n.id in definitions
+            ]
+    gardes = [n for n in arbre.body if atteints & set(_noms_definis(n))]
+    return "\n".join(ast.unparse(n) for n in gardes)
+
+
 @cache
 def empreinte(portier: str) -> str:
     """L'empreinte d'un portier : celle de ses modules, dans l'ordre."""
     h = hashlib.sha1()
-    for module in PORTIERS[portier]:
+    for entree in PORTIERS[portier]:
+        module, _, noms = entree.partition(":")
         spec = importlib.util.find_spec(module)
         with open(spec.origin, encoding="utf-8") as f:
-            h.update(empreinte_du_code(f.read()).encode("ascii"))
+            source = f.read()
+        if noms:
+            source = code_atteint(source, [n.strip() for n in noms.split(",")])
+        h.update(empreinte_du_code(source).encode("ascii"))
     return h.hexdigest()[:16]
 
 
@@ -120,27 +164,6 @@ def marquer(dm, artiste: str, portier: str) -> None:
         )
 
 
-#: Empreinte posée par une DÉCISION (alias, formation… — `ArtistRepository.
-#: _ecrire_artiste`) : différente de toute empreinte de code, elle rend le
-#: portier périmé, donc rejoué en fin du prochain run (2026-10-20).
-A_REJOUER = "decision"
-
-
-def marquer_a_rejouer(conn, artiste: str, portier: str) -> None:
-    """Dans la transaction de l'appelant : les verdicts de `portier` pour
-    `artiste` ne valent plus (une décision a changé ce qu'il juge)."""
-    from sqlalchemy import text
-
-    conn.execute(
-        text(
-            "INSERT INTO regles_appliquees (artiste, portier, empreinte, applique_le) "
-            "VALUES (:a, :p, :e, :le) ON CONFLICT (artiste, portier) DO UPDATE SET "
-            "empreinte = excluded.empreinte, applique_le = excluded.applique_le"
-        ),
-        {"a": artiste, "p": portier, "e": A_REJOUER, "le": datetime.now()},
-    )
-
-
 def perimes(dm, artiste: str) -> list[str]:
     """Les portiers dont la règle a changé depuis leur dernier passage sur
     `artiste`. Un portier jamais passé N'EST PAS périmé : rien n'a été
@@ -163,7 +186,7 @@ def rejouer_recherche_youtube(dm, artiste) -> str:
     """Le REJEU du portier « recherche_youtube » : le total YTM de chaque fiche
     qui porte une vidéo de la recherche ou de la page Genius est recalculé (le
     verdict des vues comptées juge l'une au score courant, l'autre par
-    `revue.video_nomme`). Hors ligne ; marque la règle."""
+    `video_nommee.video_nomme`). Hors ligne ; marque la règle."""
     fiches = [
         t.id
         for t in artiste.tracks

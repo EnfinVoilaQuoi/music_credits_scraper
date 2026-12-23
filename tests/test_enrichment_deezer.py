@@ -12,6 +12,7 @@ from src.enrichment.context import EnrichmentContext
 from src.enrichment.providers.deezer import DeezerProvider
 from src.models.artist import Artist
 from src.models.track import Track
+from tests.aide_invites import feats
 
 
 class _FakeDeezerClient:
@@ -442,6 +443,6 @@ def test_les_artistes_de_la_fiche_sont_transmis_au_gate():
     client = _FakeDeezerClient({"success": False, "error": "not found"})
     track = Track(title="In Common (Remix)", artist=Artist(name="Travis Scott"))
     track.primary_artist_name = "Alicia Keys"
-    track.featured_artists = "Kanye West"
+    track.credits = feats("Kanye West")
     _enrich(DeezerProvider(client), track, EnrichmentContext(artist_tracks=[track]))
     assert set(client.artistes_connus) == {"Travis Scott", "Alicia Keys", "Kanye West"}

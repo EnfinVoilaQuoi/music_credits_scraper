@@ -4,7 +4,7 @@ lien orphelin."""
 
 from contextlib import closing
 
-from sqlalchemy import text
+from sqlalchemy import event, text
 
 from src.services import audit as au
 
@@ -551,6 +551,86 @@ def test_la_regle_reunit_ou_separe_les_apparitions_sans_l_hote(data_manager):
     assert p[22] != p[23]
 
 
+def _disque_partage(dm):
+    """*Bitume Caviar (Vol.1)* : deux éditions chez Isha (1), son disque, et chez
+    JeanJass (2), qui n'a que des morceaux différents de chacune."""
+    _sql(dm, "INSERT INTO artists (id, name) VALUES (1, 'Isha'), (2, 'JeanJass')")
+    for i in range(1, 9):
+        _sql(dm, "INSERT INTO tracks (id, title, artist_id) VALUES (?, ?, 1)", i, f"Titre {i}")
+    for i in (21, 22):
+        _sql(dm, "INSERT INTO tracks (id, title, artist_id) VALUES (?, ?, 2)", i, f"Titre {i}")
+    for rid, aid, scope, date, apple, pistes in (
+        (10, 1, "own", "2023-12-01", "1710874994", range(1, 7)),
+        (11, 1, "own", "2024-12-01", "1781080546", range(1, 9)),
+        (20, 2, "appearance", "2023-12-01", "1710874994", (21,)),
+        (21, 2, "appearance", "2024-12-01", "1781080546", (22,)),
+    ):
+        _sql(
+            dm,
+            "INSERT INTO releases (id, artist_id, title, identity_key, scope, release_date, "
+            "credited_artist_name) VALUES (?, ?, 'Bitume Caviar (vol.1)', ?, ?, ?, "
+            "'ISHA & Limsa D''aulnay')",
+            rid,
+            aid,
+            f"apple_music:{apple}",
+            scope,
+            date,
+        )
+        _sql(
+            dm,
+            "INSERT INTO release_identifiers (release_id, artist_id, source, external_id) "
+            "VALUES (?, ?, 'apple_music', ?)",
+            rid,
+            aid,
+            apple,
+        )
+        for t in pistes:
+            _sql(dm, "INSERT INTO release_tracks (release_id, track_id) VALUES (?, ?)", rid, t)
+
+
+def _divergents(dm):
+    with closing(au._connexion(dm.db_path)) as c:
+        return au.projets_divergents(c, au._pistes(c, None))
+
+
+def test_un_disque_partage_suit_l_artiste_dont_c_est_le_disque(data_manager):
+    """Le crédit à deux noms cachait l'hôte : même identifiant, même disque."""
+    _disque_partage(data_manager)
+    data_manager.regrouper_projets(1)
+    data_manager.regrouper_projets(2)
+    p = _projets(data_manager)
+    assert p[10] == p[11] and p[20] == p[21] and p[10] != p[20]
+    assert _divergents(data_manager) == []
+
+
+def test_un_disque_reuni_chez_l_hote_et_separe_ailleurs_se_voit(data_manager):
+    _disque_partage(data_manager)
+    data_manager.regrouper_projets(1)
+    data_manager.regrouper_projets(2)
+    _sql(data_manager, "INSERT INTO projets (id, artist_id, titre) VALUES (99, 2, 'à part')")
+    _sql(data_manager, "UPDATE releases SET projet_id = 99 WHERE id = 21")
+    (cas,) = _divergents(data_manager)
+    assert (cas.artiste, cas.nature) == ("JeanJass", au.DECISION)
+    assert "un seul projet chez Isha" in cas.libelle
+    # Le regroupement d'Isha refait aussi celui de JeanJass.
+    assert data_manager.artistes_qui_apparaissent_chez(1) == [(2, "JeanJass")]
+
+
+def test_une_reunion_reprise_ne_se_garde_pas_elle_meme(data_manager):
+    """Deux artistes à disque `own` : la réunion que rien ne justifie plus chez
+    l'hôte part aussi chez l'autre, sans que chacun la tienne de l'autre."""
+    _disque_partage(data_manager)
+    _sql(data_manager, "UPDATE releases SET scope = 'own'")
+    for artiste in (1, 2, 1):
+        data_manager.regrouper_projets(artiste)
+    assert _projets(data_manager)[20] == _projets(data_manager)[21]
+    _sql(data_manager, "DELETE FROM release_tracks WHERE release_id = 11 AND track_id < 8")
+    for artiste in (1, 2):
+        data_manager.regrouper_projets(artiste)
+    p = _projets(data_manager)
+    assert p[10] != p[11] and p[20] != p[21]
+
+
 def test_une_parution_videe_part_avec_son_projet_fantome(data_manager):
     """Une parution dont toutes les pistes ont été retirées (lien `legacy` d'un
     pseudo-disque, 2026-12-09) part au regroupement suivant, avec ses
@@ -606,3 +686,42 @@ def test_une_parution_videe_d_un_projet_vivant_reste(data_manager):
 
     assert bilan.vides_purgees == 0
     assert 11 in _projets(data_manager)
+
+
+def test_regrouper_ne_lit_pas_projet_par_projet(data_manager):
+    """A10 de la revue du 2026-12-22 : quatre requêtes par projet, 4 900 chez
+    Kanye, à chaque suppression ou fusion de fiche, verrou d'écriture tenu."""
+    dm = data_manager
+    _sql(dm, "INSERT INTO artists (id, name) VALUES (1, 'X')")
+
+    def ajouter(debut, fin):
+        for i in range(debut, fin):
+            _sql(dm, "INSERT INTO tracks (id, title, artist_id) VALUES (?, ?, 1)", i, f"T{i}")
+            _sql(
+                dm,
+                "INSERT INTO releases (id, artist_id, title, identity_key, scope, record_type) "
+                "VALUES (?, 1, ?, ?, 'own', 'album')",
+                i,
+                f"Disque numéro {i}",
+                f"deezer:{i}",
+            )
+            _sql(dm, "INSERT INTO release_tracks (release_id, track_id) VALUES (?, ?)", i, i)
+        dm.regrouper_projets(1)
+
+    def requetes() -> int:
+        vues = []
+
+        def noter(*args):
+            vues.append(args[2])
+
+        event.listen(dm.engine, "before_cursor_execute", noter)
+        try:
+            assert dm.regrouper_projets(1).deplacees == 0
+        finally:
+            event.remove(dm.engine, "before_cursor_execute", noter)
+        return len(vues)
+
+    ajouter(1, 4)
+    peu = requetes()
+    ajouter(4, 40)
+    assert requetes() == peu

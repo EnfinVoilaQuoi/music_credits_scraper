@@ -193,6 +193,30 @@ def _attendre(page, limite, monkeypatch):
     return asyncio.run(scraper._attendre_fin_du_defi(page, "[data-lyrics-container='true']", "u"))
 
 
+class TestSelecteurAttendu:
+    """« js:… » était ignoré en silence : l'étape crédits attendait 15 s des
+    paroles sur chaque page qui n'en a pas (D9, 2026-12-22)."""
+
+    def test_une_forme_inconnue_leve(self):
+        assert base.selecteur_attendu("css:.x") == ".x"
+        assert base.selecteur_attendu(None) == "[data-lyrics-container='true']"
+        with pytest.raises(ValueError):
+            base.selecteur_attendu("js:() => true")
+
+    def test_l_etape_credits_attend_aussi_l_encart_et_la_page_supprimee(self, monkeypatch):
+        from src.models import Artist, Track
+        from src.scrapers.genius_scraper_v3 import GeniusScraperV3
+
+        attentes = []
+        monkeypatch.setattr(
+            GeniusScraperV3, "_crawl_page", lambda self, **k: attentes.append(k["wait_for"])
+        )
+        t = Track(title="X", artist=Artist(name="A"), genius_url="https://genius.com/x-lyrics")
+        GeniusScraperV3().scrape_track_credits(t)
+        sel = base.selecteur_attendu(attentes[0])
+        assert all(m in sel for m in ("data-lyrics-container", "LyricsPlaceholder", ".render_404"))
+
+
 class TestAttenteDuDefi:
     def test_defi_leve_sur_une_page_sans_paroles_ne_fige_plus(self, monkeypatch):
         """« Souvenir Du Bled » d'Aketo, Talib Kweli : le conteneur n'existera jamais."""
@@ -586,3 +610,46 @@ class TestRouteCdpDuScraper:
         scraper = _scraper_cdp([(None, True)], cdp_url=None)
         html, _ = _jouer(scraper)
         assert html is None and scraper.vues == ["cdp"]
+
+
+class TestPageDErreur:
+    """D15 de la revue du 2026-12-22 : le statut HTTP était jeté, une page 5xx
+    sans marqueur Cloudflare datait la fiche « page lue sans crédit »."""
+
+    ERREUR = "<html><body><h1>Bad Gateway</h1></body></html>"
+
+    def _page(self, html, statut):
+        page = FaussePage([html])
+
+        async def goto(*_a, **_k):
+            return type("Reponse", (), {"status": statut})()
+
+        page.goto = goto
+        return page
+
+    @pytest.mark.parametrize("statut", [429, 500, 502, 503])
+    def test_une_page_d_erreur_n_est_pas_lue(self, monkeypatch, tmp_path, statut):
+        rendu, _ = _fetch(self._page(self.ERREUR, statut), monkeypatch, tmp_path, headless=True)
+        assert rendu == (statut, None, False)
+
+    def test_un_404_et_une_page_servie_se_lisent(self, monkeypatch, tmp_path):
+        rendu, _ = _fetch(self._page(self.ERREUR, 404), monkeypatch, tmp_path, headless=True)
+        assert rendu == (404, self.ERREUR, False)
+        rendu, _ = _fetch(self._page(AVEC_PAROLES, 200), monkeypatch, tmp_path, headless=True)
+        assert rendu == (200, AVEC_PAROLES, False)
+
+    def test_un_defi_reste_un_defi(self, monkeypatch, tmp_path):
+        """Cloudflare sert son défi en 403 ou 503 : c'est un blocage, pas une panne."""
+        (_, _, bloquee), _ = _fetch(self._page(DEFI, 503), monkeypatch, tmp_path, headless=True)
+        assert bloquee is True
+
+    def test_l_appel_est_un_echec_et_rien_n_est_garde(self):
+        scraper = CrawlAIScraperBase(headless=True, health_key="genius_scrape")
+
+        async def faux_fetch(*_a, **_k):
+            return 502, None, False
+
+        scraper._patchright_fetch = faux_fetch
+        html, verdicts = _jouer(scraper)
+        assert html is None
+        assert verdicts[0].issue == IssueKind.UNREACHABLE

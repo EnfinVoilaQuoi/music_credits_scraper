@@ -6,6 +6,7 @@ from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.models.track import Credit, CreditRole, TrackVideo
 from src.services import revue
+from tests.aide_invites import feats
 
 _A = Artist(name="A2H")
 
@@ -805,7 +806,7 @@ class TestLienProposeSansTrace:
         return cas.nature
 
     def test_sans_trace_pour_information(self):
-        t = _t("Sans lui", featured_artists="Kaaris")
+        t = _t("Sans lui", credits=feats("Kaaris"))
         assert self._nature("Eric Kwok", t) == revue.INFORMATION
 
     def test_credite_decision(self):
@@ -816,11 +817,11 @@ class TestLienProposeSansTrace:
         assert self._nature("Hustle Gang", _t("X", primary_artist_name="Hustle Gang")) == (
             revue.DECISION
         )
-        t = _t("Y", featured_artists="Kid Cudi & Hustle Gang")
+        t = _t("Y", credits=feats("Kid Cudi & Hustle Gang"))
         assert self._nature("Hustle Gang", t) == revue.DECISION
 
     def test_jamais_une_sous_chaine(self):
-        t = _t("Z", featured_artists="The Throne Kids")
+        t = _t("Z", credits=feats("The Throne Kids"))
         assert self._nature("The Throne", t) == revue.INFORMATION
 
 
@@ -1127,6 +1128,7 @@ def test_fenetre_se_construit(racine_tk):
         get_artist_edition_durations=lambda _id: {},
         get_artist_edition_isrcs=lambda _id: {},
         get_artist_edition_deezer_ids=lambda _id: frozenset(),
+        pages_deezer_rattachees=lambda _id: frozenset(),
         get_artist_relations=lambda _id, status: [],
         divergences_identite_soeurs=lambda _id: [],
         get_artist_positions=lambda _id: {},
@@ -1518,7 +1520,7 @@ class TestVideoPartagee:
             v.duration = duree
             t = _t("Viser la victoire", 1, videos=[v], genius_id=11)
             t.primary_artist_name = "Admiral T"
-            t.featured_artists = invites
+            t.credits = feats(invites)
             t.durations_observees = durees if durees is not None else {"deezer": 303}
             return revue.video_d_une_autre_chaine(t, _ctx(t))
 
@@ -1981,12 +1983,12 @@ class TestConsensusDesVoix:
         # A2H « Recalage » : une voix contre une.
         t, ctx = self._cas(deezer=168, songbpm=78)
         assert revue.bpm_desaccord(t, ctx) is not None
-        # Booba « Bienvenue dans le Texas » : Deezer 162 n'est que l'octave de
-        # GetSongBPM 80 — une seule voix MESURE 80, contre ReccoBeats et
-        # SongBPM 104 ; le verdict garde 104 (fiabilité, à voix égales).
+        # Booba « Bienvenue dans le Texas » : Deezer 162 et GetSongBPM 80 sont le
+        # même tempo, deux voix contre une (décision utilisateur 2026-12-22 ;
+        # à l'humain jusque-là).
         t, ctx = self._cas(deezer=162, getsongbpm=80, reccobeats=104, songbpm=104)
-        assert t.audio.bpm == 104
-        assert revue.bpm_desaccord(t, ctx) is not None
+        assert t.audio.bpm == 80
+        assert revue.bpm_desaccord(t, ctx) is None
 
     def test_deezer_seul_contre_reccobeats_et_songbpm_reste_explique(self):
         # Une voix contre une, mais Deezer est la voix isolée de 49 des 88

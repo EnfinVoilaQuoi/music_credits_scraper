@@ -51,7 +51,9 @@ se rattrape, un run de trop non. Les lignes non lancées du lot sont ANNULÉES
 Journal du lot : `data/logs/lots/<date>/lot.log` (DÉBUT / FIN / FIGÉ / DÉLAI, et
 sous FIN les sources « 🔇 » qui n'ont répondu à aucun appel du run, 2026-12-15),
 la sortie de chaque run à côté. Codes : 0 tout est passé, 1 au moins un run en
-échec, figé ou hors délai, 2 code refusé ou impossible à figer, 3 un autre écrivain occupe la base,
+échec, figé ou hors délai, 2 code refusé ou impossible à figer, ou base impossible à
+sauvegarder (`before_lot`, avant le premier run : l'étape identité fusionne des fiches
+sans copie à elle, 2026-12-22), 3 un autre écrivain occupe la base,
 4 des colonnes dérivées ne suivent plus le code, 5 une étape `identite`, `credits`,
 `enrich` ou `streams` sur l'artiste entier sans `--fiches` (2026-11-14 : un lot de
 rattrapage est CIBLÉ ; `--artiste-entier` sur la ligne quand c'est voulu).
@@ -75,7 +77,13 @@ from pathlib import Path
 import psutil
 
 from src.taches.client import mettre_en_file, servir_au_premier_plan
-from src.taches.gardes import MARQUE_ARTISTE_ENTIER, autres_ecrivains, lire_lot, run_non_cible
+from src.taches.gardes import (
+    MARQUE_ARTISTE_ENTIER,
+    autres_ecrivains,
+    avis_deja_passes,
+    lire_lot,
+    run_non_cible,
+)
 from src.taches.modele import Etat, Origine
 from src.taches.stockage import Stockage
 from src.taches.superviseur import (
@@ -163,6 +171,8 @@ def main(
         for ligne in entiers:
             print(f"  {ligne}")
         return 5
+    for ligne in avis_deja_passes(runs, RACINE / "data" / "logs" / "lots"):
+        print(ligne)
     stockage = Stockage(RACINE / "data" / "taches.db")
     groupe = f"{args.lot.stem}-{datetime.now():%Y%m%d_%H%M%S}"
 

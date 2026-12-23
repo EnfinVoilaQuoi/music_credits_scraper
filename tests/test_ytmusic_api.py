@@ -80,6 +80,13 @@ class TestLectureDesVues:
             ("3 Md", 3_000_000_000),
             ("1 234 567", 1_234_567),
             ("1,234,567", 1234567),
+            # Le texte que YTM sert vraiment (brut du 2026-12) : l'unité n'y est
+            # pas à la fin.
+            ("763K plays", 763_000),
+            ("3.2M plays", 3_200_000),
+            ("1,2 M de vues", 1_200_000),
+            ("1,234,567 views", 1_234_567),
+            ("12 minutes", 12),
         ],
     )
     def test_formats(self, texte, attendu):
@@ -394,23 +401,30 @@ class TestInfosArtiste:
 
 class TestMorceauxDAlbum:
     def test_extraction(self):
-        yt = _FauxYT(album={"tracks": [{"title": "T1", "videoId": "V1", "views": "1,2 M"}]})
+        yt = _FauxYT(
+            album={
+                "tracks": [
+                    {"title": "T1", "videoId": "V1", "views": "1,2 M", "duration_seconds": 200}
+                ]
+            }
+        )
         assert _api(yt).get_album_tracks_raw("B1") == [
-            {"title": "T1", "video_id": "V1", "views_str": "1,2 M"}
+            {"title": "T1", "video_id": "V1", "views_str": "1,2 M", "duree": 200}
         ]
 
     def test_champs_absents(self):
         yt = _FauxYT(album={"tracks": [{}]})
         assert _api(yt).get_album_tracks_raw("B1") == [
-            {"title": "", "video_id": None, "views_str": None}
+            {"title": "", "video_id": None, "views_str": None, "duree": None}
         ]
 
     def test_album_vide(self):
         assert _api(_FauxYT(album={})).get_album_tracks_raw("B1") == []
 
     def test_erreur_reseau(self):
+        """Non lu, et pas « sans pistes » (2026-12-22)."""
         yt = _FauxYT(album=requests.RequestException("timeout"))
-        assert _api(yt).get_album_tracks_raw("B1") == []
+        assert _api(yt).get_album_tracks_raw("B1") is None
 
     def test_reponse_vide_est_un_bridage(self):
         """Un JSONDecodeError (réponse vide) n'est pas un album sans pistes :

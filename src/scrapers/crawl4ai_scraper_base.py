@@ -99,6 +99,17 @@ def _profile_dir() -> str:
     return f"{base}_{_BROWSER_CHANNEL}" if _BROWSER_CHANNEL else base
 
 
+def selecteur_attendu(wait_for: str | None) -> str:
+    """PUR. Le sélecteur de `wait_for` (« css:… »), le conteneur de paroles par
+    défaut. Une autre forme lève : « js:… » n'a jamais été compris, et l'étape
+    crédits attendait des paroles à sa place (2026-12-22, D9)."""
+    if not wait_for:
+        return "[data-lyrics-container='true']"
+    if not wait_for.startswith("css:"):
+        raise ValueError(f"attente non comprise (css:… attendu) : {wait_for[:60]}")
+    return wait_for[4:]
+
+
 def type_de_page(url: str) -> str:
     """PUR. Le type d'une page de session, d'après le premier segment de son
     chemin hors locale (`/intl-fr/track/…` → `track`)."""
@@ -143,12 +154,18 @@ class ChronoPages:
         return lignes
 
 
+def page_d_erreur(statut: int | None) -> bool:
+    """PUR. Le serveur n'a pas rendu la page demandée (panne, bridage) : ni une
+    lecture, ni une absence. Un 404 est une réponse, il n'en est pas."""
+    return statut is not None and (statut == 429 or statut >= 500)
+
+
 class CrawlAIScraperBase:
     """
     Base class pour tous les scrapers Crawl4AI du projet.
 
     Usage dans une sous-classe :
-        html = self._crawl_page(url, js_before_wait=JS, wait_for="js:...")
+        html = self._crawl_page(url, js_before_wait=JS, wait_for="css:...")
     """
 
     #: Clé de `source_health.SOURCES` sous laquelle l'usage est compté. La base
@@ -256,7 +273,7 @@ class CrawlAIScraperBase:
 
         Paramètres :
             js_before_wait   : JS exécuté avant la condition d'attente (ex: clic expand)
-            wait_for         : condition CSS ou JS à attendre (ex: "css:.credits", "js:()=>...")
+            wait_for         : sélecteur CSS à attendre (« css:.credits »)
             wait_timeout     : ms avant abandon de la condition wait_for
             page_timeout     : ms avant abandon du chargement de page
             delay_before_return : secondes d'attente supplémentaires après le wait_for
@@ -335,7 +352,7 @@ class CrawlAIScraperBase:
         if self._route_cdp():
             repli = bool(self.cdp_url)
             try:
-                _, html, blocked = await self._patchright_fetch(
+                statut, html, blocked = await self._patchright_fetch(
                     url,
                     js_before_wait,
                     wait_for,
@@ -344,7 +361,7 @@ class CrawlAIScraperBase:
                     delay_before_return,
                     headless=True,
                 )
-                self._note_passe(passes, blocked, html, "CDP")
+                self._note_passe(passes, blocked, html, "CDP", statut)
                 if not blocked:
                     return html
                 logger.warning(
@@ -363,7 +380,7 @@ class CrawlAIScraperBase:
         #    dès que le cookie cf_clearance est dans le profil.
         if self.headless:
             try:
-                _, html, blocked = await self._patchright_fetch(
+                statut, html, blocked = await self._patchright_fetch(
                     url,
                     js_before_wait,
                     wait_for,
@@ -373,7 +390,7 @@ class CrawlAIScraperBase:
                     headless=True,
                     sans_cdp=True,
                 )
-                self._note_passe(passes, blocked, html, "headless")
+                self._note_passe(passes, blocked, html, "headless", statut)
             except PatchrightError as e:
                 passes.note(classify(exc=e), f"headless : {e}")
                 logger.error(f"{self.__class__.__name__}: patchright headless {url}: {e}")
@@ -419,7 +436,9 @@ class CrawlAIScraperBase:
         return self.cdp_url or _cdp_url()
 
     @staticmethod
-    def _note_passe(passes: "_Passes", blocked: bool, html: str | None, passe: str) -> None:
+    def _note_passe(
+        passes: "_Passes", blocked: bool, html: str | None, passe: str, statut: int | None = None
+    ) -> None:
         """Une passe de l'échelle = une tentative.
 
         Un blocage anti-bot est ATTENDU sur ces sources (`tolerate_403`) : il est
@@ -431,6 +450,8 @@ class CrawlAIScraperBase:
             passes.note(IssueKind.BLOCKED, f"{passe} : anti-bot", expected=True)
         elif html:
             passes.note(IssueKind.OK, passe)
+        elif page_d_erreur(statut):
+            passes.note(classify(status_code=statut), f"{passe} : HTTP {statut}")
         else:
             passes.note(IssueKind.UNREACHABLE, f"{passe} : page vide")
 
@@ -509,6 +530,10 @@ class CrawlAIScraperBase:
         On contrôle nous-mêmes l'attente : la fenêtre reste ouverte jusqu'à ce que
         la vraie page apparaisse (conteneur paroles) → laisse le temps de résoudre
         Cloudflare, puis capture le HTML. Le cookie cf_clearance persiste dans le profil.
+
+        Rend `(statut HTTP, HTML, bloquée)` ; HTML `None` pour une page d'erreur du
+        serveur (`page_d_erreur`) : comptée lue, elle posait « page sans crédit »
+        pour 30 jours (D15 de la revue du 2026-12-22).
         """
         try:
             from patchright.async_api import async_playwright
@@ -521,11 +546,7 @@ class CrawlAIScraperBase:
         profile_dir = self.profile_dir or _profile_dir()
         os.makedirs(profile_dir, exist_ok=True)
         # Sélecteur « vraie page chargée » : conteneur paroles (présent sur toute page Genius)
-        sel = (
-            wait_for[4:]
-            if (wait_for or "").startswith("css:")
-            else "[data-lyrics-container='true']"
-        )
+        sel = selecteur_attendu(wait_for)
 
         try:
             async with async_playwright() as pw:
@@ -544,7 +565,9 @@ class CrawlAIScraperBase:
                     page = ctx.pages[0] if ctx.pages else await ctx.new_page()
 
                 try:
-                    await page.goto(url, wait_until="domcontentloaded", timeout=page_timeout)
+                    reponse = await page.goto(
+                        url, wait_until="domcontentloaded", timeout=page_timeout
+                    )
                     # Attend la vraie page (conteneur paroles). En mode VISIBLE : tant que
                     # le défi est là, ou que tu fermes l'onglet toi-même.
                     content_found = False
@@ -576,7 +599,16 @@ class CrawlAIScraperBase:
             # Si la vraie page a chargé (conteneur trouvé), on n'est PAS bloqué même
             # si des scripts Cloudflare résiduels traînent dans le HTML.
             blocked = (not content_found) and self._looks_blocked(None, html)
-            return None, html, blocked
+            statut = reponse.status if reponse else None
+            # Fenêtre visible exceptée : son statut est celui du défi, pas de la
+            # page qui l'a suivi.
+            seule_reponse = headless or cdp_mode
+            if seule_reponse and not content_found and not blocked and page_d_erreur(statut):
+                logger.warning(
+                    f"{self.__class__.__name__}: page d'erreur HTTP {statut}, non lue : {url}"
+                )
+                return statut, None, False
+            return statut, html, blocked
         except PatchrightError as e:
             logger.error(f"{self.__class__.__name__}: patchright fetch {url}: {e}")
             # Une coupure réseau n'est pas un blocage : sans elle, la passe headless
@@ -808,9 +840,11 @@ class _BrowserSession:
                 url, wait_until="domcontentloaded", timeout=page_timeout
             )
             phase("goto")
-            if wait_for and wait_for.startswith("css:"):
+            if wait_for:
                 try:
-                    await self._page.wait_for_selector(wait_for[4:], timeout=wait_timeout)
+                    await self._page.wait_for_selector(
+                        selecteur_attendu(wait_for), timeout=wait_timeout
+                    )
                 except PatchrightError:
                     # Sélecteur absent : on rend quand même le HTML. C'est à
                     # l'appelant de dire si c'est une donnée absente ou une

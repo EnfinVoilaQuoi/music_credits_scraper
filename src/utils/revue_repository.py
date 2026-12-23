@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, insert, select, text, update
 
 from src.persistence.schema import (
     revue_corrections,
@@ -36,8 +36,8 @@ class RevueRepository:
     def decisions_humaines_par_fiche(self, artist_id: int) -> dict:
         """`{track_id: Decision}` : la décision HUMAINE la plus récente de chaque
         fiche de l'artiste (ou d'une ligne sœur) — le ⚖️ du panneau
-        (`historique.marques_par_fiche`, 2026-10-31)."""
-        from src.services.historique import marques_par_fiche
+        (`decisions_humaines.marques_par_fiche`, 2026-10-31)."""
+        from src.utils.decisions_humaines import marques_par_fiche
 
         with self.engine.connect() as conn:
             return marques_par_fiche(conn, artist_id)
@@ -225,7 +225,12 @@ class RevueRepository:
         compte_rendu: str,
         annulation: dict,
     ) -> int:
-        """Consigne une correction faite SANS l'utilisateur. Rend son id."""
+        """Consigne une correction faite SANS l'utilisateur. Rend son id.
+
+        Un cas sans fiche y range ses PREUVES (`preuves_de_la_correction`) : sa
+        clé n'en garde plus que l'empreinte (e75)."""
+        if cas.cle.startswith("artiste|") and cas.preuves:
+            annulation = {**annulation, "preuves": cas.preuves}
         with self.engine.begin() as conn:
             return conn.execute(
                 insert(revue_corrections).values(
@@ -244,7 +249,7 @@ class RevueRepository:
 
     def videos_mortes_constatees(self) -> dict[int, set[str]]:
         """`{track_id: {video_id}}` que YouTube a répondu ne pas avoir, dans le délai."""
-        from src.services.videos_mortes import constats_frais
+        from src.utils.videos_mortes import constats_frais
 
         return constats_frais(self.engine)
 
@@ -254,8 +259,7 @@ class RevueRepository:
         from datetime import datetime, timedelta
 
         from src.config import settings
-        from src.observability.repository import SourceUsageRepository
-        from src.services.runtime import ABSENCE_PAGE_GENIUS
+        from src.observability.repository import ABSENCE_PAGE_GENIUS, SourceUsageRepository
 
         depuis = datetime.now() - timedelta(days=settings.delai_absence_jours)
         repo = SourceUsageRepository(self.engine)
@@ -315,6 +319,25 @@ class RevueRepository:
 
         with self.engine.connect() as conn:
             return sorties_par_leur_disque(conn, fiches)
+
+    def dernier_id_de_fiche(self) -> int:
+        """Le plus grand `tracks.id` : lu AVANT une action, il dit ensuite
+        quelles fiches elle a créées (`fiches_nees_apres`)."""
+        with self.engine.connect() as conn:
+            return int(conn.execute(text("SELECT COALESCE(MAX(id), 0) FROM tracks")).scalar())
+
+    def fiches_nees_apres(self, artist_id: int, dernier_id: int) -> list[dict]:
+        """`[{"id", "deezer_id", "genius_id"}]` des fiches de l'artiste créées
+        depuis `dernier_id_de_fiche`."""
+        with self.engine.connect() as conn:
+            lignes = conn.execute(
+                text(
+                    "SELECT id, deezer_id, genius_id FROM tracks "
+                    "WHERE artist_id = :a AND id > :d ORDER BY id"
+                ),
+                {"a": artist_id, "d": dernier_id},
+            ).mappings()
+            return [dict(r) for r in lignes]
 
     def corrections_revue(self, artist_id: int, *, retablies: bool = False) -> list[dict]:
         """Le journal de l'artiste, le plus récent d'abord (sans les corrections

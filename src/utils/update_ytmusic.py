@@ -18,6 +18,9 @@ vues du clip d'un morceau d'album n'étaient donc comptées nulle part.
 
 import re
 import sys
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import requests
@@ -25,8 +28,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from ytmusicapi.exceptions import YTMusicError
 
 from src.api.ytmusic_api import YTMusicAPI
-from src.config import YTM_IDENTITY_MIN_MATCHED, YTM_IDENTITY_MIN_RATIO
+from src.config import YTM_IDENTITY_MIN_MATCHED, YTM_IDENTITY_MIN_RATIO, settings
 from src.models import TrackVideo
+from src.observability.repository import SourceUsageRepository, cle_absence
+from src.utils.credit_normalize import display_name
 from src.utils.duree_youtube import duree_a_declarer
 from src.utils.logger import get_logger
 
@@ -36,6 +41,7 @@ from src.utils.spotify_identity import artistes_connus
 from src.utils.titre_annee import EXCLUES_YOUTUBE, garde_parmi
 from src.utils.youtube_utils import artiste_de_recherche
 from src.utils.youtube_utils import extract_video_id as _extract_video_id
+from src.utils.ytm_disques import CacheDesDisques, disque_d_une_autre_version, piste_concorde
 
 logger = get_logger(__name__)
 
@@ -43,6 +49,7 @@ logger = get_logger(__name__)
 # Normaliseur PARTAGÉ (même matching que update_kworb — cf. title_matching.py).
 # L'ancien normaliseur local ratait "MURDER INC"/"MURDER INC.", "SOAB"/"S.O.A.B",
 # "L’Augmentation - Pt. 2"/"L’augmentation, Pt. 2".
+from src.utils.title_matching import normalize_name
 from src.utils.title_matching import normalize_title as _normalize_title
 from src.utils.version_descriptors import meme_disque, titre_generique
 
@@ -130,7 +137,7 @@ _IDENTITY_MIN_RATIO = YTM_IDENTITY_MIN_RATIO  # part des titres YTM retrouvés e
 
 
 def _channel_identity_report(
-    tracks_by_album: dict, db_norm_titles: set, ytm_album_titles, db_norm_albums: set
+    pistes_par_disque, db_norm_titles: set, ytm_album_titles, db_norm_albums: set
 ) -> dict:
     """Confronte la discographie du canal YTM à la base.
 
@@ -138,12 +145,14 @@ def _channel_identity_report(
     robuste à une base plus complète que le canal — un « - Topic » de 8 morceaux
     matche ~100 % de SES titres, un mauvais homonyme quasi 0 %.
 
+    `pistes_par_disque` : la liste des pistes de chaque disque.
+
     Returns:
         {"ytm_titles": n uniques (dédup _normalize_title), "matched": n,
          "ratio": float, "album_overlap": n albums YTM au titre normalisé en base}
     """
     ytm_norm_titles = set()
-    for raw_tracks in tracks_by_album.values():
+    for raw_tracks in pistes_par_disque:
         for entry in raw_tracks:
             title = entry.get("title") if isinstance(entry, dict) else None
             if title:
@@ -171,12 +180,69 @@ def _identity_suspect(report: dict) -> bool:
     return report["ratio"] < _IDENTITY_MIN_RATIO and report["album_overlap"] == 0
 
 
+# ── À qui est la chaîne ? ─────────────────────────────────────────────────────
+# Le vote sur les vidéos élit la chaîne d'un AUTRE quand l'artiste a surtout des
+# morceaux de groupe ou en commun (2026-12-22 : une vingtaine d'artistes — André
+# 3000 et Big Boi sur OutKast, OrelSan sur Casseurs Flowters, Souffrance sur Jungle
+# Jack). Le gate d'identité ne le voit pas : ces morceaux sont bien dans la base.
+# La page artiste, elle, ANNONCE son artiste, même ouverte par une chaîne de clips
+# ou de label (« 113VEVO » → 113, « chambrefroideprod » → Hugo TSR). Décision
+# utilisateur du 2026-12-22 : sa propre chaîne d'abord ; celle d'un autre est
+# refusée, sauf choisie à la main ou au nom d'un alias ; sans chaîne à lui, aucun
+# chiffre plutôt qu'un faux. L'homonyme parfait reste l'affaire du gate.
+#: Chaînes au nom de l'artiste essayées, les plus présentes parmi ses vidéos d'abord.
+_CHAINES_A_SON_NOM_MAX = 4
+
+
+def _cle_de_nom(nom: "str | None") -> str:
+    """Aux espaces près (« LuvResval »), sans le « - Topic » des chaînes générées."""
+    nu = display_name(nom).removesuffix(" - Topic")
+    return normalize_name(nu).replace(" ", "")
+
+
+def noms_de_page(data_manager, artist) -> frozenset:
+    """Les noms (normalisés) sous lesquels une page artiste est celle de l'artiste :
+    le sien, ses alias confirmés. Ni ses groupes, ni leurs membres."""
+    noms = data_manager.noms_de_lartiste(artist.id, artist.name) | {artist.name}
+    return frozenset(filter(None, map(_cle_de_nom, noms)))
+
+
+def page_d_un_autre(info: "dict | None", noms: frozenset, affichee: "str | None" = None) -> bool:
+    """PUR. La page annonce un artiste qui n'est pas le nôtre. Une page sans nom (non
+    lue, bridée, simple chaîne) ne prouve rien. `affichee` : le nom de la CHAÎNE qui y
+    mène — à celui de l'artiste, elle est la sienne même si YouTube Music étiquette mal
+    sa page (« DA » pour DA Uzi, « Karybde & Scylla » pour Scylla)."""
+    cle = _cle_de_nom((info or {}).get("nom"))
+    return bool(cle and noms) and cle not in noms and _cle_de_nom(affichee) not in noms
+
+
+def _nom_de_la_chaine(tracks, channel_id: str) -> "str | None":
+    """PUR. Le nom de cette chaîne, relevé avec les vidéos de l'artiste."""
+    return next(
+        (v.channel for t in tracks for v in t.videos or [] if v.channel_id == channel_id), None
+    )
+
+
+def chaines_a_son_nom(tracks, noms: frozenset) -> list:
+    """PUR. `[(id, nom)]` des chaînes au nom exact de l'artiste (« X », « X - Topic »)
+    parmi celles de ses vidéos connues, les plus fréquentes d'abord."""
+    voix: Counter = Counter()
+    affiches: dict = {}
+    for t in tracks:
+        for v in t.videos or []:
+            if v.channel_id and _cle_de_nom(v.channel) in noms:
+                voix[v.channel_id] += 1
+                affiches[v.channel_id] = v.channel
+    ordre = sorted(voix, key=lambda c: (-voix[c], c))
+    return [(c, affiches[c]) for c in ordre[:_CHAINES_A_SON_NOM_MAX]]
+
+
 def _score_candidate_albums(ytm_album_titles, db_norm_albums) -> int:
     """Nb d'albums YTM dont le titre normalisé figure en colonne `album` de la base."""
     return sum(1 for a in ytm_album_titles if a and _normalize_title(a) in db_norm_albums)
 
 
-def _pick_best_candidate(api, candidates, db_norm_albums) -> tuple:
+def _pick_best_candidate(api, candidates, db_norm_albums, noms=frozenset()) -> tuple:
     """Départage les homonymes par RECOUVREMENT d'albums avec la base.
 
     Charge `get_artist_info` pour chaque candidat (≤5, ytmusicapi, zéro quota YT).
@@ -185,8 +251,13 @@ def _pick_best_candidate(api, candidates, db_norm_albums) -> tuple:
     statu quo : premier candidat avec albums, sinon le tout premier — le gate
     d'identité protège désormais ce fallback. `db_norm_albums` vide → dégénère
     exactement en comportement historique. Renvoie `(None, None)` si aucun candidat.
+    `noms` (`noms_de_page`) : une page au nom d'un autre n'est pas candidate.
     """
     infos = [(cid, cname, api.get_artist_info(cid)) for cid, cname in candidates]
+    for cid, cname, info in infos:
+        if page_d_un_autre(info, noms, cname):
+            logger.info(f"Canal YTMusic refusé : {cid} est la page de « {info['nom']} »")
+    infos = [i for i in infos if not page_d_un_autre(i[2], noms, i[1])]
     if not infos:
         return (None, None)
     # Une chaîne YouTube sans page artiste n'est pas un candidat, sauf s'il n'y a
@@ -219,6 +290,96 @@ def _pick_best_candidate(api, candidates, db_norm_albums) -> tuple:
             return cid, info
     cid, _, info = infos[0]
     return cid, info
+
+
+@dataclass
+class ChoixDuCanal:
+    """La chaîne retenue pour l'artiste, et ce qu'il faut défaire de l'ancienne."""
+
+    channel_id: str | None = None
+    info: dict | None = None
+    #: `manual`, `inferred` (épinglée, à son nom ou élue par le vote) ou `search`.
+    source: str = "search"
+    #: C'est la chaîne déjà épinglée.
+    epingle: bool = False
+    #: La chaîne épinglée (jamais une saisie manuelle) ne vaut plus…
+    pin_a_retirer: bool = False
+    #: … et c'est la page d'un AUTRE : ses auditeurs partent avec elle.
+    pin_d_un_autre: bool = False
+    #: Des pages ont répondu, aucune n'est au nom de l'artiste : un constat.
+    sans_chaine_a_lui: bool = False
+
+
+def choisir_le_canal(api, artist, data_manager, db_tracks, db_norm_albums) -> ChoixDuCanal:
+    """La chaîne YouTube Music de l'artiste. N'ÉCRIT RIEN : l'appelant défait l'ancien
+    pin, et n'épingle la nouvelle qu'après le gate d'identité (1b).
+
+    Une saisie manuelle n'est jamais remplacée. Sinon, dans l'ordre : la chaîne
+    épinglée si sa page est au nom de l'artiste, une chaîne à son nom parmi ses
+    vidéos, l'élue du vote, la recherche par nom. À chaque étape, la page d'un autre
+    est refusée, et une page sans album lisible passe la main à la suivante."""
+    try:
+        pinned, pinned_source = data_manager.get_artist_ytm_channel_info(artist.id)
+    except SQLAlchemyError:
+        pinned, pinned_source = None, None
+    if pinned and pinned_source != "inferred":
+        logger.info(f"📌 Canal YTM utilisé: {pinned} (manual)")
+        return ChoixDuCanal(pinned, api.get_artist_info(pinned), "manual", epingle=True)
+
+    noms = noms_de_page(data_manager, artist)
+    choix = ChoixDuCanal()
+    #: Le premier canal qui a répondu sans album : nommé au bilan si rien ne vient.
+    illisible: tuple | None = None
+    if pinned:
+        info = api.get_artist_info(pinned)
+        choix.pin_d_un_autre = page_d_un_autre(info, noms, _nom_de_la_chaine(db_tracks, pinned))
+        if not choix.pin_d_un_autre and info["albums"]:
+            logger.info(f"📌 Canal YTM utilisé: {pinned} (inferred)")
+            return ChoixDuCanal(pinned, info, "inferred", epingle=True)
+        if choix.pin_d_un_autre:
+            logger.warning(
+                f"📌 Canal YTM de « {artist.name} » : c'est la page de « {info['nom']} » — "
+                "retiré, ses auditeurs avec"
+            )
+        else:
+            illisible = (pinned, info, "inferred")
+
+    def du_vote() -> list:
+        elue = _infer_channel_from_youtube_links(api, artist, data_manager)
+        return [(elue, _nom_de_la_chaine(db_tracks, elue))] if elue else []
+
+    refusees = choix.pin_d_un_autre
+    for source, trouver in (
+        ("inferred", lambda: chaines_a_son_nom(db_tracks, noms)),
+        # Un pin sans album a déjà été élu par ce vote : il redonnerait la même.
+        ("inferred", (lambda: []) if illisible else du_vote),
+        ("search", lambda: api.get_artist_channel_candidates(artist.name)),
+    ):
+        candidats = [c for c in trouver() if c[0] != pinned]
+        if not candidats:
+            continue
+        channel_id, info = _pick_best_candidate(api, candidats, db_norm_albums, noms)
+        if info is None:
+            refusees = True
+            continue
+        if info["albums"]:
+            choix.channel_id, choix.info, choix.source = channel_id, info, source
+            choix.pin_a_retirer = bool(pinned)
+            return choix
+        illisible = illisible or (channel_id, info, source)
+
+    choix.pin_a_retirer = choix.pin_d_un_autre
+    if illisible is not None:
+        choix.channel_id, choix.info, choix.source = illisible
+        choix.epingle = choix.channel_id == pinned
+        # Sa page a répondu, sans un album : un constat, comme n'en avoir aucune.
+        choix.sans_chaine_a_lui = bool(choix.info.get("nom") or choix.info.get("sans_page_artiste"))
+    elif refusees:
+        choix.sans_chaine_a_lui = True
+        logger.info(f"Aucune page YouTube Music au nom de « {artist.name} » : pas d'auditeurs")
+    else:
+        logger.error(f"Artiste '{artist.name}' introuvable sur YouTube Music.")
+    return choix
 
 
 # ── Vidéos partagées entre plusieurs morceaux ────────────────────────────────
@@ -262,8 +423,8 @@ def porteurs_d_une_autre_version(vid_counts: dict, titres: dict, fiches: dict) -
     """
     from types import SimpleNamespace
 
-    from src.services.revue import video_nomme
     from src.utils.version_descriptors import meme_version_publiee
+    from src.utils.video_nommee import video_nomme
 
     def designe(fiche, titre) -> bool:
         # La vidéo NOMME la fiche (sinon « Glow In The Dark EP », l'EP entier,
@@ -493,8 +654,38 @@ def _durees_video_declarees(fiche) -> set:
     return set(fiche.durations_observees or {}) & _SOURCES_DUREE_VIDEO
 
 
+#: Recherche audio FAITE pour cette fiche (constat daté, `source_track_absences`) :
+#: une fiche qui n'a que l'audio de Genius est cherchée une fois, puis au bout de
+#: `settings.delai_constat_jours`.
+RECHERCHE_FAITE = cle_absence("ytmusic", "recherche_audio")
+
+#: Audios qu'une recherche ne ferait que retrouver.
+_AUDIOS_CHERCHES = frozenset({"search_auto", "ytm_album", "manual"})
+
+
+def a_chercher(fiche, exclues: set[str], deja_cherchee: bool) -> bool:
+    """PUR. Faut-il chercher une version audio de cette fiche ? Oui sans audio
+    dont les vues comptent ; non quand il vient déjà de la recherche, d'une page
+    d'album ou d'un humain. L'audio que donne Genius n'est pas toujours le seul
+    (2 879 fiches en ont un second, 8,2 milliards de vues, 2026-12-23) : une
+    recherche, puis plus avant l'expiration du constat."""
+    audios = {
+        v.source
+        for v in fiche.videos or []
+        if v.kind == "audio" and v.video_id and v.video_id not in exclues
+    }
+    if not audios:
+        return True
+    return not (audios & _AUDIOS_CHERCHES) and not deja_cherchee
+
+
 def update_ytmusic_streams(
-    artist, data_manager, api=None, track_ids=None, should_stop=None
+    artist,
+    data_manager,
+    api=None,
+    track_ids=None,
+    should_stop=None,
+    totaux_d_album: bool | None = None,
 ) -> dict:
     """Met à jour les streams YouTube Music des morceaux et albums de l'artiste.
 
@@ -508,13 +699,16 @@ def update_ytmusic_streams(
             Pendant la lecture des albums, rien n'est écrit : le gate d'identité
             a besoin du canal entier. Pendant les recherches audio, ce qui est
             trouvé est écrit (`result["interrompu"]`).
+        totaux_d_album: écrire les totaux d'album. Par défaut, seulement sans
+            `track_ids` ; True quand `track_ids` réunit tous les morceaux ACTIFS
+            (artiste à pages désactivées), qui n'est pas une sélection.
 
     Le PARCOURS du canal reste entier même sous sélection : le gate d'identité
     confronte la discographie COMPLÈTE du canal à la base, et le restreindre lui
     ôterait ce qui lui permet de conclure. Seul le coûteux — les compteurs de
     vues — est restreint.
 
-    Sous sélection, les TOTAUX D'ALBUM ne sont pas écrits : ils s'additionnent
+    Sous une vraie sélection, les TOTAUX D'ALBUM ne sont pas écrits : ils s'additionnent
     sur tous les morceaux du disque, dont les compteurs ne sont justement plus
     demandés. Les écrire donnerait un total silencieusement amputé, plus faux
     que pas de total du tout.
@@ -547,86 +741,41 @@ def update_ytmusic_streams(
         "recherches_ecartees": 0,
         #: Arrêt demandé en route : le run n'est pas complet.
         "interrompu": False,
+        #: Aucune page YouTube Music n'est au nom de l'artiste (elles ont répondu).
+        "sans_chaine_a_lui": False,
     }
     should_stop = should_stop or (lambda: False)
+    if totaux_d_album is None:
+        totaux_d_album = track_ids is None
 
     if api is None:
         api = YTMusicAPI()
 
-    # ── Étape 0 : ID artiste YTMusic (gestion des homonymes) ──────────────────
-    # Canal épinglé (manuel ou inféré-persisté) + son ORIGINE : 'manual' n'est
-    # jamais bloqué/écrasé par le gate ; 'inferred' pourra être dé-figé si le gate
-    # (étape 1b) le juge suspect. Le pin inféré/recherché n'est persisté qu'APRÈS
-    # validation (plus de set_artist_ytm_channel immédiat après vote).
-    pinned, pinned_source = None, None
-    try:
-        pinned, pinned_source = data_manager.get_artist_ytm_channel_info(artist.id)
-    except SQLAlchemyError:
-        pass
-
-    if pinned:
-        channel_source = pinned_source or "manual"
-        logger.info(f"📌 Canal YTM utilisé: {pinned} ({channel_source})")
-        candidates = [(pinned, artist.name)]
-    else:
-        inferred = _infer_channel_from_youtube_links(api, artist, data_manager)
-        if inferred:
-            channel_source = "inferred"
-            candidates = [(inferred, artist.name)]
-            logger.info(f"🗳️ Canal YTM déduit (non encore épinglé) : {inferred}")
-        else:
-            # Dernier recours : recherche par nom (candidats avec albums d'abord).
-            channel_source = "search"
-            candidates = api.get_artist_channel_candidates(artist.name)
-    # db_tracks lu UNE fois : sert au départage des homonymes par albums (0b) ET
-    # au gate d'identité (1b).
+    # ── Étape 0 : la chaîne de l'artiste ───────────────────────────────────────
+    # db_tracks lu UNE fois : trouve la chaîne et départage les homonymes (0), puis
+    # sert au gate d'identité (1b).
     db_tracks = data_manager.get_artist_tracks(artist.id)
     db_norm_albums = {_normalize_title(t.album) for t in db_tracks if t.album}
-
+    choix = choisir_le_canal(api, artist, data_manager, db_tracks, db_norm_albums)
+    if choix.pin_a_retirer:
+        if choix.pin_d_un_autre:
+            data_manager.oublier_auditeurs_ytm(artist.id)
+        data_manager.clear_artist_ytm_channel(artist.id)
+    channel_id, channel_source = choix.channel_id, choix.source
+    artist_info = choix.info or {"albums": [], "monthly_listeners": None}
+    result["sans_chaine_a_lui"] = choix.sans_chaine_a_lui
     # 6E (2026-09-24) : sans canal lisible (ou validé), les passes par LIEN
     # YouTube tournent quand même — leur identité est le lien, pas le canal. Elles
     # relisent toutes les vidéos DÉJÀ connues de chaque fiche (audio du canal vues
     # aux runs précédents comprises) : les totaux restent complets.
-    canal_ok = True
-    channel_id, artist_info = None, None
-    if candidates:
-        # ── Étape 0b : départage des homonymes par recouvrement d'albums ──────
-        # (plusieurs artistes peuvent porter le même nom, ex: 'Isha')
-        channel_id, artist_info = _pick_best_candidate(api, candidates, db_norm_albums)
-    if artist_info is None:
-        logger.error(f"Artiste '{artist.name}' introuvable sur YouTube Music.")
-        canal_ok = False
-        artist_info = {"albums": [], "monthly_listeners": None}
-
-    if canal_ok and not artist_info["albums"] and channel_source != "manual":
-        # Le vote sur les vidéos élit une chaîne YOUTUBE (celle qui a publié les
-        # liens Genius), qui n'est pas toujours une page artiste YTM : chez
-        # Lucio Bukowski ytmusicapi ne sait pas la lire, chez Népal elle n'avait
-        # aucun album. Sans repli, le run s'arrêtait ici — passes par lien
-        # comprises — et l'artiste restait à ZÉRO stream YTM, run après run
-        # (mesuré 2026-09-23 : 561 morceaux). La recherche par nom, elle, trouve
-        # la page artiste ; le gate d'identité (1b) la valide comme les autres.
-        # Un canal MANUEL n'est jamais remplacé : il est signalé plus bas.
-        repli = [
-            (cid, nom)
-            for cid, nom in api.get_artist_channel_candidates(artist.name)
-            if cid != channel_id
-        ]
-        cid2, info2 = _pick_best_candidate(api, repli, db_norm_albums)
-        if info2 is not None and info2["albums"]:
-            logger.warning(
-                f"Canal YTM {channel_source} {channel_id} sans album lisible pour "
-                f"'{artist.name}' — repli sur la recherche par nom : {cid2}"
-            )
-            if pinned_source == "inferred":
-                # Le pin inféré ne sert plus : le gate épinglera le nouveau s'il passe.
-                data_manager.clear_artist_ytm_channel(artist.id)
-            channel_id, artist_info, channel_source = cid2, info2, "search"
+    canal_ok = choix.info is not None
 
     albums = artist_info["albums"]
     ytm_monthly_listeners = artist_info["monthly_listeners"]
 
     if not albums:
+        canal_ok = False
+    if not albums and not choix.sans_chaine_a_lui:
         # Rien de lisible, recherche comprise : ce n'est PAS « aucun stream »,
         # c'est un canal introuvable — le dire au bilan, pas seulement au log.
         logger.error(
@@ -653,26 +802,54 @@ def update_ytmusic_streams(
         return result
 
     # ── Étape 1 : collecter tous les tracks via ytmusicapi (zéro quota YT) ───
-    tracks_by_album: dict[str, list[dict]] = {}
+    # Une LISTE : un single au nom de son album, ou une seconde édition, écrasait
+    # la tracklist déjà lue (dictionnaire par titre ; 410 pistes perdues chez 32
+    # artistes, 2026-12-22).
+    disques: list[tuple[str, list[dict]]] = []
+    disques_lus: set[str] = set()
     all_video_ids: list[str] = []
 
-    for album_info in albums if canal_ok else []:
-        if should_stop():
-            logger.info("⏹️ Arrêt demandé pendant la lecture des albums YTM — rien d'écrit")
-            result["interrompu"] = True
-            return result
-        raw_tracks = api.get_album_tracks_raw(album_info["browseId"])
-        if raw_tracks is None:
-            # Bridé : l'album est sauté, pas vidé. Ses vidéos déjà connues en
-            # base restent mesurées (étape 3b, par lien) ; le bilan le dit.
-            result["albums_brides"].append(album_info["title"])
-            continue
-        tracks_by_album[album_info["title"]] = raw_tracks
-        all_video_ids.extend(t["video_id"] for t in raw_tracks if t.get("video_id"))
+    def de_la_suite(disque: str, piste: dict) -> bool:
+        """La piste désigne une fiche, et son enregistrement (`piste_concorde`), sans
+        prendre la vidéo qu'un humain a donnée à une autre."""
+        if piste["video_id"] in posees_a_la_main:
+            return False
+        fiches = track_index.get(_normalize_title(piste["title"]), [])
+        return any(piste_concorde(disque, piste.get("duree"), f) for f in fiches)
+
+    def lire_les_disques(a_lire: list[dict], cache: CacheDesDisques | None = None) -> bool:
+        """Leurs pistes, dans `disques`. False : arrêt demandé en route."""
+        for album_info in a_lire:
+            if should_stop():
+                logger.info("⏹️ Arrêt demandé pendant la lecture des albums YTM — rien d'écrit")
+                result["interrompu"] = True
+                return False
+            browse_id = album_info["browseId"]
+            if browse_id in disques_lus:
+                continue
+            disques_lus.add(browse_id)
+            raw_tracks = cache.pistes(browse_id) if cache else None
+            if raw_tracks is None:
+                raw_tracks = api.get_album_tracks_raw(browse_id)
+                if cache and raw_tracks:
+                    cache.garder(browse_id, raw_tracks)
+            if raw_tracks is None:
+                # Bridé ou en erreur : l'album est sauté, pas vidé. Ses vidéos déjà connues
+                # en base restent mesurées (étape 3b, par lien) ; le bilan le dit.
+                result["albums_brides"].append(album_info["title"])
+                continue
+            if cache:
+                raw_tracks = [p for p in raw_tracks if de_la_suite(album_info["title"], p)]
+            disques.append((album_info["title"], raw_tracks))
+            all_video_ids.extend(t["video_id"] for t in raw_tracks if t.get("video_id"))
+        return True
+
+    if canal_ok and not lire_les_disques(albums):
+        return result
 
     logger.info(
         f"ytmusicapi : {len(albums)} album(s), "
-        f"{sum(len(v) for v in tracks_by_album.values())} tracks, "
+        f"{sum(len(v) for _, v in disques)} tracks, "
         f"{len(all_video_ids)} videoId collectés"
     )
 
@@ -681,7 +858,7 @@ def update_ytmusic_streams(
     # ET avant le write des auditeurs mensuels.
     db_norm_titles = {_normalize_title(t.title) for t in db_tracks}
     report = _channel_identity_report(
-        tracks_by_album, db_norm_titles, [a["title"] for a in albums], db_norm_albums
+        [v for _, v in disques], db_norm_titles, [a["title"] for a in albums], db_norm_albums
     )
     result["identity"] = {"channel_id": channel_id, "channel_source": channel_source, **report}
 
@@ -703,13 +880,13 @@ def update_ytmusic_streams(
                 "— rien n'est écrit depuis ce canal (les liens YouTube connus restent "
                 "mesurés). Épingle le bon canal (@handle) dans la fenêtre Nb Streams."
             )
-            if pinned_source == "inferred":
+            if choix.epingle and channel_source == "inferred":
                 data_manager.clear_artist_ytm_channel(artist.id)
                 logger.info("Canal inféré erroné dé-épinglé (ré-inférence au prochain run).")
             result["identity"]["status"] = "aborted"
             # 6E : on OUBLIE ce que ce canal a donné, on garde les passes par lien.
             canal_ok = False
-            tracks_by_album, all_video_ids, ytm_monthly_listeners = {}, [], None
+            disques, all_video_ids, ytm_monthly_listeners = [], [], None
     else:
         result["identity"]["status"] = "ok"
         # Canal validé : persister le pin inféré/recherché MAINTENANT (jamais
@@ -720,17 +897,36 @@ def update_ytmusic_streams(
             except SQLAlchemyError:
                 pass
 
-    # Auditeurs mensuels : écrits APRÈS validation (jamais sur un homonyme).
-    if canal_ok and ytm_monthly_listeners:
-        data_manager.update_artist_monthly_listeners(artist.id, ytm_listeners=ytm_monthly_listeners)
-        logger.info(f"Auditeurs mensuels YTMusic : {ytm_monthly_listeners:,}")
-
     # Index titre normalisé → morceaux de la base. Construit AVANT le batch : il
     # sert aussi à savoir quelles vidéos du canal appartiennent aux morceaux
     # retenus, donc quelles vues demander.
     track_index: dict[str, list] = {}
     for t in db_tracks:
         track_index.setdefault(_normalize_title(t.title), []).append(t)
+
+    #: Les vidéos posées à la main : la suite du canal n'a rien à en dire.
+    posees_a_la_main = {
+        v.video_id for t in db_tracks for v in t.videos or [] if v.source == "manual"
+    }
+
+    # ── Étape 1c : la SUITE des rayons (la page artiste n'en montre que dix) ──
+    # Après le gate : son périmètre ne change pas, et un canal refusé ne coûte rien.
+    if canal_ok and artist_info.get("suites"):
+        suite, complet = api.suite_des_disques(artist_info)
+        if not complet:
+            result["albums_brides"].append("(suite de la liste des disques)")
+        cache = CacheDesDisques()
+        fini = lire_les_disques(suite, cache)
+        cache.enregistrer()
+        if not fini:
+            return result
+        result["disques_de_la_suite"] = len(suite)
+        logger.info(f"ytmusicapi : {len(suite)} disque(s) au-delà de la page artiste")
+
+    # Auditeurs mensuels : écrits APRÈS validation (jamais sur un homonyme).
+    if canal_ok and ytm_monthly_listeners:
+        data_manager.update_artist_monthly_listeners(artist.id, ytm_listeners=ytm_monthly_listeners)
+        logger.info(f"Auditeurs mensuels YTMusic : {ytm_monthly_listeners:,}")
 
     def retenu(track_id) -> bool:
         """Ce morceau fait-il partie de la sélection ? (True si aucune sélection)"""
@@ -739,7 +935,7 @@ def update_ytmusic_streams(
     if track_ids is not None:
         interessantes = {
             entry["video_id"]
-            for raw_tracks in tracks_by_album.values()
+            for _, raw_tracks in disques
             for entry in raw_tracks
             if entry.get("video_id")
             for candidats in [track_index.get(_normalize_title(entry["title"]), [])]
@@ -747,7 +943,7 @@ def update_ytmusic_streams(
         }
         all_video_ids = [v for v in all_video_ids if v in interessantes]
         logger.info(
-            f"🎯 Sélection : {len(track_ids)} morceau(x) coché(s), "
+            f"🎯 {len(track_ids)} morceau(x) retenu(s) (actifs ou cochés), "
             f"{len(all_video_ids)} vidéo(s) du canal à mesurer"
         )
 
@@ -773,7 +969,7 @@ def update_ytmusic_streams(
     echanges = videos_echangees(
         [
             (candidats[0], entry["video_id"])
-            for raw_tracks in tracks_by_album.values()
+            for _, raw_tracks in disques
             for entry in raw_tracks
             if entry.get("video_id")
             for candidats in [track_index.get(_normalize_title(entry["title"]), [])]
@@ -783,7 +979,7 @@ def update_ytmusic_streams(
         artist.name,
         track_index,
     )
-    for album_title, raw_tracks in tracks_by_album.items():
+    for album_title, raw_tracks in disques:
         for entry in raw_tracks:
             streams = api.resolve_streams(entry, view_counts)
             norm = _normalize_title(entry["title"])
@@ -819,6 +1015,12 @@ def update_ytmusic_streams(
                 logger.info(
                     f"⏭️ « {entry['title']} » de « {album_title} » non rattaché à la fiche "
                     f"de « {matched_track.album} » (titre générique, autre disque)"
+                )
+                matched_track = None
+            if matched_track and disque_d_une_autre_version(album_title, matched_track):
+                logger.info(
+                    f"⏭️ « {entry['title']} » de « {album_title} » non rattaché à "
+                    f"« {matched_track.title} » (le disque est celui d'une autre version)"
                 )
                 matched_track = None
             if matched_track:
@@ -892,13 +1094,22 @@ def update_ytmusic_streams(
     # repérés — une recherche coûte une requête par morceau, et ce gate est ce
     # qui empêche d'en lancer une pour toute la discographie.
     tracks_par_id = {t.id: t for t in db_tracks}
+    constats = SourceUsageRepository(data_manager.engine)
+    deja_cherchees = constats.absences_recentes(
+        [RECHERCHE_FAITE], datetime.now() - timedelta(days=settings.delai_constat_jours)
+    )
+    from src.utils.vues_comptees import cles_validees, videos_exclues
+
+    valides = cles_validees(data_manager, artist.id)
     candidates = [
         t
         for t in db_tracks
         if t.id not in covered_track_ids
         and t.streams.spotify_streams is not None  # repéré sur Kworb
         and retenu(t.id)
+        and a_chercher(t, videos_exclues(t, t.videos or [], valides), t.id in deja_cherchees)
     ]
+    cherchees: list[tuple[int, datetime]] = []
     if candidates:
         try:
             from src.config import YOUTUBE_CONFIDENCE_THRESHOLD
@@ -931,6 +1142,8 @@ def update_ytmusic_streams(
                     garde=garde_parmi(t, db_tracks, EXCLUES_YOUTUBE),
                 )
                 best = results[0] if results else None
+                if best and not best.get("is_search_url"):
+                    cherchees.append((t.id, datetime.now()))  # YTM a répondu
                 if (
                     best
                     and not best.get("is_search_url")
@@ -957,6 +1170,7 @@ def update_ytmusic_streams(
                     )
             except (AttributeError, TypeError, KeyError, IndexError) as e:
                 logger.debug(f"Recherche audio YTM échouée '{t.title}': {e}")
+        constats.constater_absences(RECHERCHE_FAITE, cherchees)
 
     # ── Étape 5 : UN batch pour toutes les vidéos hors canal ──────────────────
     if extras:
@@ -1027,6 +1241,8 @@ def update_ytmusic_streams(
     for track_id, video_id in porteurs_d_une_autre_version(
         vid_counts, titres_videos, tracks_par_id
     ):
+        if sources.get((track_id, video_id)) == "manual":
+            continue  # un choix humain ne se défait jamais par règle (2026-12-23)
         vid_counts[track_id].pop(video_id, None)
         videos_vues.get(track_id, {}).pop(video_id, None)
         fiche = tracks_par_id[track_id]
@@ -1051,10 +1267,7 @@ def update_ytmusic_streams(
 
     # Une vidéo liée par Genius qui ne nomme pas le morceau (pub, podcast,
     # sketch) ne compte pas ses vues, sauf validation ✔️ (décision utilisateur
-    # 2026-10-10, `services.vues_comptees`).
-    from src.services.vues_comptees import cles_validees, videos_exclues
-
-    valides = cles_validees(data_manager, artist.id)
+    # 2026-10-10, `utils.vues_comptees`).
     titres_connus = {(t.id, v.video_id): v.title for t in db_tracks for v in (t.videos or [])}
     recherches = {(t.id, v.video_id): v.recherche for t in db_tracks for v in (t.videos or [])}
     for track_id, vids in videos_vues.items():
@@ -1134,7 +1347,7 @@ def update_ytmusic_streams(
     # Totaux d'ALBUM : les morceaux tels qu'écrits ci-dessus + les clips doubles
     # (décision utilisateur 2026-10-10). Sous SÉLECTION, rien : un total qui
     # s'additionne sur des compteurs non relus serait amputé.
-    if track_ids is None:
+    if totaux_d_album:
         from src.utils.streams_calculator import totaux_albums_ytm
 
         for titres, total in totaux_albums_ytm(data_manager.get_artist_tracks(artist.id)).values():
@@ -1146,9 +1359,9 @@ def update_ytmusic_streams(
     # Audio d'une chaîne Topic = le fichier du distributeur ; vidéo ordinaire
     # seulement hors plateformes (cf. `duree_youtube`). Une vidéo partagée par
     # plusieurs fiches (clip double compris) ne dit la durée d'aucune.
-    from src.services.revue import video_nomme
-    from src.services.vues_comptees import recherche_valide
     from src.utils.chaines_youtube import nature_de
+    from src.utils.video_nommee import video_nomme
+    from src.utils.vues_comptees import recherche_valide
 
     result["durees_youtube"] = 0
     result["durees_youtube_retirees"] = 0

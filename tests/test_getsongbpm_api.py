@@ -299,6 +299,47 @@ class TestFetchTrackBpm:
         ]
 
 
+class TestForcer:
+    """E11 (revue du 2026-12-22) : un hit choisi par d'anciennes règles restait
+    servi, même en forçant."""
+
+    def _demander(self, client, monkeypatch, hit, repondu=True, **kw):
+        import asyncio
+
+        from src.observability import source_usage
+
+        async def chercher(*_a, **_k):
+            return hit
+
+        monkeypatch.setattr(client, "_search_track_async", chercher)
+        monkeypatch.setattr(source_usage, "a_repondu", lambda _obs: repondu)
+        return asyncio.run(client.fetch_track_bpm_async(None, "ISHA", "Titre", **kw))
+
+    def test_forcer_redemande(self, client, monkeypatch):
+        self._demander(client, monkeypatch, _song(tempo=142))
+        neuf = _song(tempo=90)
+        assert self._demander(client, monkeypatch, neuf).bpm == 142
+        assert self._demander(client, monkeypatch, neuf, force_refresh=True).bpm == 90
+        assert client._cached_song("ISHA", "Titre").bpm == 90
+
+    def test_une_panne_garde_le_hit(self, client, monkeypatch):
+        self._demander(client, monkeypatch, _song(tempo=142))
+        song = self._demander(client, monkeypatch, None, repondu=False, force_refresh=True)
+        assert song.bpm == 142 and client._cached_song("ISHA", "Titre").bpm == 142
+
+    def test_une_absence_repondue_remplace(self, client, monkeypatch):
+        self._demander(client, monkeypatch, _song(tempo=142))
+        assert self._demander(client, monkeypatch, None, force_refresh=True).error
+        assert client._cached_song("ISHA", "Titre") is None
+
+    def test_une_panne_ne_rend_pas_un_hit_refuse(self, client, monkeypatch):
+        self._demander(client, monkeypatch, _song(tempo=142))
+        song = self._demander(
+            client, monkeypatch, None, repondu=False, force_refresh=True, refusees={"s1"}
+        )
+        assert song.error and client._cached_song("ISHA", "Titre").bpm == 142
+
+
 class TestAttribution:
     def test_backlink_obligatoire(self, client):
         """Condition de l'usage gratuit : ne jamais retirer le backlink."""

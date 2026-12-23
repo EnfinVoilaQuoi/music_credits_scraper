@@ -341,6 +341,15 @@ class TestRequeteHttp:
             client.session, "get", lambda *a, **k: self._Reponse(ValueError("pas du JSON"))
         )
         assert client._make_request("search") is None
+        assert client.echecs == 1
+
+    @pytest.mark.parametrize(("code", "echecs"), [(4, 1), (700, 1), (800, 0)])
+    def test_seule_une_absence_de_reponse_compte_en_echec(self, client, monkeypatch, code, echecs):
+        """Quota (4) et service occupé (700) ne disent rien ; « introuvable » (800) répond."""
+        charge = {"error": {"type": "X", "message": "m", "code": code}}
+        monkeypatch.setattr(client.session, "get", lambda *a, **k: self._Reponse(charge))
+        assert client._make_request("track/1") is None
+        assert client.echecs == echecs
 
 
 class TestRateLimit:
@@ -439,12 +448,54 @@ class TestLecturesDiscographie:
         import httpx
 
         def handler(request):
-            return httpx.Response(
-                200, json={"error": {"type": "DataException", "message": "no data"}}
-            )
+            erreur = {"type": "DataException", "message": "no data", "code": 800}
+            return httpx.Response(200, json={"error": erreur})
 
         assert asyncio.run(DeezerAPI().get_track_async(_http_async(handler), 42)) is None
         assert asyncio.run(DeezerAPI().get_artist_async(_http_async(handler), 42)) is None
+
+    def test_un_quota_n_est_pas_une_absence(self):
+        """Une liste vide sur quota effaçait les signalements du panneau (2026-12-22)."""
+        import asyncio
+
+        import httpx
+        import pytest
+
+        from src.observability.issues import SansReponse
+
+        def quota(request):
+            erreur = {"type": "Exception", "message": "Quota limit exceeded", "code": 4}
+            return httpx.Response(200, json={"error": erreur})
+
+        api = DeezerAPI()
+        for lire in (
+            lambda h: api.search_artists_async(h, "Isha"),
+            lambda h: api.get_artist_async(h, 1),
+            lambda h: api.get_artist_albums_async(h, 1),
+            lambda h: api.get_album_async(h, 1),
+            lambda h: api.get_album_tracks_async(h, 1),
+            lambda h: api.get_track_async(h, 1, exiger=True),
+        ):
+            with pytest.raises(SansReponse):
+                asyncio.run(lire(_http_async(quota)))
+        assert asyncio.run(api.get_track_async(_http_async(quota), 1)) is None
+
+    def test_une_suite_illisible_n_est_pas_la_fin_de_la_liste(self):
+        import asyncio
+
+        import httpx
+        import pytest
+
+        from src.observability.issues import SansReponse
+
+        def handler(request):
+            if "index=1" in str(request.url):
+                return httpx.Response(200, json={"error": {"type": "Exception", "code": 4}})
+            suite = "https://api.deezer.com/artist/9/albums?index=1"
+            return httpx.Response(200, json={"data": [{"id": 1}], "next": suite})
+
+        with pytest.raises(SansReponse):
+            asyncio.run(DeezerAPI().get_artist_albums_async(_http_async(handler), 9))
 
 
 class TestRechercheParIdArtiste:

@@ -62,6 +62,7 @@ def fiches_a_rattraper(
     """{(étape, artiste): fiches} : l'audit d'aujourd'hui pour les compteurs Spotify,
     le dernier audit de chaque artiste pour les crédits (le panneau, long à refaire)."""
     from src.services import audit
+    from src.services.familles_audit import reference
 
     with closing(audit._connexion(db_path)) as c:
         pistes = audit._pistes(c, None)
@@ -69,7 +70,7 @@ def fiches_a_rattraper(
             (x.famille, x.artiste, x.pistes, x.nature)
             for x in audit.ids_spotify_sans_compteur(c, pistes)
         ]
-    for chemin in sorted((dossier or audit._dossier_references()).glob("artiste_*.json")):
+    for chemin in sorted((dossier or reference._dossier_references()).glob("artiste_*.json")):
         try:
             lus = json.loads(chemin.read_text(encoding="utf-8")).get("cas") or []
         except (OSError, ValueError) as e:

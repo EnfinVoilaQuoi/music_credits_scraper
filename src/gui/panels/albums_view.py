@@ -2,16 +2,13 @@
 Le Treeview lui-même appartient à MainWindow (widget partagé avec la vue morceaux)."""
 
 import tkinter
-from datetime import datetime
 from tkinter import messagebox
 
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.enrichment.album_types import LIBELLES, RECORD_TYPES
-from src.enrichment.observation import Observation
 from src.gui import albums_grouping, helpers
 from src.gui.panels import tracks_table
-from src.models import ReleaseObservation, Track
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -340,115 +337,40 @@ def import_genius_album(app):
         messagebox.showerror("Import album", "Album introuvable — vérifier l'URL (voir logs).")
         return
 
-    album_name = data["album"]["name"]
-    release_date = None
-    try:
-        if data["album"].get("release_date"):
-            release_date = datetime.fromisoformat(data["album"]["release_date"])
-    except Exception:
-        pass
+    from src.services import discographie, tracklists_genius
 
-    from src.utils.title_matching import normalize_title as _nt
-
-    artist_key = _nt(app.current_artist.name)
-    by_genius_id = {int(t.genius_id): t for t in app.current_artist.tracks if t.genius_id}
-    known_ids = set(by_genius_id)
-    try:
-        deleted_ids = app.deleted_tracks_manager.load_deleted_ids(app.current_artist.name)
-    except Exception:
-        deleted_ids = set()
-
-    created, skipped_known, skipped_deleted, renumbered = [], 0, 0, 0
-    for tr in data["tracks"]:
-        gid = int(tr["genius_id"])
-        if gid in known_ids:
-            skipped_known += 1
-            # Le morceau existe déjà, mais Genius nous donne son RANG dans
-            # l'album — la seule source du `track_number`. Sans ce backfill il
-            # était jeté, et tout ce qui trie une tracklist
-            # retombait sur l'ordre alphabétique.
-            number = tr.get("track_number")
-            existing = by_genius_id[gid]
-            existing.release_observations.append(
-                ReleaseObservation(
-                    title=album_name,
-                    source="genius",
-                    external_release_id=data["album"].get("id"),
-                    external_track_id=gid,
-                    release_date=release_date,
-                    scope="own",
-                    confidence="identified" if data["album"].get("id") else "suggested",
-                )
-            )
-            if number and existing.track_number != number:
-                existing.track_number = number
-                renumbered += 1
-            try:
-                app.data_manager.save_track(existing)
-            except Exception as e:
-                logger.error(f"N° de piste/parution '{existing.title}' échoué: {e}")
-            continue
-        if gid in deleted_ids:
-            skipped_deleted += 1
-            continue
-        track = Track(title=tr["title"])
-        track.artist = app.current_artist
-        track.genius_id = gid
-        track.genius_url = tr.get("url")
-        track.album = album_name
-        track.track_number = tr.get("track_number")
-        track.release_date = release_date
-        track.release_observations.append(
-            ReleaseObservation(
-                title=album_name,
-                source="genius",
-                external_release_id=data["album"].get("id"),
-                external_track_id=gid,
-                release_date=release_date,
-                scope="own",
-                confidence="identified" if data["album"].get("id") else "suggested",
-            )
-        )
-        if release_date:
-            # La date est un champ ARBITRÉ depuis le lot B : une écriture qui
-            # n'émet pas d'observation ne vit que dans la colonne, et la
-            # réconciliation la remplace à la relecture par ce que portent les
-            # observations. C'est le défaut qui a annulé une durée saisie à la
-            # main le 2026-09-08 — 230 posé, 249 relu. Inoffensif ici tant que
-            # personne ne contredit Genius, mais on ne laisse pas une écriture
-            # devenir une suggestion.
-            track.observations.append(
-                Observation(field="release_date", value=release_date, source="genius")
-            )
-        primary = tr.get("primary_artist") or ""
-        if primary and _nt(primary) != artist_key:
-            track.is_featuring = True
-            track.primary_artist_name = primary
-        else:
-            track.is_featuring = False
-        try:
-            app.data_manager.save_track(track)
-            app.current_artist.tracks.append(track)
-            created.append(tr["title"])
-            logger.info(f"➕ Importé depuis l'album « {album_name} » : {tr['title']}")
-        except Exception as e:
-            logger.error(f"Import '{tr['title']}' échoué: {e}")
-
-    app._reload_tracks_and_refresh()
-    messagebox.showinfo(
-        "Import album",
-        f"« {album_name} » — {len(data['tracks'])} morceaux sur Genius :\n\n"
-        f"➕ {len(created)} ajoutés\n"
-        f"⏭️ {skipped_known} déjà en base"
-        + (f" (dont 🔢 {renumbered} numérotés)" if renumbered else "")
-        + f"\n🗂️ {skipped_deleted} ignorés (supprimés par toi)\n\n"
-        + (
-            "Lance une MàJ Discographie (case media) puis l'enrichissement\n"
-            "pour compléter les nouveaux morceaux."
-            if created
-            else ""
-        ),
+    artist = app.current_artist
+    if not artist.genius_id:
+        messagebox.showerror("Import album", f"{artist.name} n'a pas d'identifiant Genius.")
+        return
+    bilan = tracklists_genius.importer_album(
+        app.data_manager, artist, data, exclus=discographie.genius_ids_ecartes(app.runtime, artist)
     )
+    if bilan.chez_la_formation:
+        messagebox.showinfo(
+            "Import album",
+            f"« {data['album']['name']} » est un disque de {bilan.chez_la_formation} : "
+            f"l'importer depuis sa fiche, {artist.name} le recevra par elle.",
+        )
+        return
+    app._reload_tracks_and_refresh()
+    lignes = [
+        f"« {data['album']['name']} » — {len(data['tracks'])} morceaux sur Genius :\n",
+        f"➕ {len(bilan.crees)} ajoutés",
+        f"⏭️ {bilan.deja_en_base} déjà en base"
+        + (f" (dont 🔢 {bilan.numerotes} numérotés)" if bilan.numerotes else ""),
+        f"🗂️ {bilan.supprimes} ignorés (supprimés, fusionnés ou éditions)",
+    ]
+    if bilan.etrangeres:
+        lignes.append(f"👤 {len(bilan.etrangeres)} sans {artist.name}, sur le disque d'un autre")
+    if bilan.echecs:
+        lignes.append(f"❌ {len(bilan.echecs)} en échec : {', '.join(bilan.echecs[:5])}")
+    if bilan.crees:
+        lignes.append(
+            "\nLance une MàJ Discographie (case media) puis l'enrichissement\n"
+            "pour compléter les nouveaux morceaux."
+        )
+    messagebox.showinfo("Import album", "\n".join(lignes))
 
 
 def _apply_album_numbers(app, album: str, tracks) -> tuple[int, list[str]]:

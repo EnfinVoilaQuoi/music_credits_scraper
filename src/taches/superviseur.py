@@ -11,7 +11,8 @@ Chaque tour (`tour`, toutes les `intervalle_s`) :
 2. sort de la file les tâches BLOQUÉES (une dépendance a échoué) ;
 3. lance ce que l'ordonnanceur choisit — jamais un écrivain si un autre
    processus du projet tient la base ; la première tâche d'une SESSION fige le
-   code (worktree détaché) et contrôle les verdicts ;
+   code (worktree détaché), et son premier écrivain attend le contrôle des
+   verdicts puis une sauvegarde de la base ;
 4. file vide après au moins un run : met en file la fin de run (`fin-de-run`,
    une fois par lot) ; puis, inactif, retire le code figé.
 
@@ -50,6 +51,7 @@ from src.taches.modele import (
 from src.taches.ordonnanceur import choisir, ordre_de_file
 from src.taches.ressources import ECRITURE, ressources_de
 from src.taches.stockage import Stockage, battre
+from src.utils.database_backup import SauvegardeImpossible
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +74,10 @@ class Fermeture(StrEnum):
     MAINTENANT = "maintenant"  # arrêt propre demandé aux runs (entre deux morceaux)
 
 
+#: L'app et `taches servir` : une sauvegarde d'avant lot par demi-journée.
+SAUVEGARDE_RECENTE_S = 12 * 3600.0
+
+
 @dataclass
 class Reglages:
     racine: Path  # le dépôt (son `data/`, son `.env`)
@@ -81,6 +87,9 @@ class Reglages:
     figer: bool = True  # False = le code vivant du dépôt (`--code .` des lots)
     controler_verdicts: bool = True
     anti_veille: bool = True
+    #: Une sauvegarde d'avant lot plus jeune suffit (0 : une par session). L'app ouvre
+    #: une session par clic : ~215 Mo chacune, gardés 30 jours.
+    sauvegarde_recente_s: float = 0.0
     code: Path | None = None  # un code déjà prêt (`--code <dossier>` des lots) : ni figé, ni retiré
     sortie: Path | None = None  # dossier des journaux d'une session (défaut data/logs/lots/<date>)
     budget_genius: bool = False  # retient les discographies quand le quota est épuisé
@@ -120,6 +129,7 @@ class Dependances:
     controler: Callable[[Path, list[str] | None, Callable[[], bool]], str | None] = (
         gardes.controler_verdicts
     )
+    sauvegarder: Callable[[Path, float], str | None] = gardes.sauvegarder_avant_lot
     anti_veille: Callable[[bool], None] = gardes.anti_veille
     navigateur: Callable[[], str | None] = gardes.avertissement_navigateur
     budget: Callable[[Path, datetime], str | None] = budget.raison_d_attendre
@@ -143,8 +153,9 @@ class Superviseur:
         self.n = 0
         self.fin_due = False
         self.refus: str | None = None
-        self.code_refus = 0  # 2 : code refusé ou impossible à figer ; 4 : verdicts
+        self.code_refus = 0  # 2 : code refusé, à figer, ou base à sauvegarder ; 4 : verdicts
         self.base_controlee = False
+        self.base_sauvegardee = False
         self.artistes_controles: set[str] = set()
         self.lances: list[tuple[str, ...]] = []  # de la session, pour le fichier ARRET
         self.fermeture: Fermeture | None = None
@@ -374,7 +385,7 @@ class Superviseur:
         for tache in a_lancer:
             if ECRITURE not in tache.ressources:
                 self._lancer(tache)
-        if ecrivains and self._verdicts_a_jour(ecrivains):
+        if ecrivains and self._verdicts_a_jour(ecrivains) and self._base_sauvegardee():
             for tache in ecrivains:
                 self._lancer(tache)
 
@@ -449,6 +460,24 @@ class Superviseur:
             self.artistes_controles.update(noms)
         return True
 
+    def _base_sauvegardee(self) -> bool:
+        """Une fois par session, avant son premier écrivain : sans copie, rien ne part."""
+        if self.base_sauvegardee:
+            return True
+        dit = self.message
+        self.message = "sauvegarde de la base…"
+        self._battre()
+        try:
+            copie = self.dep.sauvegarder(self.r.racine, self.r.sauvegarde_recente_s)
+        except SauvegardeImpossible as exc:
+            return self._refuser(str(exc), 2)
+        finally:
+            self.message = dit
+        if copie:
+            self._noter(f"SAUVEGARDE : {copie}")
+        self.base_sauvegardee = True
+        return not self.interrompre()  # on a fermé pendant la copie : rien ne part
+
     def _oublier_les_controles(self) -> None:
         self.base_controlee = False
         self.artistes_controles.clear()
@@ -467,7 +496,7 @@ class Superviseur:
             # Borne du défi Cloudflare ; « 0 » dans l'environnement (quelqu'un reste
             # devant l'écran) l'emporte, comme dans les lots.
             "FENETRE_VISIBLE_MAX_S": str(gardes.FENETRE_VISIBLE_MAX_S),
-            **os.environ,
+            **gardes.environnement_du_code(self.code),
             lien_run.ENV_TACHE: str(tache.id),
             lien_run.ENV_BASE: str(self.stockage.chemin),
             lien_run.ENV_FIN_DE_RUN: lien_run.FIN_DIFFEREE,
@@ -516,6 +545,7 @@ class Superviseur:
         self._retirer_le_fige()
         self._noter("LOT TERMINÉ")
         self.session = self.sortie = self.code = self.fige = self.commit = None
+        self.base_sauvegardee = False
         self._oublier_les_controles()
 
     def _noter(self, texte: str) -> None:

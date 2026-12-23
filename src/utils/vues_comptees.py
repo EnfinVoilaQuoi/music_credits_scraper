@@ -9,7 +9,7 @@ de Médine, dont la vraie piste fait 52 000 vues ; le podcast où Kanye dévoile
 liens Genius sur 6 250 ne nomment pas leur morceau, 258 M de vues.
 
 Règle : une vidéo liée par Genius qui ne NOMME pas le morceau (le juge du
-détecteur 🎬, `revue.video_nomme`) reste affichée, mais ses vues ne comptent pas
+détecteur 🎬, `video_nommee.video_nomme`) reste affichée, mais ses vues ne comptent pas
 — sauf validation humaine : ✔️ dans la fiche (le lien passe en `manual`, une
 autre provenance que celle-ci) ou « ✓ Normal » dans le panneau (verdict mémorisé
 sur le cas 🎬 de cette vidéo). Les autres provenances ne sont pas concernées :
@@ -30,32 +30,46 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from src.services.revue import cle_du_cas, video_nomme
+from src.utils.cles_revue import cle_du_cas
 from src.utils.contenants import video_de_disque
+from src.utils.sources_par_id import TEMOINS_HORS_VIDEO
+from src.utils.video_nommee import video_nomme
 
 DETECTEUR = "video_etrangere"
 
 
 def cles_validees(dm, artist_id: int) -> set[str]:
-    """Les cas 🎬 marqués « ✓ Normal » pour cet artiste."""
-    return {cle for (det, cle) in dm.verdicts_revue(artist_id) if det == DETECTEUR}
+    """Les cas 🎬 marqués « ✓ Normal » pour cet artiste. « Indécidable » n'en est
+    pas un : il ne fait pas compter les vues (B11, 2026-12-22)."""
+    return {
+        cle
+        for (det, cle), v in dm.verdicts_revue(artist_id).items()
+        if det == DETECTEUR and v["verdict"] == "normal"
+    }
 
-
-#: Catalogues lus par identifiant : témoins de la durée d'une vidéo trouvée
-#: sous le titre d'une fiche absorbée (règle A).
-CATALOGUES_TEMOINS = ("deezer", "spotify_web", "apple_music", "reccobeats")
 
 #: Écart toléré entre la vidéo et un catalogue de la fiche (règle A).
 ECART_DUREE_S = 2
 
 
-def _score_suffit(fiche, recherche: dict, titre: str) -> bool:
+#: Les groupes CONFIRMÉS d'un artiste, pour `fiche.groupes_artiste` : un groupe
+#: apporte tous ses morceaux au membre, un collectif non (principe fondateur).
+#: Partagé par le chargement des fiches, le verdict de la colonne et l'audit.
+SQL_GROUPES = (
+    "SELECT DISTINCT artist_id, related_name FROM artist_relations "
+    "WHERE kind = 'member_of' AND formation = 'groupe' AND status = 'confirmed' "
+    "AND related_name IS NOT NULL"
+)
+
+
+def _score_suffit(fiche, recherche: dict, titre: str, noms=None) -> bool:
     from src.config import YOUTUBE_CONFIDENCE_THRESHOLD
     from src.youtube.youtube_searcher import relevance_score
 
-    noms = [
-        n for n in (fiche.artist.name if fiche.artist else None, fiche.primary_artist_name) if n
-    ]
+    if noms is None:
+        noms = [
+            n for n in (fiche.artist.name if fiche.artist else None, fiche.primary_artist_name) if n
+        ]
     return any(
         relevance_score(
             recherche["titre"],
@@ -64,10 +78,7 @@ def _score_suffit(fiche, recherche: dict, titre: str) -> bool:
             titre,
             album=fiche.album,
             result_album=recherche.get("album"),
-            artistes_connus=[
-                *noms,
-                *(n.strip() for n in (fiche.featured_artists or "").split(",")),
-            ],
+            artistes_connus=[*noms, *fiche.featured_artists_list],
         )
         >= YOUTUBE_CONFIDENCE_THRESHOLD
         for nom in noms
@@ -76,14 +87,14 @@ def _score_suffit(fiche, recherche: dict, titre: str) -> bool:
 
 def duree_au_catalogue(fiche, duree: int | None) -> bool:
     """La durée de la vidéo est-elle à ± `ECART_DUREE_S` d'un catalogue de la
-    fiche lu par identifiant (`CATALOGUES_TEMOINS`) ? `fiche.durations_observees` :
+    fiche lu par identifiant (`TEMOINS_HORS_VIDEO`) ? `fiche.durations_observees` :
     `{source: secondes}` (une `Track`, ou la fiche légère de l'audit et du dépôt)."""
     if not duree:
         return False
     durees = fiche.durations_observees or {}
     return any(
         durees.get(s) and abs(int(durees[s]) - int(duree)) <= ECART_DUREE_S
-        for s in CATALOGUES_TEMOINS
+        for s in TEMOINS_HORS_VIDEO
     )
 
 
@@ -92,20 +103,29 @@ def recherche_valide(fiche, recherche: dict | None, duree: int | None = None) ->
     Sous le nom de l'artiste de la fiche OU de son principal (la recherche
     d'un featuring se fait sous le principal, `artiste_de_recherche`).
     `fiche` : `title`, `album`, `artist.name`, `primary_artist_name`,
-    `featured_artists` (les invités jugent un remixeur nommé, 2026-10-26).
+    `featured_artists_list` (les invités jugent un remixeur nommé, 2026-10-26).
 
     Règle A (décision utilisateur 2026-11-19) : une fiche qui en a ABSORBÉ une
     autre par une fusion consignée (`titres_absorbes`) garde ce que la
     recherche avait trouvé sous le titre de l'absorbée — la vidéo est jugée
     contre ce titre-là, et sa durée (`duree`) doit être à ± 2 s d'un catalogue
     de la fiche lu par identifiant (« Je vous passe le salam » dans « Salam » ;
-    simulée : 26 vidéos, 24 rendues, 2 que la durée dément)."""
+    simulée : 26 vidéos, 24 rendues, 2 que la durée dément).
+
+    Un GROUPE confirmé de l'artiste vaut son nom, à la même condition de durée
+    (décision utilisateur 2026-12-22 : « Inaya » chez Soprano, l'audio de
+    « Psy 4 De La Rime - Topic » était refusé, et son retrait par règle aurait
+    valu aussi pour la ligne de Psy 4). `fiche.groupes_artiste` : `SQL_GROUPES`."""
     if not recherche:
         return True  # faits inconnus : on ne conclut pas
     if _score_suffit(fiche, recherche, fiche.title):
         return True
     if not duree_au_catalogue(fiche, duree):
         return False
+    if fiche.groupes_artiste and _score_suffit(
+        fiche, recherche, fiche.title, noms=fiche.groupes_artiste
+    ):
+        return True
     from src.utils.corrections_fiches import titres_absorbes
 
     return any(_score_suffit(fiche, recherche, t) for t in titres_absorbes(fiche))

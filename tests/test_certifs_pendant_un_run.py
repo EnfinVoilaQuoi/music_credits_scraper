@@ -5,7 +5,6 @@ pose part en tâches."""
 from __future__ import annotations
 
 import os
-import re
 import sys
 import threading
 import time
@@ -21,21 +20,6 @@ from src.taches.modele import Etat
 from src.taches.stockage import Stockage
 from src.utils import cert_store
 from src.utils.fichiers_json import remplacer
-
-SRC = Path(__file__).resolve().parents[1] / "src"
-
-
-def test_aucun_csv_de_certifs_ecrit_en_place():
-    """Crible : un `to_csv` direct laisse voir un corpus tronqué, et une pose qui le
-    lirait retirerait les certifs manquantes."""
-    fautifs = [
-        p.name
-        for p in (SRC / "utils").glob("*.py")
-        if re.match(r"update_(snep|brma|riaa|bpi)|snep_|cert_", p.name)
-        and p.name != "cert_store.py"
-        and re.search(r"^[^#\n]*\.to_csv\(", p.read_text(encoding="utf-8"), re.M)
-    ]
-    assert fautifs == []
 
 
 def test_une_ecriture_en_echec_garde_l_ancien_corpus(tmp_path):

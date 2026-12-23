@@ -13,11 +13,13 @@ import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from src.api.genius_api import MorceauxListes
 from src.models import Artist, Track
 from src.services.runtime import Bilan, Hooks, Runtime
 from src.utils.credits_genius_api import SOURCE_API
 from src.utils.credits_genius_api import unir as unir_credits
 from src.utils.logger import etape_de_flux, get_logger
+from src.utils.pages_genius import page_non_morceau, pistes_du_catalogue
 from src.utils.title_matching import cle_album
 from src.utils.version_descriptors import (
     titre_generique,
@@ -144,6 +146,36 @@ def known_genius_ids_pour_maj(tracks: list[Track]) -> set:
     }
 
 
+def details_lus_recemment(tracks: list[Track], a_relire=()) -> set:
+    """Mode MàJ : pages dont le détail Genius a été lu dans le délai des constats
+    (`peremption.constat_perime` : 30 j si la sortie a moins d'un an, 180 j sinon —
+    décision utilisateur 2026-12-22). Le constat vit en base : jugé sur les fiches
+    NEUVES de la liste, qui ne le portent pas, `Track.detail_genius_a_lire` faisait
+    relire toutes les pages incomplètes à chaque MàJ (Kanye West : 2 824 pages,
+    98 min, 7 % de changées). `a_relire` : les fiches (id) lues quand même. Le mode
+    complet, lui, relit tout."""
+    from src.utils.peremption import constat_perime
+
+    return {
+        t.genius_id
+        for t in tracks
+        if t.genius_id
+        and t.id not in a_relire
+        and not constat_perime(t.genius_detail_checked_at, t.release_date)
+    }
+
+
+def _pages_vides_desactivees(runtime: Runtime, artist: Artist) -> set[int]:
+    """Les fiches désactivées parce que leur page était vide : leur détail se relit
+    à chaque run, c'est lui qui les fait revenir (`pages_vides`)."""
+    from src.services.pages_vides import MOTIF_PAGE_VIDE
+
+    if runtime.disabled is None:
+        return set()
+    motifs = runtime.disabled.load_motifs(artist.name)
+    return {tid for tid, m in motifs.items() if m.get("motif") == MOTIF_PAGE_VIDE}
+
+
 def fusionner(
     nouveaux: list[Track], existants: list[Track], *, should_stop=lambda: False
 ) -> Fusion:
@@ -241,6 +273,10 @@ def fusionner(
             track.credits = unir_credits(existant.credits, track.credits)
         if not track.certs.entries and existant.certs.entries:
             track.certs.entries = existant.certs.entries
+        # Celles d'ALBUM viennent des projets, reposées une fois en fin d'étape
+        # (`regrouper_projets`) : d'ici là, la fiche garde celles de la base.
+        if not track.certs.album_entries and existant.certs.album_entries:
+            track.certs.album_entries = existant.certs.album_entries
         # L'album de la base, quand la page n'a pas été relue (MàJ : pas de
         # prefill des fiches connues). `save_track` le garde déjà (COALESCE),
         # mais la pose des certifs, AVANT le save, lit l'objet : sans album,
@@ -298,7 +334,7 @@ def _rattacher_editions(dm, nouveaux: list[Track], existants: list[Track]) -> tu
     l'original a sa fiche n'en crée pas une seconde : elle est notée sur
     l'original (`track_editions`), sa page Genius comprise — le run suivant
     la reconnaît et ne la recrée pas (décision utilisateur 2026-09-24)."""
-    from src.services import editions
+    from src.utils import editions
 
     gardes, rattachees = [], 0
     connus = {t.genius_id for t in existants if t.genius_id}
@@ -372,15 +408,15 @@ def editions_absorbees(dm, artist: Artist) -> set[int]:
     return pages
 
 
-def _filtrer_non_musique(nouveaux: list[Track]) -> tuple[list[Track], list[str]]:
+def _filtrer_non_musique(
+    nouveaux: list[Track], catalogue: frozenset[str] = frozenset()
+) -> tuple[list[Track], list[str]]:
     """Pages non musicales que seul le NOM D'ALBUM trahit (« On Politics »
     rangé dans *Visionary Streams of Consciousness*) : le titre est déjà filtré
     à la liste, l'album n'est connu qu'après la fiche détail (prefill)."""
-    from src.utils.pages_genius import page_non_morceau
-
     gardes, ecartes = [], []
     for t in nouveaux:
-        if page_non_morceau(t.title, t.album) == "non-musique":
+        if page_non_morceau(t.title, t.album, catalogue) == "non-musique":
             ecartes.append(f"{t.title} ({t.album})" if t.album else t.title)
         else:
             gardes.append(t)
@@ -460,7 +496,7 @@ def _traiter_lot(runtime: Runtime, artist: Artist, lot: list[Track], options, ho
     bilan.lots += 1
     dm = runtime.data_manager
     existants = dm.get_artist_tracks(artist.id) if bilan.traitees else list(artist.tracks or [])
-    lot, non_musique = _filtrer_non_musique(lot)
+    lot, non_musique = _filtrer_non_musique(lot, pistes_du_catalogue(existants))
     bilan.non_musique += non_musique
     for titre in non_musique:
         logger.info(f"⏭️ Page non musicale écartée (album) : {titre}")
@@ -530,7 +566,11 @@ def _traiter_lot(runtime: Runtime, artist: Artist, lot: list[Track], options, ho
 def _poser_les_certifs(runtime: Runtime, artist: Artist, tracks: list[Track], bilan) -> None:
     """E7h : rematch des certifications depuis les CSV clean AVANT l'écriture.
     Autorité = les CSV clean ; écrase la préservation de la fusion (certifs =
-    données dérivées, pas saisies). Défensif : n'interrompt pas la récupération."""
+    données dérivées, pas saisies). Défensif : n'interrompt pas la récupération.
+
+    Les certifs d'ALBUM ne se posent pas ici : elles vivent sur les projets, que
+    `regrouper_projets` refait puis recertifie en fin d'étape. Les recalculer pour
+    tout l'artiste à chaque lot coûtait ~45 s × 21 lots à Kanye West (2026-12-22)."""
     try:
         from src.utils.cert_matcher import get_cert_matcher
         from src.utils.certification_enricher import apply_certifications
@@ -540,12 +580,9 @@ def _poser_les_certifs(runtime: Runtime, artist: Artist, tracks: list[Track], bi
         # retirait les certifs d'album d'un groupe que l'étape certifs venait de
         # poser (Casseurs Flowters chez OrelSan, 2026-11-22).
         from src.services.certifs import options_de_pose
-        from src.utils import certifs_projets
 
         options = options_de_pose(dm, artist.id, artist.name)
         apply_certifications(artist, tracks, get_cert_matcher(), **options)
-        # Les certifs d'ALBUM viennent des projets (e72) : la fiche hérite.
-        certifs_projets.poser(dm, artist, tracks, get_cert_matcher(), **options)
     except Exception:
         logger.exception("Rematch certifications échoué")
         bilan.erreurs.append("rematch certifications")
@@ -581,7 +618,6 @@ def _reposer_les_certifs(runtime: Runtime, artist: Artist, bilan) -> None:
         logger.info(f"🏆 Certifs revues sur tout le run : {reecrites} fiche(s) réécrite(s)")
 
 
-@etape_de_flux("Discographie")
 def regrouper_projets(dm, artist: Artist) -> None:
     """Réunit les éditions de l'artiste en projets (e67) en fin d'étape. Un
     échec ne coûte pas l'étape : les projets seront refaits à la suivante.
@@ -624,6 +660,7 @@ def regrouper_projets(dm, artist: Artist) -> None:
     except Exception:
         logger.exception(f"Certifs des projets de {artist.name} échouées")
     from src.services import regles
+    from src.utils.regles_a_rejouer import marquer_a_rejouer
 
     regles.marquer(dm, artist.name, "projets")
     # Les MEMBRES reprennent le regroupement de l'artiste (`reunies_par_l_hote`) :
@@ -638,11 +675,12 @@ def regrouper_projets(dm, artist: Artist) -> None:
                     f"{b.deplacees} édition(s) déplacée(s)"
                 )
                 with dm.engine.begin() as conn:
-                    regles.marquer_a_rejouer(conn, membre, "certifs")
+                    marquer_a_rejouer(conn, membre, "certifs")
     except Exception:
         logger.exception(f"Regroupement des membres de {artist.name} échoué")
 
 
+@etape_de_flux("Discographie")
 def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -> BilanDisco:
     """Récupère, fusionne, rematch les certifs, télécharge les images, sauve —
     par lots écrits au fil de l'eau (`LotsAuFil`).
@@ -655,6 +693,7 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     bilan = BilanDisco()
     dm = runtime.data_manager
 
+    # Lève `SauvegardeImpossible` : l'étape s'arrête avant d'avoir rien écrit.
     backup_path = get_backup_manager().create_backup("before_fetch_tracks")
     if backup_path:
         logger.info(f"💾 Backup créé: {backup_path.name}")
@@ -674,8 +713,12 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
         n_retry = sum(1 for t in existants if t.genius_id) - len(known_genius_ids)
         logger.info(
             f"🔄 MàJ : {len(known_genius_ids)} titres complets exclus du prefill API, "
-            f"{n_retry} connus mais incomplets (album/Spotify/YouTube) à re-tenter"
+            f"{n_retry} connus mais incomplets (album/Spotify/YouTube)"
         )
+        recents = details_lus_recemment(existants, _pages_vides_desactivees(runtime, artist))
+        recents -= known_genius_ids
+        logger.info(f"🔄 MàJ : {len(recents)} incomplets au détail Genius déjà lu dans le délai")
+        known_genius_ids |= recents
 
     # La LISTE seule : le détail de chaque page (prefill) se lit ci-dessous, par
     # lots écrits au fil de l'eau — sinon tout le travail réseau précédait la
@@ -693,14 +736,25 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
             roles_connus=roles_connus,
             include_prods=options.include_prods,
             should_stop=hooks.should_stop,
+            catalogue=pistes_du_catalogue(existants),
         )
     except ListeInterrompue as arret:
         bilan.interrompu("arrêt demandé pendant la liste Genius : rien d'écrit")
         logger.info(f"⏹️ Arrêt demandé pendant la liste Genius — {arret}, rien d'écrit")
         return bilan
     listees = {int(t.genius_id) for t in liste or () if t.genius_id}
+    coupee = ""
+    if isinstance(liste, MorceauxListes):
+        coupee = liste.coupee
+        listees |= {int(i) for i in liste.non_verifies if i}
+        if coupee:
+            bilan.signaler(f"liste Genius coupée ({coupee}, {len(liste)} morceau(x) lus)")
+        if liste.non_verifies:
+            bilan.signaler(
+                f"{len(liste.non_verifies)} page(s) Genius au rôle non vérifié (sans réponse)"
+            )
     if not liste:
-        bilan.interrompu("aucun morceau trouvé")
+        bilan.signaler("aucun morceau trouvé")
         logger.warning("Aucun morceau trouvé")
         return bilan
 
@@ -718,9 +772,9 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
 
     # AVANT les lots : une page neuve reprend la fiche dont la page vient d'être
     # constatée morte (`rattacher_pages_recreees`) au lieu d'en créer une seconde.
-    # Une liste partielle (plafond, sans featurings) ne prouve aucune absence.
+    # Une liste partielle (plafond, sans featurings, coupée) ne prouve aucune absence.
     pages_mortes = []
-    if options.max_songs is None and options.include_features:
+    if options.max_songs is None and options.include_features and not coupee:
         pages_mortes = _constater_les_pages_mortes(runtime, artist, existants, listees, hooks)
 
     au_fil = LotsAuFil(lambda lot: _traiter_lot(runtime, artist, lot, options, hooks, bilan))
@@ -783,7 +837,7 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     # Les pages d'ÉDITION de diffusion (radio edit, clean, single version)
     # rejoignent leur original AVANT l'identité, qui leur poserait les ID de
     # l'original (Eminem, 2026-11-02).
-    from src.services.editions import absorber_les_editions
+    from src.utils.editions import absorber_les_editions
 
     absorbees, _ = absorber_les_editions(dm, artist.tracks)
     bilan.fusions_editions = [f"{f.title} → {s.title}" for f, s in absorbees]

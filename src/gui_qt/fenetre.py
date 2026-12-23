@@ -68,6 +68,7 @@ from src.presentation.artistes import ResumeArtiste, suggestions
 from src.presentation.filtres import Filtre
 from src.presentation.pied import Portee
 from src.presentation.runs import PorteeFlux
+from src.taches.gardes import bilans_du_run
 from src.taches.modele import A_REGARDER, Origine, artiste_de
 from src.taches.superviseur import Fermeture
 from src.utils.logger import get_logger
@@ -641,7 +642,12 @@ class FenetrePrincipale(QMainWindow):
 
     def _ouvrir_base(self) -> None:
         d = FenetreArtistes(
-            self.runtime, self.artistes, self._pourcentages(), self._sauvegarder_base, self
+            self.runtime,
+            self.artistes,
+            self._pourcentages(),
+            self._sauvegarder_base,
+            self,
+            occupe=lambda: self.taches.occupe,
         )
         d.ouvrir.connect(self.charger)
         d.ajouter.connect(lambda: QTimer.singleShot(0, self._ouvrir_ajout))
@@ -990,16 +996,18 @@ class FenetrePrincipale(QMainWindow):
         c = self.chargement
         if c is None:
             return
-        actuels = set(c.ctx.desactives)
-        actuels = actuels | set(ids) if desactiver else actuels - set(ids)
         nom = c.artist.name
+        memoire = self.runtime.disabled
+        geste = memoire.desactiver_a_la_main if desactiver else memoire.reactiver_a_la_main
+        apres: list[set[int]] = []
         if not ecrire(
             self,
             self.runtime.data_manager.db_path,
             nom,
-            lambda: self.runtime.disabled.save_disabled_tracks(nom, actuels),
+            lambda: apres.append(geste(nom, ids)),
         ):
             return
+        actuels = apres[0]
         self.modele.remplacer(c.avec_desactives(actuels))
         self.cartouche.afficher(c.cartouche, getattr(c.artist, "image_path", None))
         self._rafraichir_pied()
@@ -1172,6 +1180,8 @@ class FenetrePrincipale(QMainWindow):
             texte += f"\nJournal : {tache.journal}"
         boite = QMessageBox(icone, f"{tache.titre} — {etat}", texte, parent=self)
         boite.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        if bilans := bilans_du_run(tache.journal):
+            boite.setDetailedText(bilans)
         boite.show()
 
     def _bandeau_rattrapage(self) -> QFrame:

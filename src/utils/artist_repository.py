@@ -58,8 +58,16 @@ def _signe_par_une_formation(track, formations: set[str]) -> bool:
 #: - `identite_spotify` : profils attendus par le gate (`ids_spotify_connus` :
 #:   `artists.spotify_id`, `artist_spotify_ids`, ID des alias confirmés) ;
 #: - `identite_deezer` : `artists.deezer_id`, noms acceptés (alias, formations) ;
-#: - `identite_discogs` : `artists.discogs_id` (oracle `discogs_identity`).
-PORTIERS_DE_L_ARTISTE = ("certifs", "identite_spotify", "identite_deezer", "identite_discogs")
+#: - `identite_discogs` : `artists.discogs_id` (oracle `discogs_identity`) ;
+#: - `recherche_youtube` : la vidéo d'un GROUPE confirmé compte chez son membre
+#:   (`vues_comptees.recherche_valide`, 2026-12-22).
+PORTIERS_DE_L_ARTISTE = (
+    "certifs",
+    "identite_spotify",
+    "identite_deezer",
+    "identite_discogs",
+    "recherche_youtube",
+)
 #: Une relation confirmée change les noms et les profils sous lesquels on le juge.
 _PAR_LES_RELATIONS = ("certifs", "identite_spotify", "identite_deezer")
 #: Un RETRAIT (lien décoché, profil ou ID effacé) n'invalide que les certifs :
@@ -67,6 +75,12 @@ _PAR_LES_RELATIONS = ("certifs", "identite_spotify", "identite_deezer")
 #: rend aucune fiche trouvable sur Spotify / Deezer — expirer les constats
 #: d'identité coûterait des recherches réseau pour rien (décision 2026-10-20).
 _PAR_UN_RETRAIT = ("certifs",)
+
+
+def _vues_du_groupe(kind: str) -> tuple[str, ...]:
+    """Le portier des vidéos, pour un lien d'APPARTENANCE seulement (posé, retiré
+    ou de nature changée) : un alias ne fait compter aucune vidéo de plus."""
+    return ("recherche_youtube",) if kind == "member_of" else ()
 
 
 class ArtistRepository:
@@ -110,14 +124,14 @@ class ArtistRepository:
     def _noter_a_rejuger(self, conn) -> None:
         """Le REJUGEMENT, dans la transaction de la décision (validé par
         l'utilisateur le 2026-10-20, coûts mesurés) :
-        - `certifs` : le portier est marqué périmé (`regles.marquer_a_rejouer`),
+        - `certifs` : le portier est marqué périmé (`regles_a_rejouer`),
           rejoué hors ligne en fin du prochain run (10 à 40 s par artiste) ;
         - `identite_spotify` / `identite_deezer` : les constats « pas sur
           Spotify / Deezer » de ses fiches sans ID expirent — le prochain run
           `identite` les redemande (réseau ; jusqu'à ~2 700 fiches pour Kanye) ;
         - `identite_discogs` : aucun constat stocké, le run suivant relit.
         Un artiste pas encore en base (insertion) n'a rien à rejuger."""
-        from src.services import regles
+        from src.utils.regles_a_rejouer import marquer_a_rejouer
 
         for artist_id, portiers in sorted((conn.info.get(self._A_REJUGER) or {}).items()):
             nom = conn.execute(
@@ -127,8 +141,11 @@ class ArtistRepository:
                 continue
             faits = []
             if "certifs" in portiers:
-                regles.marquer_a_rejouer(conn, nom, "certifs")
+                marquer_a_rejouer(conn, nom, "certifs")
                 faits.append("certifs rejouées au prochain run")
+            if "recherche_youtube" in portiers:
+                marquer_a_rejouer(conn, nom, "recherche_youtube")
+                faits.append("vues des vidéos recomptées au prochain run")
             for portier, (id_col, constat) in self._CONSTATS_D_IDENTITE.items():
                 if portier in portiers:
                     n = conn.execute(
@@ -178,7 +195,7 @@ class ArtistRepository:
                     if artist.discogs_id is not None and avant["discogs_id"] != artist.discogs_id:
                         self._invalider(conn, artist.id, "identite_discogs")
                 # Mise à jour. `discogs_id` en COALESCE (2026-09-23) : il est
-                # désormais posé par l'oracle `services/discogs_identite` via
+                # désormais posé par l'oracle `utils/discogs_identite` via
                 # son écrivain dédié, et un `Artist` construit sans lui (la
                 # plupart des appelants) l'EFFACERAIT sinon. `genius_id` et
                 # `spotify_id` (2026-10-20) : colonnes d'IDENTITÉ, elles se
@@ -709,6 +726,7 @@ class ArtistRepository:
             with self._ecrire_artiste() as conn:
                 self._invalider(conn, artist_id, *_PAR_LES_RELATIONS)
                 for rel in relations:
+                    self._invalider(conn, artist_id, *_vues_du_groupe(rel.kind))
                     lie = rel.related_artist_id or self._id_par_nom(conn, rel.related_name)
                     deja = self._id_relation(conn, artist_id, rel.related_name, rel.kind)
                     params = {
@@ -854,6 +872,8 @@ class ArtistRepository:
                 avant = conn.execute(
                     text("SELECT status FROM artist_relations WHERE id = :rid"), {"rid": rid}
                 ).scalar()
+                if "confirmed" in (status, avant):
+                    self._invalider(conn, artist_id, *_vues_du_groupe(kind))
                 if status == "confirmed" and avant != "confirmed":
                     self._invalider(conn, artist_id, *_PAR_LES_RELATIONS)
                 elif avant == "confirmed" and status != "confirmed":
@@ -968,7 +988,7 @@ class ArtistRepository:
                     text("SELECT status FROM artist_relations WHERE id = :rid"), {"rid": rid}
                 ).scalar()
                 if avant == "confirmed":
-                    self._invalider(conn, artist_id, *_PAR_UN_RETRAIT)
+                    self._invalider(conn, artist_id, *_PAR_UN_RETRAIT, *_vues_du_groupe(kind))
                 conn.execute(text("DELETE FROM artist_relations WHERE id = :rid"), {"rid": rid})
             return True
         except SQLAlchemyError as e:
@@ -1556,6 +1576,45 @@ class ArtistRepository:
             logger.error(f"Erreur update_artist_monthly_listeners (id={artist_id}): {e}")
             return False
 
+    def oublier_auditeurs_ytm(self, artist_id: int) -> bool:
+        """Retire les auditeurs YouTube Music de l'artiste, historique compris : ils
+        venaient de la chaîne d'un AUTRE (André 3000 affichait ceux d'OutKast,
+        2026-12-22). Ceux de Spotify restent."""
+        from src.utils.streams_calculator import calculate_total_monthly_listeners
+
+        h = monthly_listeners_history.c
+        try:
+            with self.engine.begin() as conn:
+                conn.execute(
+                    update(artists)
+                    .where(artists.c.id == artist_id)
+                    .values(ytm_monthly_listeners=None)
+                )
+                conn.execute(
+                    monthly_listeners_history.delete().where(
+                        h.artist_id == artist_id, h.spotify_listeners.is_(None)
+                    )
+                )
+                for ligne in conn.execute(
+                    select(h.id, h.spotify_listeners).where(
+                        h.artist_id == artist_id, h.ytm_listeners.is_not(None)
+                    )
+                ).all():
+                    conn.execute(
+                        update(monthly_listeners_history)
+                        .where(h.id == ligne.id)
+                        .values(
+                            ytm_listeners=None,
+                            total_estimated=calculate_total_monthly_listeners(
+                                ligne.spotify_listeners, None
+                            ),
+                        )
+                    )
+            return True
+        except SQLAlchemyError as e:
+            logger.error(f"Erreur oublier_auditeurs_ytm (id={artist_id}): {e}")
+            return False
+
     def get_monthly_listeners_history(self, artist_id: int) -> list[dict[str, Any]]:
         """Retourne l'historique des auditeurs mensuels d'un artiste."""
         try:
@@ -1614,7 +1673,7 @@ class ArtistRepository:
         self, artist_id: int, discogs_id: int | None, source: str | None = None
     ) -> bool:
         """Identifiant Discogs de l'artiste — écrivain dédié, tranché par
-        l'oracle `services/discogs_identite` (vote par disques, lien
+        l'oracle `utils/discogs_identite` (vote par disques, lien
         MusicBrainz) ou choisi à la main ; `None` efface. `source` (e42) dit
         d'où il vient. Pendant de `update_artist_deezer_id`."""
         try:

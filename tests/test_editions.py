@@ -7,7 +7,7 @@ de l'original, chaque édition vit dans `track_editions`.
 
 from src.enrichment.observation import Observation
 from src.models import Artist, Track
-from src.services import editions
+from src.utils import editions
 
 
 def _t(titre, id_=None, secondary_role=None, relationships=None):

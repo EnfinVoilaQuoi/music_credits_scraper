@@ -48,8 +48,16 @@ def cle_absence(source: str, donnee: str) -> str:
     return f"{source}:{donnee}"
 
 
+#: Page Genius SUPPRIMÉE : le crawl a servi le « Oops! Page not found » de Genius
+#: (`genius_scraper_v3.page_introuvable`, 2026-11-23). Constat daté de la lecture,
+#: posé par l'étape crédits : la page n'est plus relue (crédits ni paroles
+#: Genius) avant l'expiration du constat ; il ne dit rien des paroles d'AILLEURS
+#: (YTM continue de chercher). Lu par `services.pages_supprimees`.
+ABSENCE_PAGE_GENIUS = cle_absence("genius_scrape", "page")
+
+
 #: La page titre Spotify lue SANS compteur (2026-11-15) : Spotify n'affiche pas
-#: un petit compteur. Expire selon l'âge de la sortie (`runtime.sans_compteur_perime`).
+#: un petit compteur. Expire selon l'âge de la sortie (`peremption.sans_compteur_perime`).
 CLE_SANS_COMPTEUR = cle_absence("spotify_web", "streams")
 
 #: Le constat « YouTube a répondu sans cette vidéo » : un par vidéo, sur la fiche.
@@ -398,7 +406,7 @@ class SourceUsageRepository:
 
     def dates_absences(self, cle: str) -> dict[int, str]:
         """`{track_id: derniere_absence}` des constats de clé `cle`, sans délai :
-        l'appelant juge l'expiration (`runtime.sans_compteur_perime`)."""
+        l'appelant juge l'expiration (`peremption.sans_compteur_perime`)."""
         lignes = self._rows(
             "SELECT track_id, derniere_absence FROM source_track_absences "
             "WHERE source_key = :cle",

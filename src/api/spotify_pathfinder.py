@@ -430,9 +430,12 @@ class SpotifyPathfinder:
             label=f"artiste {spotify_id}",
         )
 
-    async def pistes_album(self, album_id: str) -> list[PisteSpotify] | None:
-        """TOUTES les pistes d'un album, dans l'ordre disque / place, avec leur
-        compteur (une requête par page de 300). None si l'album n'existe pas."""
+    async def pistes_album(self, album_id: str) -> tuple[list[PisteSpotify], int] | None:
+        """`(pistes, total annoncé)` d'un album, dans l'ordre disque / place, avec
+        leur compteur (une requête par page de 300). None si l'album n'existe pas.
+        Moins de pistes que le total : la lecture est TRONQUÉE, à l'appelant de ne
+        pas la totaliser (E15 de la revue du 2026-12-22)."""
+        annonce = 0
         pistes: list[PisteSpotify] = []
         for page in range(PAGES_MAX):
             lu = await self._lire(
@@ -447,14 +450,19 @@ class SpotifyPathfinder:
                 label=f"album {album_id}",
             )
             if lu is None:
-                return None if page == 0 else pistes
+                return None if page == 0 else (pistes, max(annonce, len(pistes) + 1))
             lot, total = lu
             pistes.extend(lot)
+            annonce = max(annonce, total or 0, len(pistes))
             if (
                 not lot
                 or len(lot) < PISTES_PAR_PAGE
                 or (total is not None and len(pistes) >= total)
             ):
-                return pistes
+                if len(pistes) < annonce:
+                    logger.warning(
+                        f"Album Spotify {album_id} : {len(pistes)} pistes lues sur {annonce}"
+                    )
+                return pistes, annonce
         logger.warning(f"Album Spotify {album_id} : plus de {PAGES_MAX} pages, lecture tronquée")
-        return pistes
+        return pistes, max(annonce, len(pistes) + 1)

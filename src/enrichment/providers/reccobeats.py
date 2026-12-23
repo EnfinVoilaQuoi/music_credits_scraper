@@ -17,6 +17,7 @@ from src.models import Track
 from src.utils.bpm_vote import sanitize_bpm
 from src.utils.corrections_fiches import isrcs_refuses
 from src.utils.logger import get_logger
+from src.utils.sources_par_id import CATALOGUES
 
 logger = get_logger(__name__)
 # playwright sync/async partagent Error/TimeoutError (TimeoutError ⊂ Error).
@@ -119,11 +120,7 @@ class ReccoBeatsProvider:
         169 s, qui recevait les 314 s, le BPM et la tonalité de « Taga » ; 2026-11-04).
         TOUS les catalogues lus par l'ID de la fiche le démentent de plus de 10 s."""
         duree = info.get("duration")
-        temoins = [
-            d
-            for s, d in (track.durations_observees or {}).items()
-            if s in ("deezer", "spotify_web", "apple_music") and d
-        ]
+        temoins = [d for s, d in (track.durations_observees or {}).items() if s in CATALOGUES and d]
         return bool(
             isinstance(duree, (int, float))
             and duree > 0
@@ -158,7 +155,9 @@ class ReccoBeatsProvider:
             return False
 
         try:
-            info = await client.get_track_info_by_isrc_async(ctx.http, isrc)
+            info = await client.get_track_info_by_isrc_async(
+                ctx.http, isrc, force_refresh=ctx.force_update
+            )
         except (AttributeError, TypeError, KeyError) as e:
             logger.error(f"❌ ReccoBeats ISRC API: {e}")
             info = None
@@ -210,7 +209,9 @@ class ReccoBeatsProvider:
             logger.info(f"🎵 Appel ReccoBeats API avec Spotify ID: {spotify_id}")
 
             try:
-                track_info = await client.get_track_info_async(ctx.http, spotify_id)
+                track_info = await client.get_track_info_async(
+                    ctx.http, spotify_id, force_refresh=ctx.force_update
+                )
             except (AttributeError, TypeError, KeyError) as e:
                 logger.error(f"❌ Erreur ReccoBeats API: {e}")
                 return False

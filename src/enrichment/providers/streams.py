@@ -61,9 +61,12 @@ class StreamsProvider:
 
     def fetch_spotify(self, artist, data_manager) -> dict:
         """Streams Spotify via Kworb (matching + backfill ID + éditions agrégées)."""
+        from src.utils.relecture_compteurs import relire_compteur
         from src.utils.update_kworb import update_kworb_streams
 
-        return update_kworb_streams(artist, data_manager, scraper=self._kworb_client())
+        return update_kworb_streams(
+            artist, data_manager, scraper=self._kworb_client(), relire_compteur=relire_compteur
+        )
 
     def fetch_spotify_web(
         self, artist, data_manager, stop_requested=None, full_crawl: bool = True, fiches=None
@@ -85,11 +88,19 @@ class StreamsProvider:
             fiches=fiches,
         )
 
-    def fetch_ytm(self, artist, data_manager, track_ids=None, stop_requested=None) -> dict:
+    def fetch_ytm(
+        self,
+        artist,
+        data_manager,
+        track_ids=None,
+        stop_requested=None,
+        totaux_d_album: bool | None = None,
+    ) -> dict:
         """Streams YouTube Music (gate d'identité de canal E8 inclus).
 
         `track_ids` restreint les écritures et le quota YouTube aux morceaux
         cochés ; le parcours du canal, lui, reste entier (le gate en a besoin).
+        `totaux_d_album` : cf. `update_ytmusic_streams`.
         """
         from src.utils.update_ytmusic import update_ytmusic_streams
 
@@ -99,6 +110,7 @@ class StreamsProvider:
             api=self._ytm_client(),
             track_ids=track_ids,
             should_stop=stop_requested,
+            totaux_d_album=totaux_d_album,
         )
 
     def fetch_video_views(self, artist, tracks, data_manager, track_ids=None) -> dict:

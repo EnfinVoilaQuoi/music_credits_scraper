@@ -33,6 +33,7 @@ Deux titres jumeaux d'EP (« … » / « ... ») normalisent à la chaîne VIDE 
 
 from __future__ import annotations
 
+import asyncio
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -42,6 +43,7 @@ from src.api.genius_api import QuotaGeniusAtteint
 from src.enrichment.observation import Observation
 from src.models import ReleaseObservation
 from src.models.track import Credit, CreditRole, Track
+from src.observability.issues import SansReponse
 from src.services.deezer_identite import cle_album
 from src.services.runtime import Bilan
 from src.utils import version_heritage
@@ -329,8 +331,7 @@ class Ecart:
         if self.nature != "version" or self.socle is None:
             return self.piste.title
         if self.generique_d_un_autre_disque and not album_live({"album": {"id": self.album.id}}):
-            disque = re.sub(r"\s*[\(\[].*$", "", self.album.title or "").strip()
-            return f"{self.piste.title} ({disque})" if disque else self.piste.title
+            return titre_au_nom_du_disque(self.piste.title, self.album.title)
         complete = titre_de_la_prise_du_disque(
             self.piste.title,
             self.album.title,
@@ -340,6 +341,13 @@ class Ecart:
             ),
         )
         return complete or self.piste.title
+
+
+def titre_au_nom_du_disque(titre: str, disque: str | None) -> str:
+    """PUR. « Intro (Moonrock) » : le titre suivi du nom du disque, sans ses
+    parenthèses, comme Genius nomme les génériques."""
+    nom = re.sub(r"\s*[\(\[].*$", "", disque or "").strip()
+    return f"{titre} ({nom})" if nom else titre
 
 
 @dataclass
@@ -635,6 +643,7 @@ def classer(
     notre_id: int,
     liens_connus: set[tuple[int, int]] | frozenset = frozenset(),
     editions_connues: frozenset[int] = frozenset(),
+    pages_rattachees: frozenset[int] = frozenset(),
 ) -> tuple[list[Ecart], list[str]]:
     """Les pistes Deezer absentes de la base, classées. Rend `(ecarts, editions_jumelles)`.
 
@@ -646,6 +655,9 @@ def classer(
     `editions_connues` = ID Deezer déjà notés en ÉDITION d'une fiche
     (`track_editions`) : rangés, jamais reproposés — Kanye « Ni**as In Paris
     (Album Version Edited) » ressortait « absent » à chaque run (2026-10-27).
+    `pages_rattachees` = pages déjà rattachées à une parution
+    (`dm.pages_deezer_rattachees`) : muettes, sauf quand la piste désigne la
+    fiche que CE disque relie déjà (lien à revoir, fiche à compléter).
     """
     titres: dict[str, Track] = {}
     titres_tous: dict[str, list[Track]] = {}
@@ -735,6 +747,12 @@ def classer(
                 album=album.title,
                 notre_id=notre_id,
             )
+            if (
+                p.id in pages_rattachees
+                and p.id not in deezer_ids
+                and (existing is None or (album.id, existing.id) not in liens_connus)
+            ):
+                continue
             present = (
                 est_a_nous
                 or connu
@@ -1083,23 +1101,71 @@ def discographie_de_classement(dm, artist) -> list[Track]:
     return base
 
 
-async def _lire_contributeurs(client, http, album: AlbumDeezer, titres_connus: set[str]) -> None:
+async def _lire_contributeurs(
+    client, http, bilan: BilanEcarts, album: AlbumDeezer, titres_connus: set[str]
+) -> None:
     """Disque d'un autre : les contributeurs par piste disent si l'artiste y
     est — lus seulement pour les pistes au titre inconnu de la base."""
+    non_lues = 0
     for p in album.pistes:
         if normalize_title(p.title) in titres_connus:
             continue
-        detail = await client.get_track_async(http, p.id)
+        try:
+            detail = await client.get_track_async(http, p.id, exiger=True)
+        except SansReponse:
+            non_lues += 1
+            continue
         if detail:
             p.contributors = [
                 (int(c["id"]), c.get("name") or "")
                 for c in detail.get("contributors") or []
                 if c.get("id")
             ]
+    if non_lues:
+        bilan.signaler(f"« {album.title} » : {non_lues} piste(s) sans réponse")
+
+
+#: Disques de suite sans réponse avant d'arrêter la lecture : la source est tombée.
+_DISQUES_MUETS_DE_SUITE = 3
+
+
+class _Lecture:
+    """Lit les disques un à un. Un disque sans réponse rend le bilan INCOMPLET
+    (ses signalements ne remplacent alors rien) sans arrêter les suivants ;
+    plusieurs de suite arrêtent la lecture."""
+
+    def __init__(self, client, http, bilan: BilanEcarts) -> None:
+        self.client, self.http, self.bilan = client, http, bilan
+        self.non_lus = self.de_suite = 0
+
+    async def fiche(self, album_id: int) -> dict | None:
+        return await self._lire(self.client.get_album_async(self.http, album_id))
+
+    async def pistes(self, album_id: int) -> list[dict] | None:
+        return await self._lire(self.client.get_album_tracks_async(self.http, album_id))
+
+    async def _lire(self, requete):
+        try:
+            rendu = await requete
+        except SansReponse:
+            self.non_lus += 1
+            self.de_suite += 1
+            return None
+        self.de_suite = 0
+        return rendu
+
+    @property
+    def tombee(self) -> bool:
+        return self.de_suite >= _DISQUES_MUETS_DE_SUITE
+
+    def conclure(self) -> None:
+        if self.non_lus:
+            suite = ", lecture arrêtée" if self.tombee else ""
+            self.bilan.signaler(f"Deezer : {self.non_lus} disque(s) sans réponse{suite}")
 
 
 async def _lire_compilations_connues(
-    client, http, bilan: BilanEcarts, ids: list[int], titres_connus: set[str], should_stop
+    lecture: _Lecture, ids: list[int], titres_connus: set[str], should_stop
 ) -> list[AlbumDeezer]:
     """Les COMPILATIONS (« Various Artists ») que la base relie déjà à une
     fiche de l'artiste, absentes de son profil Deezer : la bande originale
@@ -1108,18 +1174,23 @@ async def _lire_compilations_connues(
     pour un disque d'un autre interprète, qui ne sert pas : le profil de
     l'artiste les donne s'il y est crédité."""
     albums: list[AlbumDeezer] = []
+    bilan = lecture.bilan
     for album_id in ids:
         if should_stop():
             bilan.interrompu("arrêt demandé")
             break
-        fiche = await client.get_album_async(http, album_id)
+        if lecture.tombee:
+            break
+        fiche = await lecture.fiche(album_id)
         if not fiche or int((fiche.get("artist") or {}).get("id") or 0) != ID_VARIOUS_ARTISTS:
             continue
-        pistes = await client.get_album_tracks_async(http, album_id)
+        pistes = await lecture.pistes(album_id)
+        if pistes is None:
+            continue
         album = AlbumDeezer.depuis(fiche, pistes)
         bilan.albums_lus += 1
         bilan.pistes_lues += len(album.pistes)
-        await _lire_contributeurs(client, http, album, titres_connus)
+        await _lire_contributeurs(lecture.client, lecture.http, bilan, album, titres_connus)
         albums.append(album)
     return albums
 
@@ -1137,6 +1208,7 @@ async def detecter_async(
     liens_connus = dm.get_deezer_release_links(artist.id)
     titres_connus = {normalize_title(t.title) for t in base}
     lus: set[int] = set()
+    lecture = _Lecture(client, http, bilan)
     try:
         for brut in await client.get_artist_albums_async(http, deezer_id):
             if should_stop():
@@ -1145,29 +1217,35 @@ async def detecter_async(
             lus.add(int(brut["id"]))
             if int(brut["id"]) in refuses:
                 continue
-            fiche = await client.get_album_async(http, int(brut["id"]))
+            if lecture.tombee:
+                break
+            muets = lecture.non_lus
+            fiche = await lecture.fiche(int(brut["id"]))
+            if lecture.non_lus > muets:
+                continue
             if not fiche:
                 bilan.erreurs.append(f"fiche album {brut.get('title')} illisible")
                 continue
-            pistes = await client.get_album_tracks_async(http, int(brut["id"]))
+            pistes = await lecture.pistes(int(brut["id"]))
+            if pistes is None:
+                continue
             album = AlbumDeezer.depuis(fiche, pistes)
             bilan.albums_lus += 1
             bilan.pistes_lues += len(album.pistes)
             if album.artist_id != deezer_id:
-                await _lire_contributeurs(client, http, album, titres_connus)
+                await _lire_contributeurs(client, http, bilan, album, titres_connus)
             albums.append(album)
-        if bilan.complete:
+        if not should_stop() and not lecture.tombee:
             albums += await _lire_compilations_connues(
-                client,
-                http,
-                bilan,
+                lecture,
                 sorted({a for a, _ in liens_connus} - lus - refuses),
                 titres_connus,
                 should_stop,
             )
+        lecture.conclure()
     except Exception as e:  # noqa: BLE001 — le bilan porte l'échec, il ne le cache pas
         logger.exception("Lecture Deezer interrompue")
-        bilan.interrompu(f"Deezer : {e}")
+        bilan.signaler(f"Deezer : {e}")
     ecarts, jumelles = classer(
         albums,
         base,
@@ -1175,8 +1253,11 @@ async def detecter_async(
         deezer_id,
         liens_connus=liens_connus,
         editions_connues=dm.get_artist_edition_deezer_ids(artist.id),
+        pages_rattachees=dm.pages_deezer_rattachees(artist.id),
     )
-    accrocher_genius(ecarts, artist, genius_api)
+    # Une recherche Genius par écart, synchrone : hors de la boucle, que tous les
+    # autres travaux partagent (D17 de la revue du 2026-12-22).
+    await asyncio.to_thread(accrocher_genius, ecarts, artist, genius_api)
     cocher_par_defaut(ecarts, base)
     marquer_disques_etrangers(albums, ecarts)
     bilan.ecarts = ecarts
@@ -1206,6 +1287,10 @@ def detecter(runtime, artist, *, deezer_id: int, should_stop=None, genius_api=No
 
 
 # ── Création (sur validation) ────────────────────────────────────────────────
+
+
+#: Fin du compte rendu d'un geste qui n'a RIEN changé (relu par `revue_auto`).
+SANS_EFFET = "— rien"
 
 
 def _deja_en_base(e: Ecart, base: list[Track]) -> tuple[Track | None, str | None]:
@@ -1420,7 +1505,7 @@ def _renseigner_fiche(dm, e: Ecart, track: Track) -> list[str]:
         # Une édition de diffusion (radio edit…) apporte SES données, pas celles
         # de l'original : durée coupée, ISRC propre. Notées sur l'édition,
         # jamais versées sur la fiche (elles y gagneraient l'arbitrage).
-        from src.services.editions import rattacher
+        from src.utils.editions import rattacher
 
         rattacher(
             dm,
@@ -1439,7 +1524,7 @@ def _renseigner_fiche(dm, e: Ecart, track: Track) -> list[str]:
         # seconde est notée en édition avec SA durée — versée en `deezer`, elle
         # remplaçait celle de la piste liée (la dernière lue gagnait), et sa
         # durée explique un témoin qui la porte (`vote_durees`, 2026-10-14).
-        from src.services.editions import rattacher
+        from src.utils.editions import rattacher
 
         disque = getattr(getattr(e, "album", None), "title", None)
         rattacher(
@@ -1710,7 +1795,7 @@ def creer_lignes(
             logger.warning(comptes[-1])
             continue
         if preuve == "title":
-            comptes.append(f"« {e.titre} » existe déjà (« {connue.title} ») — rien")
+            comptes.append(f"« {e.titre} » existe déjà (« {connue.title} ») {SANS_EFFET}")
             continue
         contributeurs = e.piste.contributors
         a_relire = False
@@ -1727,6 +1812,17 @@ def creer_lignes(
             # le juge de l'héritage le trouve, la fiche naît reliée (2026-11-25).
             e.socle = version_heritage.socle_parmi(e.titre, base)
         track = _ligne(artist, e, contributeurs)
+        if not track.genius_id and any(t.title == track.title for t in base):
+            # Sans page Genius, la clé d'une fiche est (artiste, titre) : sous le
+            # même titre, `save_track` écrirait SUR l'autre enregistrement
+            # (l'« Outro » de *Pacman* sur celle de *Balafrés*, Paco, 2026-12-21).
+            titre = titre_au_nom_du_disque(track.title, e.album.title)
+            if any(t.title == titre for t in base):
+                comptes.append(
+                    f"« {track.title} » : une autre fiche du disque a ce titre — rien créé"
+                )
+                continue
+            track.title = titre
         if e.socle is not None:
             # Le modèle se choisit par le juge de l'héritage et de son audit
             # (`socle_de_version`) : l'instrumental d'un remix hérite du REMIX,
@@ -1975,7 +2071,7 @@ def enregistrer_signalements(data_manager, artist, bilan, *, traites=()) -> int:
     """Les écarts d'une détection RÉUSSIE deviennent des signalements du panneau
     « À trancher » (2026-09-27), un détecteur par nature. `traites` : les écarts
     que l'utilisateur vient d'appliquer, retirés. Rend le nombre écrit."""
-    from src.services import revue
+    from src.services.panneau.detecteurs.signalements import cas_de_run
 
     if bilan is None or bilan.ambigu or not bilan.complete:
         return 0
@@ -1993,7 +2089,7 @@ def enregistrer_signalements(data_manager, artist, bilan, *, traites=()) -> int:
             if e.motifs:
                 motif += " (" + ", ".join(e.motifs) + ")"
             cas.append(
-                revue.cas_de_run(
+                cas_de_run(
                     f"deezer_{nature}",
                     e.existing_track,
                     e.titre,

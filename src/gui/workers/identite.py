@@ -14,6 +14,7 @@ import customtkinter as ctk
 
 from src.concurrency.lifecycle import stop_requested
 from src.gui.dialogs import report
+from src.gui.workers import verrou
 from src.gui.workers.lifecycle import run_worker
 from src.observability import source_usage
 from src.observability.registry import Flow
@@ -147,6 +148,8 @@ def _ajuster_hauteur(dialog, largeur: int = 520, marge: int = 80) -> None:
 
 
 def run_identite(app, options: identite.OptionsIdentite):
+    if not verrou.reserver(app, "Identité"):
+        return
     artist = app.current_artist
     app.identite_button.configure(state="disabled", text="Identité...")
 
@@ -186,7 +189,12 @@ def run_identite(app, options: identite.OptionsIdentite):
             app.root.after(0, lambda: app.progress_label.configure(text=""))
 
     def corps_observe():
-        with source_usage.run_scope(Flow.IDENTITY, artist_id=artist.id, artist_name=artist.name):
-            return corps()
+        try:
+            with source_usage.run_scope(
+                Flow.IDENTITY, artist_id=artist.id, artist_name=artist.name
+            ):
+                return corps()
+        finally:
+            verrou.rendre(app)
 
     run_worker(corps_observe, name="identite")

@@ -25,6 +25,7 @@ reste (filtrage, fusion, régénération du clean, méta) tourne pour de vrai su
 """
 
 import json
+import os
 import re as _re
 from pathlib import Path
 
@@ -33,6 +34,7 @@ import requests
 
 import tests.test_update_snep_scrape as _tus  # `_page` réexposée par attribut (F811)
 from src.utils import update_snep as us
+from src.utils.cert_fixes_io import FICHIER
 from src.utils.cert_recherche import Issue
 
 _FIXTURE_SANS_RESULTAT = Path(__file__).parent / "fixtures" / "snep" / "artiste_sans_resultat.html"
@@ -167,6 +169,23 @@ class TestRecuperationParArtiste:
         self._lancer(site, snep_dir, [_ligne("IAM", "TITRE")])
         clean = (snep_dir / "certif_snep.csv").read_text(encoding="utf-8-sig")
         assert "TITRE" in clean
+
+    def test_sans_ligne_nouvelle_rien_n_est_reecrit(self, site, snep_dir, monkeypatch):
+        """F6 de la revue du 2026-12-22 : sept copies du clean en neuf minutes."""
+        self._lancer(site, snep_dir, [_ligne("IAM", "TITRE")])
+        avant = {f: f.read_bytes() for f in snep_dir.rglob("*.csv")}
+        with monkeypatch.context() as m:
+            m.setattr(us, "_rebuild_canonical", lambda **k: pytest.fail("dérivé pour rien"))
+            assert self._lancer(site, snep_dir, [_ligne("IAM", "TITRE")]).issue is Issue.CERTIFIE
+        assert {f: f.read_bytes() for f in snep_dir.rglob("*.csv")} == avant
+        # Une correction manuelle posée depuis redérive le clean.
+        fixes = snep_dir / FICHIER
+        fixes.write_text("{}", encoding="utf-8")
+        os.utime(fixes, (4_000_000_000, 4_000_000_000))
+        refait = []
+        monkeypatch.setattr(us, "_rebuild_canonical", lambda **k: refait.append(1) or (1, 1))
+        self._lancer(site, snep_dir, [_ligne("IAM", "TITRE")])
+        assert refait == [1]
 
 
 class TestEchecsReseau:

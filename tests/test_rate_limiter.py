@@ -181,3 +181,33 @@ def test_default_delay_comes_from_config():
     from src.config import DELAY_BETWEEN_REQUESTS
 
     assert DomainRateLimiter().min_delay == DELAY_BETWEEN_REQUESTS
+
+
+def test_un_domaine_a_son_propre_delai():
+    clock = FakeClock()
+    limiter = DomainRateLimiter(
+        1.0, delais={"api.deezer.com": 0.15}, clock=clock.now, sleep=clock.sleep
+    )
+
+    async def scenario():
+        for domaine in ("API.deezer.com", "api.deezer.com", "lrclib.net", "lrclib.net"):
+            await _request(limiter, domaine)
+
+    asyncio.run(scenario())
+    assert clock.sleeps == [pytest.approx(0.15), pytest.approx(1.0)]
+
+
+def test_le_delai_deezer_vient_de_la_config_et_tient_sous_son_quota():
+    """À 1 s, l'identité attendait 48 h par mois pour rien (D16, 2026-12-23) ; le
+    domaine vient de l'URL de base, et le rythme reste sous le quota même si Deezer
+    répondait sans délai."""
+    from urllib.parse import urlsplit
+
+    from src.api.deezer_api import DeezerAPI
+    from src.config import settings
+
+    delai = DomainRateLimiter().delai(urlsplit(DeezerAPI.BASE_URL).netloc)
+    assert delai == settings.deezer_delay < settings.delay_between_requests
+    assert DeezerAPI.RATE_LIMIT_WINDOW / delai < DeezerAPI.RATE_LIMIT
+    # Un délai imposé (tests, `min_delay=0`) vaut pour tous les domaines.
+    assert DomainRateLimiter(0.0).delai("api.deezer.com") == 0.0

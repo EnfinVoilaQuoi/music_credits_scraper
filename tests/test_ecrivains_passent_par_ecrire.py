@@ -19,9 +19,8 @@ Ce que `_ecrire` ne fait PAS : propager une colonne partagée aux sœurs (c'est
 """
 
 import ast
-from pathlib import Path
 
-FICHIER = Path(__file__).resolve().parents[1] / "src" / "utils" / "track_repository.py"
+from tests.aides_depot import methodes_du_depot
 
 _PARUTIONS = (
     "tables de parutions (`releases*`, `release_tracks`) : aucune colonne de fiche, "
@@ -45,6 +44,7 @@ EXCEPTIONS: dict[str, str] = {
     "confirm_release_suggestion": _PARUTIONS,
     "fusionner_parutions_meme_upc": _PARUTIONS + " (réparation par lots, passage à blanc)",
     "marquer_parutions_live": _PARUTIONS,
+    "corriger_dates_de_parutions": _PARUTIONS + " (réparation par lots, passage à blanc)",
     "poser_second_disque": _PARUTIONS + " (type d'une édition du projet)",
     "memoriser_meme_projet": _PARUTIONS + " (décision « même projet » + projets refaits)",
     "oublier_meme_projet": _PARUTIONS + " (rétablit la décision « même projet »)",
@@ -70,6 +70,8 @@ EXCEPTIONS: dict[str, str] = {
     "remplacer_credits_youtube": _CREDITS,
     "purger_credits_relations_deguisees": _CREDITS + " (purge par lots)",
     "reclasser_credits": _CREDITS + " (reclassement par lots)",
+    "reclasser_credits_d_album": _CREDITS_ALBUM,
+    "remplacer_credits": _CREDITS + " (rôles rejoués, rattrapage par lots)",
     # ── Données propres à la ligne ──
     # (Titre, album repère et interprète principal n'en sont PLUS, 2026-10-29 :
     # la durée lit le titre, le total YTM et les streams lisent titre, album et
@@ -118,12 +120,12 @@ def _methodes(source: str, classe: str = "TrackRepository") -> dict[str, ast.AST
     return {n.name: n for n in cls.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
 
 
-def _ecrivains_hors_ecrire(source: str) -> dict[str, list[str]]:
+def _ecrivains_hors_ecrire(methodes: dict[str, ast.AST]) -> dict[str, list[str]]:
     """{méthode: appels de transaction} pour celles qui ouvrent une transaction
     sans passer par `_ecrire`."""
     return {
         nom: appels
-        for nom, fonction in _methodes(source).items()
+        for nom, fonction in methodes.items()
         if (appels := _appels_de_transaction(fonction)) and not _passe_par_ecrire(fonction)
     }
 
@@ -131,7 +133,7 @@ def _ecrivains_hors_ecrire(source: str) -> dict[str, list[str]]:
 def test_tout_ecrivain_passe_par_ecrire():
     fautifs = {
         nom: appels
-        for nom, appels in _ecrivains_hors_ecrire(FICHIER.read_text(encoding="utf-8")).items()
+        for nom, appels in _ecrivains_hors_ecrire(methodes_du_depot()).items()
         if nom not in EXCEPTIONS
     }
     assert not fautifs, (
@@ -146,7 +148,7 @@ def test_tout_ecrivain_passe_par_ecrire():
 def test_les_exceptions_existent_encore():
     """Une exception qui ne désigne plus rien (méthode renommée, supprimée ou
     convertie) se retire : sinon la liste fermée ne l'est plus."""
-    hors = _ecrivains_hors_ecrire(FICHIER.read_text(encoding="utf-8"))
+    hors = _ecrivains_hors_ecrire(methodes_du_depot())
     perimees = sorted(nom for nom in EXCEPTIONS if nom not in hors)
     assert not perimees, f"Exceptions périmées à retirer : {perimees}"
 
@@ -171,4 +173,4 @@ class TrackRepository:
     def dans_la_transaction_de_l_appelant(self, conn, tid):
         conn.execute("UPDATE tracks SET x = 1")
 """
-    assert set(_ecrivains_hors_ecrire(source)) == {"nu", "a_la_main"}
+    assert set(_ecrivains_hors_ecrire(_methodes(source))) == {"nu", "a_la_main"}

@@ -28,7 +28,7 @@ class _FakeFetcher:
         self.calls = []
 
     async def fetch_track_bpm_async(
-        self, http, artist, title, album=None, garde=None, refusees=frozenset()
+        self, http, artist, title, album=None, garde=None, refusees=frozenset(), **_k
     ):
         self.calls.append((artist, title))
         return self._song_data
@@ -84,7 +84,7 @@ class _RaisingFetcher:
         self._exc = exc
 
     async def fetch_track_bpm_async(
-        self, http, artist, title, album=None, garde=None, refusees=frozenset()
+        self, http, artist, title, album=None, garde=None, refusees=frozenset(), **_k
     ):
         raise self._exc
 
@@ -204,3 +204,18 @@ class TestVoieAsync:
     def test_erreur_api_renvoyee_dans_song_data(self):
         p = GetSongBpmProvider(_FakeFetcherAsync(_FakeSongData(error="not found")))
         assert asyncio.run(p.enrich_async(_track(), EnrichmentContext())) is False
+
+
+@pytest.mark.parametrize("forcer", [True, False])
+def test_forcer_arrive_au_client(forcer):
+    """E11 : le drapeau s'arrêtait au journal, le cache répondait à sa place."""
+    recu = []
+
+    class _Client(_FakeFetcher):
+        async def fetch_track_bpm_async(self, *_a, force_refresh=None, **_k):
+            recu.append(force_refresh)
+            return self._song_data
+
+    client = _Client(_FakeSongData(bpm=90))
+    _enrich(GetSongBpmProvider(client), _track(), EnrichmentContext(force_update=forcer))
+    assert recu == [forcer]

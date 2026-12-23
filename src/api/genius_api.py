@@ -82,6 +82,17 @@ def _video_refusee(track, url: str) -> bool:
     return extract_video_id(url) in videos_refusees(track)
 
 
+class MorceauxListes(list):
+    """Les morceaux listés par Genius, et ce que la lecture a laissé de côté :
+    `coupee` (motif, vide si la liste est entière) et `non_verifies`, les ID des
+    pages dont le détail n'a pas répondu (rôle de l'artiste inconnu)."""
+
+    def __init__(self, *args) -> None:
+        super().__init__(*args)
+        self.coupee: str = ""
+        self.non_verifies: set[int] = set()
+
+
 class GeniusAPI:
     """Gère les interactions avec l'API Genius"""
 
@@ -279,6 +290,7 @@ class GeniusAPI:
         roles_connus: dict | None = None,
         include_prods: bool = False,
         should_stop: Callable[[], bool] = lambda: False,
+        catalogue: frozenset[str] = frozenset(),
     ) -> list[Track]:
         """
         Récupère la liste des morceaux d'un artiste
@@ -303,8 +315,10 @@ class GeniusAPI:
                 lecture au détail décide des deux : l'option ne change que ce
                 qu'on garde, pas ce que ça coûte.
             should_stop: lu entre deux morceaux ; vrai → `ListeInterrompue`.
+            catalogue: titres de l'artiste qu'une plateforme distribue
+                (`pages_genius.pistes_du_catalogue`), jamais « non-musique ».
         """
-        tracks = []
+        tracks = MorceauxListes()
 
         try:
             logger.info(
@@ -325,8 +339,9 @@ class GeniusAPI:
                 roles_connus=roles_connus,
                 include_prods=include_prods,
                 should_stop=should_stop,
+                catalogue=catalogue,
             )
-            log_api("Genius", f"artist/{artist.genius_id}/songs", True)
+            log_api("Genius", f"artist/{artist.genius_id}/songs", not tracks.coupee)
 
             # Pré-remplissage via l'endpoint détail : album + Spotify ID + YouTube
             if prefill:
@@ -373,64 +388,6 @@ class GeniusAPI:
             page = reponse.get("next_page")
         return chansons
 
-    def _extract_additional_metadata_from_raw(self, raw_data: dict) -> dict:
-        """Extrait des métadonnées supplémentaires depuis les données brutes - VERSION CORRIGÉE"""
-        metadata = {}
-
-        try:
-            # Album depuis les données brutes si pas déjà présent
-            if raw_data.get("album"):
-                album_data = raw_data["album"]
-                if isinstance(album_data, dict) and album_data.get("name"):
-                    metadata["album"] = album_data["name"]
-                    metadata["_album_from_api"] = True
-
-            # Date de sortie plus précise
-            release_components = raw_data.get("release_date_components")
-            if release_components:
-                year = release_components.get("year")
-                month = release_components.get("month", 1)
-                day = release_components.get("day", 1)
-
-                if year:
-                    try:
-                        metadata["release_date"] = datetime(year, month, day)
-                        metadata["_release_date_from_api"] = True
-                        logger.debug(f"Date complète depuis API: {year}-{month:02d}-{day:02d}")
-                    except (ValueError, TypeError):
-                        try:
-                            metadata["release_date"] = datetime(year, 1, 1)
-                            metadata["_release_date_from_api"] = True
-                        except (ValueError, TypeError):
-                            pass
-
-            # Artiste principal pour les features
-            primary_artist = raw_data.get("primary_artist")
-            if primary_artist and isinstance(primary_artist, dict):
-                metadata["primary_artist_name"] = primary_artist.get("name")
-
-            # Artistes en featuring
-            featured_artists = raw_data.get("featured_artists", [])
-            if featured_artists:
-                features = [artist.get("name") for artist in featured_artists if artist.get("name")]
-                if features:
-                    metadata["featured_artists"] = ", ".join(features)
-
-            # Popularité
-            stats = raw_data.get("stats", {})
-            if "pageviews" in stats:
-                metadata["popularity"] = stats["pageviews"]
-
-            # URL de l'artwork
-            art, _ = self._extract_song_art(raw_data)
-            if art:
-                metadata["artwork_url"] = art
-
-        except (KeyError, IndexError, TypeError, ValueError, AttributeError) as e:
-            logger.warning(f"Erreur lors de l'extraction des métadonnées: {e}")
-
-        return metadata
-
     @staticmethod
     def _collect_artist_ids(lst) -> set:
         """Set des ids (int) d'une liste d'artistes Genius, robuste aux types."""
@@ -472,7 +429,8 @@ class GeniusAPI:
         Le détail est autoritaire : il rattrape les feats sous-déclarés par la liste,
         et expose les rôles fins via `custom_performances` (Additional Vocals…).
         `detail_out` reçoit la fiche lue (clé `song`) : ses crédits sont posés
-        sur le morceau sans second appel (`credits_genius_api`).
+        sur le morceau sans second appel (`credits_genius_api`) ; ou
+        `non_verifiee` quand la page n'a pas répondu — ce n'est pas « non crédité ».
         """
         if not song_id:
             return None
@@ -482,6 +440,8 @@ class GeniusAPI:
         # lyricsgenius lève un AssertionError quand le statut HTTP n'est ni 200 ni 204.
         except (requests.RequestException, AssertionError) as e:
             logger.warning(f"verify credit échec song {song_id}: {e}")
+            if detail_out is not None:
+                detail_out["non_verifiee"] = True
             return None
         song = (data or {}).get("song") or {}
         if detail_out is not None:
@@ -525,6 +485,7 @@ class GeniusAPI:
         roles_connus: dict | None = None,
         include_prods: bool = False,
         should_stop: Callable[[], bool] = lambda: False,
+        catalogue: frozenset[str] = frozenset(),
     ) -> list[Track]:
         """Méthode manuelle de récupération (fallback) — gère aussi les featurings.
 
@@ -532,10 +493,10 @@ class GeniusAPI:
         feat sont VÉRIFIÉS au détail (`genius.song`) ; gardés seulement si son id
         exact y est crédité, avec son rôle (`secondary_role`). Sinon ils sont jetés.
         """
-        tracks = []
+        tracks = MorceauxListes()
+        page = 1
 
         try:
-            page = 1
             per_page = 50
 
             while max_songs is None or len(tracks) < max_songs:
@@ -545,6 +506,7 @@ class GeniusAPI:
                     )
 
                 if not response or "songs" not in response:
+                    tracks.coupee = f"page {page} sans liste"
                     break
 
                 songs = response["songs"]
@@ -556,7 +518,7 @@ class GeniusAPI:
                         raise ListeInterrompue(f"{len(tracks)} morceau(x) listé(s)")
                     # Traductions et livrets ne sont pas des morceaux (« A7
                     # [Livret] » portait l'ID Spotify et les streams d'« A7 »).
-                    nature = page_non_morceau(song.get("title"))
+                    nature = page_non_morceau(song.get("title"), catalogue=catalogue)
                     if nature:
                         logger.info(f"⏭️ Page Genius écartée ({nature}) : {song.get('title')}")
                         continue
@@ -608,6 +570,9 @@ class GeniusAPI:
                                     song.get("id"), artist.genius_id, detail_out=detail
                                 )
                                 time.sleep(DELAY_BETWEEN_REQUESTS)
+                            if verdict is None and detail.get("non_verifiee"):
+                                tracks.non_verifies.add(song.get("id"))
+                                continue
                             if verdict is None:
                                 logger.debug(
                                     f"Ignoré (non crédité au détail / id ≠): {song.get('title')} "
@@ -642,7 +607,12 @@ class GeniusAPI:
                     # constater serait une information perdue ; un marqueur
                     # qu'on garde dans le titre en fabrique un doublon à chaque
                     # run. Il faut les deux gestes, au même endroit.
-                    titre_brut = song.get("title", "")
+                    titre_brut = song.get("title") or ""
+                    if not titre_sans_marqueur(titre_brut).strip():
+                        # Page sans titre (Drake, `genius.com/Drake--lyrics`) :
+                        # aucune fiche à en faire (2026-12-22).
+                        logger.warning(f"Page Genius sans titre, ignorée : {song.get('url')}")
+                        continue
                     track = Track(
                         title=titre_sans_marqueur(titre_brut),
                         artist=artist,
@@ -689,7 +659,7 @@ class GeniusAPI:
                                 source="genius",
                                 external_release_id=album_data.get("id"),
                                 external_track_id=track.genius_id,
-                                release_date=self.date_de_l_album(album_data) or track.release_date,
+                                release_date=self.date_de_l_album(album_data),
                                 scope="appearance" if is_feat else "own",
                                 confidence="identified" if album_data.get("id") else "suggested",
                             )
@@ -711,10 +681,11 @@ class GeniusAPI:
 
                     tracks.append(track)
 
+                    # Aucune pause ici : le morceau vient de la page déjà lue, et
+                    # `lyricsgenius` attend entre deux requêtes (`GENIUS_SLEEP_TIME`).
+                    # Une seconde par morceau coûtait 65 min à Kanye West (2026-12-22).
                     if max_songs is not None and len(tracks) >= max_songs:
                         break
-
-                    time.sleep(DELAY_BETWEEN_REQUESTS)
 
                 # Pagination : SEUL `next_page` fait foi. Genius sert des pages
                 # COURTES EN PLEIN MILIEU de la liste (SCH : 50, 50, 49, 49, 48,
@@ -728,10 +699,12 @@ class GeniusAPI:
 
         except ListeInterrompue:
             raise
-        except Exception:
+        except Exception as e:
             # Dernier ressort : boucle mêlant réseau lyricsgenius, parse du payload
-            # et construction de Track → trace complète, on rend le partiel accumulé.
+            # et construction de Track → trace complète, on rend le partiel accumulé
+            # ET on le dit : 50 fiches sur 400 passaient pour la liste entière.
             logger.exception("Erreur dans la méthode manuelle")
+            tracks.coupee = f"page {page} : {type(e).__name__}"
 
         return tracks
 
@@ -1094,7 +1067,7 @@ class GeniusAPI:
                     source="genius",
                     external_release_id=album_id,
                     external_track_id=track.genius_id,
-                    release_date=self.date_de_l_album(album) or track.release_date,
+                    release_date=self.date_de_l_album(album),
                     scope="appearance" if track.is_featuring else "own",
                     confidence="identified" if album_id else "suggested",
                 )
@@ -1295,7 +1268,9 @@ class GeniusAPI:
         Returns:
             {'album': {id, name, artist, release_date, url, cover_art_url},
              'tracks': [{genius_id, title, track_number, primary_artist, url,
-                         lyrics_state, song_art_image_url}]}
+                         lyrics_state, song_art_image_url}],
+             'fiche': l'album à la forme d'`album_du_morceau`,
+             'pistes': la tracklist brute (`tracklist_album`)}
             ou None si introuvable.
         """
         parts = self._album_url_parts(album_url)
@@ -1325,18 +1300,19 @@ class GeniusAPI:
                 )
                 alb_resp.raise_for_status()
                 album = (alb_resp.json().get("response") or {}).get("album") or {}
-                tr_resp = source_usage.requests_get(
-                    _SOURCE,
-                    f"https://api.genius.com/albums/{album_id}/tracks",
-                    headers=headers,
-                    params={"per_page": 50},
-                    timeout=20,
-                )
-                tr_resp.raise_for_status()
-                raw_tracks = (tr_resp.json().get("response") or {}).get("tracks") or []
-            except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+                # Paginée par `next_page` : 50 pistes au plus étaient lues.
+                raw_tracks = self.tracklist_album(album_id)
+            except (
+                requests.RequestException,
+                QuotaGeniusAtteint,
+                ValueError,
+                KeyError,
+                TypeError,
+            ) as e:
                 logger.error(f"Tracklist album Genius {album_id} échouée: {e}")
                 return None
+            if raw_tracks is None:
+                return None  # `tracklist_album` l'a dit
 
         tracks = []
         for t in raw_tracks:
@@ -1372,6 +1348,16 @@ class GeniusAPI:
                 "cover_art_url": album.get("cover_art_url"),
             },
             "tracks": tracks,
+            "fiche": {
+                "artist_name": (album.get("artist") or {}).get("name"),
+                "id": album_id,
+                "name": album.get("name"),
+                "primary_artist_ids": self._collect_artist_ids(album.get("primary_artists"))
+                | self._collect_artist_ids([album.get("artist")]),
+                "release_date": album.get("release_date"),
+                "release_date_for_display": album.get("release_date_for_display"),
+            },
+            "pistes": raw_tracks,
         }
 
     @staticmethod
@@ -1559,7 +1545,9 @@ class GeniusAPI:
         précision (« December 24, 2021 », « 2011 »). L'observation de parution
         portait la date du MORCEAU, et la parution garde la plus ancienne vue :
         *C.P.C.D.M.C, Vol. 2* de Swift Guad (2021) restait datée du 23/09/2012,
-        date de distributeur d'un de ses morceaux (2026-11-26)."""
+        date de distributeur d'un de ses morceaux (2026-11-26). Sans date
+        d'album, la parution reste sans date : celle du morceau ne la remplace
+        jamais (décision utilisateur 2026-12-22)."""
         if not isinstance(album, dict):
             return None
         return GeniusAPI._precision_du_detail(

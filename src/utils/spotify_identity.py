@@ -23,9 +23,9 @@ from __future__ import annotations
 
 import re
 
-from src.models.track import CreditRole
 from src.utils.dates import sorties_proches
 from src.utils.logger import get_logger
+from src.utils.objection_commune import objection
 from src.utils.title_matching import (
     either_contains_as_words,
     names_match_as_words,
@@ -370,7 +370,7 @@ def artistes_connus(track) -> list[str]:
     invités Genius et les crédits musicaux (producteurs, remixeur…). Sert à
     juger le remixeur qu'une plateforme nomme (`remixeur_etranger`)."""
     noms = noms_attendus(track)
-    noms += [n.strip() for n in (track.featured_artists or "").split(",")]
+    noms += track.featured_artists_list
     noms += [c.name for c in track.get_music_credits()]
     return [n for n in noms if n]
 
@@ -392,12 +392,23 @@ def meme_enregistrement_pour(track, titre_servi: str | None, *, graphie: bool = 
     reconnaître une fiche sous une autre graphie), et pas le remix d'un autre
     remixeur (`remixeur_etranger_a_la_fiche`, 2026-10-26), ni le segment d'un DJ
     mix (« … [Mixed] ») pour une fiche qui n'en est pas un (2026-11-04)."""
-    from src.utils.duree_youtube import segment_de_dj_mix
-
     egaux = (titres_confondus if graphie else titres_equivalents)(track.title, titre_servi)
-    if egaux and segment_de_dj_mix(titre_servi, None):
-        egaux = segment_de_dj_mix(track.title, track.album)
-    return egaux and remixeur_etranger_a_la_fiche(track, titre_servi) is None
+    return egaux and objection_a_la_fiche(track, titre_servi) is None
+
+
+def objection_a_la_fiche(
+    track, titre_servi: str | None, disque_servi: str | None = None, *, live: bool = False
+) -> str | None:
+    """`objection_commune.objection` pour une fiche. Ses artistes ne se lisent que
+    pour un remix nu, le seul cas où ils jugent."""
+    return objection(
+        track.title,
+        getattr(track, "album", None),
+        titre_servi,
+        disque_servi,
+        artistes=artistes_connus(track) if est_remix_nu(track.title) else (),
+        live=live,
+    )
 
 
 def remix_d_autres_artistes(track, titre_spotify: str, credites) -> tuple[list, list] | None:
@@ -418,8 +429,7 @@ def remix_d_autres_artistes(track, titre_spotify: str, credites) -> tuple[list, 
     credites = [c for c in credites if c]
     connus = artistes_connus(track)
     inconnus = [a for a in credites if not any(noms_de_meme_graphie(a, n) for n in connus)]
-    invites = [n.strip() for n in (track.featured_artists or "").split(",")]
-    invites += [c.name for c in track.get_credits_by_role(CreditRole.FEATURED)]
+    invites = track.featured_artists_list
     if track.is_featuring:
         invites += noms_attendus(track)[:1]  # la ligne d'un invité
     absents = [
@@ -533,6 +543,15 @@ def identite_concorde(
         return False, (
             f"variante : Spotify sert « {titre_spotify} », la base attend « {track.title} »"
         )
+    # DJ mix, album live (2026-12-23) : le même juge que les autres plateformes.
+    # Le remixeur est déjà dans `variante_etrangere`.
+    dementi = (
+        None
+        if titres_tranches
+        else objection_a_la_fiche(track, titre_spotify, identite.get("album"))
+    )
+    if dementi:
+        return False, dementi
 
     duree_base = _clean_duration(track.duration)
     duree_spotify = identite.get("duration")

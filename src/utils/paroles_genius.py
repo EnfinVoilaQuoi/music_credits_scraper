@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterable
 
 from src.utils.title_matching import normalize_title
 
@@ -240,17 +241,21 @@ def noms_des_sections(paroles: str) -> set[str]:
     return noms
 
 
-def une_seule_voix(paroles: str, interprete: str | None, invites: str | None = None) -> bool:
+def une_seule_voix(paroles: str, interprete: str | None, invites: Iterable[str] = ()) -> bool:
     """PUR. La page n'a qu'une voix : la fiche n'a aucun invité et aucune section
     n'est attribuée à un autre que `interprete`. Sur une page à plusieurs voix, une
     section nue n'est pas forcément chantée par le principal : y mettre son nom
     serait une supposition (6 022 têtes sur 2 274 pages, 2026-11-22)."""
-    if not interprete or (invites or "").strip():
+    if not interprete:
         return False
-    return noms_des_sections(paroles) <= {interprete.strip().casefold()}
+    voix = {interprete.strip().casefold()}
+    # L'interprète parfois crédité aussi en invité n'est pas une autre voix.
+    if {n.strip().casefold() for n in invites if n and n.strip()} - voix:
+        return False
+    return noms_des_sections(paroles) <= voix
 
 
-def attribuer_sections(paroles: str, interprete: str | None, invites: str | None = None) -> str:
+def attribuer_sections(paroles: str, interprete: str | None, invites: Iterable[str] = ()) -> str:
     """PUR. Ajoute ` : <interprete>` aux seules têtes de section sans attribution,
     seules sur leur ligne, et seulement sur une page à une seule voix. Sans
     interprète, ou à plusieurs voix, le texte reste celui de Genius."""

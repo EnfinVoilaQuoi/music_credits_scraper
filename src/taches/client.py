@@ -35,6 +35,7 @@ from src.taches.planification import RECETTES, Planification, echue, normaliser_
 from src.taches.ressources import ressources_de
 from src.taches.stockage import Stockage, TacheInconnue, chemin_par_defaut, etat_superviseur
 from src.taches.superviseur import (
+    SAUVEGARDE_RECENTE_S,
     Fermeture,
     Reglages,
     Superviseur,
@@ -284,6 +285,7 @@ def servir(stockage: Stockage, a: argparse.Namespace, racine: Path) -> int:
         controler_verdicts=not a.sans_verdicts,
         planifier=not a.jusqu_a_vide,
         budget_genius=not a.jusqu_a_vide,
+        sauvegarde_recente_s=0.0 if a.jusqu_a_vide else SAUVEGARDE_RECENTE_S,
     )
     try:
         verrou = Verrou(stockage.chemin)
@@ -360,6 +362,9 @@ def main(a: argparse.Namespace, *, stockage: Stockage | None = None) -> int:
                 mettre_en_file(stockage, r)  # dit le refus
             print("❌ Lot refusé en entier : rien n'a été mis en file")
             return NON_CIBLE
+        journaux = Path(BASE_DIR) / "data" / "logs" / "lots"
+        for ligne in gardes.avis_deja_passes(runs, journaux):
+            print(ligne)
         groupe = a.lot.stem
         for r in runs:
             mettre_en_file(stockage, r, groupe=groupe, origine=Origine.LOT)

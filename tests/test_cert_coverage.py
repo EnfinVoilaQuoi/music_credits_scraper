@@ -59,10 +59,14 @@ class TestUnSeulReferentiel:
     def test_aucun_validateur_ne_redefinit_le_seuil(self):
         import pathlib
 
-        for module in ("riaa_validator", "brma_validator", "snep_validator"):
-            source = pathlib.Path(f"src/utils/{module}.py").read_text(encoding="utf-8")
-            assert "MEANINGFUL_YEAR_THRESHOLD" not in source, module
-            assert "annee_assez_dense" in source, module
+        for organisme in ("bpi", "brma", "riaa", "snep"):
+            source = pathlib.Path(f"src/utils/{organisme}_validator.py").read_text(encoding="utf-8")
+            assert "MEANINGFUL_YEAR_THRESHOLD" not in source, organisme
+            # Le socle porte la règle ; chacun l'appelle, aucun ne la réécrit.
+            assert "couverture(report, " in source, organisme
+            assert "annee_assez_dense" not in source, organisme
+        socle = pathlib.Path("src/utils/cert_validation.py").read_text(encoding="utf-8")
+        assert "annee_assez_dense" in socle
 
 
 class TestAnneesEffondrees:

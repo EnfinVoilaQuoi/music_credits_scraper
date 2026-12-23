@@ -12,6 +12,7 @@ from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.services import politiques_revue as pol
 from src.services import revue
+from tests.aide_invites import feats
 
 _A = Artist(name="Kanye West")
 _LU = datetime(2026, 10, 30, 12, 0)
@@ -264,12 +265,11 @@ class TestVersionsLaisseesParA1:
         assert arb is None or arb.action != "deezer_rattacher_version"
 
 
-def test_instrumental_deezer_cree_en_fiche_secondaire_puis_retabli(data_manager, monkeypatch):
+def test_instrumental_deezer_cree_en_fiche_secondaire_puis_retabli(data_manager):
     """Bout en bout : l'instrumental devient une fiche, version de son socle."""
     from src.services import ecarts_deezer as ed
     from src.services import revue_auto
 
-    monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
     artiste = Artist(name="Flynt")
     artiste.deezer_id = 77
     artiste.id = data_manager.save_artist(artiste)
@@ -296,13 +296,12 @@ def test_instrumental_deezer_cree_en_fiche_secondaire_puis_retabli(data_manager,
     assert "Choc Frontal (Instrumental)" not in titres
 
 
-def test_un_normal_dv1_rouvert_est_cree_par_le_correcteur(data_manager, monkeypatch):
+def test_un_normal_dv1_rouvert_est_cree_par_le_correcteur(data_manager):
     """Règle C : un « ✓ Normal » de DV1 rouvert (`rouvrir_normal_de_regle`,
     `scripts/rouvrir_dv1.py`) revient au panneau, et le correcteur crée la fiche."""
     from src.services import ecarts_deezer as ed
     from src.services import revue_auto
 
-    monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
     artiste = Artist(name="Flynt")
     artiste.deezer_id = 77
     artiste.id = data_manager.save_artist(artiste)
@@ -333,14 +332,13 @@ def test_un_normal_dv1_rouvert_est_cree_par_le_correcteur(data_manager, monkeypa
     assert "Choc Frontal (Instrumental)" in titres
 
 
-def test_une_version_sur_deux_disques_ne_cree_qu_une_fiche(data_manager, monkeypatch):
+def test_une_version_sur_deux_disques_ne_cree_qu_une_fiche(data_manager):
     """NTM : « Police (Live au Zénith de Paris 1998) » est sur *Live* et sur
     *L'intégrale* ; la seconde piste attend la passe suivante, qui voit la
     fiche créée (sans quoi les deux créations partaient dans la même passe)."""
     from src.services import ecarts_deezer as ed
     from src.services import revue_auto
 
-    monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
     artiste = Artist(name="Suprême NTM")
     artiste.deezer_id = 77
     artiste.id = data_manager.save_artist(artiste)
@@ -465,7 +463,6 @@ def test_generique_cree_puis_compilation_rattachee(data_manager, monkeypatch):
     from src.services import ecarts_deezer as ed
     from src.services import revue_auto
 
-    monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
     artiste = Artist(name="Flynt")
     artiste.deezer_id = 77
     artiste.id = data_manager.save_artist(artiste)
@@ -592,7 +589,7 @@ class TestLiensProposesParGenius:
 
     def test_formation_de_nature_connue_interprete(self):
         fiches = [_t(f"T{i}", tid=i, primary_artist_name="Hustle Gang") for i in range(1, 4)] + [
-            _t("T4", tid=4, featured_artists="T.I., Hustle Gang")
+            _t("T4", tid=4, credits=feats("T.I., Hustle Gang"))
         ]
         rel = self._rel("Hustle Gang", "member_of", "musicbrainz", "collectif")
         arb = self._juger(_ctx(*fiches, relations=[rel]), "Hustle Gang", "member_of")
@@ -824,11 +821,10 @@ class TestDisqueDeVersionsDUnTiers:
         assert arb is None or "secondaire" not in arb.raison
 
 
-def test_apparition_creee_par_regle_puis_retablie(data_manager, monkeypatch):
+def test_apparition_creee_par_regle_puis_retablie(data_manager):
     from src.services import ecarts_deezer as ed
     from src.services import revue_auto
 
-    monkeypatch.setattr(revue_auto, "REGLES_DEEZER_BRANCHEES", True)
     artiste = Artist(name="PLK")
     artiste.id = data_manager.save_artist(artiste)
     data_manager.save_track(Track(title="Pas les mêmes", artist=artiste, genius_id=1))

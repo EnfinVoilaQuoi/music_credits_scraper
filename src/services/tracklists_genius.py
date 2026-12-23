@@ -19,15 +19,19 @@ album déjà complet n'est plus relu pendant `FRAICHEUR`.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from src.api.genius_api import QuotaGeniusAtteint
+from sqlalchemy.exc import SQLAlchemyError
+
+from src.api.genius_api import GeniusAPI, QuotaGeniusAtteint
 from src.config import DATA_DIR
 from src.enrichment.observation import Observation
 from src.models import Artist, ReleaseObservation, Track
+from src.utils.dates import completer as completer_date
+from src.utils.dates import parse_flexible
+from src.utils.fichiers_json import ecrire_atomique, lire_cache
 from src.utils.inedits import porte_le_marqueur, titre_sans_marqueur
 from src.utils.logger import get_logger
 from src.utils.pages_genius import page_non_morceau
@@ -55,16 +59,12 @@ class Completion:
 
 
 def _charger() -> dict:
-    try:
-        return json.loads(FICHIER.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    return lire_cache(FICHIER)
 
 
 def _sauver(donnees: dict) -> None:
     try:
-        FICHIER.parent.mkdir(parents=True, exist_ok=True)
-        FICHIER.write_text(json.dumps(donnees, ensure_ascii=False, indent=1), "utf-8")
+        ecrire_atomique(FICHIER, donnees, indent=1)
     except OSError as e:
         logger.warning(f"Cache des tracklists Genius non écrit : {e}")
 
@@ -99,8 +99,6 @@ def piste_depuis_tracklist(entree: dict, album: dict, artist: Artist) -> Track |
     Crédité à l'artiste ⇒ morceau principal ; l'artiste en featuring ⇒ feat ;
     sinon titre d'album signé par un autre ⇒ morceau PRINCIPAL de l'artiste avec
     l'artiste Genius en `primary_artist_name` (décision utilisateur)."""
-    from src.api.genius_api import GeniusAPI
-
     song = entree.get("song") or {}
     titre_brut = song.get("title") or ""
     if not song.get("id") or not titre_brut or page_non_morceau(titre_brut, album.get("name")):
@@ -143,7 +141,7 @@ def piste_depuis_tracklist(entree: dict, album: dict, artist: Artist) -> Track |
                 source="genius",
                 external_release_id=album.get("id"),
                 external_track_id=song["id"],
-                release_date=GeniusAPI.date_de_l_album(album) or track.release_date,
+                release_date=GeniusAPI.date_de_l_album(album),
                 scope="own",
                 confidence="identified",
             )
@@ -237,4 +235,78 @@ def completer(
             )
         du_artiste[cle] = {"album_id": album["id"], "ids": ids, "vu": maintenant.isoformat()}
     _sauver(cache)
+    return bilan
+
+
+@dataclass
+class ImportAlbum:
+    """Ce qu'un import d'album par son adresse a fait (`importer_album`)."""
+
+    crees: list[Track] = field(default_factory=list)
+    deja_en_base: int = 0
+    numerotes: int = 0
+    supprimes: int = 0
+    #: Pistes d'un autre sur un disque qui n'est pas à l'artiste.
+    etrangeres: list[str] = field(default_factory=list)
+    echecs: list[str] = field(default_factory=list)
+    #: Formation de l'artiste qui signe l'album : rien n'est importé chez lui.
+    chez_la_formation: str | None = None
+
+
+def importer_album(dm, artist: Artist, data: dict, *, exclus=frozenset()) -> ImportAlbum:
+    """La tracklist d'un album (`GeniusAPI.get_album_tracks_from_url`) versée chez
+    `artist`, aux règles des tracklists (`piste_depuis_tracklist`) :
+
+    · son disque garde toutes ses pistes, celles signées par un autre SANS
+      featuring (l'import de la fenêtre CTk les marquait « feat », G9 de la revue
+      du 2026-12-22) ;
+    · sur le disque d'un tiers, seulement celles où il est crédité ;
+    · l'album d'une de ses formations s'importe chez elle, pas en copie chez lui.
+
+    Une piste déjà en base reçoit la parution et son rang. `exclus` : pages
+    supprimées, absorbées ou notées en édition."""
+    bilan = ImportAlbum()
+    album = data["fiche"]
+    signataires = album["primary_artist_ids"]
+    a_lui = int(artist.genius_id) in signataires
+    if not a_lui:
+        for rel in dm.get_artist_relations(artist.id):
+            if rel.kind != "member_of" or not rel.formation or not rel.related_name:
+                continue
+            formation = dm.get_artist_by_name(rel.related_name)
+            if formation and formation.genius_id and int(formation.genius_id) in signataires:
+                bilan.chez_la_formation = formation.name
+                return bilan
+    date_album = GeniusAPI.date_de_l_album(album)
+    connus = {int(t.genius_id): t for t in artist.tracks if t.genius_id}
+    for entree in data["pistes"]:
+        track = piste_depuis_tracklist(entree, album, artist)
+        if track is None:
+            continue
+        existante = connus.get(int(track.genius_id))
+        if existante is not None:
+            bilan.deja_en_base += 1
+            existante.release_observations += track.release_observations
+            if track.track_number and existante.track_number != track.track_number:
+                existante.track_number = track.track_number
+                bilan.numerotes += 1
+            track = existante
+        elif track.genius_id in exclus:
+            bilan.supprimes += 1
+            continue
+        elif not a_lui and track.primary_artist_name and not track.is_featuring:
+            bilan.etrangeres.append(track.title)
+            continue
+        elif track.release_date is None and date_album:
+            track.release_date = parse_flexible(completer_date(date_album))
+            track.observations.append(Observation("release_date", date_album, "genius"))
+        try:
+            dm.save_track(track)
+        except SQLAlchemyError as e:
+            logger.error(f"Import de « {track.title} » échoué : {e}")
+            bilan.echecs.append(track.title)
+            continue
+        if existante is None:
+            bilan.crees.append(track)
+            logger.info(f"➕ Importé depuis l'album « {album.get('name')} » : {track.title}")
     return bilan

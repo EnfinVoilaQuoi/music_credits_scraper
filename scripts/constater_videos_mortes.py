@@ -8,14 +8,15 @@
 la règle `video_morte` et elle seule, artiste par artiste (refus de règle,
 journal des corrections, « ↩ Rétablir ») : décidée par l'utilisateur le
 2026-11-06, à ne lancer ni pendant un lot, ni sur une mesure incomplète (un lot
-sans réponse ne prouve rien : il reste hors constat). Voir `services.videos_mortes`.
+sans réponse ne prouve rien : il reste hors constat). Voir `utils.videos_mortes`.
 """
 
 import argparse
 import sys
 from collections import Counter
 
-from src.services import revue_auto, videos_mortes
+from src.services import revue_auto
+from src.utils import videos_mortes
 from src.utils.data_manager import DataManager
 from src.utils.database_backup import get_backup_manager
 from src.utils.logger import configurer_journaux

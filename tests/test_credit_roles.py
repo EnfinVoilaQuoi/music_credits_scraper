@@ -208,3 +208,34 @@ class TestReplisParMots:
     )
     def test_repli(self, label, role):
         assert map_role(label) is role
+
+
+class TestTousLesRoles:
+    @pytest.mark.parametrize("role", [r for r in CreditRole if r is not CreditRole.OTHER])
+    def test_chaque_role_est_atteint_par_son_libelle(self, role):
+        """21 rôles ne l'étaient pas : 31 961 crédits en Other (2026-12-23)."""
+        assert map_role(role.value) is role
+        assert map_role(role.value.lower()) is role
+
+    def test_le_pluriel_de_genius(self):
+        assert map_role("Keyboards") is CreditRole.KEYBOARD
+
+    @pytest.mark.parametrize(
+        ("libelle", "attendu"),
+        [
+            ("Engineered At", CreditRole.OTHER),
+            ("Produced At", CreditRole.OTHER),
+            ("Vocal Editor", CreditRole.OTHER),
+            ("Post Producer", CreditRole.OTHER),
+            ("Assistant Producer", CreditRole.OTHER),
+            ("Associate Producer", CreditRole.PRODUCER),
+            ("Vocal Arranger", CreditRole.ARRANGER),
+            ("Additional Vocal Production", CreditRole.VOCAL_PRODUCER),
+            ("Video Casting Director", CreditRole.OTHER),
+            ("Video 1st Assistant Director", CreditRole.OTHER),
+            ("Video Sound Editor", CreditRole.OTHER),
+            ("Video Co-Director", CreditRole.VIDEO_DIRECTOR),
+        ],
+    )
+    def test_un_metier_voisin_n_est_pas_le_role(self, libelle, attendu):
+        assert map_role(libelle) is attendu

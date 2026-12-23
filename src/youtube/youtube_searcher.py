@@ -22,6 +22,7 @@ from src.utils.title_matching import (
     normalize_title,
 )
 from src.utils.version_descriptors import (
+    NUMERO_DE_PARTIE,
     meme_disque,
     meme_version_publiee,
     partie_finale,
@@ -29,6 +30,7 @@ from src.utils.version_descriptors import (
     titre_sans_son_disque,
     titre_sans_sous_titre,
     titre_sans_support,
+    valeur_de_partie,
 )
 from src.utils.version_heritage import remixeur_etranger
 
@@ -54,10 +56,19 @@ def _sous_la_garde(results: list[dict], garde) -> list[dict]:
     return sorted(notes, key=lambda x: x.get("relevance_score", 0), reverse=True)
 
 
-def cache_key(artist: str, title: str) -> str:
+#: Titre et artiste identiques (`_pertinence`), à l'arrondi près.
+_SCORE_PLEIN = 1.0 - 1e-9
+
+
+def cache_key(artist: str, title: str, album: str | None = None) -> str:
     """Clé de cache d'une recherche. UN seul calcul, pour que la lecture,
-    l'écriture et la PURGE (rejet d'un lien) visent la même entrée."""
-    return f"{artist}::{title}".replace(" ", "_").lower()
+    l'écriture et la PURGE (rejet d'un lien) visent la même entrée. Un titre
+    GÉNÉRIQUE se note sur le disque de la fiche : le disque est dans la clé, sinon
+    l'« Intro » d'un disque rendait celle d'un autre (E12, comme GetSongBPM)."""
+    cle = f"{artist}::{title}"
+    if album and titre_generique(titre_sans_son_disque(title, album)):
+        cle += f"::{normalize_title(album)}"
+    return cle.replace(" ", "_").lower()
 
 
 def relevance_score(
@@ -300,21 +311,9 @@ def _titre_compare(titre: str) -> str:
 
 _MARQUEUR_DE_PARTIE = re.compile(
     r"\b(?:part|pt|partie|vol|volume|episode|épisode|ep|chapitre|chapter|n°|no)\b\.?\s*"
-    r"(\d{1,3}|[ivx]{1,4})\b|#\s*(\d{1,3})\b",
+    r"(" + NUMERO_DE_PARTIE + r")\b|#\s*(\d{1,3})\b",
     re.IGNORECASE,
 )
-_ROMAINS = {
-    "i": 1,
-    "ii": 2,
-    "iii": 3,
-    "iv": 4,
-    "v": 5,
-    "vi": 6,
-    "vii": 7,
-    "viii": 8,
-    "ix": 9,
-    "x": 10,
-}
 
 
 def numeros_de_partie(titre: str, artistes=()) -> frozenset[int]:
@@ -331,10 +330,9 @@ def numeros_de_partie(titre: str, artistes=()) -> frozenset[int]:
     for nom in artistes:
         if nom:
             texte = re.sub(rf"(?i)(?<!\w){re.escape(nom)}(?!\w)", " ", texte)
-    numeros = set()
-    for m in _MARQUEUR_DE_PARTIE.finditer(texte):
-        brut = (m.group(1) or m.group(2)).lower()
-        numeros.add(_ROMAINS[brut] if brut in _ROMAINS else int(brut))
+    numeros = {
+        valeur_de_partie(m.group(1) or m.group(2)) for m in _MARQUEUR_DE_PARTIE.finditer(texte)
+    }
     if (n := partie_finale(texte)) is not None:
         numeros.add(n)
     return frozenset(numeros)
@@ -441,7 +439,7 @@ class YouTubeSearcher:
         """Corps de `search_track`, sans la garde « titre + année »."""
 
         # Vérifier le cache d'abord
-        cle = cache_key(artist, title)
+        cle = cache_key(artist, title, album)
         cached_result = self._get_cached_result(cle)
         if cached_result:
             logger.debug(f"Cache hit pour {artist} - {title}")
@@ -476,12 +474,14 @@ class YouTubeSearcher:
         # Trier par pertinence
         if results:
             results = sorted(results, key=lambda x: x.get("relevance_score", 0), reverse=True)
-            # Mettre en cache
-            self._cache_result(cle, results)
+            # Des liens de repli ne sont pas une réponse : en cache, ils
+            # empêchaient de rechercher jusqu'à son expiration (E12).
+            if not all(r.get("is_search_url") for r in results):
+                self._cache_result(cle, results)
 
         return results
 
-    def forget(self, artist: str, title: str) -> bool:
+    def forget(self, artist: str, title: str, album: str | None = None) -> bool:
         """Oublie la recherche mise en cache pour ce couple artiste/titre.
 
         Appelée quand l'utilisateur REJETTE un lien proposé automatiquement :
@@ -495,8 +495,8 @@ class YouTubeSearcher:
             # commit/rollback) ; le second `conn` garde le COMMIT à la sortie.
             with closing(sqlite3.connect(self.cache_db)) as conn, conn:
                 supprimees = conn.execute(
-                    "DELETE FROM youtube_search_cache WHERE query_hash = ?",
-                    (cache_key(artist, title),),
+                    "DELETE FROM youtube_search_cache WHERE query_hash IN (?, ?)",
+                    (cache_key(artist, title), cache_key(artist, title, album)),
                 ).rowcount
             return supprimees > 0
         except (sqlite3.Error, OSError) as e:
@@ -523,6 +523,13 @@ class YouTubeSearcher:
         seen_video_ids = set()
 
         for query in search_queries:
+            # Rien de ce qui suit ne serait gardé (`max_results`) ni ne ferait
+            # mieux qu'un score plein : trois requêtes par fiche pour une utile
+            # (E5, 2026-12-22 : ~16 900 en décembre).
+            if len(all_results) >= max_results or any(
+                r["relevance_score"] >= _SCORE_PLEIN for r in all_results
+            ):
+                break
             try:
                 results = self.ytmusic.search(query, filter="songs", limit=15)
 

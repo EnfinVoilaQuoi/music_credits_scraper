@@ -16,13 +16,14 @@ from enum import StrEnum
 from src.api.genius_api import GeniusAPI
 from src.concurrency import lifecycle
 from src.models import Artist, Track
-from src.observability.repository import cle_absence
+from src.observability.repository import ABSENCE_PAGE_GENIUS, cle_absence
 from src.utils import logger as journal
 from src.utils.data_enricher import DataEnricher
 from src.utils.data_manager import DataManager
 from src.utils.deleted_tracks_manager import DeletedTracksManager
 from src.utils.disabled_tracks_manager import DisabledTracksManager
 from src.utils.logger import get_logger
+from src.utils.peremption import constat_perime
 
 logger = get_logger(__name__)
 
@@ -60,7 +61,7 @@ class Runtime:
 def fermer(runtime: Runtime) -> None:
     """La fermeture d'un processus qui a construit un `Runtime` — UN ordre pour
     la CLI et la GUI PyQt6 (celui de `MainWindow._on_closing`) : workers et
-    boucle asyncio d'abord (drapeau, annulation, join à budget), puis les
+    boucle asyncio d'abord (drapeau, join à budget, annulation), puis les
     ressources SYNC des providers et Playwright sur le fil principal."""
     lifecycle.shutdown_workers()
     try:
@@ -161,66 +162,6 @@ class Manque(StrEnum):
     IDENTITE_SPOTIFY_FORCE = "identite_spotify_force"
 
 
-def _instant(valeur) -> datetime | None:
-    if valeur is None or valeur == "":
-        return None
-    if isinstance(valeur, datetime):
-        return valeur
-    try:
-        return datetime.fromisoformat(str(valeur).strip())
-    except ValueError:
-        return None
-
-
-def sans_compteur_perime(vu_le, release_date, maintenant: datetime | None = None) -> bool:
-    """La page titre Spotify lue SANS compteur le `vu_le` est-elle à rouvrir ?
-    Jamais constaté ou illisible : oui. Sinon après `delai_sans_compteur_*`
-    selon l'âge de la sortie (décision utilisateur 2026-11-15) : un morceau
-    récent passe plus vite le seuil d'affichage de Spotify qu'un vieux."""
-    from src.config import settings
-
-    vu = _instant(vu_le)
-    if vu is None:
-        return True
-    maintenant = maintenant or datetime.now()
-    sortie = _instant(release_date)
-    age = (maintenant - sortie.replace(tzinfo=None)).days if sortie is not None else None
-    if age is not None and age < settings.fenetre_sortie_recente_jours:
-        delai = settings.delai_sans_compteur_recent_jours
-    elif age is not None and age < settings.fenetre_sans_compteur_ancien_jours:
-        delai = settings.delai_sans_compteur_jours
-    else:
-        delai = settings.delai_sans_compteur_ancien_jours
-    return (maintenant - vu.replace(tzinfo=None)) >= timedelta(days=delai)
-
-
-def constat_perime(
-    checked_at, release_date, maintenant: datetime | None = None, *, sans_delai: bool = False
-) -> bool:
-    """Un « pas sur cette plateforme » daté (`*_checked_at`) est-il à
-    redemander ? Jamais constaté : oui. Sinon il expire (décision utilisateur
-    2026-10-12) : `delai_constat_sortie_recente_jours` (30) si la sortie a moins
-    de `fenetre_sortie_recente_jours` (un an), `delai_constat_jours` (180)
-    sinon — date inconnue comprise. Un constat illisible vaut « jamais ».
-    `sans_delai` (option de run « ignorer les délais », 2026-11-22) : tout
-    constat est à redemander, quel que soit son âge."""
-    from src.config import settings
-
-    if sans_delai:
-        return True
-
-    vu = _instant(checked_at)
-    if vu is None:
-        return True
-    maintenant = maintenant or datetime.now()
-    sortie = _instant(release_date)
-    recente = (
-        sortie is not None and (maintenant - sortie).days < settings.fenetre_sortie_recente_jours
-    )
-    delai = settings.delai_constat_sortie_recente_jours if recente else settings.delai_constat_jours
-    return (maintenant - vu.replace(tzinfo=None)) >= timedelta(days=delai)
-
-
 def est_manquant(track: Track, kind: Manque, *, sans_delais: bool = False) -> bool:
     """La donnée `kind` manque-t-elle à `track` ? `sans_delais` : un « pas sur
     Spotify / Deezer » daté redevient à demander, quel que soit son âge."""
@@ -240,7 +181,9 @@ def est_manquant(track: Track, kind: Manque, *, sans_delais: bool = False) -> bo
             return False
         return not any(c.source == "genius" for c in track.credits)
     if kind is Manque.CREDITS_DISCOGS:
-        return not any(c.source == "discogs" for c in track.credits)
+        # Un crédit Discogs identique à celui de Genius n'a pas sa ligne : il
+        # CONFIRME l'autre (e70). 667 fiches redemandées pour rien (2026-12-22).
+        return not any("discogs" in c.sources for c in track.credits)
     if kind is Manque.PAROLES:
         return track.lyrics.a_chercher()
     if kind is Manque.TIMESTAMPS:
@@ -270,12 +213,10 @@ def est_manquant(track: Track, kind: Manque, *, sans_delais: bool = False) -> bo
 #: puis le run les écartait (`RELECTURE_GENIUS`) — 37 fiches d'A2H.
 ABSENCE_CREDITS_GENIUS = cle_absence("genius_scrape", "credits")
 
-#: Page Genius SUPPRIMÉE : le crawl a servi le « Oops! Page not found » de Genius
-#: (`genius_scraper_v3.page_introuvable`, 2026-11-23). Constat daté de la lecture,
-#: posé par l'étape crédits : la page n'est plus relue (crédits ni paroles
-#: Genius) avant l'expiration du constat ; il ne dit rien des paroles d'AILLEURS
-#: (YTM continue de chercher). Lu par `services.pages_supprimees`.
-ABSENCE_PAGE_GENIUS = cle_absence("genius_scrape", "page")
+#: Disque Discogs TROUVÉ sans crédit pour cette piste : constat daté de la
+#: lecture (`credits.constater_disques_sans_credits`). Sans lui, ~6 800 fiches
+#: au disque connu se redemandaient à chaque run (2026-12-22, D10).
+ABSENCE_CREDITS_DISCOGS = cle_absence("discogs", "credits")
 
 
 #: Sources (clés d'observabilité) dont une RÉPONSE « rien » couvre la donnée
@@ -292,7 +233,7 @@ ABSENCE_PAGE_GENIUS = cle_absence("genius_scrape", "page")
 #: ferait taire aussi la recherche de paroles (YTM compris).
 SOURCES_DU_MANQUE: dict[Manque, tuple[str, ...]] = {
     Manque.CREDITS_GENIUS: ("genius_scrape", ABSENCE_CREDITS_GENIUS, ABSENCE_PAGE_GENIUS),
-    Manque.CREDITS_DISCOGS: ("discogs",),
+    Manque.CREDITS_DISCOGS: ("discogs", ABSENCE_CREDITS_DISCOGS),
     Manque.PAROLES: ("genius_scrape", "ytmusic"),
     Manque.TIMESTAMPS: ("lrclib", "ytmusic", "musixmatch"),
     Manque.AUDIO: ("reccobeats", "getsongbpm", "songbpm", "deezer"),
@@ -301,7 +242,7 @@ SOURCES_DU_MANQUE: dict[Manque, tuple[str, ...]] = {
 
 def absences_recentes(runtime: Runtime, sources: Iterable[str]) -> dict[int, set[str]]:
     """`{track_id: {sources}}` des absences constatées dans le délai (e46)."""
-    from datetime import datetime, timedelta
+    from datetime import datetime
 
     from src.config import settings
     from src.observability.repository import SourceUsageRepository

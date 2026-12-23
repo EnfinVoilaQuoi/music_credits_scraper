@@ -94,6 +94,24 @@ class TestParsingEnrichStreams:
         )
         assert not o.kworb and o.spotify_full and o.ytm and o.ytm_channel == "@x"
 
+    @pytest.mark.parametrize(
+        ("drapeaux", "page", "crawl"),
+        [
+            ((), True, True),
+            (("--no-spotify-web",), False, False),
+            (("--no-spotify-full",), True, False),
+            (("--no-spotify-web", "--no-spotify-full"), False, False),
+            (("--no-spotify-web", "--spotify-full"), False, True),
+        ],
+    )
+    @pytest.mark.parametrize("commande", ["streams", "cycle"])
+    def test_no_spotify_web_seul_coupe_tout_spotify(self, commande, drapeaux, page, crawl):
+        """Lot E4 du 2026-12-23 : le crawl complet, vrai par défaut, rouvrait les
+        pages Spotify d'un run voulu YouTube Music seul. Demandé, il reste."""
+        o = cli.options_streams(_parse(commande, "S", *drapeaux))
+        assert (o.spotify_web, o.spotify_full) == (page, crawl)
+        assert o.spotify_web_effectif is (page or crawl)
+
 
 class TestParsingCycle:
     def test_only_et_skip_exclusifs(self):
@@ -333,3 +351,14 @@ class TestParsingIdentite:
         b = identite.BilanIdentite(catalogue=identite.CatalogueDeezer(ecarts=e))
         assert cli._deezer_ambigu(b) is True and "--deezer-id" in capsys.readouterr().out
         assert cli._deezer_ambigu(identite.BilanIdentite()) is False
+
+
+def test_l_audit_de_la_base_entiere_se_garde_sans_json():
+    """~30 min de calcul étaient perdues sans `--json` (H10, 2026-12-23)."""
+    from argparse import Namespace
+
+    choisir = cli._json_de_l_audit
+    assert choisir(Namespace(json=None, noms=["SCH"])) is None
+    assert choisir(Namespace(json="x.json", noms=[])) == "x.json"
+    garde = choisir(Namespace(json=None, noms=[])).replace("\\", "/")
+    assert "/diagnostics/audit_" in garde and garde.endswith(".json")

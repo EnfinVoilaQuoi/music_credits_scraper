@@ -43,6 +43,14 @@ lib/*
 *.db-wal
 *.db-shm
 *.db-journal
+# Sauvegardes de la base et journaux des fusions : les dossiers entiers, copies en
+# cours (`.part`) comprises. Garde : tests/test_donnees_ignorees_par_git.py
+*.db.zst
+*.part
+data/backups/
+data/backups_*/
+data/fusions/
+*.before_restore
 *.sqlite
 *.log
 .cache
@@ -119,6 +127,7 @@ scripts/*
 !scripts/simuler_priorites.py
 !scripts/simuler_regles_audit.py
 !scripts/simuler_spotify_pathfinder.py
+!scripts/recalculer_totaux_albums.py
 !scripts/simuler_politiques_revue.py
 !scripts/simuler_regles_validees.py
 !scripts/simuler_veto_duree.py
@@ -199,6 +208,7 @@ scripts/*
 !scripts/corriger_artiste_des_versions.py
 !scripts/consigner_fusions_d_editions.py
 !scripts/retirer_cles_locales_relations.py
+!scripts/repointer_relations_pendantes.py
 # Mesures hors ligne (2026-10-14) : places sur les disques, champs du brut.
 !scripts/mesurer_positions.py
 !scripts/sonder_brut.py
@@ -210,6 +220,7 @@ scripts/*
 !scripts/rattraper_vues_du_lien.py
 # Copie de la base À SOI, par l'API de sauvegarde (garde du 2026-10-30).
 !scripts/copie_base.py
+!scripts/corriger_dates_parutions.py
 # Durées Discogs posées sur une autre version ou une autre page (2026-10-30).
 !scripts/retirer_durees_discogs.py
 # Et le disque, la place et les crédits de la même piste (2026-11-02).
@@ -291,6 +302,19 @@ data/kworb_links.avant_base_*/
 therapie_studio/
 !scripts/verifier_empreinte_navigateur.py
 !scripts/ponctuels/nessbeal_20261208.py
+!scripts/compresser_sauvegardes.py
+!scripts/defaire_fusion.py
+!scripts/reprendre_credits_topic.py
+!scripts/confirmer_profil_spotify.py
+!scripts/crediter_remixeurs.py
+!scripts/fusionner_parutions_upc.py
+!scripts/mesurer_codes_barres.py
+!scripts/reclasser_samples_genius.py
+!scripts/repair_discogs_pistes.py
+!scripts/repair_heritage_versions.py
+!scripts/repair_spotify_checked_at.py
+!scripts/requalifier_renditions_editions.py
+!scripts/reverifier_lrc.py
 
 # Verrous entre processus (superviseur, ecrivain de la base)
 data/*.lock

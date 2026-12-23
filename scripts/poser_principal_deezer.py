@@ -17,19 +17,16 @@ Spotify.
 """
 
 import argparse
-import json
 import sys
 from collections import Counter
 from pathlib import Path
 
 
-def piste_de(cle: str) -> tuple[str | None, dict]:
-    """`(nature, piste Deezer)` des preuves rangées dans la clé du cas."""
-    try:
-        preuves = json.loads(cle[cle.index("|{") + 1 :])
-    except (ValueError, json.JSONDecodeError):
-        return None, {}
-    ecart = preuves.get("ecart") or {}
+def piste_de(correction: dict) -> tuple[str | None, dict]:
+    """`(nature, piste Deezer)` des preuves du cas, rangées au journal."""
+    from src.services.revue_auto import preuves_de_la_correction
+
+    ecart = preuves_de_la_correction(correction).get("ecart") or {}
     return ecart.get("nature"), ecart.get("piste") or {}
 
 
@@ -62,7 +59,7 @@ def main(argv=None) -> int:
             continue
         fiches = {t.deezer_id: t for t in dm.get_artist_tracks(artiste.id) if t.deezer_id}
         for c in corrections:
-            nature, piste = piste_de(c["cle"])
+            nature, piste = piste_de(c)
             nom = piste.get("artist_name")
             if nature == "apparition" or not nom or not piste.get("id"):
                 continue

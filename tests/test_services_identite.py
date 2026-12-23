@@ -15,7 +15,8 @@ import pytest
 from src.models.artist import Artist
 from src.models.track import Track
 from src.services import identite
-from src.services.runtime import Hooks, Manque, constat_perime, est_manquant
+from src.services.runtime import Hooks, Manque, est_manquant
+from src.utils.peremption import constat_perime
 
 
 class _DM:
@@ -707,7 +708,8 @@ class TestAppleMusic:
             900,
         )
         assert (parution.disc_number, parution.track_number) == (1, 3)
-        assert parution.release_date == "2007-09-11"
+        # La date de la piste n'est pas celle de l'album (2026-12-22).
+        assert parution.release_date is None
         assert list(dm.parutions) == [1]
         # Déjà vérifié : pas redemandé, sauf à forcer.
         assert client.demandes == {"11", "22"}

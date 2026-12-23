@@ -23,7 +23,6 @@ la GUI via `validate_snep_csv(path)` puis `format_report(report)`.
 from __future__ import annotations
 
 import io
-import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -31,7 +30,6 @@ import pandas as pd
 
 # Fonctions pures partagées avec le nettoyeur (mêmes règles des deux côtés :
 # sans ça les deux outils annonçaient des comptes de doublons incomparables).
-from src.utils.cert_coverage import annee_assez_dense, annees_effondrees
 from src.utils.cert_normalize import (
     LEVEL_CANON,
     apply_manual_fixes,
@@ -43,6 +41,7 @@ from src.utils.cert_normalize import (
     repair_extra_separators,
     restore_apostrophes,
 )
+from src.utils.cert_validation import Rendu, couverture, csv_par_defaut, rapport_du_cli
 
 EXPECTED_NCOLS = 7
 
@@ -53,9 +52,6 @@ VALID_CATEGORIES = {"Singles", "Albums", "Vidéos", "Single", "Album", "Vidéo"}
 #: verdict « anomalies » permanent, ce qui revient au même (un signal qui crie
 #: toujours ne signale plus rien). `bpi_validator` faisait déjà ainsi.
 VALID_LEVELS = set(LEVEL_CANON.values())
-
-# Seuil en dessous duquel un mois est jugé « suspect » (possiblement incomplet).
-LOW_MONTH_THRESHOLD = 3
 
 # En vérification COMPLÈTE, on ne signale les trous mensuels que pour les
 # années « actives » (≥ ce nombre de certifs/an). Sous ce seuil, une année est
@@ -367,54 +363,7 @@ def validate_snep_csv(
     report["casing_categories"] = case_cat
     report["casing_levels"] = case_lvl
 
-    # Couverture temporelle
-    if not valid_dates.empty:
-        months = valid_dates.dt.to_period("M")
-        counts = months.value_counts().sort_index()
-        current_month = pd.Period(datetime.now(), freq="M")
-        year_series = valid_dates.dt.year
-
-        y_min = int(year_series.min())
-        y_max = int(year_series.max())
-
-        # Tableau de comptes par année sur toute la plage (0 = année absente)
-        per_year = {y: int((year_series == y).sum()) for y in range(y_min, y_max + 1)}
-        report["per_year"] = per_year
-        # Année à 0 dont un voisin immédiat est actif = trou notable (bord de
-        # lacune ou année isolée manquante). En données continues : liste vide.
-        report["missing_years"] = [
-            y
-            for y, c in per_year.items()
-            if c == 0 and (per_year.get(y - 1, 0) > 0 or per_year.get(y + 1, 0) > 0)
-        ]
-        report["annees_effondrees"] = [c.decrire() for c in annees_effondrees(per_year)]
-
-        # Années à scanner pour les trous mensuels
-        if full_mode:
-            scan_years = [y for y, c in per_year.items() if annee_assez_dense(c)]
-        else:
-            scan_years = list(target_years)
-
-        for year in scan_years:
-            for m in range(1, 13):
-                per = pd.Period(f"{year}-{m:02d}", freq="M")
-                if per > current_month:
-                    continue
-                if int(counts.get(per, 0)) == 0:
-                    report["month_gaps"].append(f"{year}-{m:02d}")
-
-        # Mois à faible couverture : seulement sur les années récentes
-        for year in recent_years:
-            for m in range(1, 13):
-                per = pd.Period(f"{year}-{m:02d}", freq="M")
-                if per > current_month:
-                    continue
-                n = int(counts.get(per, 0))
-                if 0 < n < LOW_MONTH_THRESHOLD:
-                    report["low_months"].append(f"{year}-{m:02d} ({n})")
-
-        for year in recent_years:
-            report["stats"][f"count_{year}"] = int((year_series == year).sum())
+    couverture(report, valid_dates, recent_years, None if full_mode else target_years)
 
     # Verdict
     # Les doublons NORMALISÉS entrent dans le verdict : sinon un CSV dont toutes
@@ -434,31 +383,12 @@ def validate_snep_csv(
 
 def format_report(report: dict) -> str:
     """Met en forme le rapport pour affichage console / GUI."""
-    L = []
-    L.append("=" * 52)
-    L.append(f"🔎 VALIDATION DU CSV MAÎTRE SNEP — vérif {report.get('mode', 'ciblée')}")
-    L.append("=" * 52)
-    L.append(f"Fichier : {report['path']}")
-
+    r = Rendu(report, f"VALIDATION DU CSV MAÎTRE SNEP — vérif {report.get('mode', 'ciblée')}")
     s = report["stats"]
     if report["errors"]:
-        for e in report["errors"]:
-            L.append(f"❌ {e}")
-        return "\n".join(L)
-
-    L.append(f"Lignes : {s.get('n_rows', 0)}   Colonnes : {s.get('n_cols', 0)}")
-    if report.get("date_range"):
-        L.append(f"Période couverte : {report['date_range']}")
-    if s.get("days_since_latest") is not None:
-        L.append(
-            f"Certif. la plus récente : {report['latest_constat']} "
-            f"(il y a {s['days_since_latest']} j)"
-        )
-    for y in report.get("recent_years", []):
-        if f"count_{y}" in s:
-            L.append(f"  • {y} : {s[f'count_{y}']} certifications")
-
-    L.append("")
+        return r.erreurs()
+    r.ajouter(f"Lignes : {s.get('n_rows', 0)}   Colonnes : {s.get('n_cols', 0)}")
+    r.periode("latest_constat")
     # Le verdict porte sur ce que le NETTOYAGE règle. Les libellés cassés ou
     # coupés n'en sont pas : ils attendent un arbitrage humain. Les taire
     # derrière un « RAS » ferait dire au rapport le contraire de ce qu'il liste
@@ -467,143 +397,71 @@ def format_report(report: dict) -> str:
     en_attente = report.get("corrupted_apostrophes_count", 0) + report.get(
         "truncated_labels_count", 0
     )
-    verdict = "RAS" if report["ok"] else "anomalies détectées"
-    if en_attente:
-        verdict += f" — {en_attente} libellé(s) en attente d'un arbitrage manuel"
-    L.append(f"{'✅' if report['ok'] else '⚠️'} Verdict global : {verdict}")
-
-    def section(title, items, limit=15):
-        if items:
-            L.append("")
-            L.append(f"── {title} ({len(items)}) ──")
-            for it in items[:limit]:
-                L.append(f"  • {it}")
-            if len(items) > limit:
-                L.append(f"  … et {len(items) - limit} autre(s)")
+    r.verdict(f" — {en_attente} libellé(s) en attente d'un arbitrage manuel" if en_attente else "")
 
     if report["tab_artifacts"]:
-        L.append("")
-        L.append(
+        r.ajouter("")
+        r.ajouter(
             f"🩹 Artefacts tabulation : {report['tab_artifacts']} ligne(s) "
             f"(nettoyés à l'import, mais présents dans le CSV)"
         )
     if report["empty_critical"]:
-        L.append(f"❌ Champs critiques vides (artiste/titre) : {report['empty_critical']}")
+        r.ajouter(f"❌ Champs critiques vides (artiste/titre) : {report['empty_critical']}")
     if report.get("corrupted_decided_count"):
-        L.append(
+        r.ajouter(
             f"✏️ Décisions en attente : {report['corrupted_decided_count']} libellé(s) "
             "corrigé(s) ou validé(s) — lance « 🧹 Nettoyer » pour les appliquer au CSV"
         )
     if report.get("corrupted_apostrophes_count"):
-        L.append(
+        r.ajouter(
             f"🩹 Caractères corrompus (?) : {report['corrupted_apostrophes_count']} "
             f"entrée(s) — « Nettoyer » restaure élisions/œ, le reste à vérifier"
         )
     if report.get("truncated_labels_count"):
-        L.append(
+        r.ajouter(
             f"✂️ Libellés COUPÉS par la source : {report['truncated_labels_count']} "
             "— il manque du TEXTE, aucun nettoyage ne peut le deviner "
             "(« ✏️ Corriger les libellés »)"
         )
     if report["date_parse_failures"]:
-        L.append(f"⚠️ Dates de constat illisibles : {report['date_parse_failures']}")
+        r.ajouter(f"⚠️ Dates de constat illisibles : {report['date_parse_failures']}")
     n_norm = s.get("duplicates_normalized", 0)
     if n_norm > s.get("duplicates", 0):
-        L.append(
+        r.ajouter(
             f"🩹 Doublons après normalisation : {n_norm} "
             f"(dont {n_norm - s['duplicates']} masqués par une casse, une apostrophe "
             f"corrompue ou un espace parasite) — c'est ce que « Nettoyer » retirera"
         )
     if s.get("repaired_lines"):
-        L.append(f"🩹 Lignes réparées (séparateur en trop) : {s['repaired_lines']}")
+        r.ajouter(f"🩹 Lignes réparées (séparateur en trop) : {s['repaired_lines']}")
 
-    section("Lignes malformées", report["malformed"])
-    section("Caractères corrompus (?) — à vérifier", report.get("corrupted_apostrophes", []))
-    section("Libellés COUPÉS par la source — saisie manuelle", report.get("truncated_labels", []))
-    section(
+    r.section("Lignes malformées", report["malformed"])
+    r.section("Caractères corrompus (?) — à vérifier", report.get("corrupted_apostrophes", []))
+    r.section("Libellés COUPÉS par la source — saisie manuelle", report.get("truncated_labels", []))
+    r.section(
         "Déjà décidés — en attente d'un « 🧹 Nettoyer »",
         report.get("corrupted_decided", []),
     )
-    section("Doublons exacts", report["duplicates"])
-    section(
+    r.section("Doublons exacts", report["duplicates"])
+    r.section(
         "Doublons visibles seulement après normalisation",
         report.get("duplicates_normalized", []),
     )
-    section("Catégories hors référentiel", report["invalid_categories"])
-    section("Niveaux hors référentiel", report["invalid_levels"])
-    section("Catégories — variantes de casse (à normaliser)", report.get("casing_categories", []))
-    section("Niveaux — variantes de casse (à normaliser)", report.get("casing_levels", []))
+    r.section("Catégories hors référentiel", report["invalid_categories"])
+    r.section("Niveaux hors référentiel", report["invalid_levels"])
+    r.section("Catégories — variantes de casse (à normaliser)", report.get("casing_categories", []))
+    r.section("Niveaux — variantes de casse (à normaliser)", report.get("casing_levels", []))
 
-    # Années entièrement absentes entre deux années actives (vrais trous)
-    if report.get("missing_years"):
-        section(
-            "Années ENTIÈREMENT absentes (trou)",
-            [str(y) for y in report["missing_years"]],
-            limit=40,
-        )
-    if report.get("annees_effondrees"):
-        section(
-            "Années EFFONDRÉES (volume < ¼ des années qui les bornent — à vérifier sur le site)",
-            report["annees_effondrees"],
-        )
-
-    # Trous mensuels groupés par année (lisible même sur tout l'historique)
-    gaps = report.get("month_gaps", [])
-    if gaps:
-        from collections import defaultdict
-
-        by_year = defaultdict(list)
-        for g in gaps:
-            y, mo = g.split("-")
-            by_year[y].append(mo)
-        L.append("")
-        L.append(f"── Mois SANS certification ({len(gaps)} sur années actives) ──")
-        volumes = report.get("per_year", {})
-        for y in sorted(by_year):
-            volume = volumes.get(int(y)) if str(y).isdigit() else None
-            contexte = f"  (sur {volume} certifications cette année-là)" if volume else ""
-            L.append(
-                f"  • {y} : {len(by_year[y])} mois manquant(s) — "
-                f"{', '.join(by_year[y])}{contexte}"
-            )
-
-    section("Mois à faible couverture (années récentes)", report["low_months"], limit=24)
-
-    # Tableau de comptes par année (vue de complétude sur tout l'historique)
-    per_year = report.get("per_year", {})
-    if per_year:
-        L.append("")
-        L.append(f"── Comptes par année ({min(per_year)}–{max(per_year)}) ──")
-        line = "  "
-        for y in sorted(per_year):
-            cell = f"{y}:{per_year[y]}"
-            if len(line) + len(cell) + 1 > 50:
-                L.append(line)
-                line = "  "
-            line += cell + "  "
-        if line.strip():
-            L.append(line)
-
-    L.append("")
-    L.append("=" * 52)
-    return "\n".join(L)
+    r.couverture(mois="mois manquant(s)")
+    return r.fin()
 
 
 def _default_csv_path() -> Path:
-    from src.config import DATA_PATH
-
-    return Path(DATA_PATH) / "certifications" / "snep" / "certif-.csv"
+    return csv_par_defaut("snep", "certif-.csv")
 
 
 def main():
-    if sys.platform == "win32":
-        try:
-            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-        except (AttributeError, ValueError):
-            pass
-    path = Path(sys.argv[1]) if len(sys.argv) > 1 else _default_csv_path()
-    report = validate_snep_csv(path)
-    print(format_report(report))
+    print(rapport_du_cli(validate_snep_csv, format_report, _default_csv_path))
 
 
 if __name__ == "__main__":

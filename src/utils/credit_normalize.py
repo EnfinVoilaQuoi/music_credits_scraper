@@ -19,6 +19,7 @@ Golden master : `tests/test_credit_normalize.py`.
 
 import re
 import unicodedata
+from functools import lru_cache
 
 # Caractères Unicode invisibles rencontrés en DB (un `.strip()` ne les attrape
 # pas) : zero-width space / non-joiner / joiner, word joiner, BOM.
@@ -70,6 +71,7 @@ def display_name(name: str | None) -> str:
     return sans_numero or text
 
 
+@lru_cache(maxsize=1 << 16)
 def identity_key(name: str | None) -> str:
     """Clé de regroupement agressive : deux graphies du même nom → même clé.
 

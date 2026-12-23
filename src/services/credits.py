@@ -714,7 +714,7 @@ def run(
                     f"Genius : {bilan.genius_complets} page(s) déjà lue(s), crédits Genius "
                     "en base, non relue(s) (forcer pour tout relire)"
                 )
-            a_lire = pages_a_relire(besoin, force=options.force_credits)
+            a_lire = pages_a_relire(besoin, force=options.force_credits or options.sans_delais)
             bilan.genius_recents = len(besoin) - len(a_lire)
             if bilan.genius_recents:
                 logger.info(
@@ -851,12 +851,19 @@ def run(
                         runtime, avec_page, force=options.force_paroles or options.sans_delais
                     )
                     scraper = scraper or clients.genius()
+
+                    def progres(c, tot, nom, fiches=avec_page):
+                        hooks.progress(c, tot, nom, "Paroles (Genius)")
+                        t = fiches[c - 1]
+                        if t.lyrics.present and t.lyrics.text and not t.lyrics.source:
+                            t.lyrics.source = "genius"
+                        if not avant:
+                            # Rien de vidé par un forçage (cf. la synchro) : la
+                            # fiche s'écrit au fil de l'eau (D18, 2026-12-22).
+                            au_fil.fiche_finie(t)
+
                     bilan.paroles = scraper.scrape_lyrics_batch(
-                        avec_page,
-                        progress_callback=lambda c, tot, nom: hooks.progress(
-                            c, tot, nom, "Paroles (Genius)"
-                        ),
-                        should_stop=hooks.should_stop,
+                        avec_page, progress_callback=progres, should_stop=hooks.should_stop
                     )
                     if hooks.should_stop():
                         bilan.interrompu("arrêt demandé pendant les paroles Genius")

@@ -87,6 +87,7 @@ from src.utils.sources_par_id import CATALOGUES
 from src.utils.title_matching import contains_as_words, meme_album, normalize_name, normalize_title
 from src.utils.track_mapper import recherche_de_ligne
 from src.utils.track_repository import CHAMP_COMPTEURS_YTM, lire_compteurs_ytm, total_ytm
+from src.utils.track_soeurs import SQL_RELATIONS_PENDANTES
 from src.utils.version_descriptors import (
     meme_socle,
     meme_titre_normalise,
@@ -1833,6 +1834,10 @@ def orphelins(c) -> list[Cas]:
                 libelle = f"{table}.{col} : {n} ligne(s) sans {quoi}"
             cas.append(Cas("orphelin", "—", [], libelle))
     cas += _credits_album_orphelins(c)
+    if pendantes := c.execute(SQL_RELATIONS_PENDANTES).fetchall():
+        fiches = sorted({ligne[0] for ligne in pendantes})
+        libelle = f"relations : {len(pendantes)} ligne(s) sans fiche"
+        cas.append(Cas("orphelin", "—", fiches, libelle))
     return cas
 
 

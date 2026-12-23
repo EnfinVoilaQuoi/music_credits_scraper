@@ -236,6 +236,18 @@ def avec_relations_manuelles(relations_json: str | None, toutes: list) -> str | 
     return serialiser_relations(relations)
 
 
+#: Relations dont le `track_id` ne mène plus à rien. Le lien vit dans un JSON :
+#: aucune clé étrangère ne le garde.
+SQL_RELATIONS_PENDANTES = """
+SELECT t.id, t.title, json_extract(r.value, '$.type'), json_extract(r.value, '$.track_id')
+FROM tracks t, json_each(CASE WHEN json_valid(t.relationships) THEN t.relationships END) r
+WHERE t.relationships LIKE '%"track_id"%'
+  AND json_extract(r.value, '$.track_id') IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM tracks x WHERE x.id = json_extract(r.value, '$.track_id'))
+ORDER BY t.id
+"""
+
+
 def relations_repointees(relations: list, de: int, vers: int | None, porteuse: int) -> list:
     """PUR. Les relations de la fiche `porteuse`, celles qui visaient `de` visant
     `vers` (ou plus aucune fiche si None). Une relation vers elle-même, ou en

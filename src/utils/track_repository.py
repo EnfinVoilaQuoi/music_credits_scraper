@@ -23,6 +23,7 @@ from src.models import Credit, ReleaseObservation, Track, TrackSpotifyId, TrackV
 from src.models.track import SOURCE_NON_TRANSCRITES, CreditRole
 from src.persistence.binding import date_bind
 from src.persistence.schema import artists, credits, tracks
+from src.utils import photo_fiches
 from src.utils.codes_barres import cle_upc
 from src.utils.corrections_fiches import (
     cle_album_apple,
@@ -8438,6 +8439,21 @@ class TrackRepository:
         except SQLAlchemyError as e:
             logger.error(f"Erreur retirer_lrc({track_id}): {e}")
             return 0
+
+    def photographier_fiches(self, track_ids, ids: list[int] | None = None) -> tuple[list, dict]:
+        """`(fiches vues, photo)` de ces fiches et de leurs sœurs
+        (`photo_fiches`). `ids` : reprendre exactement les mêmes. Lecture."""
+        with self.engine.connect() as conn:
+            ids = photo_fiches.avec_les_soeurs(conn, track_ids) if ids is None else ids
+            return ids, photo_fiches.photographier(conn, ids)
+
+    def reposer_photo(self, diff: dict) -> bool:
+        """Remet à l'envers la différence d'un geste qu'on RÉTABLIT, puis
+        recalcule ses fiches (`_ecrire`). Ce qui a bougé depuis reste."""
+        with self._ecrire() as conn:
+            photo_fiches.reposer(conn, diff)
+            self._toucher(conn, *photo_fiches.fiches_de(diff))
+        return True
 
     def restaurer_observations(self, lignes: list[dict]) -> int:
         """Réinsère des observations retirées par une correction qu'on RÉTABLIT.

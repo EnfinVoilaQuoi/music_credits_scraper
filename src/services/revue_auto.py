@@ -43,6 +43,7 @@ from src.services.revue import (
     charger_contexte,
     cibles_des_rattachements,
 )
+from src.utils import photo_fiches
 from src.utils.logger import etape_de_flux, get_logger
 
 logger = get_logger(__name__)
@@ -578,9 +579,18 @@ def _confirmer_formation_genius(dm, track, cas: Cas, *, artiste) -> tuple[str, d
     trouve = id_prouve_par_le_membre(artiste.genius_id, nom)
     if trouve is None:
         raise LookupError(f"« {nom} » : plus aucun morceau du membre ne la prouve")
+    avant = next(
+        (
+            r.genius_id
+            for r in dm.get_artist_relations(artiste.id, status="proposed")
+            if r.kind == "member_of" and r.related_name == nom
+        ),
+        None,
+    )
     if not dm.poser_genius_id_formation(artiste.id, nom, "member_of", trouve.genius_id):
         raise LookupError(f"lien « {nom} » introuvable")
     compte_rendu, annulation = _confirmer_formation(dm, track, cas, artiste=artiste)
+    annulation = {**annulation, "genius_id_avant": avant}
     return f"{compte_rendu} — ID Genius {trouve.genius_id}", annulation
 
 
@@ -1345,6 +1355,34 @@ def _titre_cree(cas: Cas, arbitrage) -> str | None:
     return normalize_title(piste.get("title") or cas.morceau) or None
 
 
+#: Les gestes dont l'annulation se fait par la photo (`photo_fiches`) : rejouer
+#: chaque écrivain à l'envers en oubliait (B5, 2026-12-22). Les autres sont exacts.
+_PAR_PHOTO = frozenset(
+    {
+        "spotify",
+        "videos",
+        "delie_deezer",
+        "identite_derivee",
+        "compteur_spotify",
+        "compteur_separe",
+    }
+)
+
+
+def _avec_photo(dm, track, cas: Cas, geste) -> tuple[str, dict]:
+    """Fait `geste` et joint à son annulation la différence qu'il a laissée sur
+    la fiche, celles que le cas nomme et leurs sœurs."""
+    preuves = cas.preuves or {}
+    nommees = [preuves.get("autre"), preuves.get("garder"), *(preuves.get("track_ids") or ())]
+    vises = {cas.track_id, *(t for t in nommees if isinstance(t, int))} - {None}
+    ids, avant = dm.photographier_fiches(vises) if vises else ([], {})
+    compte_rendu, annulation = geste(dm, track, cas)
+    if ids and annulation.get("type") in _PAR_PHOTO:
+        _, apres = dm.photographier_fiches(vises, ids)
+        annulation = {**annulation, "photo": photo_fiches.difference(avant, apres)}
+    return compte_rendu, annulation
+
+
 @etape_de_flux(
     "Corrections automatiques",
     verdict=lambda r: (not r.echecs, f"{len(r.echecs)} échec(s)"),
@@ -1417,7 +1455,7 @@ def corriger(dm, artiste, seulement: frozenset[str] | None = None) -> BilanCorre
                 bilan.echecs.append(f"{cas.morceau} : fiche introuvable")
                 continue
             try:
-                compte_rendu, annulation = corriger_cas(dm, track, cas)
+                compte_rendu, annulation = _avec_photo(dm, track, cas, corriger_cas)
             except (LookupError, KeyError) as e:
                 bilan.echecs.append(f"{cas.morceau} : {e}")
                 continue
@@ -1594,6 +1632,7 @@ def retablir(dm, artiste, correction: dict) -> str:
     )
 
     annulation = correction["annulation"]
+    photo = annulation.get("photo")  # absente des corrections d'avant le 2026-12-23
     track = next((t for t in artiste.tracks or [] if t.id == correction["track_id"]), None)
     # Une piste Deezer « absente » n'avait pas de fiche : l'annulation la retrouve.
     if track is None and annulation.get("type") not in (
@@ -1654,23 +1693,31 @@ def retablir(dm, artiste, correction: dict) -> str:
     elif annulation.get("type") == "spotify":
         sid = annulation["spotify_id"]
         oublier_id_refuse(track, sid)
-        dm.update_track_spotify_id(track.id, sid, source="retabli")
-        dm.restaurer_observations(annulation.get("observations") or [])
+        if photo is not None:
+            dm.reposer_photo(photo)
+        else:
+            dm.update_track_spotify_id(track.id, sid, source="retabli")
+            dm.restaurer_observations(annulation.get("observations") or [])
         compte_rendu = f"ID Spotify {sid} rétabli sur « {track.title} »"
     elif annulation.get("type") == "identite_derivee":
         if annulation.get("isrc"):
             from src.utils.corrections_fiches import oublier_isrc_refuse
 
             oublier_isrc_refuse(track, annulation["isrc"])
-            dm.fill_track_identities(track.id, isrc=annulation["isrc"])
+            if photo is None:
+                dm.fill_track_identities(track.id, isrc=annulation["isrc"])
         if annulation.get("apple_music_id"):
             from src.utils.corrections_fiches import oublier_apple_refuse
 
             oublier_apple_refuse(track, annulation["apple_music_id"])
-            dm.record_apple_music(track.id, annulation["apple_music_id"])
-        dm.restaurer_observations(annulation.get("observations") or [])
-        for label in annulation.get("editions") or ():
-            dm.deplacer_edition(annulation["autre"], label, track.id)
+            if photo is None:
+                dm.record_apple_music(track.id, annulation["apple_music_id"])
+        if photo is not None:
+            dm.reposer_photo(photo)
+        else:
+            dm.restaurer_observations(annulation.get("observations") or [])
+            for label in annulation.get("editions") or ():
+                dm.deplacer_edition(annulation["autre"], label, track.id)
         compte_rendu = f"ISRC / ID Apple / éditions rétablis sur « {track.title} »"
     elif annulation.get("type") == "pose_spotify":
         from src.utils.spotify_audit import rejeter_spotify_id
@@ -1681,6 +1728,8 @@ def retablir(dm, artiste, correction: dict) -> str:
         from src.utils.corrections_fiches import oublier_compteur_refuse
 
         oublier_compteur_refuse(track, annulation["spotify_id"])
+        if photo is not None:
+            dm.reposer_photo(photo)
         dm.recalculer_streams(track.id)
         compte_rendu = f"compteur Spotify de nouveau compté sur « {track.title} »"
     elif annulation.get("type") == "compteur_separe":
@@ -1692,6 +1741,8 @@ def retablir(dm, artiste, correction: dict) -> str:
             origine=f"{PREFIXE_REGLE}compteur_partage",
             porteuse=annulation.get("porteuse"),
         )
+        if photo is not None:
+            dm.reposer_photo(photo)
         dm.recalculer_streams(track.id)
         compte_rendu = f"compteur Spotify de « {track.title} » compté de nouveau sur l'autre fiche"
     elif annulation.get("type") == "refus_spotify":
@@ -1729,7 +1780,9 @@ def retablir(dm, artiste, correction: dict) -> str:
 
         did = annulation["deezer_id"]
         oublier_deezer_refuse(track, did)
-        if annulation.get("ecart"):
+        if photo is not None:
+            dm.reposer_photo(photo)
+        elif annulation.get("ecart"):
             # La parution revient (`creer_lignes`, nature « link ») : elle
             # renseigne aussi la fiche (ID, ISRC, durée) comme au premier lien.
             from src.services import ecarts_deezer
@@ -1739,7 +1792,8 @@ def retablir(dm, artiste, correction: dict) -> str:
             ecarts_deezer.creer_lignes(dm, artiste, [e])
         elif annulation.get("avait_l_id"):
             dm.fill_track_identities(track.id, deezer_id=did)
-        dm.restaurer_observations(annulation.get("observations") or [])
+        if photo is None:
+            dm.restaurer_observations(annulation.get("observations") or [])
         compte_rendu = f"lien Deezer {did} rétabli sur « {track.title} »"
     elif annulation.get("type") == "fiche_kworb":
         from src.services import revue_actions
@@ -1780,6 +1834,10 @@ def retablir(dm, artiste, correction: dict) -> str:
             origine=f"{PREFIXE_REGLE}retablir",
         ):
             raise LookupError(f"lien « {annulation['nom']} » introuvable")
+        if "genius_id_avant" in annulation:
+            dm.poser_genius_id_formation(
+                artiste.id, annulation["nom"], annulation["kind"], annulation["genius_id_avant"]
+            )
         compte_rendu = f"« {annulation['nom']} » rendu « proposé »"
     elif annulation.get("type") == "videos":
         from src.models.track import TrackVideo
@@ -1791,6 +1849,10 @@ def retablir(dm, artiste, correction: dict) -> str:
         for tid in annulation["track_ids"]:
             if tid in fiches:
                 oublier_video_refusee(fiches[tid], vid)
+        if photo is not None:
+            dm.reposer_photo(photo)
+            # Le reste rejoue les annulations d'avant la photo (2026-12-23).
+            annulation = {**annulation, "liens": [], "observations": [], "principaux": []}
         for lien in annulation.get("liens") or []:
             dm.record_track_videos(
                 lien["track_id"],

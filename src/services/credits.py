@@ -17,6 +17,7 @@ from src.models import Artist, Track
 from src.models.track import _PRODUCER_ROLES, _WRITER_ROLES
 from src.observability import source_usage
 from src.services.runtime import (
+    ABSENCE_CREDITS_DISCOGS,
     ABSENCE_CREDITS_GENIUS,
     Bilan,
     Hooks,
@@ -254,6 +255,25 @@ def constater_pages_sans_credits(runtime: Runtime, tracks) -> int:
     if poser:
         logger.info(f"Genius : {len(poser)} page(s) lue(s) sans aucun crédit (constat daté)")
     return len(poser)
+
+
+def constater_disques_sans_credits(runtime: Runtime, trouves) -> int:
+    """Pose le constat « disque Discogs lu, aucun crédit pour cette piste » des
+    morceaux `trouves` (leur disque vient d'être lu), ou le lève s'ils en ont ;
+    rend le nombre de constats posés. Un disque introuvable a déjà le sien,
+    sous la clé `discogs`."""
+    from src.services import runtime as module_runtime
+
+    lus = [t for t in trouves if t.id]
+    sans = [t.id for t in lus if est_manquant(t, Manque.CREDITS_DISCOGS)]
+    avec = [t.id for t in lus if t.id not in sans]
+    maintenant = datetime.now()
+    module_runtime.constater_absences(
+        runtime, ABSENCE_CREDITS_DISCOGS, [(tid, maintenant) for tid in sans], avec
+    )
+    if sans:
+        logger.info(f"Discogs : {len(sans)} disque(s) lu(s) sans crédit pour la piste")
+    return len(sans)
 
 
 def constater_pages_supprimees(runtime: Runtime, introuvables, lues) -> int:
@@ -778,6 +798,7 @@ def run(
                 if t.id not in lus:
                     solder_sans_besoin(echecs_discogs, t.id)
             ok = ko = 0
+            trouves = []
             n_discogs = len(a_lire)
             for i, t in enumerate(a_lire, 1):
                 if hooks.should_stop():
@@ -791,6 +812,7 @@ def run(
                         )
                     if trouve:
                         ok += 1
+                        trouves.append(t)
                     else:
                         ko += 1
                 except Exception:
@@ -800,6 +822,7 @@ def run(
             # Même arrêté : à la fermeture de l'app le temps est compté, ce qui
             # vient d'être lu passe avant `_sauver`, qui réécrit tout.
             au_fil.sauver()
+            constater_disques_sans_credits(runtime, trouves)
             bilan.discogs = {"success": ok, "failed": ko}
             if not bilan.complete:
                 return _sauver(runtime, artist, tracks, bilan)

@@ -196,6 +196,9 @@ class TestEstManquant:
         t.credits = [Credit(name="P", role=CreditRole.PRODUCER, source="genius")]
         assert not est_manquant(t, Manque.CREDITS_GENIUS)
         assert est_manquant(t, Manque.CREDITS_DISCOGS)
+        # Discogs donne le même crédit : il confirme la ligne, sans la sienne.
+        t.credits[0].confirmations = frozenset({"discogs"})
+        assert not est_manquant(t, Manque.CREDITS_DISCOGS)
 
     def test_paroles_et_timestamps(self):
         t = _track(1)

@@ -240,7 +240,9 @@ def est_manquant(track: Track, kind: Manque, *, sans_delais: bool = False) -> bo
             return False
         return not any(c.source == "genius" for c in track.credits)
     if kind is Manque.CREDITS_DISCOGS:
-        return not any(c.source == "discogs" for c in track.credits)
+        # Un crédit Discogs identique à celui de Genius n'a pas sa ligne : il
+        # CONFIRME l'autre (e70). 667 fiches redemandées pour rien (2026-12-22).
+        return not any("discogs" in c.sources for c in track.credits)
     if kind is Manque.PAROLES:
         return track.lyrics.a_chercher()
     if kind is Manque.TIMESTAMPS:
@@ -270,6 +272,11 @@ def est_manquant(track: Track, kind: Manque, *, sans_delais: bool = False) -> bo
 #: puis le run les écartait (`RELECTURE_GENIUS`) — 37 fiches d'A2H.
 ABSENCE_CREDITS_GENIUS = cle_absence("genius_scrape", "credits")
 
+#: Disque Discogs TROUVÉ sans crédit pour cette piste : constat daté de la
+#: lecture (`credits.constater_disques_sans_credits`). Sans lui, ~6 800 fiches
+#: au disque connu se redemandaient à chaque run (2026-12-22, D10).
+ABSENCE_CREDITS_DISCOGS = cle_absence("discogs", "credits")
+
 #: Page Genius SUPPRIMÉE : le crawl a servi le « Oops! Page not found » de Genius
 #: (`genius_scraper_v3.page_introuvable`, 2026-11-23). Constat daté de la lecture,
 #: posé par l'étape crédits : la page n'est plus relue (crédits ni paroles
@@ -292,7 +299,7 @@ ABSENCE_PAGE_GENIUS = cle_absence("genius_scrape", "page")
 #: ferait taire aussi la recherche de paroles (YTM compris).
 SOURCES_DU_MANQUE: dict[Manque, tuple[str, ...]] = {
     Manque.CREDITS_GENIUS: ("genius_scrape", ABSENCE_CREDITS_GENIUS, ABSENCE_PAGE_GENIUS),
-    Manque.CREDITS_DISCOGS: ("discogs",),
+    Manque.CREDITS_DISCOGS: ("discogs", ABSENCE_CREDITS_DISCOGS),
     Manque.PAROLES: ("genius_scrape", "ytmusic"),
     Manque.TIMESTAMPS: ("lrclib", "ytmusic", "musixmatch"),
     Manque.AUDIO: ("reccobeats", "getsongbpm", "songbpm", "deezer"),

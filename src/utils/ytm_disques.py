@@ -36,21 +36,27 @@ def _dit_une_version(titre: str | None) -> bool:
     return porte_une_version(titre) or disque_live(titre)
 
 
+def disque_d_une_autre_version(disque: str, fiche) -> bool:
+    """PUR. Un disque de version (live, remix, acoustique, instrumental) ne sert qu'une
+    fiche qui en dit une, par son titre ou par son disque : *The Life Acoustic*
+    d'Everlast comptait dans sept fiches studio. Une ÉDITION du disque de la fiche
+    (« Take Care (Deluxe Version) ») n'est pas une version."""
+    return _dit_une_version(disque) and not (
+        porte_une_version(fiche.title)
+        or _dit_une_version(fiche.album)
+        or meme_disque_edition(disque, fiche.album)
+    )
+
+
 def piste_concorde(disque: str, duree: int | None, fiche) -> bool:
     """PUR. La piste au titre de la fiche, lue sur un disque de la suite, est bien
     son enregistrement. Dans le doute, non : la fiche garde ses voies d'avant (vidéos
     connues, recherche).
 
-    · un disque de version (live, remix, instrumental) ne sert qu'une fiche qui en
-      dit une, par son titre ou par son disque ; une ÉDITION du disque de la fiche
-      (« Take Care (Deluxe Version) ») n'en est pas une ;
+    · le disque n'est pas celui d'une autre version (`disque_d_une_autre_version`) ;
     · la durée doit être celle d'une source de la fiche ; sans durée à comparer, le
       disque doit être le sien."""
-    if _dit_une_version(disque) and not (
-        porte_une_version(fiche.title)
-        or _dit_une_version(fiche.album)
-        or meme_disque_edition(disque, fiche.album)
-    ):
+    if disque_d_une_autre_version(disque, fiche):
         return False
     connues = {d for d in (fiche.duration, *fiche.durations_observees.values()) if d}
     if not duree or not connues:

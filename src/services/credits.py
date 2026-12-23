@@ -14,9 +14,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from src.models import Artist, Track
-from src.models.track import _PRODUCER_ROLES, _WRITER_ROLES, CreditRole
+from src.models.track import _PRODUCER_ROLES, _WRITER_ROLES
 from src.observability import source_usage
 from src.services.runtime import (
+    ABSENCE_CREDITS_DISCOGS,
     ABSENCE_CREDITS_GENIUS,
     Bilan,
     Hooks,
@@ -256,6 +257,25 @@ def constater_pages_sans_credits(runtime: Runtime, tracks) -> int:
     return len(poser)
 
 
+def constater_disques_sans_credits(runtime: Runtime, trouves) -> int:
+    """Pose le constat « disque Discogs lu, aucun crédit pour cette piste » des
+    morceaux `trouves` (leur disque vient d'être lu), ou le lève s'ils en ont ;
+    rend le nombre de constats posés. Un disque introuvable a déjà le sien,
+    sous la clé `discogs`."""
+    from src.services import runtime as module_runtime
+
+    lus = [t for t in trouves if t.id]
+    sans = [t.id for t in lus if est_manquant(t, Manque.CREDITS_DISCOGS)]
+    avec = [t.id for t in lus if t.id not in sans]
+    maintenant = datetime.now()
+    module_runtime.constater_absences(
+        runtime, ABSENCE_CREDITS_DISCOGS, [(tid, maintenant) for tid in sans], avec
+    )
+    if sans:
+        logger.info(f"Discogs : {len(sans)} disque(s) lu(s) sans crédit pour la piste")
+    return len(sans)
+
+
 def constater_pages_supprimees(runtime: Runtime, introuvables, lues) -> int:
     """Le constat des pages servies « Page not found » (`pages_supprimees`) ;
     celui d'une page constatée supprimée et LUE (relecture forcée, page
@@ -380,15 +400,10 @@ def _cle_youtube(credit, artiste: str | None = None) -> tuple[str, str]:
     la fiche ne l'a pas déjà SOUS UNE AUTRE GRAPHIE (« Lucci » contre
     « Lucci’ (FRA) » : 55 doublons mesurés le 2026-11-03). Même clé que l'audit
     `credit_doublon` (`credit_normalize.cle_de_doublon`)."""
-    from src.utils.credit_normalize import cle_de_doublon
+    from src.utils.credit_normalize import cle_de_doublon, role_et_libelle
 
-    role = credit.role.value
-    cle = cle_de_doublon(credit.name, role, credit.source, artiste)
-    # Deux « Other » de libellés différents sont deux rôles (« Recorder » et
-    # « Sound Designer »), comme dans la clé de la table.
-    if credit.role is CreditRole.OTHER and credit.role_detail:
-        role = f"{role}|{credit.role_detail.lower()}"
-    return (cle or credit.name.lower().strip(), role)
+    cle = cle_de_doublon(credit.name, credit.role.value, credit.source, artiste)
+    return (cle or credit.name.lower().strip(), role_et_libelle(credit))
 
 
 def _phase_youtube(
@@ -783,6 +798,7 @@ def run(
                 if t.id not in lus:
                     solder_sans_besoin(echecs_discogs, t.id)
             ok = ko = 0
+            trouves = []
             n_discogs = len(a_lire)
             for i, t in enumerate(a_lire, 1):
                 if hooks.should_stop():
@@ -796,6 +812,7 @@ def run(
                         )
                     if trouve:
                         ok += 1
+                        trouves.append(t)
                     else:
                         ko += 1
                 except Exception:
@@ -805,6 +822,7 @@ def run(
             # Même arrêté : à la fermeture de l'app le temps est compté, ce qui
             # vient d'être lu passe avant `_sauver`, qui réécrit tout.
             au_fil.sauver()
+            constater_disques_sans_credits(runtime, trouves)
             bilan.discogs = {"success": ok, "failed": ko}
             if not bilan.complete:
                 return _sauver(runtime, artist, tracks, bilan)

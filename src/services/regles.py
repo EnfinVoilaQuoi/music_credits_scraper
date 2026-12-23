@@ -27,7 +27,8 @@ from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-#: Les modules dont le CODE décide de chaque portier.
+#: Les modules dont le CODE décide de chaque portier. « module:f, g » : seulement
+#: ces fonctions et ce qu'elles appellent DANS le module (`code_atteint`).
 PORTIERS: dict[str, tuple[str, ...]] = {
     "certifs": (
         "src.utils.cert_titres",
@@ -54,8 +55,12 @@ PORTIERS: dict[str, tuple[str, ...]] = {
         "src.youtube.youtube_searcher",
         "src.services.vues_comptees",
         # Les titres des fiches absorbées par une fusion (règle A, 2026-11-19).
-        "src.utils.corrections_fiches",
-        "src.services.revue",
+        "src.utils.corrections_fiches:titres_absorbes",
+        # `revue.py` entier refaisait tous les totaux à chaque détecteur modifié :
+        # 292 rejeux, 66 min en décembre 2026, pour ces deux fonctions (B8).
+        "src.services.revue:video_nomme, cle_du_cas",
+        # La vidéo d'un disque entier ne compte pas : même portier.
+        "src.utils.contenants:video_de_disque",
         "src.utils.version_descriptors",
         "src.utils.version_heritage",
         "src.utils.title_matching",
@@ -84,14 +89,52 @@ def empreinte_du_code(source: str) -> str:
     return hashlib.sha1(ast.dump(arbre, annotate_fields=False).encode("utf-8")).hexdigest()
 
 
+def _noms_definis(noeud: ast.stmt) -> list[str]:
+    if isinstance(noeud, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        return [noeud.name]
+    if isinstance(noeud, ast.Import | ast.ImportFrom):
+        return [a.asname or a.name.split(".")[0] for a in noeud.names]
+    cibles = noeud.targets if isinstance(noeud, ast.Assign) else [getattr(noeud, "target", None)]
+    return [n.id for c in cibles if c is not None for n in ast.walk(c) if isinstance(n, ast.Name)]
+
+
+def code_atteint(source: str, noms: list[str]) -> str:
+    """PUR. Le code du module que `noms` atteignent : leurs définitions et, de
+    proche en proche, celles des noms du module qu'elles utilisent. Lève si un
+    nom n'y est plus (renommé, déplacé) : l'empreinte ne le suivrait plus."""
+    arbre = ast.parse(source)
+    definitions: dict[str, list[ast.stmt]] = {}
+    for noeud in arbre.body:
+        for nom in _noms_definis(noeud):
+            definitions.setdefault(nom, []).append(noeud)
+    if perdus := [n for n in noms if n not in definitions]:
+        raise LookupError(f"absents du module : {', '.join(perdus)}")
+    atteints, a_voir = set(), list(noms)
+    while a_voir:
+        nom = a_voir.pop()
+        if nom in atteints:
+            continue
+        atteints.add(nom)
+        for noeud in definitions[nom]:
+            a_voir += [
+                n.id for n in ast.walk(noeud) if isinstance(n, ast.Name) and n.id in definitions
+            ]
+    gardes = [n for n in arbre.body if atteints & set(_noms_definis(n))]
+    return "\n".join(ast.unparse(n) for n in gardes)
+
+
 @cache
 def empreinte(portier: str) -> str:
     """L'empreinte d'un portier : celle de ses modules, dans l'ordre."""
     h = hashlib.sha1()
-    for module in PORTIERS[portier]:
+    for entree in PORTIERS[portier]:
+        module, _, noms = entree.partition(":")
         spec = importlib.util.find_spec(module)
         with open(spec.origin, encoding="utf-8") as f:
-            h.update(empreinte_du_code(f.read()).encode("ascii"))
+            source = f.read()
+        if noms:
+            source = code_atteint(source, [n.strip() for n in noms.split(",")])
+        h.update(empreinte_du_code(source).encode("ascii"))
     return h.hexdigest()[:16]
 
 

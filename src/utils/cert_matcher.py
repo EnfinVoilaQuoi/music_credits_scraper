@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -131,7 +132,10 @@ class CertMatcher:
 
     def __init__(self):
         # Normalisation partagée (parité entre sources garantie par cert_normalize)
-        self._norm = _normalize_text
+        # mémoïsée : 231 500 appels au chargement, pour bien moins de textes distincts.
+        self._norm = lru_cache(maxsize=None)(_normalize_text)
+        #: Un CSV présent mais illisible : à relire, même inchangé.
+        self.lecture_ratee = False
         self.df = self._load_all()
         # Sous-ensembles par artiste (cf. `_sous_ensemble_artiste`).
         self._cache_artiste: dict[str, pd.DataFrame] = {}
@@ -179,9 +183,10 @@ class CertMatcher:
             df = pd.read_csv(csv, encoding="utf-8-sig", dtype=str).fillna("")
         except (OSError, ValueError) as e:  # pandas : ParserError herite de ValueError
             logger.error(f"CertMatcher: chargement SNEP impossible : {e}")
+            self.lecture_ratee = True
             return []
         rows = []
-        for _, r in df.iterrows():
+        for r in df.to_dict("records"):
             artist = str(r.get("artist", "")).strip()
             title = str(r.get("title", "")).strip()
             rows.append(
@@ -211,9 +216,10 @@ class CertMatcher:
             df = pd.read_csv(csv, encoding="utf-8-sig", dtype=str).fillna("")
         except (OSError, ValueError) as e:  # pandas : ParserError herite de ValueError
             logger.error(f"CertMatcher: chargement BRMA impossible : {e}")
+            self.lecture_ratee = True
             return []
         rows = []
-        for _, r in df.iterrows():
+        for r in df.to_dict("records"):
             artist = str(r.get("artist", "")).strip()
             title = str(r.get("title", "")).strip()
             rows.append(
@@ -250,9 +256,10 @@ class CertMatcher:
             df = pd.read_csv(csv, encoding="utf-8-sig", dtype=str).fillna("")
         except (OSError, ValueError) as e:  # pandas : ParserError herite de ValueError
             logger.error(f"CertMatcher: chargement BPI impossible : {e}")
+            self.lecture_ratee = True
             return []
         rows = []
-        for _, r in df.iterrows():
+        for r in df.to_dict("records"):
             artist = str(r.get("artist", "")).strip()
             title = str(r.get("title", "")).strip()
             rows.append(
@@ -289,6 +296,7 @@ class CertMatcher:
             df = pd.read_csv(csv, encoding="utf-8-sig", dtype=str).fillna("")
         except (OSError, ValueError) as e:  # pandas : ParserError herite de ValueError
             logger.error(f"CertMatcher: chargement RIAA impossible : {e}")
+            self.lecture_ratee = True
             return []
 
         cmap = {c.lower(): c for c in df.columns}
@@ -300,7 +308,8 @@ class CertMatcher:
             return default
 
         rows = []
-        for _, r in df.iterrows():
+        # `to_dict` : `iterrows` bâtissait une Series par ligne, le tiers du coût.
+        for r in df.to_dict("records"):
             artist = col(r, "artist")
             title = col(r, "title")
             if not artist or not title:
@@ -730,17 +739,43 @@ class CertMatcher:
         return out
 
 
+#: Les CSV clean que le matcher lit, un par source.
+_CSV = tuple(f"certifications/{s}/certif_{s}.csv" for s in ("snep", "brma", "riaa", "bpi"))
+
 _instance: CertMatcher | None = None
+_etat_charge: tuple | None = None
+_a_verifier = False
+
+
+def _etat_des_csv() -> tuple:
+    """`(chemin, date, taille)` de chaque CSV ; un fichier absent en est un état."""
+    etat = []
+    for nom in _CSV:
+        chemin = Path(DATA_PATH) / nom
+        try:
+            st = chemin.stat()
+            etat.append((str(chemin), st.st_mtime_ns, st.st_size))
+        except FileNotFoundError:
+            etat.append((str(chemin), None, None))
+    return tuple(etat)
 
 
 def get_cert_matcher() -> CertMatcher:
-    global _instance
-    if _instance is None:
-        _instance = CertMatcher()
+    global _instance, _etat_charge, _a_verifier
+    if _instance is None or _a_verifier:
+        # L'état se lit AVANT le chargement : un CSV réécrit pendant la lecture
+        # se rechargera au contrôle suivant.
+        etat = _etat_des_csv()
+        if _instance is None or _instance.lecture_ratee or etat != _etat_charge:
+            _instance = CertMatcher()
+            _etat_charge = etat
+        _a_verifier = False
     return _instance
 
 
 def reset_cert_matcher() -> None:
-    """Force un rechargement (après une MàJ de certifs)."""
-    global _instance
-    _instance = None
+    """Fait relire les CSV au prochain `get_cert_matcher`, s'ils ont CHANGÉ
+    (après une MàJ de certifs). L'étape certifs le demande trois fois par
+    artiste ; sans ce contrôle, 143 chargements de 14 à 20 s le 2026-12-21."""
+    global _a_verifier
+    _a_verifier = True

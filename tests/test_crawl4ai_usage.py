@@ -193,6 +193,30 @@ def _attendre(page, limite, monkeypatch):
     return asyncio.run(scraper._attendre_fin_du_defi(page, "[data-lyrics-container='true']", "u"))
 
 
+class TestSelecteurAttendu:
+    """« js:… » était ignoré en silence : l'étape crédits attendait 15 s des
+    paroles sur chaque page qui n'en a pas (D9, 2026-12-22)."""
+
+    def test_une_forme_inconnue_leve(self):
+        assert base.selecteur_attendu("css:.x") == ".x"
+        assert base.selecteur_attendu(None) == "[data-lyrics-container='true']"
+        with pytest.raises(ValueError):
+            base.selecteur_attendu("js:() => true")
+
+    def test_l_etape_credits_attend_aussi_l_encart_et_la_page_supprimee(self, monkeypatch):
+        from src.models import Artist, Track
+        from src.scrapers.genius_scraper_v3 import GeniusScraperV3
+
+        attentes = []
+        monkeypatch.setattr(
+            GeniusScraperV3, "_crawl_page", lambda self, **k: attentes.append(k["wait_for"])
+        )
+        t = Track(title="X", artist=Artist(name="A"), genius_url="https://genius.com/x-lyrics")
+        GeniusScraperV3().scrape_track_credits(t)
+        sel = base.selecteur_attendu(attentes[0])
+        assert all(m in sel for m in ("data-lyrics-container", "LyricsPlaceholder", ".render_404"))
+
+
 class TestAttenteDuDefi:
     def test_defi_leve_sur_une_page_sans_paroles_ne_fige_plus(self, monkeypatch):
         """« Souvenir Du Bled » d'Aketo, Talib Kweli : le conteneur n'existera jamais."""

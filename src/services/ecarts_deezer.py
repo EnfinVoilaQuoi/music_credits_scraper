@@ -642,6 +642,7 @@ def classer(
     notre_id: int,
     liens_connus: set[tuple[int, int]] | frozenset = frozenset(),
     editions_connues: frozenset[int] = frozenset(),
+    pages_rattachees: frozenset[int] = frozenset(),
 ) -> tuple[list[Ecart], list[str]]:
     """Les pistes Deezer absentes de la base, classées. Rend `(ecarts, editions_jumelles)`.
 
@@ -653,6 +654,9 @@ def classer(
     `editions_connues` = ID Deezer déjà notés en ÉDITION d'une fiche
     (`track_editions`) : rangés, jamais reproposés — Kanye « Ni**as In Paris
     (Album Version Edited) » ressortait « absent » à chaque run (2026-10-27).
+    `pages_rattachees` = pages déjà rattachées à une parution
+    (`dm.pages_deezer_rattachees`) : muettes, sauf quand la piste désigne la
+    fiche que CE disque relie déjà (lien à revoir, fiche à compléter).
     """
     titres: dict[str, Track] = {}
     titres_tous: dict[str, list[Track]] = {}
@@ -742,6 +746,12 @@ def classer(
                 album=album.title,
                 notre_id=notre_id,
             )
+            if (
+                p.id in pages_rattachees
+                and p.id not in deezer_ids
+                and (existing is None or (album.id, existing.id) not in liens_connus)
+            ):
+                continue
             present = (
                 est_a_nous
                 or connu
@@ -1242,6 +1252,7 @@ async def detecter_async(
         deezer_id,
         liens_connus=liens_connus,
         editions_connues=dm.get_artist_edition_deezer_ids(artist.id),
+        pages_rattachees=dm.pages_deezer_rattachees(artist.id),
     )
     accrocher_genius(ecarts, artist, genius_api)
     cocher_par_defaut(ecarts, base)

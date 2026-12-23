@@ -23,6 +23,7 @@ from src.models import Credit, ReleaseObservation, Track, TrackSpotifyId, TrackV
 from src.models.track import SOURCE_NON_TRANSCRITES, CreditRole
 from src.persistence.binding import date_bind
 from src.persistence.schema import artists, credits, tracks
+from src.utils import photo_fiches
 from src.utils.codes_barres import cle_upc
 from src.utils.corrections_fiches import (
     cle_album_apple,
@@ -3443,6 +3444,19 @@ class TrackRepository:
             logger.error(f"Erreur ajouter_confirmations_credits: {e}")
             return 0
 
+    def ids_de_credit(self, track_id: int, name: str, role: str, detail: str | None) -> list[int]:
+        """Les lignes de la fiche à ce nom, ce rôle et ce libellé. Lecture."""
+        with self.engine.connect() as conn:
+            return list(
+                conn.execute(
+                    text(
+                        "SELECT id FROM credits WHERE track_id = :t AND name = :n AND role = :r "
+                        "AND COALESCE(role_detail, '') = COALESCE(:d, '')"
+                    ),
+                    {"t": track_id, "n": name, "r": role, "d": detail},
+                ).scalars()
+            )
+
     def fiches_a_graphies_a_fondre(self) -> dict[int, list[tuple]]:
         """`{track_id: [(gagnant, perdants)]}` : les crédits sous deux graphies
         que l'écrivain fondrait (`credit_normalize.graphies_a_fondre`). Lecture."""
@@ -3555,9 +3569,11 @@ class TrackRepository:
             return 0
 
     def remplacer_credits_youtube(self, track_id: int, retirer, ajouter=()) -> tuple[int, int]:
-        """Retire des crédits YOUTUBE précis `(nom, rôle, source)` et ajoute
-        `ajouter` (`(nom, rôle, source)`) — sur la fiche ET ses lignes sœurs, que
+        """Retire des crédits YOUTUBE précis `(nom, rôle, source[, libellé])` et
+        ajoute `ajouter` (même forme) — sur la fiche ET ses lignes sœurs, que
         `synchroniser_soeurs` unit (un crédit laissé chez une sœur reviendrait).
+        Un « Other » se désigne avec son libellé : sans, c'est celui qui n'en a
+        pas (`scripts/reprendre_credits_topic.py`).
         Réparation des doublons et des noms composés (audit `credit_doublon`,
         `scripts/retirer_credits_youtube_doublons.py`). Rend `(retirés, ajoutés)`."""
         from src.utils.credit_normalize import SOURCES_YOUTUBE
@@ -3570,32 +3586,42 @@ class TrackRepository:
                 ).scalar()
                 jumelles, _ = ids_soeurs(conn, track_id, gid)
                 for tid in [track_id, *jumelles]:
-                    for nom, role, source in retirer:
+                    for nom, role, source, *libelle in retirer:
                         if source not in SOURCES_YOUTUBE:
                             continue
                         retires += conn.execute(
                             text(
                                 "DELETE FROM credits WHERE track_id = :t AND name = :n "
-                                "AND role = :r AND source = :s"
+                                "AND role = :r AND source = :s "
+                                "AND (role != 'Other' OR "
+                                "COALESCE(role_detail, '') = COALESCE(:d, ''))"
                             ),
-                            {"t": tid, "n": nom, "r": role, "s": source},
+                            {
+                                "t": tid,
+                                "n": nom,
+                                "r": role,
+                                "s": source,
+                                "d": libelle[0] if libelle else None,
+                            },
                         ).rowcount
-                    for nom, role, source in ajouter:
+                    for nom, role, source, *libelle in ajouter:
+                        detail = libelle[0] if libelle else None
                         deja = conn.execute(
                             text(
                                 "SELECT 1 FROM credits WHERE track_id = :t AND name = :n "
-                                "AND role = :r"
+                                "AND role = :r AND (role != 'Other' OR "
+                                "COALESCE(role_detail, '') = COALESCE(:d, ''))"
                             ),
-                            {"t": tid, "n": nom, "r": role},
+                            {"t": tid, "n": nom, "r": role, "d": detail},
                         ).first()
                         if deja:
                             continue
                         conn.execute(
                             text(
-                                "INSERT INTO credits (track_id, name, role, source) "
-                                "VALUES (:t, :n, :r, :s)"
+                                "INSERT INTO credits (track_id, name, role, role_detail, source) "
+                                "VALUES (:t, :n, :r, :d, :s)"
                             ),
-                            {"t": tid, "n": nom, "r": role, "s": source},
+                            {"t": tid, "n": nom, "r": role, "d": detail, "s": source},
                         )
                         ajoutes += 1
             return retires, ajoutes
@@ -8414,6 +8440,21 @@ class TrackRepository:
             logger.error(f"Erreur retirer_lrc({track_id}): {e}")
             return 0
 
+    def photographier_fiches(self, track_ids, ids: list[int] | None = None) -> tuple[list, dict]:
+        """`(fiches vues, photo)` de ces fiches et de leurs sœurs
+        (`photo_fiches`). `ids` : reprendre exactement les mêmes. Lecture."""
+        with self.engine.connect() as conn:
+            ids = photo_fiches.avec_les_soeurs(conn, track_ids) if ids is None else ids
+            return ids, photo_fiches.photographier(conn, ids)
+
+    def reposer_photo(self, diff: dict) -> bool:
+        """Remet à l'envers la différence d'un geste qu'on RÉTABLIT, puis
+        recalcule ses fiches (`_ecrire`). Ce qui a bougé depuis reste."""
+        with self._ecrire() as conn:
+            photo_fiches.reposer(conn, diff)
+            self._toucher(conn, *photo_fiches.fiches_de(diff))
+        return True
+
     def restaurer_observations(self, lignes: list[dict]) -> int:
         """Réinsère des observations retirées par une correction qu'on RÉTABLIT.
         Une observation plus récente de la même (fiche, champ, source) l'emporte :
@@ -9085,6 +9126,39 @@ class TrackRepository:
             logger.error(f"Erreur get_artist_edition_deezer_ids({artist_id}): {e}")
             return frozenset()
         return frozenset(int(d) for (d,) in rows)
+
+    def pages_deezer_rattachees(self, artist_id: int) -> frozenset[int]:
+        """Les pages Deezer déjà rattachées à une PARUTION d'une fiche de
+        l'artiste, ou d'une fiche d'un MEMBRE de la formation par l'ISRC.
+
+        L'ID principal et les éditions ne les retiennent pas toutes : une
+        édition a pour clé (fiche, libellé), et trois pages d'*The Marshall
+        Mathers LP* portent le même — la troisième se perdait, « Steve Berman »
+        ressortait absent et se rattachait à chaque run (13 fois, 2026-12-23).
+        Chez un membre, seule la preuve `isrc` compte : c'est celle que pose
+        `revue_actions._rattacher_aux_fiches_des_membres` (IAM, *Monde N.YC*)."""
+        membres = [
+            int(r.related_artist_id)
+            for r in self.get_artist_relations(artist_id)
+            if r.kind == "has_member" and r.related_artist_id is not None
+        ]
+        try:
+            with self.engine.connect() as conn:
+                rows = conn.execute(
+                    text(
+                        "SELECT DISTINCT s.external_track_id FROM release_track_sources s "
+                        "JOIN release_tracks rt ON rt.id = s.release_track_id "
+                        "JOIN tracks t ON t.id = rt.track_id "
+                        "WHERE s.source = 'deezer' AND s.external_track_id IS NOT NULL "
+                        "AND (t.artist_id = :a OR (s.matched_by = 'isrc' AND t.artist_id IN "
+                        f"({', '.join(map(str, membres)) or 'NULL'})))"
+                    ),
+                    {"a": artist_id},
+                ).scalars()
+                return frozenset(int(d) for d in rows)
+        except SQLAlchemyError as e:
+            logger.error(f"Erreur pages_deezer_rattachees({artist_id}): {e}")
+            return frozenset()
 
     def get_artist_edition_isrcs(self, artist_id: int) -> dict[int, dict[str, str]]:
         """`{track_id: {libellé: ISRC}}` des éditions à ISRC des fiches de l'artiste."""

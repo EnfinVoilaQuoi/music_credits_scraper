@@ -6,6 +6,8 @@ changée dans le code n'écrit rien. L'empreinte d'un portier (`regles`) est
 notée quand il calcule ; un run qui en trouve une autre le rejoue.
 """
 
+import pytest
+
 from src.models import Artist, Track
 from src.services import regles, revue_auto
 
@@ -24,6 +26,39 @@ class TestEmpreinteDuCode:
     def test_le_portier_des_certifs_a_une_empreinte_stable(self):
         assert regles.empreinte("certifs") == regles.empreinte("certifs")
         assert len(regles.empreinte("certifs")) == 16
+
+
+class TestCodeAtteint:
+    """Le portier YouTube suit `video_nomme`, pas tout `revue.py` (B8)."""
+
+    MODULE = (
+        "import re\n_MOT = re.compile('a')\n"
+        "def aide(x):\n    return _MOT.search(x)\n"
+        "def juge(x):\n    return aide(x)\n"
+        "def detecteur(x):\n    return juge(x) or 1\n"
+    )
+
+    def _empreinte(self, source):
+        return regles.empreinte_du_code(regles.code_atteint(source, ["juge"]))
+
+    def test_seul_ce_que_la_fonction_atteint_compte(self):
+        ref = self._empreinte(self.MODULE)
+        assert self._empreinte(self.MODULE.replace("or 1", "or 2")) == ref  # un détecteur
+        assert self._empreinte(self.MODULE.replace("'a'", "'b'")) != ref  # une constante lue
+        assert self._empreinte(self.MODULE.replace("_MOT.search", "_MOT.match")) != ref
+
+    def test_un_nom_disparu_leve(self):
+        with pytest.raises(LookupError):
+            regles.code_atteint(self.MODULE, ["ancien_nom"])
+
+    def test_video_nomme_atteint_ses_aides(self):
+        import inspect
+
+        from src.services import revue
+
+        code = regles.code_atteint(inspect.getsource(revue), ["video_nomme", "cle_du_cas"])
+        assert "def _video_couvre" in code and "SIMILARITE_VIDEO" in code
+        assert "def _place_de_l_artiste" in code and "class Detecteur" not in code
 
 
 def _artiste(dm):

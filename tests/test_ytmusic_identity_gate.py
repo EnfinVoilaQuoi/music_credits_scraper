@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import src.utils.update_ytmusic as mod
 from src.utils.title_matching import normalize_title as _n
+from tests.aides_ytm import constats  # noqa: F401 — fixture d'office
 
 # ── Fonctions pures ──────────────────────────────────────────────────────────
 
@@ -139,6 +140,8 @@ class FakeAPI:
 
 
 class FakeDM:
+    engine = None  # les constats sont faux (`aides_ytm`)
+
     def __init__(self, tracks, channel_info=(None, None)):
         self._tracks = tracks
         self._channel = channel_info

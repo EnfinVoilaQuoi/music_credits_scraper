@@ -142,6 +142,13 @@ _MOTS_COMPOSES = (
     # de « Sped Up » (SDM « Catalina (Speed up) », Kanye « Jesus (Speed Up) »
     # passaient pour l'original). « Speed » seul n'est pas un descripteur.
     (re.compile(r"\bspeed\s*up\b|\bspedup\b"), "sped"),
+    # 2026-12-23 — les graphies d'« a cappella » (« (Acappella) » d'Outkast,
+    # « (Accapella) » de Youssoupha) et « Instru » : hors du vocabulaire, elles
+    # se fondaient dans l'original (« Menace de mort (Instru) » rattachée en
+    # édition de « Menace de mort »). « Instru » en FIN seulement : « (instru :
+    # Fonky Flav') » nomme le beatmaker d'un clip chanté (1995).
+    (re.compile(r"\bac{1,2}ap{1,2}el{1,2}as?\b"), "acapella"),
+    (re.compile(r"\binstrus?\s*$"), "instrumental"),
 )
 
 #: Un groupe qui porte l'un de ces mots n'est PAS une version : « Return of the
@@ -2538,17 +2545,21 @@ def descripteur_du_titre(titre: str | None) -> str | None:
     return cle_titre(titre).variant.descriptor
 
 
+def _dit_instrumental(v: Variant) -> bool:
+    return any(t.startswith("instrumental") for t in _tokens(v.descriptor or ""))
+
+
 def rendition_instrumentale(titre: str | None) -> bool:
     """PUR. Une RENDITION dont le descripteur dit « instrumental »
     (« Boulbi (Instrumental) »)."""
     v = cle_titre(titre).variant
-    return v.kind == Kind.RENDITION and "instrumental" in normalize_title(v.descriptor or "")
+    return v.kind == Kind.RENDITION and _dit_instrumental(v)
 
 
 def version_instrumentale(titre: str | None) -> bool:
     """PUR. Le descripteur de version dit « instrumental », remix compris
     (« X (Remix) [Instrumental] », que `rendition_instrumentale` range en remix)."""
-    return "instrumental" in normalize_title(cle_titre(titre).variant.descriptor or "")
+    return _dit_instrumental(cle_titre(titre).variant)
 
 
 _MOT_CONCERT = re.compile(r"\bconcerts?\b", re.IGNORECASE)

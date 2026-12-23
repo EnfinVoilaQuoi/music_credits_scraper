@@ -20,6 +20,7 @@ import re
 import sys
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import requests
@@ -27,8 +28,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from ytmusicapi.exceptions import YTMusicError
 
 from src.api.ytmusic_api import YTMusicAPI
-from src.config import YTM_IDENTITY_MIN_MATCHED, YTM_IDENTITY_MIN_RATIO
+from src.config import YTM_IDENTITY_MIN_MATCHED, YTM_IDENTITY_MIN_RATIO, settings
 from src.models import TrackVideo
+from src.observability.repository import SourceUsageRepository, cle_absence
 from src.utils.credit_normalize import display_name
 from src.utils.duree_youtube import duree_a_declarer
 from src.utils.logger import get_logger
@@ -651,6 +653,31 @@ def _durees_video_declarees(fiche) -> set:
     return set(fiche.durations_observees or {}) & _SOURCES_DUREE_VIDEO
 
 
+#: Recherche audio FAITE pour cette fiche (constat daté, `source_track_absences`) :
+#: une fiche qui n'a que l'audio de Genius est cherchée une fois, puis au bout de
+#: `settings.delai_constat_jours`.
+RECHERCHE_FAITE = cle_absence("ytmusic", "recherche_audio")
+
+#: Audios qu'une recherche ne ferait que retrouver.
+_AUDIOS_CHERCHES = frozenset({"search_auto", "ytm_album", "manual"})
+
+
+def a_chercher(fiche, exclues: set[str], deja_cherchee: bool) -> bool:
+    """PUR. Faut-il chercher une version audio de cette fiche ? Oui sans audio
+    dont les vues comptent ; non quand il vient déjà de la recherche, d'une page
+    d'album ou d'un humain. L'audio que donne Genius n'est pas toujours le seul
+    (2 879 fiches en ont un second, 8,2 milliards de vues, 2026-12-23) : une
+    recherche, puis plus avant l'expiration du constat."""
+    audios = {
+        v.source
+        for v in fiche.videos or []
+        if v.kind == "audio" and v.video_id and v.video_id not in exclues
+    }
+    if not audios:
+        return True
+    return not (audios & _AUDIOS_CHERCHES) and not deja_cherchee
+
+
 def update_ytmusic_streams(
     artist,
     data_manager,
@@ -1020,13 +1047,22 @@ def update_ytmusic_streams(
     # repérés — une recherche coûte une requête par morceau, et ce gate est ce
     # qui empêche d'en lancer une pour toute la discographie.
     tracks_par_id = {t.id: t for t in db_tracks}
+    constats = SourceUsageRepository(data_manager.engine)
+    deja_cherchees = constats.absences_recentes(
+        [RECHERCHE_FAITE], datetime.now() - timedelta(days=settings.delai_constat_jours)
+    )
+    from src.services.vues_comptees import cles_validees, videos_exclues
+
+    valides = cles_validees(data_manager, artist.id)
     candidates = [
         t
         for t in db_tracks
         if t.id not in covered_track_ids
         and t.streams.spotify_streams is not None  # repéré sur Kworb
         and retenu(t.id)
+        and a_chercher(t, videos_exclues(t, t.videos or [], valides), t.id in deja_cherchees)
     ]
+    cherchees: list[tuple[int, datetime]] = []
     if candidates:
         try:
             from src.config import YOUTUBE_CONFIDENCE_THRESHOLD
@@ -1059,6 +1095,8 @@ def update_ytmusic_streams(
                     garde=garde_parmi(t, db_tracks, EXCLUES_YOUTUBE),
                 )
                 best = results[0] if results else None
+                if best and not best.get("is_search_url"):
+                    cherchees.append((t.id, datetime.now()))  # YTM a répondu
                 if (
                     best
                     and not best.get("is_search_url")
@@ -1085,6 +1123,7 @@ def update_ytmusic_streams(
                     )
             except (AttributeError, TypeError, KeyError, IndexError) as e:
                 logger.debug(f"Recherche audio YTM échouée '{t.title}': {e}")
+        constats.constater_absences(RECHERCHE_FAITE, cherchees)
 
     # ── Étape 5 : UN batch pour toutes les vidéos hors canal ──────────────────
     if extras:
@@ -1180,9 +1219,6 @@ def update_ytmusic_streams(
     # Une vidéo liée par Genius qui ne nomme pas le morceau (pub, podcast,
     # sketch) ne compte pas ses vues, sauf validation ✔️ (décision utilisateur
     # 2026-10-10, `services.vues_comptees`).
-    from src.services.vues_comptees import cles_validees, videos_exclues
-
-    valides = cles_validees(data_manager, artist.id)
     titres_connus = {(t.id, v.video_id): v.title for t in db_tracks for v in (t.videos or [])}
     recherches = {(t.id, v.video_id): v.recherche for t in db_tracks for v in (t.videos or [])}
     for track_id, vids in videos_vues.items():

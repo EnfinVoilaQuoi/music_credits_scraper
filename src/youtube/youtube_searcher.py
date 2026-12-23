@@ -56,6 +56,10 @@ def _sous_la_garde(results: list[dict], garde) -> list[dict]:
     return sorted(notes, key=lambda x: x.get("relevance_score", 0), reverse=True)
 
 
+#: Titre et artiste identiques (`_pertinence`), à l'arrondi près.
+_SCORE_PLEIN = 1.0 - 1e-9
+
+
 def cache_key(artist: str, title: str) -> str:
     """Clé de cache d'une recherche. UN seul calcul, pour que la lecture,
     l'écriture et la PURGE (rejet d'un lien) visent la même entrée."""
@@ -512,6 +516,13 @@ class YouTubeSearcher:
         seen_video_ids = set()
 
         for query in search_queries:
+            # Rien de ce qui suit ne serait gardé (`max_results`) ni ne ferait
+            # mieux qu'un score plein : trois requêtes par fiche pour une utile
+            # (E5, 2026-12-22 : ~16 900 en décembre).
+            if len(all_results) >= max_results or any(
+                r["relevance_score"] >= _SCORE_PLEIN for r in all_results
+            ):
+                break
             try:
                 results = self.ytmusic.search(query, filter="songs", limit=15)
 

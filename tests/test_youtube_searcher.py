@@ -57,6 +57,34 @@ def _resultat_ytm(titre="Bande organisée", artiste="Jul", vid="V1", duree="3:34
     }
 
 
+class TestRequetesUtiles:
+    """Trois formes de requête partaient même quand la première suffisait (E5)."""
+
+    class _Client:
+        def __init__(self, pages):
+            self.pages, self.requetes = list(pages), []
+
+        def search(self, query, filter=None, limit=None):  # noqa: A002
+            self.requetes.append(query)
+            return self.pages.pop(0) if self.pages else []
+
+    def _chercher(self, searcher, pages, max_results=5):
+        searcher.ytmusic, searcher.ytmusic_available = self._Client(pages), True
+        rendu = searcher._search_with_ytmusic("Jul", "Bande organisée", max_results)
+        return [r["video_id"] for r in rendu], len(searcher.ytmusic.requetes)
+
+    def test_un_score_plein_arrete(self, searcher):
+        assert self._chercher(searcher, [[_resultat_ytm()]]) == (["V1"], 1)
+
+    def test_le_nombre_voulu_arrete(self, searcher):
+        page = [_resultat_ytm("Autre", "Tiers", f"X{i}") for i in range(3)]
+        assert self._chercher(searcher, [page], max_results=3) == (["X0", "X1", "X2"], 1)
+
+    def test_sinon_les_autres_formes_partent(self, searcher):
+        pages = [[_resultat_ytm("Autre", "Tiers", "X")], [_resultat_ytm()]]
+        assert self._chercher(searcher, pages) == (["X", "V1"], 2)
+
+
 class TestCache:
     def test_table_creee(self, searcher):
         conn = sqlite3.connect(searcher.cache_db)

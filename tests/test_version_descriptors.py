@@ -23,6 +23,7 @@ from src.utils.version_descriptors import (
     socle_normalise,
     titre_sans_edition,
     titres_equivalents,
+    version_instrumentale,
 )
 from src.utils.version_heritage import famille_de
 
@@ -204,6 +205,23 @@ def test_le_remaster_en_francais_est_une_edition(mot):
     # Oxmo « Le tango des belles dames - Remasterisé » (1,16 M, 2026-12-22).
     v = parse_variant(f"Le tango des belles dames - {mot}")
     assert (v.socle, v.kind, v.edition) == ("Le tango des belles dames", Kind.NONE, mot)
+
+
+@pytest.mark.parametrize(
+    "mention", ["Acappella", "Accapella", "Acapella", "A cappella", "Version accapella"]
+)
+def test_les_graphies_d_a_cappella_sont_une_version(mention):
+    # Youssoupha « Menace de mort (Accapella) », Outkast « Ms. Jackson
+    # (Acappella) » passaient pour l'original (2026-12-23).
+    v = parse_variant(f"Ms. Jackson ({mention})")
+    assert (v.socle, v.kind) == ("Ms. Jackson", Kind.RENDITION)
+
+
+def test_instru_en_fin_de_mention_seulement():
+    assert version_instrumentale("Menace de mort (Instru)")
+    # Le beatmaker d'un clip chanté (1995) n'en fait pas un instrumental.
+    assert parse_variant("Comme un grand (instru : Fonky Flav')").kind == Kind.NONE
+    assert parse_variant("L’instru à la fin du son").kind == Kind.NONE
 
 
 class TestInstrumentalDuRemixeur:

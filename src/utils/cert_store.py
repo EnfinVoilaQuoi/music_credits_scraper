@@ -28,11 +28,13 @@ qui écrivent en boucle passent donc `backup=False` après la première fois.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from src.utils.fichiers_json import ecrire_atomique, lire_cache
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -101,6 +103,31 @@ def _purger(bdir: Path, base: str, suffixe: str, garder: int) -> None:
             logger.warning(f"Sauvegarde {vieille.name} non retirée : {e}")
 
 
+def ecrire_csv(df, chemin: Path) -> None:
+    """Écrit un CSV de certifs (brut ou clean) sans jamais le laisser à moitié
+    écrit : à côté, puis `os.replace`. Un processus tué par le délai d'un lot
+    pendant `to_csv` tronquait le corpus (F7 de la revue du 2026-12-22) ; seul
+    BRMA le faisait. → garde : `tests/test_cert_store.py` (crible)."""
+    _poser(chemin, lambda tmp: df.to_csv(tmp, index=False, encoding="utf-8-sig"))
+
+
+def poser_fichier(source: Path, chemin: Path) -> None:
+    """Met une copie de `source` à la place de `chemin`, sans état intermédiaire
+    (`source` peut être sur un autre volume : le dossier temporaire)."""
+    _poser(chemin, lambda tmp: shutil.copy2(source, tmp))
+
+
+def _poser(chemin: Path, ecrire) -> None:
+    chemin = Path(chemin)
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    tmp = chemin.with_name(f"{chemin.name}.{os.getpid()}.tmp")
+    try:
+        ecrire(tmp)
+        os.replace(tmp, chemin)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 # ── Sidecar de fraîcheur ──────────────────────────────────────────────────────
 #
 # Les quatre sources écrivaient le leur : trois copies quasi littérales du même
@@ -139,13 +166,8 @@ def ecrire_fraicheur(
     `new_records_added`, `unique_artists`). Ils n'ont pas à remonter ici : ce
     module connaît la FORME commune, pas les particularités.
     """
-    meta: dict = {}
-    if meta_path.exists():
-        try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as e:
-            logger.warning(f"Sidecar {meta_path.name} illisible, réécrit : {e}")
-            meta = {}
+    # Illisible : réécrit, une copie `.illisible-<date>` restant à côté.
+    meta = lire_cache(meta_path)
 
     now = datetime.now().isoformat()
     updates = meta.get("updates") or {}
@@ -173,8 +195,7 @@ def ecrire_fraicheur(
     if extra:
         meta.update(extra)
 
-    meta_path.parent.mkdir(parents=True, exist_ok=True)
-    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    ecrire_atomique(meta_path, meta)
 
 
 # ── Jusqu'où la source a été LUE ──────────────────────────────────────────────
@@ -237,4 +258,4 @@ def avancer_couverture(meta_path: Path, debut: date, fin: date, *, amorce: bool 
             logger.warning(f"Repère de couverture non écrit ({Path(meta_path).name}) : {e}")
             return
     meta[_COUVERTURE] = fin.isoformat()
-    Path(meta_path).write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    ecrire_atomique(meta_path, meta)

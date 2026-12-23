@@ -20,6 +20,7 @@ from src.observability import source_usage
 from src.observability.registry import Flow
 from src.utils import cert_store, snep_vues
 from src.utils.cert_recherche import Issue, Verdict, conclure
+from src.utils.fichiers_json import ecrire_texte_atomique
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -371,9 +372,9 @@ def _load_existing(dest_path: Path):
 def _write_merged(dest_path: Path, header: str, existing_lines: list, new_lines: list):
     """Écrit l'union (existant + nouveautés) avec BOM UTF-8, si nouveautés."""
     if new_lines:
-        dest_path.write_text(
+        ecrire_texte_atomique(
+            dest_path,
             "﻿" + header + "\n" + "\n".join(existing_lines + new_lines) + "\n",
-            encoding="utf-8",
         )
 
 
@@ -984,10 +985,11 @@ def fetch_artist_certifications(artist_name: str) -> Verdict:
             # _merge_csv_history écrit l'union (historique + nouveau) dans le 2e arg
             shutil.copy2(dest_path, tmp.with_suffix(".hist"))
             added = _merge_csv_history(tmp.with_suffix(".hist"), tmp)
-            shutil.copy2(tmp, dest_path)
+            cert_store.sauvegarder(dest_path)
+            cert_store.poser_fichier(tmp, dest_path)
             tmp.with_suffix(".hist").unlink(missing_ok=True)
         else:
-            shutil.copy2(tmp, dest_path)
+            cert_store.poser_fichier(tmp, dest_path)
             added = len(lines) - 1
     finally:
         tmp.unlink(missing_ok=True)

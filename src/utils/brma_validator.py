@@ -13,15 +13,22 @@ actives, et niveaux/catégories hors référentiel (insensible à la casse).
 
 from __future__ import annotations
 
-import sys
-from collections import defaultdict
-from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 
-from src.utils.cert_coverage import annee_assez_dense, annees_effondrees
 from src.utils.cert_normalize import NIVEAUX_BRMA, brma_niveau_connu
+from src.utils.cert_validation import (
+    Rendu,
+    charger_csv,
+    compter_vides,
+    couverture,
+    csv_par_defaut,
+    fraicheur,
+    lire,
+    rapport_du_cli,
+    rapport_vierge,
+)
 
 REQUIRED_COLS = ["artist", "title", "category", "certification_level", "certification_date"]
 # Référentiels en MINUSCULES : ce sont des jeux de COMPARAISON (tout est
@@ -45,53 +52,18 @@ VALID_LEVELS = NIVEAUX_BRMA
 niveau_connu = brma_niveau_connu
 
 
-LOW_MONTH_THRESHOLD = 3
-
-
-def _load(csv_path: Path) -> pd.DataFrame:
-    for enc in ("utf-8-sig", "utf-8", "latin-1", "cp1252"):
-        try:
-            df = pd.read_csv(csv_path, encoding=enc, dtype=str)
-            df.columns = [c.strip().lstrip("﻿") for c in df.columns]
-            return df
-        except UnicodeDecodeError:
-            continue
-    raise ValueError("Encodage illisible")
-
-
 def validate_brma_csv(csv_path: str | Path, recent_years: tuple[int, ...] = (2025, 2026)) -> dict:
     csv_path = Path(csv_path)
-    report: dict = {
-        "path": str(csv_path),
-        "ok": False,
-        "errors": [],
-        "warnings": [],
-        "stats": {},
-        "recent_years": list(recent_years),
-        "per_year": {},
-        "missing_years": [],
-        "annees_effondrees": [],
-        "month_gaps": [],
-        "low_months": [],
-        "duplicates": [],
-        "empty_critical": 0,
-        "empty_titles": 0,
-        "empty_levels": 0,
-        "date_parse_failures": 0,
-        "invalid_categories": [],
-        "invalid_levels": [],
-        "date_range": None,
-        "latest_date": None,
-    }
-
-    if not csv_path.exists():
-        report["errors"].append(f"Fichier introuvable : {csv_path}")
-        return report
-
-    try:
-        df = _load(csv_path)
-    except (OSError, ValueError) as e:  # pandas : ParserError/EmptyDataError heritent de ValueError
-        report["errors"].append(f"Chargement impossible : {e}")
+    report = rapport_vierge(
+        csv_path,
+        recent_years,
+        empty_titles=0,
+        empty_levels=0,
+        latest_date=None,
+        invalid_categories=[],
+    )
+    df = lire(report, csv_path, lambda p: charger_csv(p, vides_en_texte=False))
+    if df is None:
         return report
 
     missing_cols = [c for c in REQUIRED_COLS if c not in df.columns]
@@ -112,24 +84,13 @@ def validate_brma_csv(csv_path: str | Path, recent_years: tuple[int, ...] = (202
 
     # Champs critiques : artiste vide = critique ; titre vide = souvent une
     # COMPILATION (nom dans 'artist', pas de titre) → warning, pas bloquant.
-    report["empty_critical"] = int((artist.isna() | (artist == "")).sum())
-    report["empty_titles"] = int((title.isna() | (title == "")).sum())
-    report["empty_levels"] = int((level.isna() | (level == "")).sum())
+    compter_vides(report, empty_critical=artist, empty_titles=title, empty_levels=level)
 
     # Dates (ISO)
     date = pd.to_datetime(date_raw, format="%Y-%m-%d", errors="coerce")
     report["date_parse_failures"] = int(date.isna().sum() - date_raw.isna().sum())
     valid_dates = date.dropna()
-    if not valid_dates.empty:
-        report["date_range"] = f"{valid_dates.min():%d/%m/%Y} → {valid_dates.max():%d/%m/%Y}"
-        report["latest_date"] = f"{valid_dates.max():%d/%m/%Y}"
-        days = (datetime.now() - valid_dates.max().to_pydatetime()).days
-        report["stats"]["days_since_latest"] = days
-        if days > 45:
-            report["warnings"].append(
-                f"Certif. la plus récente il y a {days} j ({report['latest_date']}) "
-                f"— base possiblement en retard"
-            )
+    fraicheur(report, valid_dates, alerte_jours=45, constat="base possiblement en retard")
 
     # Doublons (artiste + titre + CATÉGORIE + niveau + date). La catégorie est
     # indispensable : un même nom peut être certifié en single ET en album (ex:
@@ -158,38 +119,7 @@ def validate_brma_csv(csv_path: str | Path, recent_years: tuple[int, ...] = (202
     report["invalid_categories"] = sorted(c for c in cats if c.lower() not in cat_known)
     report["invalid_levels"] = sorted(lvl for lvl in lvls if not niveau_connu(lvl))
 
-    # Couverture temporelle
-    if not valid_dates.empty:
-        counts = valid_dates.dt.to_period("M").value_counts().sort_index()
-        current_month = pd.Period(datetime.now(), freq="M")
-        years = valid_dates.dt.year
-        y_min, y_max = int(years.min()), int(years.max())
-        per_year = {y: int((years == y).sum()) for y in range(y_min, y_max + 1)}
-        report["per_year"] = per_year
-        report["missing_years"] = [
-            y
-            for y, c in per_year.items()
-            if c == 0 and (per_year.get(y - 1, 0) > 0 or per_year.get(y + 1, 0) > 0)
-        ]
-        report["annees_effondrees"] = [c.decrire() for c in annees_effondrees(per_year)]
-        scan_years = [y for y, c in per_year.items() if annee_assez_dense(c)]
-        for y in scan_years:
-            for m in range(1, 13):
-                per = pd.Period(f"{y}-{m:02d}", freq="M")
-                if per > current_month:
-                    continue
-                if int(counts.get(per, 0)) == 0:
-                    report["month_gaps"].append(f"{y}-{m:02d}")
-        for y in recent_years:
-            for m in range(1, 13):
-                per = pd.Period(f"{y}-{m:02d}", freq="M")
-                if per > current_month:
-                    continue
-                n = int(counts.get(per, 0))
-                if 0 < n < LOW_MONTH_THRESHOLD:
-                    report["low_months"].append(f"{y}-{m:02d} ({n})")
-        for y in recent_years:
-            report["stats"][f"count_{y}"] = int((years == y).sum())
+    couverture(report, valid_dates, recent_years)
 
     # Verdict : artiste vide / doublons / référentiel sont bloquants.
     # Titres vides (compilations) et niveaux vides résiduels = warnings.
@@ -204,121 +134,30 @@ def validate_brma_csv(csv_path: str | Path, recent_years: tuple[int, ...] = (202
 
 
 def format_report(report: dict) -> str:
-    L = []
-    L.append("=" * 52)
-    L.append("🔎 VALIDATION DU CSV BRMA (Ultratop / Belgique)")
-    L.append("=" * 52)
-    L.append(f"Fichier : {report['path']}")
-
+    r = Rendu(report, "VALIDATION DU CSV BRMA (Ultratop / Belgique)")
     if report["errors"]:
-        for e in report["errors"]:
-            L.append(f"❌ {e}")
-        return "\n".join(L)
-
-    s = report["stats"]
-    L.append(f"Lignes : {s.get('n_rows', 0)}")
-    if report.get("date_range"):
-        L.append(f"Période couverte : {report['date_range']}")
-    if s.get("days_since_latest") is not None:
-        L.append(
-            f"Certif. la plus récente : {report['latest_date']} "
-            f"(il y a {s['days_since_latest']} j)"
-        )
-    for y in report["recent_years"]:
-        if f"count_{y}" in s:
-            L.append(f"  • {y} : {s[f'count_{y}']} certifications")
-
-    L.append("")
-    L.append(
-        f"{'✅' if report['ok'] else '⚠️'} Verdict global : "
-        f"{'RAS' if report['ok'] else 'anomalies détectées'}"
-    )
-
-    if report["empty_critical"]:
-        L.append(f"❌ Artiste vide : {report['empty_critical']} ligne(s)")
-    if report.get("empty_titles"):
-        L.append(
-            f"ℹ️ Titre vide : {report['empty_titles']} ligne(s) "
-            f"(souvent des compilations — nom dans 'artiste')"
-        )
-    if report["empty_levels"]:
-        L.append(f"⚠️ Niveau de certification vide : {report['empty_levels']} ligne(s)")
+        return r.erreurs()
+    r.ajouter(f"Lignes : {report['stats'].get('n_rows', 0)}")
+    r.periode()
+    r.verdict()
+    r.compte("empty_critical", "❌ Artiste vide")
+    r.compte("empty_titles", "ℹ️ Titre vide", " (souvent des compilations — nom dans 'artiste')")
+    r.compte("empty_levels", "⚠️ Niveau de certification vide")
     if report["date_parse_failures"]:
-        L.append(f"⚠️ Dates illisibles : {report['date_parse_failures']}")
-
-    def section(title, items, limit=15):
-        if items:
-            L.append("")
-            L.append(f"── {title} ({len(items)}) ──")
-            for it in items[:limit]:
-                L.append(f"  • {it}")
-            if len(items) > limit:
-                L.append(f"  … et {len(items) - limit} autre(s)")
-
-    section("Doublons exacts", report["duplicates"])
-    section("Catégories hors référentiel", report["invalid_categories"])
-    section("Niveaux hors référentiel", report["invalid_levels"])
-    if report.get("missing_years"):
-        section(
-            "Années ENTIÈREMENT absentes (trou)",
-            [str(y) for y in report["missing_years"]],
-            limit=40,
-        )
-    if report.get("annees_effondrees"):
-        section(
-            "Années EFFONDRÉES (volume < ¼ des années qui les bornent — à vérifier sur le site)",
-            report["annees_effondrees"],
-        )
-
-    gaps = report.get("month_gaps", [])
-    if gaps:
-        by_year = defaultdict(list)
-        for g in gaps:
-            y, mo = g.split("-")
-            by_year[y].append(mo)
-        L.append("")
-        L.append(f"── Mois SANS certification ({len(gaps)} sur années actives) ──")
-        volumes = report.get("per_year", {})
-        for y in sorted(by_year):
-            volume = volumes.get(int(y)) if str(y).isdigit() else None
-            contexte = f"  (sur {volume} certifications cette année-là)" if volume else ""
-            L.append(f"  • {y} : {len(by_year[y])} mois — {', '.join(by_year[y])}{contexte}")
-
-    section("Mois à faible couverture (années récentes)", report["low_months"], limit=24)
-
-    per_year = report.get("per_year", {})
-    if per_year:
-        L.append("")
-        L.append(f"── Comptes par année ({min(per_year)}–{max(per_year)}) ──")
-        line = "  "
-        for y in sorted(per_year):
-            cell = f"{y}:{per_year[y]}"
-            if len(line) + len(cell) + 1 > 50:
-                L.append(line)
-                line = "  "
-            line += cell + "  "
-        if line.strip():
-            L.append(line)
-
-    L.append("")
-    L.append("=" * 52)
-    return "\n".join(L)
+        r.ajouter(f"⚠️ Dates illisibles : {report['date_parse_failures']}")
+    r.section("Doublons exacts", report["duplicates"])
+    r.section("Catégories hors référentiel", report["invalid_categories"])
+    r.section("Niveaux hors référentiel", report["invalid_levels"])
+    r.couverture()
+    return r.fin()
 
 
 def _default_csv_path() -> Path:
-    from src.config import DATA_PATH
-
-    return Path(DATA_PATH) / "certifications" / "brma" / "certif_brma.csv"
+    return csv_par_defaut("brma", "certif_brma.csv")
 
 
 def main():
-    if sys.platform == "win32":
-        try:
-            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-        except (AttributeError, ValueError):
-            pass
-    path = Path(sys.argv[1]) if len(sys.argv) > 1 else _default_csv_path()
-    print(format_report(validate_brma_csv(path)))
+    print(rapport_du_cli(validate_brma_csv, format_report, _default_csv_path))
 
 
 if __name__ == "__main__":

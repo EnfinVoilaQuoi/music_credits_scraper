@@ -381,7 +381,11 @@ def build_parser() -> argparse.ArgumentParser:
     au.add_argument("noms", nargs="*", help="artistes (tels qu'en base) ; aucun = toute la base")
     au.add_argument("--detail", action="append", help="lister une famille (« all » = toutes)")
     au.add_argument("--comparer", help="JSON d'un audit précédent (code 4 si une famille monte)")
-    au.add_argument("--json", help="écrire l'audit complet en JSON")
+    au.add_argument(
+        "--json",
+        help="écrire l'audit complet en JSON (base entière : par défaut "
+        "data/diagnostics/audit_<date>.json)",
+    )
     au.add_argument(
         "--sans-persistance", action="store_true", help="sans les invariants (plus rapide)"
     )
@@ -601,6 +605,18 @@ def _imprimer_bilan(titre: str, texte: str) -> None:
     print(f"\n──── {titre} ────\n{texte}\n", flush=True)
 
 
+def _json_de_l_audit(a: argparse.Namespace) -> str | None:
+    """Où garder l'audit : `--json`, sinon un fichier daté pour la base entière
+    (~30 min de calcul, perdues sans lui) ; rien pour un audit d'artistes nommés."""
+    if a.json or a.noms:
+        return a.json
+    from pathlib import Path
+
+    from src.config import DATA_PATH
+
+    return str(Path(DATA_PATH) / "diagnostics" / f"audit_{datetime.now():%Y-%m-%d_%H%M%S}.json")
+
+
 def _executer_audit(a: argparse.Namespace, runtime: Runtime) -> int:
     """Audit à la demande ; `--comparer` rend 4 si une famille a monté."""
     import json
@@ -609,13 +625,14 @@ def _executer_audit(a: argparse.Namespace, runtime: Runtime) -> int:
     from src.services import audit
     from src.services.audit_au_fil import chemin_partiel
 
+    sortie = _json_de_l_audit(a)
     try:
         resultat = audit.auditer(
             runtime.data_manager,
             a.noms or None,
             persistance=not a.sans_persistance,
             revue=not a.sans_revue,
-            partiel=chemin_partiel(Path(a.json)) if a.json else None,
+            partiel=chemin_partiel(Path(sortie)) if sortie else None,
         )
     except ValueError as e:
         print(f"❌ {e}")
@@ -624,11 +641,13 @@ def _executer_audit(a: argparse.Namespace, runtime: Runtime) -> int:
     print(audit.tableau(resultat, reference))
     if a.detail:
         print(audit.detail(resultat, a.detail))
-    if a.json:
-        Path(a.json).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.json).write_text(
+    if sortie:
+        Path(sortie).parent.mkdir(parents=True, exist_ok=True)
+        Path(sortie).write_text(
             json.dumps(resultat.vers_dict(), ensure_ascii=False, indent=1), encoding="utf-8"
         )
+        if not a.json:
+            print(f"Audit gardé : {sortie}")
     return EN_HAUSSE if reference and audit.en_hausse(resultat, reference) else COMPLET
 
 

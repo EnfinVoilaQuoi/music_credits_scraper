@@ -112,6 +112,22 @@ def test_un_recalcul_garde_la_date_du_releve(data_manager):
     assert [str(d)[:19] for d in dates] == ["2026-12-01 10:00:00"] * 2
 
 
+def test_sans_total_pas_de_date_de_releve(data_manager):
+    """E14 : 686 fiches gardaient la date d'un total vidé ; la rematérialisation,
+    qui ne comparait pas cette colonne, ne les montrait pas."""
+    t = _fiche_en_base(data_manager)
+    data_manager.recalculer_vues_ytm(t.id)
+    lire = "SELECT ytm_streams, ytm_streams_updated FROM tracks WHERE id = ?"
+    with data_manager.engine.begin() as conn:
+        assert conn.exec_driver_sql(lire, (t.id,)).one()[1] is not None
+        conn.exec_driver_sql("UPDATE track_videos SET views = NULL")
+        conn.exec_driver_sql("UPDATE tracks SET ytm_streams = NULL")
+    assert "ytm_streams_updated" in data_manager.rematerialiser([t.id])[t.id]
+    data_manager.rematerialiser([t.id], appliquer=True)
+    with data_manager.engine.connect() as conn:
+        assert tuple(conn.exec_driver_sql(lire, (t.id,)).one()) == (None, None)
+
+
 def test_valider_le_lien_genius_le_fait_compter_aussitot(data_manager):
     """✔️ dans la fiche : la vidéo passe en `manual`, le total suit sans
     attendre le prochain run YTM."""

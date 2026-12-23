@@ -12,6 +12,7 @@ from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.services import politiques_revue as pol
 from src.services import revue
+from tests.aide_invites import feats
 
 _A = Artist(name="Kanye West")
 _LU = datetime(2026, 10, 30, 12, 0)
@@ -588,7 +589,7 @@ class TestLiensProposesParGenius:
 
     def test_formation_de_nature_connue_interprete(self):
         fiches = [_t(f"T{i}", tid=i, primary_artist_name="Hustle Gang") for i in range(1, 4)] + [
-            _t("T4", tid=4, featured_artists="T.I., Hustle Gang")
+            _t("T4", tid=4, credits=feats("T.I., Hustle Gang"))
         ]
         rel = self._rel("Hustle Gang", "member_of", "musicbrainz", "collectif")
         arb = self._juger(_ctx(*fiches, relations=[rel]), "Hustle Gang", "member_of")

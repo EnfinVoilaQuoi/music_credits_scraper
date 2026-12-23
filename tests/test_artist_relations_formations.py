@@ -12,6 +12,7 @@ vraiment les deux :
 """
 
 from src.models import Artist, ArtistRelation, Credit, CreditRole, Track
+from tests.aide_invites import feats
 
 
 def _artiste(data_manager, nom: str) -> Artist:
@@ -25,8 +26,8 @@ def _rel(nom, kind="member_of", **kw):
 
 
 def _morceau(data_manager, artiste, titre, credits=(), featured=None):
-    t = Track(title=titre, artist=artiste, featured_artists=featured)
-    t.credits = [Credit(name=n, role=r) for n, r in credits]
+    t = Track(title=titre, artist=artiste)
+    t.credits = [*feats(featured), *(Credit(name=n, role=r) for n, r in credits)]
     data_manager.save_track(t)
     return t
 
@@ -90,7 +91,7 @@ class TestCollectif:
         assert data_manager.discographie_reunie(membre) == []
 
     def test_le_membre_reconnu_dans_une_LISTE_de_featurings(self, data_manager):
-        """`featured_artists` est une liste — il faut y reconnaître un nom sans
+        """Un crédit peut être une liste — il faut y reconnaître un nom sans
         qu'« IAM » ne matche « Williams », d'où les mots entiers."""
         collectif = _artiste(data_manager, "Collectif")
         membre = _artiste(data_manager, "Josman")

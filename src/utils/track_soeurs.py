@@ -99,7 +99,6 @@ COLONNES_DE_CONTEXTE = (
     "is_featuring",
     "primary_artist_name",
     "secondary_role",
-    "featured_artists",
     "last_scraped",
     "certifications",
     "album_certifications",

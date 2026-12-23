@@ -32,7 +32,6 @@ class TestBaseVierge:
             artist=artist,
             is_featuring=True,
             primary_artist_name="Artiste Principal",
-            featured_artists="Artiste Test",
         )
         track.lyrics.text = "Première ligne\nDeuxième ligne"
         track.lyrics.present = True
@@ -45,7 +44,6 @@ class TestBaseVierge:
             artist=artist,
             is_featuring=True,
             primary_artist_name="Artiste Principal",
-            featured_artists="Artiste Test",
             spotify_id="abc123",
         )
         track.lyrics.text = "Première ligne\nDeuxième ligne"
@@ -62,7 +60,6 @@ class TestBaseVierge:
         assert lu.title == "Morceau Test"
         assert bool(lu.is_featuring) is True
         assert lu.primary_artist_name == "Artiste Principal"
-        assert lu.featured_artists == "Artiste Test"
         assert lu.lyrics.text == "Première ligne\nDeuxième ligne"
         assert lu.spotify_id == "abc123"
         assert lu.audio.bpm == 142  # reconstruit depuis l'observation

@@ -8,6 +8,7 @@ tranché pour ce nom. Sans preuve, pas de photo (cercle plein du visuel).
 
 from src.models.track import Credit, CreditRole
 from tests import test_media_enricher as _tme
+from tests.aide_invites import feats
 
 FakeDeezer, _apply, _artist, _track = _tme.FakeDeezer, _tme._apply, _tme._artist, _tme._track
 _contributeur = _tme._contributeur
@@ -34,7 +35,7 @@ class TestContributeur:
     def test_le_contributeur_de_la_piste_et_jamais_la_recherche(self, media_env, monkeypatch):
         urls = _urls_telechargees(monkeypatch)
         artist = _artist(name="Josman")
-        t = _track("Brûle", artist, featured_artists="Laylow", deezer_id=77)
+        t = _track("Brûle", artist, credits=feats("Laylow"), deezer_id=77)
         deezer = FakeDeezer(
             artist_pic="http://cdn/homonyme-12755051.jpg",
             contributeurs={77: [_contributeur(4510044, "Laylow", "http://cdn/vrai-4510044.jpg")]},
@@ -47,14 +48,14 @@ class TestContributeur:
 
     def test_le_nom_se_compare_a_la_graphie_pres_sur_le_morceau(self, media_env):
         artist = _artist()
-        t = _track("T", artist, featured_artists="M.A.N", deezer_id=1)
+        t = _track("T", artist, credits=feats("M.A.N"), deezer_id=1)
         deezer = FakeDeezer(contributeurs={1: [_contributeur(9, "MAN")]})
         assert _apply(artist, [t], deezer=deezer).downloaded["feat"] == 1
         assert (media_env / "artistes" / "M.A.N.jpg").exists()
 
     def test_un_autre_contributeur_ne_prouve_rien(self, media_env):
         artist = _artist()
-        t = _track("T", artist, featured_artists="Laylow", deezer_id=1)
+        t = _track("T", artist, credits=feats("Laylow"), deezer_id=1)
         deezer = FakeDeezer(contributeurs={1: [_contributeur(9, "Laylow Junior")]})
         report = _apply(artist, [t], deezer=deezer)
         assert report.downloaded["feat"] == 0 and report.failed["feat"] == 1
@@ -71,7 +72,7 @@ class TestContributeur:
 
     def test_les_fiches_lues_sont_plafonnees_et_jamais_relues(self, media_env):
         artist = _artist()
-        tracks = [_track(f"T{i}", artist, featured_artists="X,Y", deezer_id=i) for i in range(1, 9)]
+        tracks = [_track(f"T{i}", artist, credits=feats("X,Y"), deezer_id=i) for i in range(1, 9)]
         deezer = FakeDeezer(contributeurs={i: [_contributeur(5, "Autre")] for i in range(1, 9)})
         report = _apply(artist, tracks, deezer=deezer)
         assert report.failed["feat"] == 2
@@ -84,7 +85,7 @@ class TestContributeur:
                 raise TypeError("forme inattendue")
 
         artist = _artist()
-        t = _track("T", artist, featured_artists="Laylow", deezer_id=1)
+        t = _track("T", artist, credits=feats("Laylow"), deezer_id=1)
         report = _apply(artist, [t], deezer=_Casse())
         assert report.failed["feat"] == 1
         assert any("Deezer track (feat) 1" in e for e in report.errors)
@@ -94,7 +95,7 @@ class TestIdConnu:
     def test_sans_contributeur_l_id_tranche_pour_ce_nom(self, media_env, monkeypatch):
         urls = _urls_telechargees(monkeypatch)
         artist = _artist(name="Jul")
-        t = _track("T", artist, featured_artists="Isha")  # piste sans ID Deezer
+        t = _track("T", artist, credits=feats("Isha"))  # piste sans ID Deezer
         deezer = FakeDeezer(
             artist_pic="http://cdn/homonyme.jpg",
             profils={1236609: {"id": 1236609, "picture_xl": "http://cdn/isha.jpg"}},
@@ -113,7 +114,7 @@ class TestIdConnu:
 
         monkeypatch.setattr(me, "download_image", download)
         artist = _artist()
-        t = _track("T", artist, featured_artists="Isha", deezer_id=1)
+        t = _track("T", artist, credits=feats("Isha"), deezer_id=1)
         deezer = FakeDeezer(
             contributeurs={1: [_contributeur(2, "Isha", "http://cdn/silhouette.jpg")]},
             profils={3: {"id": 3, "picture_xl": "http://cdn/isha.jpg"}},
@@ -123,7 +124,7 @@ class TestIdConnu:
 
     def test_deux_id_sous_le_meme_nom_ne_prouvent_rien(self, media_env):
         artist = _artist()
-        t = _track("T", artist, featured_artists="Isha")
+        t = _track("T", artist, credits=feats("Isha"))
         deezer = FakeDeezer()
         report = _apply(artist, [t], deezer=deezer, deezer_ids_connus={"Isha": 3, "ISHA": 4})
         assert report.failed["feat"] == 1 and deezer.artist_calls == []
@@ -132,8 +133,11 @@ class TestIdConnu:
 class TestSansPreuve:
     def test_pas_de_photo_et_aucune_recherche_par_nom(self, media_env):
         artist = _artist(name="Jul")
-        tracks = [_track("A", artist, featured_artists="Inconnu")]
-        tracks[0].credits = [Credit(name="Beatmaker", role=CreditRole.PRODUCER)]
+        tracks = [_track("A", artist)]
+        tracks[0].credits = [
+            *feats("Inconnu"),
+            Credit(name="Beatmaker", role=CreditRole.PRODUCER),
+        ]
         deezer = FakeDeezer()
         report = _apply(artist, tracks, deezer=deezer)
         assert report.failed["feat"] == 1 and report.failed["producteur"] == 1
@@ -146,7 +150,7 @@ class TestSansPreuve:
         depot.parent.mkdir(parents=True, exist_ok=True)
         depot.write_bytes(b"depot a la main")
         artist = _artist()
-        t = _track("A", artist, featured_artists="Inconnu", deezer_id=1)
+        t = _track("A", artist, credits=feats("Inconnu"), deezer_id=1)
         deezer = FakeDeezer(contributeurs={1: [_contributeur(2, "Inconnu")]})
         report = _apply(artist, [t], deezer=deezer)
         assert report.skipped["feat"] == 1 and deezer.track_calls == []
@@ -157,7 +161,7 @@ class TestSansPreuve:
         depot.parent.mkdir(parents=True, exist_ok=True)
         depot.write_bytes(b"depot a la main")
         artist = _artist()
-        t = _track("A", artist, featured_artists="Inconnu")
+        t = _track("A", artist, credits=feats("Inconnu"))
         report = _apply(artist, [t], deezer=FakeDeezer(), force=True)
         assert report.failed["feat"] == 1
         assert depot.read_bytes() == b"depot a la main"
@@ -168,7 +172,7 @@ def test_une_fiche_relue_par_genius_se_prouve_par_sa_piste_en_base(media_env):
     base (`track.id`) qui dit sa piste. Sans cela, la discographie n'aurait aucune
     preuve pour ses invités."""
     artist = _artist()
-    t = _track("Brûle", artist, id=5, featured_artists="Laylow")
+    t = _track("Brûle", artist, id=5, credits=feats("Laylow"))
     assert t.deezer_id is None
     deezer = FakeDeezer(contributeurs={77: [_contributeur(4510044, "Laylow")]})
     report = _apply(artist, [t], deezer=deezer, pistes_des_fiches={5: 77})

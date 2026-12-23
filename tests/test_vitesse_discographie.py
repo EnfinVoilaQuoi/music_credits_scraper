@@ -15,6 +15,7 @@ from src.services import discographie as disco
 from src.services.runtime import Hooks
 from tests import test_genius_feats as _feats
 from tests import test_media_enricher as _tme
+from tests.aide_invites import feats
 from tests.test_disco_au_fil import _artiste, _sans_effets  # noqa: F401  (fixture autouse)
 from tests.test_services_discographie import _DM, _runtime, _t
 
@@ -163,8 +164,7 @@ class TestImagesIntrouvables:
         deezer = _tme.FakeDeezer(contributeurs=contributeurs)
         artiste = _tme._artist()
         fiches = [
-            _tme._track(f"T{i}", artiste, featured_artists="Laylow", deezer_id=i)
-            for i in range(1, 6)
+            _tme._track(f"T{i}", artiste, credits=feats("Laylow"), deezer_id=i) for i in range(1, 6)
         ]
         assert _tme._apply(artiste, fiches, deezer=deezer).downloaded["feat"] == 0
         assert _tme._apply(artiste, fiches, deezer=deezer).downloaded["feat"] == 1

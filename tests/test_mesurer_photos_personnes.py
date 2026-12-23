@@ -55,13 +55,16 @@ def _base() -> sqlite3.Connection:
     conn.executescript("""
         CREATE TABLE artists (id INTEGER PRIMARY KEY, name TEXT, deezer_id INTEGER);
         CREATE TABLE tracks (id INTEGER PRIMARY KEY, artist_id INTEGER, deezer_id INTEGER,
-                             featured_artists TEXT, is_featuring INTEGER);
+                             is_featuring INTEGER);
         CREATE TABLE credits (id INTEGER PRIMARY KEY, track_id INTEGER, name TEXT, role TEXT);
         INSERT INTO artists VALUES (1, 'Josman', 111);
-        INSERT INTO tracks VALUES (1, 1, 77, 'Laylow, M.A.N', 0);
-        INSERT INTO tracks VALUES (2, 1, NULL, 'LAYLOW', 0);
+        INSERT INTO tracks VALUES (1, 1, 77, 0);
+        INSERT INTO tracks VALUES (2, 1, NULL, 0);
         INSERT INTO credits VALUES (1, 1, 'Kore', 'Producer');
         INSERT INTO credits VALUES (2, 1, 'Mixeur', 'Mixing Engineer');
+        INSERT INTO credits VALUES (3, 1, 'Laylow', 'Featured Artist');
+        INSERT INTO credits VALUES (4, 1, 'M.A.N', 'Featured Artist');
+        INSERT INTO credits VALUES (5, 2, 'LAYLOW', 'Featured Artist');
         """)
     return conn
 

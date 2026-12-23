@@ -45,22 +45,30 @@ _CENSURE = re.compile(r"(?<=\w)(?:[*!]+(?=\w)|\*{2,})")
 _SIGNES_MASQUANTS = str.maketrans({"*": "a", "!": "i"})
 
 
-_JOKER = re.compile(r"qzxj([ai]+)jqzx")
+_JOKER = re.compile(r"qzxj([ai]+b?)jqzx")
+
+
+def _joker(masque: re.Match) -> str:
+    """Le masque, ses signes gardés : « * » → a, « ! » → i, et b en fin de mot."""
+    signes = masque.group(0).translate(_SIGNES_MASQUANTS)
+    suite = masque.string[masque.end() : masque.end() + 1]
+    return f"qzxj{signes}{'' if suite.isalnum() else 'b'}jqzx"
 
 
 def _motif_censure(titre: str) -> re.Pattern | None:
     """Le titre normalisé où chaque signe masque UNE lettre, ou None : « * »
-    n'importe laquelle, « ! » un i. « Des lettres » sans les compter lisait
-    « Sh!t » comme « Shoutout » (Future) ; mesuré le 2026-12-24 sur 85 310 titres
-    de la base et des certifs, les 37 accords d'une autre longueur étaient tous
-    faux (C16 de la revue du 2026-12-22)."""
+    n'importe laquelle, « ! » un i ; en fin de mot, une de plus au besoin (Kworb :
+    « Just Don't Give a F** »). « Des lettres » sans les compter lisait « Sh!t »
+    comme « Shoutout » (Future) ; mesuré le 2026-12-24 sur 85 310 titres de la base
+    et des certifs, les 37 accords d'une autre longueur étaient tous faux (C16 de
+    la revue du 2026-12-22)."""
     if not _CENSURE.search(titre):
         return None
-    # Le joker porte ses signes (« * » → a, « ! » → i) : la normalisation retire
-    # des groupes entiers (« (feat. …) »), et leurs masques avec.
-    jokers = _CENSURE.sub(lambda m: f"qzxj{m.group(0).translate(_SIGNES_MASQUANTS)}jqzx", titre)
+    # La normalisation retire des groupes entiers (« (feat. …) »), et leurs masques
+    # avec : le joker porte ses signes, on ne compte pas les masques à part.
+    norme = re.escape(normalize_title(_CENSURE.sub(_joker, titre)))
     return re.compile(
-        _JOKER.sub(lambda m: m.group(1).replace("a", r"\w"), re.escape(normalize_title(jokers)))
+        _JOKER.sub(lambda m: m.group(1).replace("a", r"\w").replace("b", r"\w?"), norme)
     )
 
 

@@ -615,6 +615,7 @@ class TestGraphiesDesPlateformes:
             ("Illest Motherf***** Alive", "Illest Motherfucker Alive"),
             ("Put On Your S**t Kickers", "Put on Your Shit Kickers"),
             ("FE!N (feat. Playboi Carti)", "Fein"),
+            ("Just Don't Give a F**", "Just Don’t Give a Fuck"),  # Kworb
         ],
     )
     def test_meme_morceau(self, a, b):
@@ -630,6 +631,7 @@ class TestGraphiesDesPlateformes:
             ("Sh!t", "Shoutout"),
             ("Sh!t", "Shut"),
             ("F*CK", "Feedback"),
+            ("F**", "Fenwick"),
         ],
     )
     def test_toujours_distincts(self, a, b):

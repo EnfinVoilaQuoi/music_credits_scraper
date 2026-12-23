@@ -663,7 +663,7 @@ class TestRefusATortDuScore:
             title="93 Empire",
             album="#JeSuisPasséChezSo",
             primary_artist_name="Sofiane",
-            featured_artists="Kalash Criminel",
+            featured_artists_list=["Kalash Criminel"],
             artist=SimpleNamespace(name="Sofiane"),
             durations_observees={},
         )

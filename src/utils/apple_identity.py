@@ -44,7 +44,7 @@ def titre_sans_invites(titre: str | None) -> str:
 
 def noms_de_la_fiche(track) -> list[str]:
     noms = [track.artist.name if track.artist else "", track.primary_artist_name or ""]
-    noms += [n.strip() for n in re.split(r",|&", track.featured_artists or "")]
+    noms += track.featured_artists_list
     return [n for n in noms if n]
 
 

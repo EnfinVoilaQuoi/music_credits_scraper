@@ -78,10 +78,7 @@ def _score_suffit(fiche, recherche: dict, titre: str, noms=None) -> bool:
             titre,
             album=fiche.album,
             result_album=recherche.get("album"),
-            artistes_connus=[
-                *noms,
-                *(n.strip() for n in (fiche.featured_artists or "").split(",")),
-            ],
+            artistes_connus=[*noms, *fiche.featured_artists_list],
         )
         >= YOUTUBE_CONFIDENCE_THRESHOLD
         for nom in noms
@@ -106,7 +103,7 @@ def recherche_valide(fiche, recherche: dict | None, duree: int | None = None) ->
     Sous le nom de l'artiste de la fiche OU de son principal (la recherche
     d'un featuring se fait sous le principal, `artiste_de_recherche`).
     `fiche` : `title`, `album`, `artist.name`, `primary_artist_name`,
-    `featured_artists` (les invités jugent un remixeur nommé, 2026-10-26).
+    `featured_artists_list` (les invités jugent un remixeur nommé, 2026-10-26).
 
     Règle A (décision utilisateur 2026-11-19) : une fiche qui en a ABSORBÉ une
     autre par une fusion consignée (`titres_absorbes`) garde ce que la

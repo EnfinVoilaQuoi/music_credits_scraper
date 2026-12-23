@@ -2436,7 +2436,7 @@ class TrackRepository:
             conn.execute(
                 text(
                     "SELECT t.id, t.title, t.genius_id, t.album, t.primary_artist_name, "
-                    "t.featured_artists, a.name AS artiste FROM tracks t "
+                    "a.name AS artiste FROM tracks t "
                     "LEFT JOIN artists a ON a.id = t.artist_id WHERE t.id = :t"
                 ),
                 {"t": track_id},
@@ -2452,7 +2452,16 @@ class TrackRepository:
             genius_id=ligne["genius_id"],
             album=ligne["album"],
             primary_artist_name=ligne["primary_artist_name"],
-            featured_artists=ligne["featured_artists"],
+            featured_artists_list=[
+                r[0]
+                for r in conn.execute(
+                    text(
+                        "SELECT name FROM credits "
+                        "WHERE track_id = :t AND role = 'Featured Artist'"
+                    ),
+                    {"t": track_id},
+                )
+            ],
             artist=SimpleNamespace(name=ligne["artiste"]),
             groupes_artiste=tuple(
                 r.related_name

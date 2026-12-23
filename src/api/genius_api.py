@@ -377,64 +377,6 @@ class GeniusAPI:
             page = reponse.get("next_page")
         return chansons
 
-    def _extract_additional_metadata_from_raw(self, raw_data: dict) -> dict:
-        """Extrait des métadonnées supplémentaires depuis les données brutes - VERSION CORRIGÉE"""
-        metadata = {}
-
-        try:
-            # Album depuis les données brutes si pas déjà présent
-            if raw_data.get("album"):
-                album_data = raw_data["album"]
-                if isinstance(album_data, dict) and album_data.get("name"):
-                    metadata["album"] = album_data["name"]
-                    metadata["_album_from_api"] = True
-
-            # Date de sortie plus précise
-            release_components = raw_data.get("release_date_components")
-            if release_components:
-                year = release_components.get("year")
-                month = release_components.get("month", 1)
-                day = release_components.get("day", 1)
-
-                if year:
-                    try:
-                        metadata["release_date"] = datetime(year, month, day)
-                        metadata["_release_date_from_api"] = True
-                        logger.debug(f"Date complète depuis API: {year}-{month:02d}-{day:02d}")
-                    except (ValueError, TypeError):
-                        try:
-                            metadata["release_date"] = datetime(year, 1, 1)
-                            metadata["_release_date_from_api"] = True
-                        except (ValueError, TypeError):
-                            pass
-
-            # Artiste principal pour les features
-            primary_artist = raw_data.get("primary_artist")
-            if primary_artist and isinstance(primary_artist, dict):
-                metadata["primary_artist_name"] = primary_artist.get("name")
-
-            # Artistes en featuring
-            featured_artists = raw_data.get("featured_artists", [])
-            if featured_artists:
-                features = [artist.get("name") for artist in featured_artists if artist.get("name")]
-                if features:
-                    metadata["featured_artists"] = ", ".join(features)
-
-            # Popularité
-            stats = raw_data.get("stats", {})
-            if "pageviews" in stats:
-                metadata["popularity"] = stats["pageviews"]
-
-            # URL de l'artwork
-            art, _ = self._extract_song_art(raw_data)
-            if art:
-                metadata["artwork_url"] = art
-
-        except (KeyError, IndexError, TypeError, ValueError, AttributeError) as e:
-            logger.warning(f"Erreur lors de l'extraction des métadonnées: {e}")
-
-        return metadata
-
     @staticmethod
     def _collect_artist_ids(lst) -> set:
         """Set des ids (int) d'une liste d'artistes Genius, robuste aux types."""

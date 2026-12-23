@@ -1325,6 +1325,9 @@ def streams(c, par) -> list[Cas]:
             durees_obs[r["track_id"]][r["source"]] = int(float(r["value"]))
         except (TypeError, ValueError):
             continue
+    invites = collections.defaultdict(list)
+    for r in c.execute("SELECT track_id, name FROM credits WHERE role = 'Featured Artist'"):
+        invites[r["track_id"]].append(r["name"])
     groupes = collections.defaultdict(list)
     for r in c.execute(vues_comptees.SQL_GROUPES):
         groupes[r["artist_id"]].append(r["related_name"])
@@ -1342,7 +1345,7 @@ def streams(c, par) -> list[Cas]:
                 genius_id=t["genius_id"],
                 album=t["album"],
                 primary_artist_name=t["primary_artist_name"],
-                featured_artists=t["featured_artists"],
+                featured_artists_list=invites.get(t["id"], []),
                 artist=SimpleNamespace(name=t["artiste"]),
                 groupes_artiste=tuple(groupes.get(t["artist_id"], ())),
                 durations_observees=durees_obs.get(t["id"], {}),

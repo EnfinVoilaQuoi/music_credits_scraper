@@ -229,65 +229,6 @@ class TestRelations:
         assert "year" not in api._extract_relationships(song)[0]
 
 
-class TestMetadonneesSupplementaires:
-    def test_album_et_marqueur(self, api):
-        meta = api._extract_additional_metadata_from_raw({"album": {"name": "Mon Album"}})
-        assert meta["album"] == "Mon Album"
-        assert meta["_album_from_api"] is True
-
-    def test_date_complete(self, api):
-        meta = api._extract_additional_metadata_from_raw(
-            {"release_date_components": {"year": 2019, "month": 5, "day": 17}}
-        )
-        assert meta["release_date"] == datetime(2019, 5, 17)
-        assert meta["_release_date_from_api"] is True
-
-    def test_mois_et_jour_par_defaut(self, api):
-        meta = api._extract_additional_metadata_from_raw(
-            {"release_date_components": {"year": 2019}}
-        )
-        assert meta["release_date"] == datetime(2019, 1, 1)
-
-    def test_date_impossible_repliee_sur_l_annee(self, api):
-        """Le 31 février existe dans les données Genius : on garde l'année plutôt
-        que de perdre la date entière."""
-        meta = api._extract_additional_metadata_from_raw(
-            {"release_date_components": {"year": 2019, "month": 2, "day": 31}}
-        )
-        assert meta["release_date"] == datetime(2019, 1, 1)
-
-    def test_annee_invalide_abandonnee(self, api):
-        meta = api._extract_additional_metadata_from_raw(
-            {"release_date_components": {"year": 99999, "month": 2, "day": 31}}
-        )
-        assert "release_date" not in meta
-
-    def test_artiste_principal_et_featurings(self, api):
-        meta = api._extract_additional_metadata_from_raw(
-            {
-                "primary_artist": {"name": "Jul"},
-                "featured_artists": [{"name": "SCH"}, {"name": "Naps"}, {}],
-            }
-        )
-        assert meta["primary_artist_name"] == "Jul"
-        assert meta["featured_artists"] == "SCH, Naps"
-
-    def test_popularite_et_artwork(self, api):
-        meta = api._extract_additional_metadata_from_raw(
-            {"stats": {"pageviews": 12345}, "song_art_image_url": "https://img/a.jpg"}
-        )
-        assert meta["popularity"] == 12345
-        assert meta["artwork_url"] == "https://img/a.jpg"
-
-    def test_payload_vide(self, api):
-        assert api._extract_additional_metadata_from_raw({}) == {}
-
-    def test_payload_corrompu_ne_leve_pas(self, api):
-        """Les métadonnées sont un bonus : une forme inattendue ne doit pas
-        interrompre l'import de la discographie."""
-        assert api._extract_additional_metadata_from_raw({"stats": "pas un dict"}) == {}
-
-
 class TestIdentiteArtiste:
     def test_ids_collectes(self, api):
         assert api._collect_artist_ids([{"id": 1}, {"id": "2"}]) == {1, 2}

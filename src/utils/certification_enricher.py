@@ -48,16 +48,12 @@ def _normalize_title(title: str) -> str:
 def _extra_artists(track: Track, artist_name: str) -> list[str]:
     """Artistes candidats supplémentaires : si NOTRE artiste est secondaire/feat,
     la certif peut être déposée sous l'artiste PRINCIPAL → on le passe pour la
-    rattacher quand même."""
+    rattacher quand même. Jamais un INVITÉ : la certif du même titre sous son nom est
+    celle de son enregistrement (les invités EXIGÉS d'un feat : `_qui_chercher`)."""
     extra: list[str] = []
     pan = getattr(track, "primary_artist_name", None)
     if pan and pan != artist_name:
         extra.append(pan)
-    fa = getattr(track, "featured_artists", None)
-    if isinstance(fa, str) and fa:
-        extra.append(fa)
-    elif isinstance(fa, (list, tuple)):
-        extra.extend(str(x) for x in fa if x)
     return extra
 
 

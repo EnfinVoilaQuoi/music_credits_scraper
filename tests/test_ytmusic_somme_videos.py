@@ -50,7 +50,7 @@ def _track(
         streams=SimpleNamespace(spotify_streams=spotify_streams, ytm_streams=None),
         is_featuring=False,
         primary_artist_name=None,
-        featured_artists=None,
+        featured_artists_list=[],
         get_music_credits=list,
         youtube_url=youtube_url,
         youtube_url_source="genius_media" if youtube_url else None,

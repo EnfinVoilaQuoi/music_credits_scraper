@@ -9,7 +9,7 @@ Storch and Mel-Man : Eminem] » sur « Still D.R.E. ».
 import pytest
 
 from src.models.artist import Artist
-from src.models.track import Track
+from src.models.track import Credit, CreditRole, Track
 from src.scrapers.genius_scraper_v3 import GeniusScraperV3
 from src.utils.paroles_genius import (
     attribuer_sections,
@@ -107,8 +107,10 @@ class TestAttribuerSections:
 
     def test_une_fiche_a_invites_ne_recoit_aucun_nom(self):
         paroles = "[Couplet 1]\nun"
-        assert attribuer_sections(paroles, "Isha", "Booba") == paroles
-        assert attribuer_sections(paroles, "Isha", "") == "[Couplet 1 : Isha]\nun"
+        assert attribuer_sections(paroles, "Isha", ["Booba"]) == paroles
+        assert attribuer_sections(paroles, "Isha", []) == "[Couplet 1 : Isha]\nun"
+        # L'interprète crédité aussi en invité n'est pas une autre voix.
+        assert attribuer_sections(paroles, "Isha", ["ISHA"]) == "[Couplet 1 : Isha]\nun"
 
     def test_sans_interprete_le_texte_reste_celui_de_genius(self):
         assert attribuer_sections("[Couplet 1]\nun", None) == "[Couplet 1]\nun"
@@ -157,8 +159,10 @@ class TestAuScraper:
             title="Duo",
             artist=Artist(name="Isha"),
             is_featuring=False,
-            featured_artists="Booba",
         )
+        # Les invités vivent dans les CRÉDITS : la colonne, plus écrite, laissait
+        # nommer 4 527 sections sur 1 144 fiches (A9, 2026-12-23).
+        t.credits = [Credit("Booba", CreditRole.FEATURED, source="genius")]
         scraper._apply_lyrics_from_html(_page("[Couplet 1]", "des paroles ici"), t)
         assert t.lyrics.text == "[Couplet 1]\ndes paroles ici"
 

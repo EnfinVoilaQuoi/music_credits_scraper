@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 if sys.platform == "win32" and "pytest" not in sys.modules:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from src.config import BASE_DIR
+from src.config import CACHES_DIR
 from src.observability import source_usage
 from src.persistence import brut
 from src.utils.fichiers_json import ecrire_atomique, lire_cache
@@ -89,7 +89,7 @@ class GetSongBPMFetcher:
                 "Obtenez votre clé sur: https://getsongbpm.com/api"
             )
         # Ancré sur la racine du projet, pas sur le dossier courant.
-        self.cache_file = cache_file or str(BASE_DIR / "getsongbpm_cache.json")
+        self.cache_file = cache_file or str(CACHES_DIR / "getsongbpm_cache.json")
         self.cache = self._load_cache()
         self.session = requests.Session()
         # Le brut (chantier E) : gardé, rejouable hors ligne.

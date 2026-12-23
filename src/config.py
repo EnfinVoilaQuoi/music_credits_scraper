@@ -33,6 +33,10 @@ VIGNETTE_IMAGES_DIR = IMAGES_DIR / "vignettes"
 # Photos The BACKPACKERZ (usage autorisé avec citation) : un dossier par artiste,
 # avec son sidecar `credits.json` — cf. `src/utils/backpackerz_photos.py`.
 BACKPACKERZ_IMAGES_DIR = IMAGES_DIR / "backpackerz"
+# Caches des sources (JSON reconstructibles). Sous `data/`, que le worktree figé
+# d'un lot partage par sa jonction : à la racine du code, chaque lot repartait de
+# caches vides et les perdait avec son worktree (2026-12-23).
+CACHES_DIR = DATA_DIR / "caches"
 ENV_FILE = BASE_DIR / ".env"
 
 # Charger .env comme FALLBACK sans écraser les variables Windows (override=False) :

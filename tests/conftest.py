@@ -168,6 +168,32 @@ def _magasin_des_certifs_vide(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _caches_des_sources_isoles(tmp_path, monkeypatch):
+    """AUCUN test ne lit ni ne purge les vrais caches des sources : onze le
+    faisaient (rejets d'ID Spotify, `oublier_identifiant`), sans bruit tant que le
+    fichier vivait à la racine du code, hors de la garde de `data/` (2026-12-23)."""
+    from src.api import getsongbpm_api, reccobeats_api
+    from src.scrapers import spotify_id_scraper_v2
+
+    for module in (getsongbpm_api, reccobeats_api, spotify_id_scraper_v2):
+        monkeypatch.setattr(module, "CACHES_DIR", tmp_path / "caches")
+
+
+@pytest.fixture(autouse=True)
+def _corpus_de_certifs_vide(tmp_path_factory, monkeypatch):
+    """AUCUN test ne charge le corpus de certifs réel par `get_cert_matcher` : ses
+    CSV sont versionnés, la garde de `data/` les laisse donc passer, et une fin de
+    discographie en test coûtait 14 s et dépendait du corpus du jour (2026-12-23).
+    Un test du matcher pose ses propres CSV et son `DATA_PATH`."""
+    from src.utils import cert_matcher
+
+    monkeypatch.setattr(cert_matcher, "DATA_PATH", str(tmp_path_factory.getbasetemp() / "vide"))
+    monkeypatch.setattr(cert_matcher, "_instance", None)
+    monkeypatch.setattr(cert_matcher, "_etat_charge", None)
+    monkeypatch.setattr(cert_matcher, "_a_verifier", False)
+
+
+@pytest.fixture(autouse=True)
 def _pages_desactivees_isolees(tmp_path, monkeypatch):
     """AUCUN test ne lit `data/disabled_tracks/` réel : le panneau les relit
     (`revue.fiches_actives`, 2026-10-31)."""

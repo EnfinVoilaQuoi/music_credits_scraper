@@ -24,14 +24,14 @@ de titre qui a produit les 5 %.
 from __future__ import annotations
 
 from src.utils.logger import get_logger
+from src.utils.objection_commune import (
+    generique_d_un_autre_disque,
+    objection,
+    titre_servi_pour,
+)
 from src.utils.title_matching import cle_album, names_match_as_words
 from src.utils.track_mapper import _clean_duration
-from src.utils.version_descriptors import (
-    meme_disque,
-    studio_sur_disque_live,
-    titre_generique,
-    titres_equivalents,
-)
+from src.utils.version_descriptors import au_titre_equivalent
 from src.utils.version_heritage import remixeur_etranger
 
 logger = get_logger(__name__)
@@ -124,7 +124,9 @@ def artiste_etranger(
     )
 
 
-def variante_etrangere(hit: dict | None, *, title: str, artistes=()) -> bool:
+def variante_etrangere(
+    hit: dict | None, *, title: str, artistes=(), album: str | None = None
+) -> bool:
     """Le titre du hit et le titre attendu ne désignent pas le même morceau ou
     pas la même VERSION (« MW2 » face à « MW2 (Chopped & $crewed) »), ou le hit
     est le remix d'un remixeur qui n'est aucun des `artistes` de la fiche quand
@@ -137,7 +139,7 @@ def variante_etrangere(hit: dict | None, *, title: str, artistes=()) -> bool:
     servi = titre_deezer(hit)
     if not servi:
         return False
-    if not titres_equivalents(title, servi):
+    if not titre_servi_pour(title, album, servi, (hit.get("album") or {}).get("title")):
         return True
     return bool(artistes) and remixeur_etranger(title, servi, artistes) is not None
 
@@ -182,26 +184,26 @@ def hit_concorde(
     ):
         credites = ", ".join(nom for _, nom in _artistes_du_hit(hit) if nom)
         return False, f"artiste : Deezer crédite {credites}, attendu {artist_name}"
-    if variante_etrangere(hit, title=title):
+    disque = ((hit.get("album") or {}).get("title")) or ""
+    if variante_etrangere(hit, title=title, album=album):
         return False, f"titre : Deezer sert « {titre_deezer(hit)} », attendu « {title} »"
-    remixeur = remixeur_etranger(
-        title, titre_deezer(hit), (artist_name, *noms_acceptes, *artistes_connus)
+    # Le remix d'un autre, le segment d'un DJ mix, la piste d'un album live (MC
+    # Solaar « Les temps changent » : *Le tour de la question*, 2026-10-31).
+    dementi = objection(
+        title,
+        album,
+        titre_deezer(hit),
+        disque,
+        artistes=(artist_name, *noms_acceptes, *artistes_connus),
+        live=album_live(hit),
     )
-    if remixeur:
-        return False, (
-            f"remix : Deezer sert « {titre_deezer(hit)} », remixé par {remixeur}, "
-            f"qui n'est aucun des artistes de la fiche"
-        )
+    if dementi:
+        return False, dementi
     # Un titre GÉNÉRIQUE (« Intro ») ne désigne une fiche que dans SON disque :
     # l'« Intro » de *0.9* allait sur celle d'*Autopsie Vol. 3* (Booba,
     # 2026-10-10 — même titre, même durée de 18 s).
-    disque = ((hit.get("album") or {}).get("title")) or ""
-    if album and disque and titre_generique(title) and not meme_disque(disque, album):
+    if generique_d_un_autre_disque(title, album, disque):
         return False, f"titre générique : piste du disque « {disque} », attendu « {album} »"
-    # Une piste d'album LIVE n'est pas la fiche studio (MC Solaar « Les temps
-    # changent » : le live de *Le tour de la question*, 2026-10-31).
-    if disque and studio_sur_disque_live(title, album, disque, live=album_live(hit)):
-        return False, f"piste de l'album live « {disque} », la fiche est studio"
     # La piste d'un disque où une AUTRE fiche au titre équivalent a sa place
     # est la sienne : Kanye « GONE » (VULTURES 3) portait la « Gone » de *Late
     # Registration*, « KING » (VULTURES 1) celle de *BULLY* (2026-10-13).
@@ -224,11 +226,8 @@ def albums_des_homonymes(track, fiches) -> frozenset:
     équivalent à celui de `track` — critère `autres_albums` de `hit_concorde`."""
     return frozenset(
         cle_album(f.album)
-        for f in fiches or ()
-        if f is not track
-        and (track.id is None or f.id != track.id)
-        and f.album
-        and titres_equivalents(f.title, track.title)
+        for f in au_titre_equivalent(track.title, fiches or ())
+        if f is not track and (track.id is None or f.id != track.id) and f.album
     )
 
 

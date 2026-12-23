@@ -8,6 +8,7 @@ from tkinter import ttk as tkinter_ttk
 
 import customtkinter as ctk
 
+from src.concurrency.lifecycle import start_worker
 from src.config import YOUTUBE_PERSIST_CONFIDENCE
 from src.gui import helpers
 from src.models import Track
@@ -433,8 +434,10 @@ class TrackDetailsWindow:
         artist_name = track.artist.name if track.artist else self.app.current_artist.name
         release_year = helpers.get_release_year_safely(track)
 
-        # Priorité au lien en base (Genius media, ou recherche persistée) ;
-        # la recherche live ne sert que de fallback pour les rares cas sans lien Genius.
+        # Le lien en base, sinon celui d'une recherche à ouvrir. Jamais de réseau
+        # ni d'écriture à l'ouverture : la fenêtre attendait YouTube, puis posait
+        # le lien sans sa vidéo (G11 de la revue du 2026-12-22). « Proposer »
+        # cherche au clic (`_bouton_proposer_lien`).
         youtube_result = youtube_integration.get_youtube_link_for_track(
             artist_name,
             track.title,
@@ -442,22 +445,8 @@ class TrackDetailsWindow:
             release_year,
             known_url=track.youtube_url,
             known_source=track.youtube_url_source,
+            rechercher=False,
         )
-
-        # Persister le lien trouvé par la recherche si la confiance est suffisante.
-        # L'if interne est volontairement séparé : c'est une écriture DB dont le
-        # résultat conditionne la suite, pas une simple condition.
-        if (  # noqa: SIM102
-            youtube_result.get("source") == "search_auto"
-            and youtube_result.get("confidence", 0) >= YOUTUBE_PERSIST_CONFIDENCE
-            and track.id
-        ):
-            if self.app.data_manager.update_track_youtube_url(
-                track.id, youtube_result["url"], "search_auto"
-            ):
-                track.youtube_url = youtube_result["url"]
-                track.youtube_url_source = "search_auto"
-                youtube_result["persisted"] = True
 
         # Affichage selon la provenance
         _yt_source = youtube_result.get("source")
@@ -522,6 +511,16 @@ class TrackDetailsWindow:
         if _yt_source == "search_auto" and youtube_result.get("method") == "auto_selected":
             self._boutons_valider_rejeter(
                 youtube_frame, track, youtube_result, youtube_label, artist_name
+            )
+        elif youtube_result["type"] != "direct":
+
+            def proposer(trouve: dict) -> None:
+                nonlocal youtube_result, tooltip_text
+                youtube_result = trouve
+                tooltip_text = f"Lien proposé par la recherche\nURL: {trouve.get('url', 'N/A')}"
+
+            self._bouton_proposer_lien(
+                youtube_frame, track, artist_name, release_year, youtube_label, proposer
             )
 
         # Fonction pour ouvrir YouTube
@@ -1567,6 +1566,37 @@ class TrackDetailsWindow:
         ctk.CTkButton(
             boutons, text="✖️", width=30, command=rejeter, fg_color="gray30", hover_color="gray40"
         ).pack(side="left", padx=2)
+
+    def _bouton_proposer_lien(self, parent, track, artist_name, annee, label, au_resultat):
+        """« Proposer » : cherche le lien YouTube au CLIC, hors du fil de
+        l'interface, et n'écrit rien — le résultat se valide ou se rejette par les
+        mêmes ✔️/✖️ (`_boutons_valider_rejeter`)."""
+
+        def afficher(trouve: dict | None) -> None:
+            if not label.winfo_exists():
+                return  # fenêtre fermée pendant la recherche
+            bouton.destroy()
+            if not trouve or trouve.get("type") != "direct":
+                label.configure(text="🔍 Rechercher (rien de sûr)")
+                return
+            au_resultat(trouve)
+            label.configure(
+                text=f"▶️ Voir (auto • {trouve['confidence']:.0%})", text_color="#FF0000"
+            )
+            self._boutons_valider_rejeter(parent, track, trouve, label, artist_name)
+
+        def chercher() -> None:
+            trouve = youtube_integration.get_youtube_link_for_track(
+                artist_name, track.title, track.album, annee
+            )
+            self.app.root.after(0, lambda: afficher(trouve))
+
+        def lancer() -> None:
+            bouton.configure(state="disabled", text="…")
+            start_worker(chercher, name="youtube_proposer")
+
+        bouton = ctk.CTkButton(parent, text="Proposer", width=70, command=lancer)
+        bouton.pack(side="left", padx=(8, 0))
 
     def _boutons_valider_rejeter(self, parent, track, youtube_result, label, artist_name):
         """✔️ Valider / ✖️ Rejeter à côté d'un lien PROPOSÉ par la recherche.

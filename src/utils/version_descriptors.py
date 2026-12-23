@@ -1630,6 +1630,53 @@ def titres_equivalents(a: str | None, b: str | None) -> bool:
     return meme_enregistrement(cle_titre(a), cle_titre(b))
 
 
+@lru_cache(maxsize=1 << 16)
+def _cles_de_presselection(titre: str | None) -> frozenset[str]:
+    """PUR. Deux titres équivalents (`meme_enregistrement`) ont au moins une de
+    ces clés en commun — une par façon de l'être. L'inverse est faux : elles
+    présélectionnent, le juge tranche. Une règle ajoutée au juge s'ajoute ici
+    (`test_la_preselection_ne_rate_aucun_equivalent`)."""
+    cles: set[str] = set()
+    recu = titre or ""
+    for t in {recu, elisions_developpees(recu)}:
+        k = cle_titre(t)
+        cles |= {k.norme, "s:" + _sans_espaces(k.socle), "c:" + _en_chiffres(k.norme)}
+        cles.add("l:" + " ".join(m for m in k.norme.split() if m not in _LIAISONS))
+        # L'invité entre parenthèses, avec ou sans « feat. ».
+        cles.add("f:" + normalize_title(strip_featuring(t)))
+        if g := re.search(r"[\(\[]([^\)\]]+)[\)\]]\s*$", t):
+            cles.add("f:" + normalize_title(t[: g.start()]))
+    return frozenset(cles)
+
+
+@lru_cache(maxsize=8)
+def _positions_par_cle(titres: tuple) -> tuple[dict[str, list[int]], tuple[int, ...]]:
+    """PUR. `({clé: positions}, positions des titres aux lettres masquées)`."""
+    par_cle: dict[str, list[int]] = {}
+    for i, titre in enumerate(titres):
+        for cle in _cles_de_presselection(titre):
+            par_cle.setdefault(cle, []).append(i)
+    # Un titre masqué (« F****d Up ») est un MOTIF : aucune clé ne le range.
+    masques = tuple(i for i, titre in enumerate(titres) if cle_titre(titre).censure)
+    return par_cle, masques
+
+
+def au_titre_equivalent(titre: str | None, fiches: Sequence) -> list:
+    """PUR. Les `fiches` (dans leur ordre) au titre équivalent à `titre`, sans
+    juger toute la discographie : 44 à 82 ms par morceau chez Kanye West, à
+    chaque fiche enrichie (C13 de la revue du 2026-12-22)."""
+    fiches = list(fiches)
+    if cle_titre(titre).censure:
+        positions = range(len(fiches))
+    else:
+        par_cle, masques = _positions_par_cle(tuple(f.title for f in fiches))
+        positions = sorted(
+            {i for cle in _cles_de_presselection(titre) for i in par_cle.get(cle, ())}
+            | set(masques)
+        )
+    return [fiches[i] for i in positions if titres_equivalents(fiches[i].title, titre)]
+
+
 def titres_confondus(a: str | None, b: str | None) -> bool:
     """`titres_equivalents`, ou les mêmes lettres une fois les ESPACES retirés,
     quels que soient les descripteurs.
@@ -1806,6 +1853,13 @@ def prise_acoustique(titre: str | None) -> bool:
 _DISQUE_LIVE_EN_TETE = re.compile(r"^live\s+(?:at|in|from|au|aux|à|a|du|de)\b", re.IGNORECASE)
 
 
+#: Le même, au LIEU seulement : ce qu'un gate peut tenir pour un concert sans
+#: autre preuve. « Live in My Bed », *Live From Section 8* et *Live From Compton*
+#: (mixtapes) ne sont pas live ; les 8 « Live at / au / à » du brut Deezer le sont
+#: (2026-12-23).
+_DISQUE_LIVE_AU_LIEU = re.compile(r"^live\s+(?:at|au|aux|à)\s", re.IGNORECASE)
+
+
 def disque_live(titre: str | None, *, live: bool = False) -> bool:
     """PUR. Le disque est live : MusicBrainz le dit (`live`, e64), son titre
     est une prise live (`prise_live`) ou commence par « Live at… »."""
@@ -1855,14 +1909,15 @@ def studio_sur_disque_live(
 ) -> bool:
     """PUR. Une piste du disque `disque`, LIVE (`live` : MusicBrainz le dit,
     e64 ; ou son titre, `prise_live`), désignerait-elle une fiche STUDIO —
-    titre sans version, disque Genius ni live ni le même ? Alors ce n'est pas
+    titre sans version, disque Genius ni live ni le même ? « Live à Paris » en
+    est un aussi (`_DISQUE_LIVE_AU_LIEU`). Alors ce n'est pas
     son enregistrement : MC Solaar « Les temps changent » (*Paradisiaque*,
     197 s) portait les ID Deezer, Apple et Spotify du live de *Le tour de la
     question* (219 s), corrigé à la main le 2026-10-31. La page Genius d'une
     piste du live (« Galaktika », disque *Le tour de la question*) en est une."""
-    if not (live or prise_live(disque)):
+    if not (live or prise_live(disque) or _DISQUE_LIVE_AU_LIEU.match(disque or "")):
         return False
-    if porte_une_version(titre) or prise_live(album):
+    if porte_une_version(titre) or disque_live(album):
         return False
     return not meme_disque(album, disque)
 

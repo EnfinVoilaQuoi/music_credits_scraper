@@ -75,6 +75,7 @@ def test_un_featuring_se_juge_sur_l_artiste_principal(data_manager):
     assert criteres_de_la_ligne(ligne) == {
         "artist_name": "Drake",
         "title": "Forever",
+        "album": None,
         "previous_duration": None,
         "artist_deezer_id": None,
         "noms_acceptes": (),

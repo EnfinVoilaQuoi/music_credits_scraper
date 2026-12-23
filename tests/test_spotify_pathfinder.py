@@ -207,8 +207,8 @@ class TestTransport:
 class TestAlbum:
     def test_une_page_suffit(self):
         client, requete = _client(_fixture("pistes_album"))
-        pistes = asyncio.run(client.pistes_album("4eEGkGVU2YOsdieBcwKZ9p"))
-        assert len(pistes) == 5
+        pistes, annonce = asyncio.run(client.pistes_album("4eEGkGVU2YOsdieBcwKZ9p"))
+        assert len(pistes) == annonce == 5
         assert len(requete.appels) == 1
 
     def test_pagination_jusqu_au_total(self, monkeypatch):
@@ -222,9 +222,20 @@ class TestAlbum:
             return data
 
         client, requete = _client(page(0, 3), page(3, 6))
-        pistes = asyncio.run(client.pistes_album("4eEGkGVU2YOsdieBcwKZ9p"))
+        pistes, annonce = asyncio.run(client.pistes_album("4eEGkGVU2YOsdieBcwKZ9p"))
         assert [p.place for p in pistes] == [1, 2, 3, 4, 5]
+        assert annonce == 5
         assert [v["offset"] for _, v in requete.appels] == [0, 3]
+
+    def test_une_page_plus_courte_que_le_total_se_dit_tronquee(self):
+        """Le total annoncé reste celui de Spotify : sommer 3 pistes sur 5 donnait
+        un total d'album plausible et faux (E15, 2026-12-23)."""
+        data = _fixture("pistes_album")
+        v2 = data["albumUnion"]["tracksV2"]
+        v2["items"] = v2["items"][:3]
+        client, _ = _client(data)
+        pistes, annonce = asyncio.run(client.pistes_album("4eEGkGVU2YOsdieBcwKZ9p"))
+        assert (len(pistes), annonce) == (3, 5)
 
     def test_album_inconnu(self):
         client, _ = _client({"albumUnion": {"__typename": "NotFound"}})

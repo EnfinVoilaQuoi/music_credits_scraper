@@ -1327,15 +1327,24 @@ def _sans_parentheses(titre: str) -> str:
 #: étoiles ou « ! » DANS un mot, ou au moins deux étoiles en fin de mot —
 #: jamais l'astérisque seule et finale d'un inédit (« Drugs 2* », `inedits`).
 _CENSURE = re.compile(r"(?<=\w)(?:[*!]+(?=\w)|\*{2,})")
-_JOKER = "qzxjqzxj"
+_SIGNES_MASQUANTS = str.maketrans({"*": "a", "!": "i"})
+_JOKER = re.compile(r"qzxj([ai]+)jqzx")
 
 
 def _motif_censure(titre: str) -> re.Pattern | None:
-    """Le titre normalisé où chaque masque vaut « des lettres », ou None."""
+    """Le titre normalisé où chaque signe masque UNE lettre, ou None : « * »
+    n'importe laquelle, « ! » un i. « Des lettres » sans les compter lisait
+    « Sh!t » comme « Shoutout » (Future) ; mesuré le 2026-12-24 sur 85 310 titres
+    de la base et des certifs, les 37 accords d'une autre longueur étaient tous
+    faux (C16 de la revue du 2026-12-22)."""
     if not _CENSURE.search(titre):
         return None
-    norme = normalize_title(_CENSURE.sub(_JOKER, titre))
-    return re.compile(re.escape(norme).replace(_JOKER, r"\w+"))
+    # Le joker porte ses signes (« * » → a, « ! » → i) : la normalisation retire
+    # des groupes entiers (« (feat. …) »), et leurs masques avec.
+    jokers = _CENSURE.sub(lambda m: f"qzxj{m.group(0).translate(_SIGNES_MASQUANTS)}jqzx", titre)
+    return re.compile(
+        _JOKER.sub(lambda m: m.group(1).replace("a", r"\w"), re.escape(normalize_title(jokers)))
+    )
 
 
 def _symboles_monetaires(texte: str) -> list[str]:

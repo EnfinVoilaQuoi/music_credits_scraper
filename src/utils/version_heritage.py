@@ -568,23 +568,21 @@ def sans_heritage_couvert(credits: list) -> list:
     s'effacent. Mesuré sur A2H « Le cœur des filles (Acoustic) » : l'héritage
     y avait recopié un faux compositeur de l'original, et une UNION l'aurait
     gardé à côté des vrais (Clyde Bessi, Noé Berne). Famille par famille : une
-    production directe ne chasse pas l'écriture héritée.
+    production directe ne chasse pas l'écriture héritée ; un ingénieur direct ne
+    dit rien des PRODUCTEURS, qu'il chassait (« Feel Good Inc. (Instrumental) »,
+    5 fiches, C16 de la revue du 2026-12-22). L'inverse reste : une source qui
+    donne les producteurs de la version chasse le studio hérité (un remaster a
+    son propre mastering).
     """
-    familles = (_WRITER_ROLES, _PRODUCTION)
-    couvertes = [
-        any(c.role in fam and not est_herite(c.source) for c in credits) for fam in familles
-    ]
-    return [
-        c
-        for c in credits
-        if not (
-            est_herite(c.source)
-            and any(
-                couverte and c.role in fam
-                for fam, couverte in zip(familles, couvertes, strict=True)
-            )
-        )
-    ]
+    # (rôles hérités, rôles directs qui les couvrent)
+    familles = (
+        (_WRITER_ROLES, _WRITER_ROLES),
+        (_PRODUCER_ROLES, _PRODUCER_ROLES),
+        (_STUDIO_ROLES, _PRODUCTION),
+    )
+    directs = {c.role for c in credits if not est_herite(c.source)}
+    couverts = {r for herites, couvrants in familles if directs & couvrants for r in herites}
+    return [c for c in credits if not (est_herite(c.source) and c.role in couverts)]
 
 
 #: Pourquoi un crédit hérité n'a plus de source (`heritage_sans_source`).

@@ -613,6 +613,8 @@ class TestGraphiesDesPlateformes:
             ("Fucked Up 3", "F****d Up 3"),
             ("New Hares (Same Sh!t)", "New Hares (Same Shit)"),
             ("Illest Motherf***** Alive", "Illest Motherfucker Alive"),
+            ("Put On Your S**t Kickers", "Put on Your Shit Kickers"),
+            ("FE!N (feat. Playboi Carti)", "Fein"),
         ],
     )
     def test_meme_morceau(self, a, b):
@@ -624,6 +626,10 @@ class TestGraphiesDesPlateformes:
             ("Bouge de là (Part. 1)", "Bouge de là, Pt. 2"),
             ("Fucked Up 3", "F****d Up 4"),
             ("Drugs 2*", "Drugs"),  # l'astérisque d'inédit n'est pas un masque
+            # Un signe masque UNE lettre (C16, revue du 2026-12-22).
+            ("Sh!t", "Shoutout"),
+            ("Sh!t", "Shut"),
+            ("F*CK", "Feedback"),
         ],
     )
     def test_toujours_distincts(self, a, b):

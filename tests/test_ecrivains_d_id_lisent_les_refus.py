@@ -33,7 +33,7 @@ LECTEURS = {
 #: (fichier, fonction) → raison.
 EXCEPTIONS = {
     # Les écrivains eux-mêmes et leur sucre : c'est l'APPELANT qui juge.
-    ("src/utils/track_repository.py", "update_track_spotify_id"): "l'écrivain",
+    ("src/utils/depot/spotify_ids.py", "update_track_spotify_id"): "l'écrivain",
     ("src/utils/data_manager.py", "record_pending"): "écrit ce que l'objet a gardé",
     # Le gate est passé par une fonction appelée, injectée ou voisine.
     ("src/services/spotify_parutions.py", "relier_par_parution"): "`valider` injecté (gate)",

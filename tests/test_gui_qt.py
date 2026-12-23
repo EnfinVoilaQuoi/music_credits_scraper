@@ -565,6 +565,24 @@ def test_suppression_sans_sauvegarde_ne_fait_rien(qtbot, fenetre, monkeypatch, r
     assert list(d.cartes) == ["Isha"]
 
 
+def test_aucun_artiste_supprime_pendant_un_run(qtbot, fenetre, monkeypatch):
+    """Le run réenregistrerait les fiches de l'artiste supprimé (G4)."""
+    from PyQt6.QtWidgets import QMessageBox
+
+    from src.gui_qt.artistes import FenetreArtistes
+
+    sauvegardes = []
+    qtbot.waitUntil(lambda: bool(fenetre.artistes), timeout=10_000)
+    d = FenetreArtistes(
+        fenetre.runtime, fenetre.artistes, {}, sauvegardes.append, occupe=lambda: True
+    )
+    qtbot.addWidget(d)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    d._supprimer("Isha")
+    assert sauvegardes == [] and list(d.cartes) == ["Isha"]
+
+
 # ── Ajout d'artiste ──────────────────────────────────────────────────────────
 
 

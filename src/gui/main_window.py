@@ -55,7 +55,8 @@ class MainWindow:
         self.tracks: list[Track] = []
 
         # Variables
-        self.is_scraping = False
+        #: Nom du run qui écrit (`workers/verrou.py`), None si aucun.
+        self.run_en_cours: str | None = None
         # Cases cochées de la vue morceaux : des IDENTIFIANTS de morceaux
         # (2026-09-22). Des index de ligne désignaient d'autres morceaux
         # après un tri — d'où un `clear()` à chaque tri, et des coches à
@@ -861,6 +862,9 @@ class MainWindow:
             self._populate_tracks_table()
 
             self.get_tracks_button.configure(state="normal")
+            if self.run_en_cours:
+                # Un artiste rechargé pendant un run ne rouvre pas les boutons.
+                self._update_buttons_state()
         else:
             # Plus d'artiste courant du tout : même raison, on ne laisse pas
             # la table du précédent derrière soi.
@@ -953,14 +957,17 @@ class MainWindow:
     def _update_buttons_state(self):
         """Met à jour l'état des boutons selon le contexte"""
 
-        # Si un scraping est en cours, désactiver certains boutons
-        if self.is_scraping:
+        # Un run écrit : aucun autre ne se lance (`workers/verrou.py`)
+        if self.run_en_cours:
             self.scrape_button.configure(state="disabled")
             self.identite_button.configure(state="disabled")
             if hasattr(self, "force_update_button"):
                 self.force_update_button.configure(state="disabled")
             if hasattr(self, "get_tracks_button"):
                 self.get_tracks_button.configure(state="disabled")
+            for nom in ("enrich_button", "lyrics_button", "streams_button"):
+                if hasattr(self, nom):
+                    getattr(self, nom).configure(state="disabled")
             if hasattr(self, "stop_button"):
                 self.stop_button.configure(state="normal")
             # On peut laisser export et autres boutons actifs pendant le scraping

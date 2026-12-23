@@ -20,6 +20,7 @@ import customtkinter as ctk
 from src.concurrency import async_loop
 from src.concurrency.lifecycle import stop_requested
 from src.gui.dialogs import report
+from src.gui.workers import verrou
 from src.observability import source_usage
 from src.observability.registry import Flow
 from src.services import enrichissement
@@ -215,6 +216,8 @@ def run_enrichment(
             )
             return
         selected_tracks_list = a_traiter
+    if not verrou.reserver(app, "Enrichissement"):
+        return
     artist = app.current_artist
     app.enrich_button.configure(state="disabled", text="Enrichissement...")
     app.progress_bar.set(0)
@@ -260,8 +263,13 @@ def run_enrichment(
         """Le scope nomme l'artiste et le flux. Il est porté par une pile de
         process (pas une contextvar) : c'est ce qui le rend visible aussi bien
         depuis la boucle que depuis le thread du `sync_runner`."""
-        with source_usage.run_scope(Flow.ENRICHMENT, artist_id=artist.id, artist_name=artist.name):
-            return await enrich_batch()
+        try:
+            with source_usage.run_scope(
+                Flow.ENRICHMENT, artist_id=artist.id, artist_name=artist.name
+            ):
+                return await enrich_batch()
+        finally:
+            verrou.rendre(app)
 
     async_loop.start()  # idempotent : démarre la boucle au premier flux async
     async_loop.submit(enrich_batch_observe())

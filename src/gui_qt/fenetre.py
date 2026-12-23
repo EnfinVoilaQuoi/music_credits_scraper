@@ -596,7 +596,12 @@ class FenetrePrincipale(QMainWindow):
 
     def _ouvrir_base(self) -> None:
         d = FenetreArtistes(
-            self.runtime, self.artistes, self._pourcentages(), self._sauvegarder_base, self
+            self.runtime,
+            self.artistes,
+            self._pourcentages(),
+            self._sauvegarder_base,
+            self,
+            occupe=lambda: self.taches.occupe,
         )
         d.ouvrir.connect(self.charger)
         d.ajouter.connect(lambda: QTimer.singleShot(0, self._ouvrir_ajout))

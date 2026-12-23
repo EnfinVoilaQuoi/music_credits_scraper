@@ -35,6 +35,7 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr(tracks_table.messagebox, "askyesno", lambda *a, **k: True)
     monkeypatch.setattr(tracks_table, "populate_tracks_table", lambda _app: None)
     return SimpleNamespace(
+        run_en_cours=None,
         current_artist=artiste,
         data_manager=SimpleNamespace(db_path=str(base), delete_track=delete_track),
         deleted_tracks_manager=SimpleNamespace(add_deleted=lambda *a: None),

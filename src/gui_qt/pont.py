@@ -12,7 +12,7 @@ Deux outils :
   · `en_fond(fonction, rappel)` — un appel ponctuel hors du fil de l'interface
     (charger un artiste, compter « À trancher »), par `lifecycle.start_worker`.
 
-Un seul run qui ÉCRIT à la fois, comme la GUI CustomTkinter (`is_scraping`) :
+Un seul run qui ÉCRIT à la fois, comme la GUI CustomTkinter (`workers/verrou.py`) :
 deux flux qui écrivent la même discographie se marcheraient dessus.
 """
 

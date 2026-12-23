@@ -146,13 +146,13 @@ def known_genius_ids_pour_maj(tracks: list[Track]) -> set:
 
 def details_lus_recemment(tracks: list[Track], a_relire=()) -> set:
     """Mode MàJ : pages dont le détail Genius a été lu dans le délai des constats
-    (`runtime.constat_perime` : 30 j si la sortie a moins d'un an, 180 j sinon —
+    (`peremption.constat_perime` : 30 j si la sortie a moins d'un an, 180 j sinon —
     décision utilisateur 2026-12-22). Le constat vit en base : jugé sur les fiches
     NEUVES de la liste, qui ne le portent pas, `Track.detail_genius_a_lire` faisait
     relire toutes les pages incomplètes à chaque MàJ (Kanye West : 2 824 pages,
     98 min, 7 % de changées). `a_relire` : les fiches (id) lues quand même. Le mode
     complet, lui, relit tout."""
-    from src.services.runtime import constat_perime
+    from src.utils.peremption import constat_perime
 
     return {
         t.genius_id
@@ -332,7 +332,7 @@ def _rattacher_editions(dm, nouveaux: list[Track], existants: list[Track]) -> tu
     l'original a sa fiche n'en crée pas une seconde : elle est notée sur
     l'original (`track_editions`), sa page Genius comprise — le run suivant
     la reconnaît et ne la recrée pas (décision utilisateur 2026-09-24)."""
-    from src.services import editions
+    from src.utils import editions
 
     gardes, rattachees = [], 0
     connus = {t.genius_id for t in existants if t.genius_id}
@@ -658,6 +658,7 @@ def regrouper_projets(dm, artist: Artist) -> None:
     except Exception:
         logger.exception(f"Certifs des projets de {artist.name} échouées")
     from src.services import regles
+    from src.utils.regles_a_rejouer import marquer_a_rejouer
 
     regles.marquer(dm, artist.name, "projets")
     # Les MEMBRES reprennent le regroupement de l'artiste (`reunies_par_l_hote`) :
@@ -672,7 +673,7 @@ def regrouper_projets(dm, artist: Artist) -> None:
                     f"{b.deplacees} édition(s) déplacée(s)"
                 )
                 with dm.engine.begin() as conn:
-                    regles.marquer_a_rejouer(conn, membre, "certifs")
+                    marquer_a_rejouer(conn, membre, "certifs")
     except Exception:
         logger.exception(f"Regroupement des membres de {artist.name} échoué")
 
@@ -825,7 +826,7 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     # Les pages d'ÉDITION de diffusion (radio edit, clean, single version)
     # rejoignent leur original AVANT l'identité, qui leur poserait les ID de
     # l'original (Eminem, 2026-11-02).
-    from src.services.editions import absorber_les_editions
+    from src.utils.editions import absorber_les_editions
 
     absorbees, _ = absorber_les_editions(dm, artist.tracks)
     bilan.fusions_editions = [f"{f.title} → {s.title}" for f, s in absorbees]

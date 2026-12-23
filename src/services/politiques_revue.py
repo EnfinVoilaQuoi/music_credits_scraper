@@ -35,6 +35,7 @@ from src.utils.version_descriptors import (
     titre_d_original_a_la_mention_pres,
     titre_generique,
 )
+from src.utils.video_nommee import _FREESTYLE_RE, video_nomme
 from src.utils.vote_durees import FRAGILES, ISOLEE, SOUTENUE, TOLERANCE_S, famille, voter
 
 #: Écart au-delà duquel deux durées ne sont plus celles du même FICHIER. Plus
@@ -2546,7 +2547,7 @@ def _edition_d_une_fiche(cas, ctx, ids_artiste: set) -> Arbitrage | None:
     éditions (`editions.socle_au_sous_titre_pres`) : le même enregistrement,
     noté en ÉDITION avec sa durée (décision utilisateur 2026-10-19), pas une
     fiche à créer (Kid Cudi, 2026-10-31)."""
-    from src.services.editions import socle_au_sous_titre_pres
+    from src.utils.editions import socle_au_sous_titre_pres
 
     if cas.detecteur not in ("deezer_absent", "deezer_album_absent") or ctx is None:
         return None
@@ -4600,7 +4601,7 @@ def _version_de(q, p, fiches) -> bool:
     if meme_titre_de_base(q.title, p.title):
         # Un sous-titre quelconque (« 530 (Haikou LP) ») peut nommer une autre
         # prise : seuls l'édition de diffusion et le freestyle comptent.
-        return bool(edition_de_diffusion(q.title) or revue._FREESTYLE_RE.search(q.title or ""))
+        return bool(edition_de_diffusion(q.title) or _FREESTYLE_RE.search(q.title or ""))
     m = _PREFIXE_DE_SERIE.match(q.title or "")
     if m is None or not meme_titre_normalise(m["titre"], p.title):
         return False
@@ -4640,7 +4641,7 @@ def versions_de_la_page_principale(fiches, v):
 
     La page principale n'est pas elle-même une version : titre d'original
     (`titre_d_original`) ou original que Genius désigne pour une porteuse.
-    Elle doit être UNIQUE, et la vidéo la nommer (`revue.video_nomme`) ; une
+    Elle doit être UNIQUE, et la vidéo la nommer (`video_nomme`) ; une
     vidéo qui EST la version d'une porteuse (« … (Demo) » posé sur la démo)
     reste à cette porteuse."""
     from src.utils.version_descriptors import meme_version_publiee, porte_une_version
@@ -4672,7 +4673,7 @@ def versions_de_la_page_principale(fiches, v):
     if len(trouves) != 1:
         return None
     p, versions = trouves[0]
-    if not revue.video_nomme(p, v):
+    if not video_nomme(p, v):
         return None
     if porte_une_version(v.title) and any(meme_version_publiee(q.title, v.title) for q in versions):
         return None

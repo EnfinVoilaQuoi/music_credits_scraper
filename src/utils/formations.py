@@ -144,7 +144,7 @@ class RapportFormations:
     mbid: str | None = None  # l'oracle a désigné quelqu'un (sinon rien n'est proposé)
     panne_mb: str | None = None  # MusicBrainz en PANNE ≠ « pas d'alias »
     diagnostics: list[str] = field(default_factory=list)
-    #: `services.discogs_identite.IdentiteDiscogs` — ce que l'oracle a conclu.
+    #: `utils.discogs_identite.IdentiteDiscogs` — ce que l'oracle a conclu.
     identite_discogs: object | None = None
 
 
@@ -412,7 +412,7 @@ def chercher_formations(artist, data_manager, mb=None, discogs=None) -> RapportF
             from src.api.discogs_api import DiscogsClient, token_discogs
 
             discogs = DiscogsClient(token_discogs())
-        from src.services import discogs_identite
+        from src.utils import discogs_identite
 
         # L'identité d'abord (2026-09-23) : les disques déjà rattachés désignent
         # le bon homonyme, et une identité VÉRIFIÉE fait lire la fiche par id.

@@ -2,7 +2,7 @@
 
 Rejoue sur la base la règle de la phase 1 (`duree_youtube.duree_a_declarer`) :
 une vidéo ORDINAIRE ne donne sa durée que si elle nomme le morceau (le juge du
-panneau, `revue.video_nomme`) et n'est ni un extrait ni une émission
+panneau, `video_nommee.video_nomme`) et n'est ni un extrait ni une émission
 (`duree_youtube.NON_MORCEAU`). Les durées `youtube_video` qu'aucune vidéo de la
 fiche ne justifie plus sont retirées par l'écrivain `retirer_mesures_source`
 (sœurs comprises), et la colonne est ré-arbitrée sur les sources restantes —
@@ -20,10 +20,10 @@ from types import SimpleNamespace
 
 from sqlalchemy import text
 
-from src.services.revue import video_nomme
 from src.utils.data_manager import DataManager
 from src.utils.database_backup import get_backup_manager
 from src.utils.duree_youtube import NON_MORCEAU, SOURCE_VIDEO, est_un_clip
+from src.utils.video_nommee import video_nomme
 
 
 def candidates(dm) -> list[dict]:

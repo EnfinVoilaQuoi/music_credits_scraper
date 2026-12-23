@@ -532,7 +532,7 @@ def onglet_versions(track, editions=(), fiches=()) -> Onglet:
     (`track_editions`, `editions` : lignes de `get_track_editions`) ; remix,
     reprise, live, acoustique ont leur propre fiche (`versions_liees` sur les
     `fiches` chargées) ; les versions Spotify sans fiche ont un compteur propre."""
-    from src.services.editions import versions_liees
+    from src.utils.editions import versions_liees
 
     origine = [
         r

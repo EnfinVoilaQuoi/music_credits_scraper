@@ -36,8 +36,8 @@ class RevueRepository:
     def decisions_humaines_par_fiche(self, artist_id: int) -> dict:
         """`{track_id: Decision}` : la décision HUMAINE la plus récente de chaque
         fiche de l'artiste (ou d'une ligne sœur) — le ⚖️ du panneau
-        (`historique.marques_par_fiche`, 2026-10-31)."""
-        from src.services.historique import marques_par_fiche
+        (`decisions_humaines.marques_par_fiche`, 2026-10-31)."""
+        from src.utils.decisions_humaines import marques_par_fiche
 
         with self.engine.connect() as conn:
             return marques_par_fiche(conn, artist_id)
@@ -249,7 +249,7 @@ class RevueRepository:
 
     def videos_mortes_constatees(self) -> dict[int, set[str]]:
         """`{track_id: {video_id}}` que YouTube a répondu ne pas avoir, dans le délai."""
-        from src.services.videos_mortes import constats_frais
+        from src.utils.videos_mortes import constats_frais
 
         return constats_frais(self.engine)
 
@@ -259,8 +259,7 @@ class RevueRepository:
         from datetime import datetime, timedelta
 
         from src.config import settings
-        from src.observability.repository import SourceUsageRepository
-        from src.services.runtime import ABSENCE_PAGE_GENIUS
+        from src.observability.repository import ABSENCE_PAGE_GENIUS, SourceUsageRepository
 
         depuis = datetime.now() - timedelta(days=settings.delai_absence_jours)
         repo = SourceUsageRepository(self.engine)

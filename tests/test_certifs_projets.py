@@ -15,6 +15,7 @@ from src.models import Artist, Track
 from src.utils import certifs_projets as cp
 from src.utils.cert_matcher import CertMatcher
 from src.utils.cert_normalize import normalize_text
+from src.utils.regles_a_rejouer import A_REJOUER
 
 
 def _matcher(lignes):
@@ -469,4 +470,4 @@ class TestRegroupementDeLHote:
         discographie.regrouper_projets(dm, groupe)
         assert self._projets_du_membre(dm) == 1
         assert dm.artistes_qui_apparaissent_chez(2) == [(1, "André 3000")]
-        assert regles.empreinte_appliquee(dm, "André 3000", "certifs") == regles.A_REJOUER
+        assert regles.empreinte_appliquee(dm, "André 3000", "certifs") == A_REJOUER

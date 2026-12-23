@@ -124,14 +124,14 @@ class ArtistRepository:
     def _noter_a_rejuger(self, conn) -> None:
         """Le REJUGEMENT, dans la transaction de la décision (validé par
         l'utilisateur le 2026-10-20, coûts mesurés) :
-        - `certifs` : le portier est marqué périmé (`regles.marquer_a_rejouer`),
+        - `certifs` : le portier est marqué périmé (`regles_a_rejouer`),
           rejoué hors ligne en fin du prochain run (10 à 40 s par artiste) ;
         - `identite_spotify` / `identite_deezer` : les constats « pas sur
           Spotify / Deezer » de ses fiches sans ID expirent — le prochain run
           `identite` les redemande (réseau ; jusqu'à ~2 700 fiches pour Kanye) ;
         - `identite_discogs` : aucun constat stocké, le run suivant relit.
         Un artiste pas encore en base (insertion) n'a rien à rejuger."""
-        from src.services import regles
+        from src.utils.regles_a_rejouer import marquer_a_rejouer
 
         for artist_id, portiers in sorted((conn.info.get(self._A_REJUGER) or {}).items()):
             nom = conn.execute(
@@ -141,10 +141,10 @@ class ArtistRepository:
                 continue
             faits = []
             if "certifs" in portiers:
-                regles.marquer_a_rejouer(conn, nom, "certifs")
+                marquer_a_rejouer(conn, nom, "certifs")
                 faits.append("certifs rejouées au prochain run")
             if "recherche_youtube" in portiers:
-                regles.marquer_a_rejouer(conn, nom, "recherche_youtube")
+                marquer_a_rejouer(conn, nom, "recherche_youtube")
                 faits.append("vues des vidéos recomptées au prochain run")
             for portier, (id_col, constat) in self._CONSTATS_D_IDENTITE.items():
                 if portier in portiers:
@@ -195,7 +195,7 @@ class ArtistRepository:
                     if artist.discogs_id is not None and avant["discogs_id"] != artist.discogs_id:
                         self._invalider(conn, artist.id, "identite_discogs")
                 # Mise à jour. `discogs_id` en COALESCE (2026-09-23) : il est
-                # désormais posé par l'oracle `services/discogs_identite` via
+                # désormais posé par l'oracle `utils/discogs_identite` via
                 # son écrivain dédié, et un `Artist` construit sans lui (la
                 # plupart des appelants) l'EFFACERAIT sinon. `genius_id` et
                 # `spotify_id` (2026-10-20) : colonnes d'IDENTITÉ, elles se
@@ -1673,7 +1673,7 @@ class ArtistRepository:
         self, artist_id: int, discogs_id: int | None, source: str | None = None
     ) -> bool:
         """Identifiant Discogs de l'artiste — écrivain dédié, tranché par
-        l'oracle `services/discogs_identite` (vote par disques, lien
+        l'oracle `utils/discogs_identite` (vote par disques, lien
         MusicBrainz) ou choisi à la main ; `None` efface. `source` (e42) dit
         d'où il vient. Pendant de `update_artist_deezer_id`."""
         try:

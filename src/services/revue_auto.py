@@ -966,8 +966,8 @@ def _deezer_edition(
     dm, _track, cas: Cas, *, artiste, cible_id: int | None = None
 ) -> tuple[str, dict]:
     """Note la piste « absente » en ÉDITION de sa fiche (`_edition_d_une_fiche`)."""
-    from src.services import editions
     from src.services.politiques_revue import edition_du_meme_disque
+    from src.utils import editions
 
     piste = cas.preuves["ecart"]["piste"]
     titre = piste.get("title") or cas.morceau

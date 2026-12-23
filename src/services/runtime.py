@@ -16,13 +16,14 @@ from enum import StrEnum
 from src.api.genius_api import GeniusAPI
 from src.concurrency import lifecycle
 from src.models import Artist, Track
-from src.observability.repository import cle_absence
+from src.observability.repository import ABSENCE_PAGE_GENIUS, cle_absence
 from src.utils import logger as journal
 from src.utils.data_enricher import DataEnricher
 from src.utils.data_manager import DataManager
 from src.utils.deleted_tracks_manager import DeletedTracksManager
 from src.utils.disabled_tracks_manager import DisabledTracksManager
 from src.utils.logger import get_logger
+from src.utils.peremption import constat_perime
 
 logger = get_logger(__name__)
 
@@ -161,66 +162,6 @@ class Manque(StrEnum):
     IDENTITE_SPOTIFY_FORCE = "identite_spotify_force"
 
 
-def _instant(valeur) -> datetime | None:
-    if valeur is None or valeur == "":
-        return None
-    if isinstance(valeur, datetime):
-        return valeur
-    try:
-        return datetime.fromisoformat(str(valeur).strip())
-    except ValueError:
-        return None
-
-
-def sans_compteur_perime(vu_le, release_date, maintenant: datetime | None = None) -> bool:
-    """La page titre Spotify lue SANS compteur le `vu_le` est-elle à rouvrir ?
-    Jamais constaté ou illisible : oui. Sinon après `delai_sans_compteur_*`
-    selon l'âge de la sortie (décision utilisateur 2026-11-15) : un morceau
-    récent passe plus vite le seuil d'affichage de Spotify qu'un vieux."""
-    from src.config import settings
-
-    vu = _instant(vu_le)
-    if vu is None:
-        return True
-    maintenant = maintenant or datetime.now()
-    sortie = _instant(release_date)
-    age = (maintenant - sortie.replace(tzinfo=None)).days if sortie is not None else None
-    if age is not None and age < settings.fenetre_sortie_recente_jours:
-        delai = settings.delai_sans_compteur_recent_jours
-    elif age is not None and age < settings.fenetre_sans_compteur_ancien_jours:
-        delai = settings.delai_sans_compteur_jours
-    else:
-        delai = settings.delai_sans_compteur_ancien_jours
-    return (maintenant - vu.replace(tzinfo=None)) >= timedelta(days=delai)
-
-
-def constat_perime(
-    checked_at, release_date, maintenant: datetime | None = None, *, sans_delai: bool = False
-) -> bool:
-    """Un « pas sur cette plateforme » daté (`*_checked_at`) est-il à
-    redemander ? Jamais constaté : oui. Sinon il expire (décision utilisateur
-    2026-10-12) : `delai_constat_sortie_recente_jours` (30) si la sortie a moins
-    de `fenetre_sortie_recente_jours` (un an), `delai_constat_jours` (180)
-    sinon — date inconnue comprise. Un constat illisible vaut « jamais ».
-    `sans_delai` (option de run « ignorer les délais », 2026-11-22) : tout
-    constat est à redemander, quel que soit son âge."""
-    from src.config import settings
-
-    if sans_delai:
-        return True
-
-    vu = _instant(checked_at)
-    if vu is None:
-        return True
-    maintenant = maintenant or datetime.now()
-    sortie = _instant(release_date)
-    recente = (
-        sortie is not None and (maintenant - sortie).days < settings.fenetre_sortie_recente_jours
-    )
-    delai = settings.delai_constat_sortie_recente_jours if recente else settings.delai_constat_jours
-    return (maintenant - vu.replace(tzinfo=None)) >= timedelta(days=delai)
-
-
 def est_manquant(track: Track, kind: Manque, *, sans_delais: bool = False) -> bool:
     """La donnée `kind` manque-t-elle à `track` ? `sans_delais` : un « pas sur
     Spotify / Deezer » daté redevient à demander, quel que soit son âge."""
@@ -277,13 +218,6 @@ ABSENCE_CREDITS_GENIUS = cle_absence("genius_scrape", "credits")
 #: au disque connu se redemandaient à chaque run (2026-12-22, D10).
 ABSENCE_CREDITS_DISCOGS = cle_absence("discogs", "credits")
 
-#: Page Genius SUPPRIMÉE : le crawl a servi le « Oops! Page not found » de Genius
-#: (`genius_scraper_v3.page_introuvable`, 2026-11-23). Constat daté de la lecture,
-#: posé par l'étape crédits : la page n'est plus relue (crédits ni paroles
-#: Genius) avant l'expiration du constat ; il ne dit rien des paroles d'AILLEURS
-#: (YTM continue de chercher). Lu par `services.pages_supprimees`.
-ABSENCE_PAGE_GENIUS = cle_absence("genius_scrape", "page")
-
 
 #: Sources (clés d'observabilité) dont une RÉPONSE « rien » couvre la donnée
 #: d'un flux. Une donnée manquante n'est plus redemandée (hors mode forcé) quand
@@ -308,7 +242,7 @@ SOURCES_DU_MANQUE: dict[Manque, tuple[str, ...]] = {
 
 def absences_recentes(runtime: Runtime, sources: Iterable[str]) -> dict[int, set[str]]:
     """`{track_id: {sources}}` des absences constatées dans le délai (e46)."""
-    from datetime import datetime, timedelta
+    from datetime import datetime
 
     from src.config import settings
     from src.observability.repository import SourceUsageRepository

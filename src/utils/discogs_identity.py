@@ -16,7 +16,7 @@ qui accepte « Django » ⊂ « Django Reinhardt ». Sur une compilation
 (« Various »), l'artiste du disque ne dit rien : c'est la piste qui décide, ce
 qui se fait tout seul puisque « Various » ne vaut aucun nom attendu.
 
-Vit ici, et non dans `discogs_api`, pour que `services/discogs_identite` et
+Vit ici, et non dans `discogs_api`, pour que `utils/discogs_identite` et
 l'audit l'importent sans tirer `discogs_client`.
 """
 

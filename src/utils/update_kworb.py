@@ -414,7 +414,7 @@ def _socle_au_sous_titre(titre: str, fiches) -> object | None:
     Une candidate dont les sous-titres CONTIENNENT strictement ceux d'une autre
     en est une déclinaison (« … (Nightmare) (Prime Day Show x Kid Cudi) », une
     prestation) : elle s'efface devant elle."""
-    from src.services.editions import titre_sans_edition
+    from src.utils.editions import titre_sans_edition
     from src.utils.version_descriptors import (
         meme_titre_normalise,
         sous_titres,
@@ -1180,7 +1180,7 @@ def rapprocher(
     # l'original et ses streams S'ADDITIONNENT (décision utilisateur 2026-09-24).
     # Une fiche qui porte EXACTEMENT ce titre (pas encore fusionnée) garde la main.
     if not index.by_title.get(norm):
-        from src.services.editions import socle_de
+        from src.utils.editions import socle_de
 
         socle_ed = socle_de(entry["title"], index.tracks) or _socle_au_sous_titre(
             entry["title"], index.tracks
@@ -1603,7 +1603,7 @@ def relier_ids_kworb(artist, data_manager, scraper=None, lire_identite=None) -> 
         if via == "edition":
             # L'ID de l'édition est noté SUR l'édition, jamais comme ID principal
             # de l'original (la récolte Spotify lui attribuerait son compteur).
-            from src.services.editions import rattacher
+            from src.utils.editions import rattacher
 
             rattacher(data_manager, track, entry["title"], "kworb", spotify_id=sid)
             res["editions"] += 1

@@ -24,7 +24,7 @@ if sys.platform == "win32" and "pytest" not in sys.modules:
 from src.config import CACHES_DIR
 from src.observability import source_usage
 from src.persistence import brut
-from src.utils.fichiers_json import ecrire_atomique, lire_cache
+from src.utils.fichiers_json import CacheEspace, lire_cache
 
 # Import logger
 from src.utils.logger import get_logger
@@ -91,6 +91,7 @@ class GetSongBPMFetcher:
         # Ancré sur la racine du projet, pas sur le dossier courant.
         self.cache_file = cache_file or str(CACHES_DIR / "getsongbpm_cache.json")
         self.cache = self._load_cache()
+        self._ecriture = CacheEspace(self.cache_file)
         self.session = requests.Session()
         # Le brut (chantier E) : gardé, rejouable hors ligne.
         brut.garder_session(self.session, _SOURCE)
@@ -118,10 +119,11 @@ class GetSongBPMFetcher:
         """Charge le cache depuis le fichier"""
         return lire_cache(self.cache_file)
 
-    def _save_cache(self):
-        """Sauvegarde le cache dans le fichier"""
+    def _save_cache(self, *, fin: bool = False):
+        """Sauvegarde le cache, au plus toutes les 30 s (`CacheEspace`) ; `fin` :
+        ce qui attendait."""
         try:
-            ecrire_atomique(self.cache_file, self.cache)
+            (self._ecriture.terminer if fin else self._ecriture.ecrire)(self.cache)
         except (OSError, TypeError) as e:
             logger.warning(f"GetSongBPM : échec de sauvegarde du cache : {e}")
 
@@ -414,6 +416,11 @@ class GetSongBPMFetcher:
                         artist=artist, title=title, error="GetSongBPM sans réponse"
                     )
             return self._song_from_track_data(artist, title, track_data, album)
+
+    def close(self) -> None:
+        """Écrit le cache en attente et ferme la session (fin de run)."""
+        self._save_cache(fin=True)
+        self.session.close()
 
     def get_attribution_html(self) -> str:
         """

@@ -15,7 +15,7 @@ from sqlalchemy import text
 from src.models import Artist, Track
 from src.observability.repository import CLE_SANS_COMPTEUR, SourceUsageRepository
 from src.services import audit as au
-from src.services.runtime import sans_compteur_perime
+from src.utils.peremption import sans_compteur_perime
 from src.utils.update_spotify_streams import _ConstatsSansCompteur, file_sans_stream
 
 _AUJ = datetime(2026, 11, 15)

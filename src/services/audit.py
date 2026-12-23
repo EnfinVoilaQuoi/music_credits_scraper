@@ -42,16 +42,14 @@ from types import SimpleNamespace
 from src.config import IMAGES_DIR
 from src.observability.issues import requalification_du_message
 from src.observability.repository import PREFIXE_VIDEO_MORTE
-from src.services import vues_comptees
 from src.services.revue import (
     DECISION,
     INFORMATION,
     RUN,
     _titre_sans_feat,
-    session_live,
-    video_nomme,
 )
 from src.utils import meme_enregistrement as me
+from src.utils import vues_comptees
 from src.utils.artist_repository import ALIAS_LETTRES_MIN
 from src.utils.cert_titres import certif_du_morceau
 from src.utils.compteurs_partages import titres_parents
@@ -98,6 +96,7 @@ from src.utils.version_descriptors import (
     titres_equivalents,
 )
 from src.utils.version_heritage import est_instrumental
+from src.utils.video_nommee import session_live, video_nomme
 from src.utils.youtube_utils import extract_video_id
 
 #: Nature des cas des familles de l'audit (suspicions et invariants).
@@ -1308,7 +1307,7 @@ def streams(c, par) -> list[Cas]:
     ids = {t["id"]: t for ts in par.values() for t in ts}
     vids = collections.defaultdict(list)
     exclues = collections.defaultdict(set)
-    # Règle des vues comptées (`services.vues_comptees`) : un lien Genius qui
+    # Règle des vues comptées (`utils.vues_comptees`) : un lien Genius qui
     # ne nomme pas le morceau ne compte pas, sauf « ✓ Normal ».
     valides = collections.defaultdict(set)
     for r in c.execute(
@@ -2054,7 +2053,7 @@ FICHES_MIN_DISQUE_HOMONYME = 3
 def _disque_de_sessions(album: str, fiches) -> bool:
     """Chaque fiche se dit session du disque (« Racailles (Deezer Session) » sur
     *Deezer Session*) : une exclusivité d'une plateforme n'a par nature pas d'ID
-    sur une autre (Kery James, 2026-11-06). Le juge est `revue.session_live` ; le
+    sur une autre (Kery James, 2026-11-06). Le juge est `video_nommee.session_live` ; le
     nom du disque DANS le titre écarte un disque d'homonyme qui ne serait que live."""
     nom = normalize_title(album)
     return all(
@@ -2810,11 +2809,11 @@ def ids_spotify_sans_compteur(c, pistes) -> list[Cas]:
     Eminem, The Game, Mac Miller…). Une page lue sans compteur existe aussi
     (*VULTURES*). Un compteur compté sur une autre fiche (refus `compteur_spotify`)
     n'en est pas un manque. Une page lue SANS compteur, constat encore valable
-    (`CLE_SANS_COMPTEUR`, `runtime.sans_compteur_perime`), n'est pas à faire
+    (`CLE_SANS_COMPTEUR`, `peremption.sans_compteur_perime`), n'est pas à faire
     par un run : Spotify n'affiche pas un petit compteur, la page se rouvre à
     l'expiration (décision utilisateur 2026-11-15) — tu, comme un cas juste."""
     from src.observability.repository import CLE_SANS_COMPTEUR
-    from src.services.runtime import sans_compteur_perime
+    from src.utils.peremption import sans_compteur_perime
 
     refuses = {
         r["valeur"] for r in c.execute("SELECT valeur FROM refus WHERE nature = 'compteur_spotify'")

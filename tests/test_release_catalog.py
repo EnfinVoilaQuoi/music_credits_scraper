@@ -156,7 +156,7 @@ def test_deezer_lie_une_identite_forte_et_ne_coche_pas_titre_duree(data_manager)
 def test_une_page_notee_en_edition_n_est_plus_proposee(data_manager):
     """Kanye « Ni**as In Paris (Album Version Edited) » : notée en édition de la
     fiche, la page ressortait « absent » à chaque run (2026-10-27)."""
-    from src.services.editions import rattacher
+    from src.utils.editions import rattacher
 
     artist = _artist(data_manager)
     known = _track(data_manager, artist, duration=219)

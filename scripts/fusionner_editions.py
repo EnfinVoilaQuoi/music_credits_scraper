@@ -4,7 +4,7 @@ Décision utilisateur : original, radio edit, clean, explicit, album/single
 version et remaster sont UN morceau. Deux reliquats d'avant la règle :
 
   · des FICHES d'édition (« Impossible (Radio Edit) », « Forever (Explicit
-    Version) ») : absorbées par l'original (`services.editions.absorber` — la
+    Version) ») : absorbées par l'original (`utils.editions.absorber` — la
     ligne d'édition garde leurs identifiants, durée et page Genius) ;
   · des RENDITIONS Kworb qui sont des éditions (« Put On - Album Version
     (Edited) », 336 M hors total) : converties en éditions ; le run Kworb
@@ -23,7 +23,7 @@ import sys
 if sys.platform == "win32" and "pytest" not in sys.modules:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from src.services import editions
+from src.utils import editions
 from src.utils.version_descriptors import Kind, parse_variant
 
 

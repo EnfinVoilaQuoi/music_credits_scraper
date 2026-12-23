@@ -14,7 +14,7 @@ from src.config import CACHES_DIR, RECCOBEATS_NOT_FOUND_TTL_DAYS
 from src.observability import source_usage
 from src.observability.issues import IssueKind
 from src.persistence import brut
-from src.utils.fichiers_json import ecrire_atomique, lire_cache
+from src.utils.fichiers_json import CacheEspace, lire_cache
 from src.utils.logger import get_logger
 
 if TYPE_CHECKING:
@@ -45,6 +45,7 @@ class ReccoBeatsIntegratedClient:
         # Ancré sur la racine du projet, pas sur le dossier courant.
         self.cache_file = cache_file or str(CACHES_DIR / "reccobeats_cache.json")
         self.cache = self._load_cache()
+        self._ecriture = CacheEspace(self.cache_file)
 
         # Configuration ReccoBeats API
         self.recco_base_url = "https://api.reccobeats.com/v1"
@@ -61,10 +62,11 @@ class ReccoBeatsIntegratedClient:
         """Charge le cache depuis le fichier"""
         return lire_cache(self.cache_file)
 
-    def _save_cache(self):
-        """Sauvegarde le cache"""
+    def _save_cache(self, *, fin: bool = False):
+        """Sauvegarde le cache, au plus toutes les 30 s (`CacheEspace`) ; `fin` :
+        ce qui attendait."""
         try:
-            ecrire_atomique(self.cache_file, self.cache)
+            (self._ecriture.terminer if fin else self._ecriture.ecrire)(self.cache)
         except (OSError, TypeError) as e:
             logger.error(f"Erreur sauvegarde cache: {e}")
 
@@ -469,7 +471,8 @@ class ReccoBeatsIntegratedClient:
         }
 
     def close(self):
-        """Ferme les connexions"""
+        """Écrit le cache en attente et ferme les connexions"""
+        self._save_cache(fin=True)
         try:
             if hasattr(self, "recco_session"):
                 self.recco_session.close()

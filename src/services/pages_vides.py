@@ -9,7 +9,7 @@ désactivées) ; à sa fin, une page `page_vide` qui sort des deux détecteurs e
 réactivée. Les paroles, elles, ne sont relues que par l'étape crédits, qui
 saute les désactivées : passé `EXPIRATION`, la page est réactivée pour que la
 lecture suivante dise si elle a changé (un constat qui expire, comme
-`runtime.constat_perime`).
+`peremption.constat_perime`).
 
 Seules les désactivations à motif `page_vide` sont concernées : celles faites
 dans l'IHM n'ont pas de motif et restent une décision de l'utilisateur.

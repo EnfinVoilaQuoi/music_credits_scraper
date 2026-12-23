@@ -76,7 +76,7 @@ artists = Table(
     Column("deezer_id", Integer),
     # e42 : provenance de `discogs_id` — 'manuelle' | 'disques' | 'musicbrainz'
     # (NULL = posé avant e42, tenu pour vérifié). Une identité 'musicbrainz'
-    # reste révisable par le vote des disques (`services/discogs_identite`).
+    # reste révisable par le vote des disques (`utils/discogs_identite`).
     Column("discogs_id_source", Text),
     sqlite_autoincrement=True,
 )

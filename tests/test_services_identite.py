@@ -15,7 +15,8 @@ import pytest
 from src.models.artist import Artist
 from src.models.track import Track
 from src.services import identite
-from src.services.runtime import Hooks, Manque, constat_perime, est_manquant
+from src.services.runtime import Hooks, Manque, est_manquant
+from src.utils.peremption import constat_perime
 
 
 class _DM:

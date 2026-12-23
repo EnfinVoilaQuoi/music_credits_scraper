@@ -30,6 +30,16 @@ def bpi_tmp(tmp_path, monkeypatch):
     return tmp_path
 
 
+def test_une_recherche_sans_ligne_nouvelle_ne_reecrit_rien(bpi_tmp, monkeypatch):
+    """F6 de la revue du 2026-12-22 : jumeau de RIAA."""
+    u._merge_certif_csv([_ligne()], source="ARTIST")
+    avant = {f: f.read_bytes() for f in bpi_tmp.rglob("*.csv")}
+    monkeypatch.setattr(u, "_clean_from_raw", lambda df: pytest.fail("dérivé pour rien"))
+    encore = {**_ligne(), "scraped_at": "2026-12-23 10:00:00"}
+    assert u._merge_certif_csv([encore], source="ARTIST") == (1, 0)
+    assert {f: f.read_bytes() for f in bpi_tmp.rglob("*.csv")} == avant
+
+
 def _ligne(artist="A", title="T", level="Gold", date="2020-01-01", cat="Single", tid=1):
     return {
         "artist": artist,

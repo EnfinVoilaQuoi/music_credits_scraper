@@ -83,9 +83,11 @@ from src.utils.participation import (
     sans_participation,
     signe_son_disque,
 )
+from src.utils.sources_par_id import CATALOGUES
 from src.utils.title_matching import contains_as_words, meme_album, normalize_name, normalize_title
 from src.utils.track_mapper import recherche_de_ligne
 from src.utils.track_repository import CHAMP_COMPTEURS_YTM, lire_compteurs_ytm, total_ytm
+from src.utils.track_soeurs import SQL_RELATIONS_PENDANTES
 from src.utils.version_descriptors import (
     meme_socle,
     meme_titre_normalise,
@@ -108,7 +110,7 @@ INDECIDABLE = "indecidable"
 #: Sources d'une durée qui FONT FOI : catalogues lus par leur identifiant, et le
 #: choix de l'utilisateur. Sans aucune, une durée n'est qu'un choix entre
 #: sources faibles (vidéo, Discogs, legacy, SongBPM).
-SOURCES_DUREE_PLATEFORME = frozenset({"deezer", "spotify_web", "apple_music", "manual"})
+SOURCES_DUREE_PLATEFORME = frozenset({*CATALOGUES, "manual"})
 #: Les natures, dans l'ordre d'affichage, et celles que compte le critère de
 #: fin du gel (décision utilisateur 2026-10-19).
 NATURES = {
@@ -836,10 +838,6 @@ def durees(c, pistes) -> list[Cas]:
     return cas
 
 
-#: Catalogues dont la durée est lue par l'identifiant de la fiche.
-_CATALOGUES_DE_DUREE = frozenset({"deezer", "spotify_web", "apple_music"})
-
-
 def paroles_heritees_hors_debit(source: str | None, duree: int, observees: dict) -> bool:
     """PUR. Des paroles HÉRITÉES d'une autre fiche (`heritage:<id>`) ne
     démentent pas une durée que deux catalogues donnent à ± 2 s : un extrait de
@@ -850,7 +848,7 @@ def paroles_heritees_hors_debit(source: str | None, duree: int, observees: dict)
         return False
     accords = [
         s
-        for s in _CATALOGUES_DE_DUREE
+        for s in CATALOGUES
         if observees.get(s) is not None and abs(int(observees[s]) - duree) <= 2
     ]
     return len(accords) >= 2
@@ -1836,6 +1834,10 @@ def orphelins(c) -> list[Cas]:
                 libelle = f"{table}.{col} : {n} ligne(s) sans {quoi}"
             cas.append(Cas("orphelin", "—", [], libelle))
     cas += _credits_album_orphelins(c)
+    if pendantes := c.execute(SQL_RELATIONS_PENDANTES).fetchall():
+        fiches = sorted({ligne[0] for ligne in pendantes})
+        libelle = f"relations : {len(pendantes)} ligne(s) sans fiche"
+        cas.append(Cas("orphelin", "—", fiches, libelle))
     return cas
 
 

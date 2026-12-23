@@ -985,8 +985,9 @@ def fetch_artist_certifications(artist_name: str) -> Verdict:
             # _merge_csv_history écrit l'union (historique + nouveau) dans le 2e arg
             shutil.copy2(dest_path, tmp.with_suffix(".hist"))
             added = _merge_csv_history(tmp.with_suffix(".hist"), tmp)
-            cert_store.sauvegarder(dest_path)
-            cert_store.poser_fichier(tmp, dest_path)
+            if added:
+                cert_store.sauvegarder(dest_path)
+                cert_store.poser_fichier(tmp, dest_path)
             tmp.with_suffix(".hist").unlink(missing_ok=True)
         else:
             cert_store.poser_fichier(tmp, dest_path)
@@ -995,7 +996,17 @@ def fetch_artist_certifications(artist_name: str) -> Verdict:
         tmp.unlink(missing_ok=True)
     safe_print(f"🔀 {added} nouvelle(s) certification(s) ajoutée(s) au CSV maître")
 
-    # 5. Régénérer le CSV canonique (récupération ARTISTE)
+    # 5. Régénérer le CSV canonique (récupération ARTISTE), s'il a de quoi changer
+    from src.utils.snep_build import FICHIER_FIXES, read_canonical_csv, write_meta
+
+    snep = dest_path.parent
+    clean = snep / "certif_snep.csv"
+    if not added and cert_store.a_jour(
+        clean, dest_path, snep_vues.chemin_sidecar(dest_path), snep / FICHIER_FIXES
+    ):
+        write_meta(snep / "certif_snep.meta.json", "ARTIST", len(read_canonical_csv(clean)))
+        safe_print("✅ Clean déjà à jour")
+        return Verdict(artist_name, Issue.CERTIFIE, lignes=len(kept) - 1, motif="0 nouvelle(s)")
     safe_print("\n📄 Régénération du CSV canonique (clean)...")
     _, after = _rebuild_canonical(source="ARTIST")
     safe_print(f"✅ Clean régénéré : {after} certification(s)")

@@ -106,6 +106,9 @@ class Settings(BaseSettings):
     selenium_timeout: int = 30  # secondes
     max_retries: int = 3
     delay_between_requests: float = 1.0  # secondes
+    # API Deezer : 50 requêtes par 5 s admises. À 1 s, l'étape identité y passait 58 h
+    # en 30 jours (173 700 requêtes à 1,2 s, aucun quota dépassé, 2026-12-23).
+    deezer_delay: float = 0.15  # secondes
     # Attente d'un défi Cloudflare en fenêtre visible : 0 = sans limite (un humain le
     # résout). Un lot la borne (`scripts/lot_runs.py`) : personne n'est devant l'écran.
     fenetre_visible_max_s: int = 0
@@ -313,6 +316,8 @@ LOG_LEVEL = settings.log_level
 SELENIUM_TIMEOUT = settings.selenium_timeout
 MAX_RETRIES = settings.max_retries
 DELAY_BETWEEN_REQUESTS = settings.delay_between_requests
+#: Délai propre à un domaine, au lieu de `DELAY_BETWEEN_REQUESTS`.
+DELAIS_PAR_DOMAINE = {"api.deezer.com": settings.deezer_delay}
 
 # Genius API
 GENIUS_TIMEOUT = settings.genius_timeout

@@ -4,7 +4,7 @@ lien orphelin."""
 
 from contextlib import closing
 
-from sqlalchemy import text
+from sqlalchemy import event, text
 
 from src.services import audit as au
 
@@ -686,3 +686,42 @@ def test_une_parution_videe_d_un_projet_vivant_reste(data_manager):
 
     assert bilan.vides_purgees == 0
     assert 11 in _projets(data_manager)
+
+
+def test_regrouper_ne_lit_pas_projet_par_projet(data_manager):
+    """A10 de la revue du 2026-12-22 : quatre requêtes par projet, 4 900 chez
+    Kanye, à chaque suppression ou fusion de fiche, verrou d'écriture tenu."""
+    dm = data_manager
+    _sql(dm, "INSERT INTO artists (id, name) VALUES (1, 'X')")
+
+    def ajouter(debut, fin):
+        for i in range(debut, fin):
+            _sql(dm, "INSERT INTO tracks (id, title, artist_id) VALUES (?, ?, 1)", i, f"T{i}")
+            _sql(
+                dm,
+                "INSERT INTO releases (id, artist_id, title, identity_key, scope, record_type) "
+                "VALUES (?, 1, ?, ?, 'own', 'album')",
+                i,
+                f"Disque numéro {i}",
+                f"deezer:{i}",
+            )
+            _sql(dm, "INSERT INTO release_tracks (release_id, track_id) VALUES (?, ?)", i, i)
+        dm.regrouper_projets(1)
+
+    def requetes() -> int:
+        vues = []
+
+        def noter(*args):
+            vues.append(args[2])
+
+        event.listen(dm.engine, "before_cursor_execute", noter)
+        try:
+            assert dm.regrouper_projets(1).deplacees == 0
+        finally:
+            event.remove(dm.engine, "before_cursor_execute", noter)
+        return len(vues)
+
+    ajouter(1, 4)
+    peu = requetes()
+    ajouter(4, 40)
+    assert requetes() == peu

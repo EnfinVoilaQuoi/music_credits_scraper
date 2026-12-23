@@ -5,6 +5,7 @@ monkeypatch les chemins vers tmp_path pour tester sans toucher aux vraies donné
 """
 
 import json
+import os
 from datetime import date, datetime, timedelta
 
 import pandas as pd
@@ -41,6 +42,50 @@ def test_merge_accumule_brut_et_derive_clean(riaa_tmp):
     clean = pd.read_csv(riaa_tmp / "certif_riaa.csv")
     assert len(raw) == 2  # brut : dédup EXACTE (2 A/T identiques → 1)
     assert len(clean) == 2
+    assert total == 2
+
+
+def _etat(dossier):
+    return {f.relative_to(dossier).as_posix(): f.read_bytes() for f in dossier.rglob("*.csv")}
+
+
+def test_une_recherche_sans_ligne_nouvelle_ne_reecrit_rien(riaa_tmp, monkeypatch):
+    """17 s de dérivation et deux sauvegardes à chaque nom, pour rien (F6)."""
+    u._merge_certif_csv([_row("A", "T")], source="ARTIST")
+    avant = _etat(riaa_tmp)
+    derive = []
+    vrai = u._clean_from_raw
+    monkeypatch.setattr(u, "_clean_from_raw", lambda df: derive.append(1) or vrai(df))
+
+    assert u._merge_certif_csv([_row("A", "T")], source="ARTIST") == (1, 0)
+    assert _etat(riaa_tmp) == avant and not derive
+    assert "ARTIST" in json.loads((riaa_tmp / "metadata.json").read_text("utf-8"))["updates"]
+
+    # La mise à jour globale, elle, dérive toujours : une règle a pu changer.
+    u._merge_certif_csv([_row("A", "T")], source="GLOBAL")
+    assert derive == [1]
+
+
+def test_un_clean_plus_vieux_que_le_brut_est_refait(riaa_tmp):
+    u._merge_certif_csv([_row("A", "T")], source="ARTIST")
+    (riaa_tmp / "certif_riaa.csv").write_text("Artist,Title\n", encoding="utf-8")
+    os.utime(riaa_tmp / "certif_riaa.csv", (1_000, 1_000))
+    assert u._merge_certif_csv([_row("A", "T")], source="ARTIST") == (1, 0)
+
+
+def test_un_genre_none_n_est_pas_une_ligne_nouvelle(riaa_tmp):
+    """Écrit « None », relu vide par pandas : « WATCH THE THRONE » était ajouté
+    puis perdu à chaque recherche (2026-12-22)."""
+    u._merge_certif_csv([{**_row("A", "T"), "Genre": "None"}], source="ARTIST")
+    avant = _etat(riaa_tmp)
+    assert u._merge_certif_csv([{**_row("A", "T"), "Genre": "None"}], source="ARTIST")[1] == 0
+    assert u._merge_certif_csv([_row("A", "T")], source="ARTIST")[1] == 0
+    assert _etat(riaa_tmp) == avant
+
+
+def test_un_titre_null_survit_a_la_relecture(riaa_tmp):
+    u._merge_certif_csv([_row("NA", "NULL")])
+    total, _ = u._merge_certif_csv([_row("B", "U")])
     assert total == 2
 
 

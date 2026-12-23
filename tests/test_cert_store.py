@@ -16,6 +16,7 @@ tests, dont celui qui vérifie qu'un dossier contenant des fichiers étrangers e
 ressort INTACT.
 """
 
+import os
 from pathlib import Path
 
 import pytest
@@ -85,17 +86,32 @@ class TestPurge:
             _ecrire(bdir / f"{base}_backup_20260101_0000{i:02d}.csv", f"v{i}")
         return bdir
 
-    def test_ne_garde_que_les_N_plus_recentes(self, tmp_path):
+    def test_garde_les_dernieres_et_la_premiere_du_jour(self, tmp_path):
         source = _ecrire(tmp_path / "certif.csv", "courant")
         bdir = self._n_sauvegardes(tmp_path, 12)
 
         cert_store.sauvegarder(source, garder=10)
 
-        restantes = sorted(f.name for f in bdir.glob("*.csv"))
+        # Un seul jour chargé : ses deux dernières, la copie qu'on vient d'écrire,
+        # et la PREMIÈRE du jour.
+        restantes = sorted(f.stem[-15:] for f in bdir.glob("*.csv"))
+        assert restantes[:3] == ["20260101_000000", "20260101_000010", "20260101_000011"]
+        assert len(restantes) == 4
+
+    def test_l_etat_d_avant_un_lot_survit(self, tmp_path):
+        """Dix copies en un seul lot de recherches par artiste chassaient toutes
+        les autres : 7 copies de `certif_snep` en 9 minutes (F6, 2026-12-21)."""
+        source = _ecrire(tmp_path / "certif.csv", "courant")
+        bdir = self._n_sauvegardes(tmp_path, 30)
+        for jour in range(1, 13):
+            _ecrire(bdir / f"certif_backup_202512{jour:02d}_120000.csv", "avant")
+
+        cert_store.sauvegarder(source, garder=10)
+
+        restantes = sorted(f.stem[-15:] for f in bdir.glob("*.csv"))
         assert len(restantes) == 10
-        # Les plus ANCIENNES partent ; la copie qu'on vient d'écrire reste.
-        assert not any("_000000.csv" in n for n in restantes)
-        assert not any("_000001.csv" in n for n in restantes)
+        assert "20260101_000000" in restantes  # l'état d'avant le lot
+        assert restantes[0] == "20251207_120000"  # puis un par jour, en remontant
 
     def test_garder_zero_desactive_la_purge(self, tmp_path):
         source = _ecrire(tmp_path / "certif.csv", "courant")
@@ -127,7 +143,7 @@ class TestPurge:
             assert f.exists(), f"{f.name} a été supprimé alors qu'il n'est pas à nous"
 
     def test_une_autre_base_dans_le_meme_dossier_n_est_pas_comptee(self, tmp_path):
-        """Le brut et le clean cohabitent dans `backups/` : chacun ses 10."""
+        """Le brut et le clean cohabitent dans `backups/` : chacun les siennes."""
         source = _ecrire(tmp_path / "certif.csv", "courant")
         self._n_sauvegardes(tmp_path, 12)
         self._n_sauvegardes(tmp_path, 12, base="brut")
@@ -136,7 +152,19 @@ class TestPurge:
 
         bdir = tmp_path / "backups"
         assert len(list(bdir.glob("brut_backup_*.csv"))) == 12
-        assert len(list(bdir.glob("certif_backup_*.csv"))) == 10
+        assert len(list(bdir.glob("certif_backup_*.csv"))) == 4
+
+
+def test_a_jour(tmp_path):
+    clean, brut = tmp_path / "clean.csv", tmp_path / "brut.csv"
+    _ecrire(brut, "x")
+    assert not cert_store.a_jour(clean, brut)
+    _ecrire(clean, "x")
+    os.utime(brut, (1_000, 1_000))
+    os.utime(clean, (2_000, 2_000))
+    assert cert_store.a_jour(clean, brut, tmp_path / "sidecar_absent.json")
+    os.utime(brut, (3_000, 3_000))  # tué entre le brut et le clean
+    assert not cert_store.a_jour(clean, brut)
 
 
 # ── Écriture atomique (F7 de la revue du 2026-12-22) ────────────────────────

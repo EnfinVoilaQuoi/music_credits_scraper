@@ -66,6 +66,7 @@ from src.utils.duree_youtube import (
     segment_de_dj_mix,
     trop_courte_pour_les_paroles,
 )
+from src.utils.sources_par_id import TEMOINS_HORS_VIDEO
 from src.utils.spotify_identity import (
     CHAMP_ID_PROPOSE,
     remix_d_autres_artistes,
@@ -2630,7 +2631,7 @@ def video_d_une_autre_chaine(track, ctx=None):
         return None
     proprietaires = _proprietaires_des_videos(ctx) if ctx is not None else {}
     observees = track.durations_observees or {}
-    catalogues = [int(d) for s in _DUREES_PAR_ID if (d := observees.get(s))]
+    catalogues = [int(d) for s in TEMOINS_HORS_VIDEO if (d := observees.get(s))]
     hors_video = [
         int(d) for s, d in observees.items() if d and s not in _DUREES_DE_VIDEO and s != "legacy"
     ]
@@ -2676,7 +2677,7 @@ def recherche_dementie(track, ctx=None):
     if not track.videos:
         return None
     observees = track.durations_observees or {}
-    catalogues = sorted(int(d) for s in _DUREES_PAR_ID if (d := observees.get(s)))
+    catalogues = sorted(int(d) for s in TEMOINS_HORS_VIDEO if (d := observees.get(s)))
     if len(catalogues) < 2 or catalogues[-1] - catalogues[0] > TOLERANCE_S:
         return None
     proprietaires = _proprietaires_des_videos(ctx) if ctx is not None else {}
@@ -3152,9 +3153,6 @@ def _par_la_chaine(fiches, video_id):
     return principales[0], f"chaîne de l'interprète : {nom}"
 
 
-#: Sources de durée lues par l'IDENTIFIANT d'un catalogue : jamais par la
-#: vidéo elle-même (ni `youtube`, l'audio Topic, ni la recherche YTM).
-_DUREES_PAR_ID = ("deezer", "apple_music", "spotify_web", "reccobeats")
 #: Écart au-delà duquel une page n'est pas l'enregistrement de la vidéo (la
 #: tolérance du vote, `vote_durees.TOLERANCE_S`).
 _ECART_AUTRE_PAGE_S = TOLERANCE_S
@@ -3181,7 +3179,7 @@ def _par_la_duree(fiches, video_id):
     for t in fiches:
         catalogues = [
             int(d)
-            for s in _DUREES_PAR_ID
+            for s in TEMOINS_HORS_VIDEO
             if (d := (t.durations_observees or {}).get(s)) is not None
         ]
         if not catalogues:
@@ -3226,7 +3224,7 @@ def _par_l_album_ytm(fiches, video_id):
     for t in fiches:
         catalogues = [
             int(d)
-            for s in _DUREES_PAR_ID
+            for s in TEMOINS_HORS_VIDEO
             if (d := (t.durations_observees or {}).get(s)) is not None
         ]
         if _page(t) == page:

@@ -137,7 +137,12 @@ def _load_bpi_raw() -> pd.DataFrame:
     """Brut permanent. Seedé depuis le clean au premier appel (meilleur dispo)."""
     for chemin in (BPI_RAW, CERTIF_CSV):
         if chemin.exists():
-            return _align_columns(pd.read_csv(chemin, encoding="utf-8-sig", dtype=str).fillna(""))
+            # `keep_default_na=False` : un titre « NULL » ou « NA » n'est pas un vide.
+            return _align_columns(
+                pd.read_csv(chemin, encoding="utf-8-sig", dtype=str, keep_default_na=False).fillna(
+                    ""
+                )
+            )
     return pd.DataFrame(columns=CERTIF_COLUMNS)
 
 
@@ -245,13 +250,20 @@ def _compter_changements(colonne, canoniser) -> dict[str, int]:
     return change
 
 
+def _compter_clean() -> int | None:
+    """Nombre de lignes du clean sur disque, `None` s'il est absent ou illisible."""
+    if not CERTIF_CSV.exists():
+        return None
+    try:
+        return len(pd.read_csv(CERTIF_CSV, encoding="utf-8-sig", dtype=str))
+    except (OSError, ValueError):
+        return None
+
+
 def _write_bpi_meta(source: str = "GLOBAL", count: int | None = None, *, partial: str = "") -> None:
     """Sidecar de fraîcheur — la FORME est portée par `cert_store`."""
-    if count is None and CERTIF_CSV.exists():
-        try:
-            count = len(pd.read_csv(CERTIF_CSV, encoding="utf-8-sig", dtype=str))
-        except (OSError, ValueError):
-            count = None
+    if count is None:
+        count = _compter_clean()
     cert_store.ecrire_fraicheur(BPI_META, source, count=count, partial=partial)
 
 
@@ -299,6 +311,16 @@ def _merge_certif_csv(
         pd.concat([raw, new_df], ignore_index=True) if not raw.empty else new_df
     ).drop_duplicates(subset=_COLONNES_IDENTITE, keep="first", ignore_index=True)
     ajoutees = len(combine) - len(raw)
+    if (
+        source == "ARTIST"
+        and not ajoutees
+        and not purgees
+        and cert_store.a_jour(CERTIF_CSV, BPI_RAW)
+    ):
+        # Rien de neuf : la fraîcheur seule (F6 de la revue du 2026-12-22).
+        total = _compter_clean()
+        _write_bpi_meta(source=source, count=total)
+        return (total, 0)
     _write_bpi_raw(combine, backup=backup)
 
     clean = _clean_from_raw(combine)

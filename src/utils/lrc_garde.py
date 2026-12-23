@@ -31,6 +31,7 @@ from __future__ import annotations
 import re
 
 from src.utils.concordance_paroles import jugeable, paroles_de_reference, recouvrement_bigrammes
+from src.utils.sources_par_id import TEMOINS_DE_L_AUDIO
 from src.utils.version_descriptors import edition_de_diffusion, meme_socle, titres_confondus
 from src.utils.version_heritage import est_instrumental, famille_de
 from src.utils.vote_durees import FRAGILES, HORS_VOTE, famille
@@ -157,10 +158,6 @@ def deborde_son_audio(lrc: str | None, duree_audio: int | None) -> bool:
     return bool(fin and fin > duree_audio + ECART_DUREE_S)
 
 
-#: Catalogues dont la durée est lue par l'IDENTIFIANT de la fiche (jamais par
-#: une recherche de titre) : les seuls témoins de LD2.
-CATALOGUES_PAR_ID = ("deezer", "spotify_web", "apple_music", "youtube")
-
 #: LD2 (2026-10-31) : écart au-delà duquel deux catalogues concordants
 #: démentent l'audio d'un LRC LRCLIB, et accord de ces deux catalogues.
 ECART_AUDIO_DEMENTI_S = 10
@@ -196,7 +193,7 @@ def audio_dementi_par_les_catalogues(
     lues = {}
     for s, d in (durees or {}).items():
         try:
-            if s in CATALOGUES_PAR_ID and d:
+            if s in TEMOINS_DE_L_AUDIO and d:
                 lues[s] = int(float(d))
         except (TypeError, ValueError):
             continue

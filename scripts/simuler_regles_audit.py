@@ -53,7 +53,7 @@ from src.utils.concordance_paroles import (
     recouvrement_bigrammes,
 )
 from src.utils.contenants import parties_du_titre
-from src.utils.lrc_garde import CATALOGUES_PAR_ID
+from src.utils.sources_par_id import TEMOINS_DE_L_AUDIO
 from src.utils.title_matching import normalize_title
 from src.utils.version_descriptors import (
     titres_equivalents,
@@ -85,13 +85,13 @@ class Temoins:
         ).fetchone()
 
     def durees(self, tid: int) -> dict[str, int]:
-        """Durées lues par l'IDENTIFIANT de la fiche (`CATALOGUES_PAR_ID`)."""
+        """Durées lues par l'IDENTIFIANT de la fiche (`TEMOINS_DE_L_AUDIO`)."""
         out = {}
         for r in self.c.execute(
             "SELECT source, value FROM observations WHERE track_id = ? AND field = 'duration'",
             (tid,),
         ):
-            if r["source"] in CATALOGUES_PAR_ID:
+            if r["source"] in TEMOINS_DE_L_AUDIO:
                 try:
                     out[r["source"]] = int(float(r["value"]))
                 except (TypeError, ValueError):

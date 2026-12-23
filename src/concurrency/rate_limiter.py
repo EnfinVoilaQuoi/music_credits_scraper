@@ -8,7 +8,7 @@ gênent pas.
 
 Usage (F2+) ::
 
-    limiter = DomainRateLimiter()  # délai = DELAY_BETWEEN_REQUESTS
+    limiter = DomainRateLimiter()  # DELAIS_PAR_DOMAINE, sinon DELAY_BETWEEN_REQUESTS
     async with limiter.limit("api.deezer.com"):
         response = await client.get(url)
 
@@ -19,7 +19,7 @@ pour tester sans attendre (horloge fake).
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
@@ -37,21 +37,29 @@ class DomainRateLimiter:
         self,
         min_delay: float | None = None,
         *,
+        delais: Mapping[str, float] | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
-        """`min_delay=None` → `DELAY_BETWEEN_REQUESTS` de la config (défaut app)."""
+        """`min_delay=None` → les délais de la config (`DELAY_BETWEEN_REQUESTS` et
+        `DELAIS_PAR_DOMAINE`) ; donné, il vaut pour tous les domaines hors `delais`."""
         if min_delay is None:
-            from src.config import DELAY_BETWEEN_REQUESTS
+            from src.config import DELAIS_PAR_DOMAINE, DELAY_BETWEEN_REQUESTS
 
             min_delay = DELAY_BETWEEN_REQUESTS
+            delais = DELAIS_PAR_DOMAINE if delais is None else delais
         self.min_delay = float(min_delay)
+        self._delais = {d.strip().lower(): float(v) for d, v in (delais or {}).items()}
         self._clock = clock
         self._sleep = sleep
         self._domains: dict[str, _DomainState] = {}
 
     def _state(self, domain: str) -> _DomainState:
         return self._domains.setdefault(domain.strip().lower(), _DomainState())
+
+    def delai(self, domain: str) -> float:
+        """Le délai mini entre deux requêtes vers `domain`."""
+        return self._delais.get(domain.strip().lower(), self.min_delay)
 
     @asynccontextmanager
     async def limit(self, domain: str):
@@ -68,4 +76,4 @@ class DomainRateLimiter:
             try:
                 yield
             finally:
-                state.next_allowed = self._clock() + self.min_delay
+                state.next_allowed = self._clock() + self.delai(domain)

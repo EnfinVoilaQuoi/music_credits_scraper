@@ -92,6 +92,7 @@ from src.utils.track_mapper import (
 )
 from src.utils.track_soeurs import (
     CLES_LOCALES_DES_RELATIONS,
+    SQL_RELATIONS_PENDANTES,
     aligner_dates_des_streams,
     aligner_lien_youtube_des_soeurs,
     avec_relations_manuelles,
@@ -1877,6 +1878,31 @@ class TrackRepository:
                     {"r": serialiser_relations(apres), "t": tid},
                 )
                 self._toucher(conn, tid)
+
+    def relations_pendantes(self) -> list[dict]:
+        """Les relations qui visent une fiche disparue (`SQL_RELATIONS_PENDANTES`) :
+        `[{track_id, titre, type, vise}]`."""
+        with self.engine.connect() as conn:
+            return [
+                {"track_id": tid, "titre": titre, "type": nature, "vise": vise}
+                for tid, titre, nature, vise in conn.execute(text(SQL_RELATIONS_PENDANTES))
+            ]
+
+    def repointer_relations(self, fusions: dict[int, int]) -> None:
+        """Rattrapage : les relations vers une fiche fusionnée AVANT que la fusion
+        ne les repointe. `fusions` : fiche disparue → fiche gardée ; une cible
+        absente, ou une fiche « disparue » qui existe encore, lève."""
+        with self._ecrire() as conn:
+            for de, vers in sorted(fusions.items()):
+                presentes = {
+                    i
+                    for (i,) in conn.execute(
+                        text("SELECT id FROM tracks WHERE id IN (:d, :v)"), {"d": de, "v": vers}
+                    )
+                }
+                if presentes != {vers}:
+                    raise ValueError(f"#{de} → #{vers} : fiches présentes {sorted(presentes)}")
+                self._repointer_relations(conn, de, vers)
 
     @staticmethod
     def _reunir_liens_de_parution(conn, keep_id: int, delete_id: int) -> None:

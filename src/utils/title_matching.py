@@ -7,6 +7,7 @@ coûté des faux non-matchés ("MURDER INC" vs "MURDER INC.", "S.O.A.B" vs "SOAB
 
 import re
 import unicodedata
+from functools import lru_cache
 
 from src.utils.encodage import reparer_c1
 
@@ -336,6 +337,9 @@ def strip_featuring(s: str) -> str:
     return _FEAT_NU.sub("", s)
 
 
+#: Mémorisée : le regroupement des projets de Kanye normalisait 83 000 fois les mêmes
+#: ~2 000 titres, à chaque geste (A10 de la revue du 2026-12-22).
+@lru_cache(maxsize=1 << 16)
 def normalize_title(s: str) -> str:
     """Normalise un titre : feat (avec/sans parenthèses), apostrophes, accents,
     points (acronymes), ponctuation, espaces avant chiffres, casse."""

@@ -1288,6 +1288,7 @@ def partie_finale(texte: str | None) -> int | None:
     return None
 
 
+@lru_cache(maxsize=1 << 16)
 def parties_du_morceau(titre: str | None) -> frozenset[int]:
     """PUR. Les numéros de PARTIE d'un titre : après « Pt », « Part »,
     « Partie », « Chapitre », « Épisode » — où qu'ils soient, descripteur
@@ -2200,6 +2201,7 @@ def _mot_d_edition(mot: str) -> bool:
     return mot in _MOTS_D_EDITION or mot in _ORDINAUX or mot.isdigit()
 
 
+@lru_cache(maxsize=1 << 14)
 def _coeur_de_disque(titre: str) -> str:
     """Le CŒUR d'un nom de disque : sans ses groupes d'édition, sans « Vol. »,
     sans une fin faite de mots d'édition (« Infinite EP », « Sol Invictus

@@ -60,10 +60,15 @@ def _sous_la_garde(results: list[dict], garde) -> list[dict]:
 _SCORE_PLEIN = 1.0 - 1e-9
 
 
-def cache_key(artist: str, title: str) -> str:
+def cache_key(artist: str, title: str, album: str | None = None) -> str:
     """Clé de cache d'une recherche. UN seul calcul, pour que la lecture,
-    l'écriture et la PURGE (rejet d'un lien) visent la même entrée."""
-    return f"{artist}::{title}".replace(" ", "_").lower()
+    l'écriture et la PURGE (rejet d'un lien) visent la même entrée. Un titre
+    GÉNÉRIQUE se note sur le disque de la fiche : le disque est dans la clé, sinon
+    l'« Intro » d'un disque rendait celle d'un autre (E12, comme GetSongBPM)."""
+    cle = f"{artist}::{title}"
+    if album and titre_generique(titre_sans_son_disque(title, album)):
+        cle += f"::{normalize_title(album)}"
+    return cle.replace(" ", "_").lower()
 
 
 def relevance_score(
@@ -434,7 +439,7 @@ class YouTubeSearcher:
         """Corps de `search_track`, sans la garde « titre + année »."""
 
         # Vérifier le cache d'abord
-        cle = cache_key(artist, title)
+        cle = cache_key(artist, title, album)
         cached_result = self._get_cached_result(cle)
         if cached_result:
             logger.debug(f"Cache hit pour {artist} - {title}")
@@ -469,12 +474,14 @@ class YouTubeSearcher:
         # Trier par pertinence
         if results:
             results = sorted(results, key=lambda x: x.get("relevance_score", 0), reverse=True)
-            # Mettre en cache
-            self._cache_result(cle, results)
+            # Des liens de repli ne sont pas une réponse : en cache, ils
+            # empêchaient de rechercher jusqu'à son expiration (E12).
+            if not all(r.get("is_search_url") for r in results):
+                self._cache_result(cle, results)
 
         return results
 
-    def forget(self, artist: str, title: str) -> bool:
+    def forget(self, artist: str, title: str, album: str | None = None) -> bool:
         """Oublie la recherche mise en cache pour ce couple artiste/titre.
 
         Appelée quand l'utilisateur REJETTE un lien proposé automatiquement :
@@ -488,8 +495,8 @@ class YouTubeSearcher:
             # commit/rollback) ; le second `conn` garde le COMMIT à la sortie.
             with closing(sqlite3.connect(self.cache_db)) as conn, conn:
                 supprimees = conn.execute(
-                    "DELETE FROM youtube_search_cache WHERE query_hash = ?",
-                    (cache_key(artist, title),),
+                    "DELETE FROM youtube_search_cache WHERE query_hash IN (?, ?)",
+                    (cache_key(artist, title), cache_key(artist, title, album)),
                 ).rowcount
             return supprimees > 0
         except (sqlite3.Error, OSError) as e:

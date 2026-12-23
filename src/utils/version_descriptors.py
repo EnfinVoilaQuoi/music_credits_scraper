@@ -1630,6 +1630,53 @@ def titres_equivalents(a: str | None, b: str | None) -> bool:
     return meme_enregistrement(cle_titre(a), cle_titre(b))
 
 
+@lru_cache(maxsize=1 << 16)
+def _cles_de_presselection(titre: str | None) -> frozenset[str]:
+    """PUR. Deux titres équivalents (`meme_enregistrement`) ont au moins une de
+    ces clés en commun — une par façon de l'être. L'inverse est faux : elles
+    présélectionnent, le juge tranche. Une règle ajoutée au juge s'ajoute ici
+    (`test_la_preselection_ne_rate_aucun_equivalent`)."""
+    cles: set[str] = set()
+    recu = titre or ""
+    for t in {recu, elisions_developpees(recu)}:
+        k = cle_titre(t)
+        cles |= {k.norme, "s:" + _sans_espaces(k.socle), "c:" + _en_chiffres(k.norme)}
+        cles.add("l:" + " ".join(m for m in k.norme.split() if m not in _LIAISONS))
+        # L'invité entre parenthèses, avec ou sans « feat. ».
+        cles.add("f:" + normalize_title(strip_featuring(t)))
+        if g := re.search(r"[\(\[]([^\)\]]+)[\)\]]\s*$", t):
+            cles.add("f:" + normalize_title(t[: g.start()]))
+    return frozenset(cles)
+
+
+@lru_cache(maxsize=8)
+def _positions_par_cle(titres: tuple) -> tuple[dict[str, list[int]], tuple[int, ...]]:
+    """PUR. `({clé: positions}, positions des titres aux lettres masquées)`."""
+    par_cle: dict[str, list[int]] = {}
+    for i, titre in enumerate(titres):
+        for cle in _cles_de_presselection(titre):
+            par_cle.setdefault(cle, []).append(i)
+    # Un titre masqué (« F****d Up ») est un MOTIF : aucune clé ne le range.
+    masques = tuple(i for i, titre in enumerate(titres) if cle_titre(titre).censure)
+    return par_cle, masques
+
+
+def au_titre_equivalent(titre: str | None, fiches: Sequence) -> list:
+    """PUR. Les `fiches` (dans leur ordre) au titre équivalent à `titre`, sans
+    juger toute la discographie : 44 à 82 ms par morceau chez Kanye West, à
+    chaque fiche enrichie (C13 de la revue du 2026-12-22)."""
+    fiches = list(fiches)
+    if cle_titre(titre).censure:
+        positions = range(len(fiches))
+    else:
+        par_cle, masques = _positions_par_cle(tuple(f.title for f in fiches))
+        positions = sorted(
+            {i for cle in _cles_de_presselection(titre) for i in par_cle.get(cle, ())}
+            | set(masques)
+        )
+    return [fiches[i] for i in positions if titres_equivalents(fiches[i].title, titre)]
+
+
 def titres_confondus(a: str | None, b: str | None) -> bool:
     """`titres_equivalents`, ou les mêmes lettres une fois les ESPACES retirés,
     quels que soient les descripteurs.

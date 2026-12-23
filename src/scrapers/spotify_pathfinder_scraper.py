@@ -103,15 +103,16 @@ class SpotifyPathfinderScraper:
         hors des pistes et du total, comptée à part (décision utilisateur
         2026-11-10). `title` : la requête ne le sert pas (l'appelant nomme le
         disque par sa base)."""
-        pistes = await sess.pistes_album(album_id)
-        if pistes is None:
+        lu = await sess.pistes_album(album_id)
+        if lu is None:
             return None
+        pistes, annonce = lu
         lisibles = [p for p in pistes if p.jouable is not False]
         return {
             "title": None,
             "tracks": [(p.id, p.titre) for p in lisibles],
             "track_ids": [p.id for p in lisibles],
-            "announced": len(pistes),
+            "announced": annonce,
             "indisponibles": len(pistes) - len(lisibles),
             "durations": {p.id: s for p in lisibles if (s := _secondes(p))},
             "playcounts": {p.id: p.compteur for p in lisibles if p.compteur is not None},

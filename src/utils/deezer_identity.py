@@ -31,7 +31,7 @@ from src.utils.objection_commune import (
 )
 from src.utils.title_matching import cle_album, names_match_as_words
 from src.utils.track_mapper import _clean_duration
-from src.utils.version_descriptors import titres_equivalents
+from src.utils.version_descriptors import au_titre_equivalent
 from src.utils.version_heritage import remixeur_etranger
 
 logger = get_logger(__name__)
@@ -226,11 +226,8 @@ def albums_des_homonymes(track, fiches) -> frozenset:
     équivalent à celui de `track` — critère `autres_albums` de `hit_concorde`."""
     return frozenset(
         cle_album(f.album)
-        for f in fiches or ()
-        if f is not track
-        and (track.id is None or f.id != track.id)
-        and f.album
-        and titres_equivalents(f.title, track.title)
+        for f in au_titre_equivalent(track.title, fiches or ())
+        if f is not track and (track.id is None or f.id != track.id) and f.album
     )
 
 

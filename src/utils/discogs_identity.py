@@ -29,10 +29,10 @@ from src.utils.objection_commune import titre_attendu, titre_servi_pour
 from src.utils.title_matching import normalize_name
 from src.utils.track_mapper import _clean_duration
 from src.utils.version_descriptors import (
+    au_titre_equivalent,
     meme_disque,
     meme_version_mesuree,
     titre_generique,
-    titres_equivalents,
 )
 
 #: Écart (s) sous lequel la durée d'une piste Discogs — saisie par des
@@ -112,11 +112,10 @@ def homonymes_de(track, fiches) -> list:
     gid = getattr(track, "genius_id", None)
     return [
         f
-        for f in fiches or ()
+        for f in au_titre_equivalent(track.title, fiches or ())
         if f is not track
         and (track.id is None or f.id != track.id)
         and not (gid and getattr(f, "genius_id", None) == gid)
-        and titres_equivalents(f.title, track.title)
     ]
 
 

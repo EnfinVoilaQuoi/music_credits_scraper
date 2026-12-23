@@ -326,7 +326,8 @@ class TestPurgeDuCache:
     def test_la_cle_est_la_meme_a_la_lecture_et_a_la_purge(self, searcher):
         """Casse et espaces : la purge doit viser l'entrée que la recherche a
         écrite, pas une clé voisine."""
-        searcher.search_track("JUL", "Bande Organisée")
+        searcher._cache_result(ys.cache_key("JUL", "Bande Organisée"), [{"video_id": "v"}])
+        assert searcher.search_track("JUL", "Bande Organisée") == [{"video_id": "v"}]
         assert searcher.forget("jul", "bande organisée") is True
 
 

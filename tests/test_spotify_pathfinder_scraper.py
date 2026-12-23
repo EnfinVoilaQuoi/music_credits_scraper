@@ -65,7 +65,8 @@ class _FauxClient:
     async def pistes_album(self, id_):
         self.appels.append(f"album:{id_}")
         self._peut_echouer()
-        return self.albums.get(id_)
+        pistes = self.albums.get(id_)
+        return None if pistes is None else (pistes, len(pistes))
 
     async def artiste(self, id_):
         self.appels.append(f"artiste:{id_}")

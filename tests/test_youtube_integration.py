@@ -21,7 +21,7 @@ class _FauxChercheur:
         self._resultats = resultats or []
         self.appels = []
 
-    def search_track(self, artist, title, max_results=25):
+    def search_track(self, artist, title, max_results=25, album=None):
         self.appels.append((artist, title))
         return self._resultats
 
@@ -234,3 +234,16 @@ class TestClassifieurDecisions:
         assert (
             classifier.classify_track("Magot", album="Alb", release_year=1985) is TrackType.EXOTIC
         )
+
+
+def test_sans_recherche_aucun_appel_au_chercheur():
+    """L'ouverture d'une fiche n'attend pas YouTube (G11, 2026-12-23)."""
+
+    class Interdit:
+        def search_track(self, *_a, **_k):
+            raise AssertionError("recherche lancée à l'ouverture")
+
+    res = _integration(chercheur=Interdit()).get_youtube_link_for_track(
+        "Isha", "Magot", album="Alb", rechercher=False
+    )
+    assert res["type"] == "search"

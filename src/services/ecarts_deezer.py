@@ -33,6 +33,7 @@ Deux titres jumeaux d'EP (« … » / « ... ») normalisent à la chaîne VIDE 
 
 from __future__ import annotations
 
+import asyncio
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -1254,7 +1255,9 @@ async def detecter_async(
         editions_connues=dm.get_artist_edition_deezer_ids(artist.id),
         pages_rattachees=dm.pages_deezer_rattachees(artist.id),
     )
-    accrocher_genius(ecarts, artist, genius_api)
+    # Une recherche Genius par écart, synchrone : hors de la boucle, que tous les
+    # autres travaux partagent (D17 de la revue du 2026-12-22).
+    await asyncio.to_thread(accrocher_genius, ecarts, artist, genius_api)
     cocher_par_defaut(ecarts, base)
     marquer_disques_etrangers(albums, ecarts)
     bilan.ecarts = ecarts

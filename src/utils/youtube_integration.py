@@ -112,7 +112,7 @@ def reject_youtube_link(data_manager, track, url: str, artiste_courant: str, sea
         track.youtube_url_source = None
 
     searcher = searcher if searcher is not None else youtube_integration.searcher
-    searcher.forget(artiste_de_recherche(track, artiste_courant), track.title)
+    searcher.forget(artiste_de_recherche(track, artiste_courant), track.title, track.album)
     logger.info(f"🚫 Lien YouTube rejeté : '{track.title}' → {url}")
 
 
@@ -144,6 +144,7 @@ class YouTubeIntegration:
         release_year: int = None,
         known_url: str = None,
         known_source: str = None,
+        rechercher: bool = True,
     ) -> dict[str, str]:
         """
         Retourne le lien YouTube approprié pour un morceau.
@@ -151,6 +152,7 @@ class YouTubeIntegration:
         known_url : lien déjà en base (Genius media ou recherche persistée) —
         s'il est fourni, AUCUNE recherche n'est lancée : la recherche live ne
         sert plus que de fallback pour les rares cas sans lien au catalogue Genius.
+        rechercher=False : aucun réseau, le lien d'une recherche à ouvrir.
 
         Returns:
             Dict avec 'url', 'type' ('direct' ou 'search'), 'confidence', 'method', 'source'
@@ -176,13 +178,15 @@ class YouTubeIntegration:
             )
 
             # Étape 2: Décider de la stratégie
-            should_auto = YOUTUBE_AUTO_SELECT_ALBUM_TRACKS and self.classifier.should_auto_select(
-                track_type
+            should_auto = (
+                rechercher
+                and YOUTUBE_AUTO_SELECT_ALBUM_TRACKS
+                and self.classifier.should_auto_select(track_type)
             )
 
             if should_auto:
                 # Tentative de sélection automatique
-                auto_result = self._try_auto_selection(artist, title, track_type)
+                auto_result = self._try_auto_selection(artist, title, track_type, album)
                 if auto_result:
                     return auto_result
 
@@ -193,12 +197,14 @@ class YouTubeIntegration:
             logger.error(f"Erreur YouTube pour {artist} - {title}: {e}")
             return self._generate_fallback_search_url(artist, title)
 
-    def _try_auto_selection(self, artist: str, title: str, track_type: TrackType) -> dict | None:
+    def _try_auto_selection(
+        self, artist: str, title: str, track_type: TrackType, album: str | None = None
+    ) -> dict | None:
         """Tentative de sélection automatique"""
 
         try:
             # Rechercher les candidats
-            results = self.searcher.search_track(artist, title, max_results=10)
+            results = self.searcher.search_track(artist, title, max_results=10, album=album)
 
             if not results:
                 logger.debug(f"Aucun résultat pour {artist} - {title}")

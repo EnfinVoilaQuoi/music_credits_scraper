@@ -152,9 +152,9 @@ def _brut_isole(tmp_path, monkeypatch):
 def _images_isolees(tmp_path, monkeypatch):
     """AUCUN test ne lit `data/images/` réel : l'audit y juge les photos
     (`audit.photos_par_defaut`, ~1 min sur le vrai dossier, 2026-11-10)."""
-    from src.services import audit
+    from src.services.familles_audit import images
 
-    monkeypatch.setattr(audit, "DOSSIER_IMAGES", tmp_path / "images")
+    monkeypatch.setattr(images, "DOSSIER_IMAGES", tmp_path / "images")
 
 
 @pytest.fixture(autouse=True)
@@ -162,9 +162,9 @@ def _magasin_des_certifs_vide(monkeypatch):
     """AUCUN audit de test ne lit les CSV de certifs réels (`data/certifications/`,
     ~20 s de chargement) : la famille `certif_non_reliee` reçoit un magasin
     absent. Un test qui l'exerce injecte le sien."""
-    from src.services import audit
+    from src.services.familles_audit import assemblage
 
-    monkeypatch.setattr(audit, "magasin_des_certifs", lambda: None)
+    monkeypatch.setattr(assemblage, "magasin_des_certifs", lambda: None)
 
 
 @pytest.fixture(autouse=True)

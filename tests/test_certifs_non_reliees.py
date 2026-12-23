@@ -15,6 +15,7 @@ from sqlalchemy import text
 
 from src.models import Artist, Track
 from src.services import audit as au
+from src.services.familles_audit import assemblage
 from src.utils.cert_artist import noms_d_audit_de, noms_de_recherche_de
 from src.utils.cert_matcher import CertMatcher
 from src.utils.cert_normalize import normalize_text as N
@@ -301,7 +302,7 @@ class TestDansLAudit:
     def test_au_critere_de_l_audit(self, data_manager, travis, monkeypatch):
         _fiche(data_manager, travis, "FE!N")
         m = _magasin(_certif("BPI", "TRAVIS SCOTT", "FEIN"))
-        monkeypatch.setattr(au, "magasin_des_certifs", lambda: m)
+        monkeypatch.setattr(assemblage, "magasin_des_certifs", lambda: m)
         audit = au.auditer(data_manager, ["Travis Scott"], revue=False, persistance=False)
         assert audit.compte_critere().get("certif_non_reliee") == 1
         assert "certif_non_reliee" in au.FAMILLES

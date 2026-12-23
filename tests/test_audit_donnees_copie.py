@@ -34,7 +34,7 @@ def test_un_data_incomplet_est_refuse(tmp_path):
 
 def test_viser_pointe_base_pages_desactivees_brut_et_images(tmp_path, monkeypatch):
     import src.persistence.brut as brut
-    import src.services.audit as audit
+    import src.services.familles_audit.images as audit
     import src.utils.data_manager as dm
     import src.utils.disabled_tracks_manager as dtm
 
@@ -62,7 +62,7 @@ def test_l_audit_d_une_copie_ne_touche_pas_les_magasins(tmp_path, monkeypatch, d
     """L'audit d'une copie LIT les pages désactivées, le brut et les images du
     data/ réel : il n'y écrit rien (le dossier est identique à l'octet)."""
     import src.persistence.brut as brut
-    import src.services.audit as audit
+    import src.services.familles_audit.images as audit
     import src.utils.data_manager as dm
     import src.utils.disabled_tracks_manager as dtm
     from src.models import Artist, Track

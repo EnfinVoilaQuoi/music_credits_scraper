@@ -588,6 +588,12 @@ Index("ix_release_tracks_track_id", release_tracks.c.track_id)
 Index("ix_releases_projet_id", releases.c.projet_id)
 Index("ix_projets_artist_id", projets.c.artist_id)
 
+# « Qui porte cet ID Spotify ? » et « les identifiants de cette parution » (e76,
+# 2026-12-23) : 182 ms par ID vérifié sans index, 0,04 ms avec.
+Index("ix_tracks_spotify_id", tracks.c.spotify_id)
+Index("ix_track_spotify_ids_spotify_id", track_spotify_ids.c.spotify_id)
+Index("ix_release_identifiers_release_id", release_identifiers.c.release_id)
+
 
 # Vidéos YouTube d'un morceau (e20). Un morceau en a souvent DEUX — le clip
 # officiel et la version « audio » servie par YouTube Music (chaîne « - Topic »)

@@ -10,7 +10,7 @@ politiques sont des lectures) :
   voix de l'ID Spotify quand la page de l'ID donne sa durée ;
 - `politiques_revue.EDITION_SPOTIFY_NORMALE` — un ID Spotify démenti à 10 s
   au plus est une édition : ✓ Normal hors colonne ;
-- `revue_auto.REGLES_VIDEO_BRANCHEES` — vidéo ordinaire d'un autre montage.
+- la famille « video » de `revue_auto.FAMILLES_COUPEES` — vidéo ordinaire d'un autre montage.
 
 Pour chaque artiste : les cas ACTIFS du panneau (décisions) et ceux qu'une
 règle branchée trancherait, interrupteurs baissés puis levés. Rend ce qui
@@ -55,7 +55,8 @@ def interrupteurs(leves: bool) -> None:
     vote_durees.EDITIONS_HORS_DUREE_PRINCIPALE = leves
     revue.RECCOBEATS_ISRC_HORS_VOIX = leves
     politiques_revue.EDITION_SPOTIFY_NORMALE = leves
-    revue_auto.REGLES_VIDEO_BRANCHEES = leves
+    # « id_propose » lit la page embed par le réseau : jamais rejouée ici.
+    revue_auto.FAMILLES_COUPEES = frozenset({"id_propose"} if leves else {"id_propose", "video"})
 
 
 def photographier(dm, art) -> dict:
@@ -67,19 +68,7 @@ def photographier(dm, art) -> dict:
     ctx = revue.charger_contexte(dm, art)
     rv = revue.analyser(dm, art, ctx)
     tracks = {t.id: t for t in art.tracks}
-    regles = revue_auto.cas_par_regle(
-        rv,
-        tracks,
-        ctx,
-        durees=revue_auto.REGLES_BRANCHEES,
-        deezer=revue_auto.contexte_deezer(dm, art) if revue_auto.REGLES_DEEZER_BRANCHEES else None,
-        liens_deezer=revue_auto.REGLES_LIENS_DEEZER_BRANCHEES,
-        id_partage=revue_auto.REGLES_ID_PARTAGE_BRANCHEES,
-        etendues=revue_auto.REGLES_ETENDUES_BRANCHEES,
-        catalogue=revue_auto.REGLES_CATALOGUE_BRANCHEES,
-        compteur=revue_auto.REGLES_COMPTEUR_BRANCHEES,
-        video=revue_auto.REGLES_VIDEO_BRANCHEES,
-    )
+    regles = revue_auto.cas_par_regle(rv, tracks, ctx, deezer=revue_auto.contexte_deezer(dm, art))
     par_cas = {(c.detecteur, c.cle): a for c, a in regles}
     return {
         (c.detecteur, c.cle): (c.track_id, c.morceau, c.motif, par_cas.get((c.detecteur, c.cle)))

@@ -1,4 +1,4 @@
-"""Politiques d'arbitrage AUTOMATIQUE des décisions « À trancher » — PROPOSÉES.
+"""Politiques d'arbitrage AUTOMATIQUE des décisions « À trancher ».
 
 Demande utilisateur (2026-10-19) : « 200 points ou plus n'est ni traitable à
 la main ni viable » — arbitrer seul le plus possible, ne garder à la main que
@@ -6,11 +6,12 @@ l'essentiel. Une politique par famille de décision : elle dit, pour un cas,
 dans quel SENS elle le trancherait, et par quelle action (celle du panneau,
 `revue_actions`, quand elle existe).
 
-RIEN ici n'est branché : règle projet « simuler avant d'activer ». Le passage
-à blanc (`scripts/simuler_politiques_revue.py`) liste, sur toute la base copiée,
-ce que chaque politique trancherait ; l'utilisateur valide famille par
-famille ; une politique validée devient un détecteur FORMEL (`Detecteur.formel`
-+ un correcteur de `revue_auto`, journal `revue_corrections` réversible).
+`REGLES`, en fin de module, est la SEULE table des règles branchées : famille →
+(détecteur, action), dans l'ordre où elles jugent. `revue_auto.cas_par_regle` y
+contrôle chaque arbitrage à la sortie : hors table, rien n'est fait. Une règle
+n'y entre qu'après simulation sur toute la base copiée
+(`scripts/simuler_politiques_revue.py`) et accord de l'utilisateur ; son
+correcteur est dans `revue_auto`, journal `revue_corrections` réversible.
 
 Chaque politique est PURE : `(cas, fiche, contexte) -> Arbitrage | None`
 (None = elle ne tranche pas, le cas reste à l'humain).
@@ -36,8 +37,8 @@ from src.utils.version_descriptors import (
 )
 from src.utils.vote_durees import FRAGILES, ISOLEE, SOUTENUE, TOLERANCE_S, famille, voter
 
-#: Écart au-delà duquel deux durées ne sont plus une édition du même fichier :
-#: la même tolérance que deux catalogues (`vote_durees.TOLERANCE_S`).
+#: Écart au-delà duquel deux durées ne sont plus celles du même FICHIER. Plus
+#: serré que le vote, où deux catalogues s'accordent à `vote_durees.TOLERANCE_S`.
 ECART_FICHIER_S = 2
 
 #: Écart minimal pour une action DESTRUCTIVE (retirer un ID, délier, retirer
@@ -591,7 +592,8 @@ def politique_liens_deezer(cas, track, _ctx):
     """Parution à confirmer : rattacher si l'ISRC est celui de la fiche, ou si
     une durée indépendante la confirme à 2 s ET que les titres désignent le
     même enregistrement ; refuser si le vote la dément (autre version). Lien à
-    revoir : délier si le vote dément la durée Deezer."""
+    revoir : garder si le vote confirme la durée Deezer (délier se juge au seuil
+    des retraits, `_arbitrage_du_lien`)."""
     from src.utils.version_descriptors import (
         edition_de_diffusion,
         socle_du_titre,
@@ -620,11 +622,6 @@ def politique_liens_deezer(cas, track, _ctx):
     editions = tuple(track.durees_editions or ())
     vote = voter({**durees, "deezer": duree}, duree, editions=editions) if duree else None
     if cas.detecteur == "deezer_link_review":
-        ref = _dementie({**durees, "deezer": duree}, "deezer", editions, 2) if duree else None
-        if ref is not None:
-            return Arbitrage(
-                "délier", "deezer_appliquer", f"Deezer {duree} s contre {ref} s (2+ catalogues)"
-            )
         if vote and vote.nature == SOUTENUE:
             return Arbitrage("garder le lien", "normal", f"{duree} s confirmée")
         return None
@@ -1602,7 +1599,8 @@ REGLES_VALIDEES = frozenset(
         ("duree_spotify", "normal"),
         # un ORIGINAL seulement (la politique écarte versions et génériques)
         ("duree_isolee", "normal"),
-        # PAS `generique_duree` : « Intro », « Outro »… se vérifient à la main (2026-10-20).
+        # PAS `generique_duree` ici : « Intro », « Outro »… ont leur propre preuve
+        # (`politique_generique_distincts`, `REGLES_ETENDUES`, 2026-10-29).
     }
 )
 
@@ -1683,7 +1681,8 @@ def _retrait_au_seuil_de_deux(cas, track, ctx) -> Arbitrage | None:
 
 # ── 💿 Hors du disque : une édition physique la contient (R3, 2026-11-13) ──
 
-#: Interrupteur : `revue_auto.REGLES_HORS_DISQUE_BRANCHEES`.
+#: Validée le 2026-11-13 sur la simulation (8 cas ; la règle « Deezer + Apple »
+#: écartée : 6 erreurs sur 19).
 REGLES_HORS_DISQUE = frozenset({("hors_du_disque", "normal")})
 
 
@@ -1748,8 +1747,7 @@ def arbitrage_hors_disque(cas, track, _ctx, lire_discogs=None) -> Arbitrage | No
 
 #: Décision utilisateur du 2026-11-22 : « on valide tout ce qu'on peut, mais
 #: le reste va en indécidable, car sans autre info je ne peux pas trancher,
-#: rien n'indique qu'ils sont faux ». Interrupteur :
-#: `revue_auto.REGLES_CREDITS_API_BRANCHEES`.
+#: rien n'indique qu'ils sont faux ».
 REGLES_CREDITS_API = frozenset({("credits_api", "normal"), ("credits_api", "indecidable")})
 
 #: Sources de crédits INDÉPENDANTES de Genius qui confirment un crédit 🎫 :
@@ -1840,7 +1838,7 @@ def arbitrage_credits_api(cas, track, _ctx) -> Arbitrage | None:
 
 # ── Vidéo ordinaire d'un autre montage (2026-10-27) ────────────────────────
 
-#: Interrupteur : `revue_auto.REGLES_VIDEO_BRANCHEES`.
+#: Simulée sur toute la base (`scripts/simuler_durees_panneau.py`).
 REGLES_VIDEO = frozenset({("duree_isolee", "normal")})
 
 
@@ -1882,7 +1880,7 @@ def arbitrage_video_hors_colonne(cas, track, _ctx) -> Arbitrage | None:
 
 # ── Piste YTM ou audio de la page d'un autre montage (2026-11-06) ──────────
 
-#: Interrupteur : `revue_auto.REGLES_TEMOIN_BRANCHEES`.
+#: Validée par l'utilisateur sur la simulation (6 cas / 7).
 REGLES_TEMOIN = frozenset({("duree_isolee", "normal")})
 
 
@@ -1961,7 +1959,7 @@ def arbitrage_temoin_hors_colonne(cas, track, _ctx) -> Arbitrage | None:
 # ── Famille « ID Spotify proposé » — VALIDÉE le 2026-10-20 ─────────────────
 
 #: Validée par l'utilisateur sur le passage à blanc restreint du 2026-10-20
-#: (46 corrections : 40 poses, 6 refus) — `revue_auto.REGLES_ID_PROPOSE_BRANCHEES`.
+#: (46 corrections : 40 poses, 6 refus).
 REGLES_ID_PROPOSE = frozenset(
     {
         ("id_spotify_propose", "poser_id"),
@@ -2058,8 +2056,8 @@ def arbitrage_id_propose(cas, track, ctx, lire=None, gate=None) -> Arbitrage | N
 
 #: Restreinte aux originaux sans ambiguïté (piste ET fiche) : toute version
 #: Deezer (live, remix, radio edit…) reste à l'humain, donc aussi les éditions
-#: d'un socle ; un lien à revoir (délier) aussi. Interrupteur :
-#: `revue_auto.REGLES_DEEZER_BRANCHEES` (validée : 45 corrections au passage à blanc).
+#: d'un socle ; un lien à revoir (délier) aussi (validée : 45 corrections au
+#: passage à blanc). Les exceptions se sont ajoutées depuis, une par ligne.
 REGLES_DEEZER = frozenset(
     {
         ("deezer_absent", "deezer_appliquer"),
@@ -2093,7 +2091,15 @@ REGLES_DEEZER = frozenset(
         # secondaire — le geste de DA1.
         ("deezer_version", "deezer_rattacher_edition"),
         ("deezer_album_absent", "deezer_rattacher_edition"),
+        ("deezer_absent", "deezer_rattacher_edition"),
+        ("deezer_apparition", "deezer_rattacher_edition"),
         ("deezer_version", "deezer_appliquer"),
+        # 2026-10-27 : l'ISRC d'UNE fiche, sa durée soutenue par les autres
+        # catalogues, quel que soit le descripteur (`_rattacher_par_isrc`).
+        ("deezer_version", "deezer_rattacher_isrc"),
+        # 2026-12-22 : l'autre ÉDITION du disque de la fiche (`_edition_du_disque`,
+        # *Donda (Deluxe)*).
+        ("deezer_version", "deezer_edition"),
         # 2026-11-03 : la piste d'un autre que Deezer ne crédite pas à l'artiste,
         # sur un disque crédité à l'artiste (The Game, *G-Code*, BO de *Bosco*).
         ("deezer_absent", "normal"),
@@ -2101,6 +2107,7 @@ REGLES_DEEZER = frozenset(
         # 2026-12-22 : le disque solo d'un membre, crédité en bloc à son groupe
         # (Ill Bill / La Coka Nostra ; simulé sur toute la base : ce groupe seul).
         ("deezer_apparition", "normal"),
+        ("deezer_version", "normal"),
         # Règle C (2), décision utilisateur 2026-11-19 : le générique d'une
         # compilation se rattache à la fiche du disque le plus ancien.
         ("deezer_absent", "deezer_rattacher_generique"),
@@ -3970,7 +3977,7 @@ def _une_fiche_porte_deja(piste: dict, titre: str, ctx) -> bool:
 #: Délier un lien Deezer que la durée dément, au seuil des RETRAITS validés
 #: (3 catalogues indépendants d'accord, plus de 10 s) ; garder (✓ Normal) un
 #: lien à revoir que plusieurs catalogues confirment. Originaux sans
-#: ambiguïté seulement. Interrupteur : `revue_auto.REGLES_LIENS_DEEZER_BRANCHEES`.
+#: ambiguïté seulement.
 REGLES_LIENS_DEEZER = frozenset(
     {
         ("duree_deezer", "delier_deezer"),
@@ -4087,8 +4094,7 @@ def _arbitrage_du_lien(cas, track, ctx) -> Arbitrage | None:
 #: Simulée sur toute la base le 2026-10-26 : 2 ID partagés en tout (Kanye),
 #: l'un réédition (`reeditions_evidentes`, plus signalé), l'autre tranché par
 #: le gate — « I CAN'T WAIT » / « Wait », morceaux différents (décision
-#: utilisateur : « on a déjà les infos pour le savoir »). Interrupteur :
-#: `revue_auto.REGLES_ID_PARTAGE_BRANCHEES`.
+#: utilisateur : « on a déjà les infos pour le savoir »).
 REGLES_ID_PARTAGE = frozenset(
     {("kworb_id_partage", "retirer_spotify"), ("kworb_id_partage", "normal")}
 )
@@ -4158,7 +4164,6 @@ def arbitrage_id_partage(cas, track, ctx, gate=None) -> Arbitrage | None:
 #: courbe ; 8 versions proches, la page gardée = l'ID que Kworb affiche (6 / 6
 #: quand il en affiche un) ; 4 ID d'un autre morceau, que Spotify nomme (retirés
 #: à la main le même jour) ; « Back Like That » / son remix, deux ID justes.
-#: Interrupteur : `revue_auto.REGLES_COMPTEUR_BRANCHEES`.
 REGLES_COMPTEUR = frozenset(
     {
         ("compteur_partage", "normal"),
@@ -4283,7 +4288,6 @@ def arbitrage_compteur(cas, track, ctx, lire_spotify=None) -> Arbitrage | None:
 #: Simulée sur la base d'avant les retraits à la main du 2026-10-27 (rejeu du
 #: brut, `catalogue_designe`) : 6 ID partagés, 6 tranchés comme l'utilisateur
 #: et les témoins (Deuces : 274 s servis contre 338-339 s du long remix).
-#: Interrupteur : `revue_auto.REGLES_CATALOGUE_BRANCHEES`.
 REGLES_CATALOGUE = frozenset(
     {
         ("id_catalogue_partage", "normal"),
@@ -4380,7 +4384,6 @@ def arbitrage_catalogue(cas, track, ctx, lire_spotify=None, lire_deezer=None) ->
 #: indépendant de ce qu'elle change ; deux ont été affinées pour cela (BPM :
 #: une page SongBPM à la durée des catalogues est le même morceau ; LRC : un
 #: retrait exige un LRC qui s'arrête bien avant la fin de la fiche).
-#: Interrupteur : `revue_auto.REGLES_ETENDUES_BRANCHEES`.
 REGLES_ETENDUES = frozenset(
     {
         ("bpm", "normal"),
@@ -5118,9 +5121,6 @@ _SECTIONS_CHANT = frozenset(
 )
 #: Sections et mots de titre d'un SKETCH (désactivé s'il n'est jamais sorti).
 _MOTS_SKETCH = ("skit", "interlude", "intro", "outro")
-#: Une prose : au moins autant de mots par ligne, en moyenne (un couplet en a
-#: 6 à 10 ; « I Know, I Know (Love Everyone) », 71 mots sur une ligne).
-_MOTS_PAR_LIGNE_PROSE = 12
 
 _EN_TETE = re.compile(r"^\s*\[([^\]:]*)")
 
@@ -5157,9 +5157,8 @@ def nature_non_musique(titre: str | None, paroles: str | None) -> str | None:
     lignes = [ligne for ligne in texte.splitlines() if ligne.strip()]
     if not lignes:
         return "sans_texte"
-    # Un sample, une prose (≥ `_MOTS_PAR_LIGNE_PROSE` mots par ligne : entretien,
-    # article, notes de pochette), et depuis le 2026-11-10 tout autre texte qui
-    # n'est ni chant ni sketch.
+    # Un sample, une prose (entretien, article, notes de pochette), et depuis le
+    # 2026-11-10 tout autre texte qui n'est ni chant ni sketch.
     return "texte"
 
 
@@ -5221,6 +5220,24 @@ def arbitrage_etendu(cas, track, ctx) -> Arbitrage | None:
     if arbitrage is not None and (cas.detecteur, arbitrage.action) in REGLES_ETENDUES:
         return arbitrage
     return None
+
+
+#: LA table des règles branchées : famille → (détecteur, action), dans l'ordre où
+#: elles jugent (la première qui se prononce l'emporte, `revue_auto.cas_par_regle`).
+REGLES: dict[str, frozenset[tuple[str, str]]] = {
+    "durees": REGLES_VALIDEES | REGLES_VOTE_DEUX,
+    "id_propose": REGLES_ID_PROPOSE,
+    "deezer": REGLES_DEEZER,
+    "liens_deezer": REGLES_LIENS_DEEZER,
+    "id_partage": REGLES_ID_PARTAGE,
+    "etendues": REGLES_ETENDUES,
+    "catalogue": REGLES_CATALOGUE,
+    "compteur": REGLES_COMPTEUR,
+    "video": REGLES_VIDEO,
+    "temoin": REGLES_TEMOIN,
+    "hors_disque": REGLES_HORS_DISQUE,
+    "credits_api": REGLES_CREDITS_API,
+}
 
 
 POLITIQUES: tuple[Politique, ...] = (

@@ -14,11 +14,11 @@ artistes de la base (2026-09-27) :
   inédit, remix) aux durée ET tempo SongBPM de son original (2026-09-28).
 
 S'y ajoutent les POLITIQUES d'arbitrage validées par l'utilisateur
-(`politiques_revue.REGLES_VALIDEES`, 2026-10-20 : durées) : leur cas se
+(`politiques_revue.REGLES`, une table pour toutes les familles) : leur cas se
 corrige comme un cas formel (retrait SongBPM, retrait de l'ID Spotify d'un
 autre enregistrement) ou se marque « ✓ Normal » PAR RÈGLE — note
-`regle:<détecteur>`, distincte d'un verdict humain. Interrupteur :
-`REGLES_BRANCHEES`, levé le 2026-10-20 après accord sur le passage à blanc.
+`regle:<détecteur>`, distincte d'un verdict humain. Coupe-circuit :
+`FAMILLES_COUPEES`.
 
 Chaque correction passe par l'écrivain qui existe déjà (`retirer_lrc`,
 `record_certifications`), pose la MÉMOIRE de refus que relisent les
@@ -69,70 +69,9 @@ class BilanCorrections:
         return texte + " — détail et « ↩ Rétablir » dans « À trancher »."
 
 
-#: Les politiques VALIDÉES (`politiques_revue.REGLES_VALIDEES`) ne
-#: s'appliquent qu'interrupteur levé — levé le 2026-10-20, l'utilisateur ayant
-#: validé les 36 corrections du passage à blanc (« Je valide pour les 36
-#: corrections », `scripts/simuler_regles_validees.py`).
-REGLES_BRANCHEES = True
-
-#: Famille « ID Spotify proposé » (`politiques_revue.REGLES_ID_PROPOSE`) :
-#: levé le 2026-10-20, l'utilisateur ayant validé les 46 corrections du passage
-#: à blanc restreint (« Je valide les 46 »).
-REGLES_ID_PROPOSE_BRANCHEES = True
-
-#: Famille « écarts Deezer » (`politiques_revue.REGLES_DEEZER`) : levé le
-#: 2026-10-21, l'utilisateur ayant validé les 45 corrections du passage à blanc.
-REGLES_DEEZER_BRANCHEES = True
-
-#: Famille « liens Deezer » (délier, `politiques_revue.REGLES_LIENS_DEEZER`) :
-#: levé le 2026-10-29, famille validée par l'utilisateur, resimulée sur une
-#: copie de toute la base : aucun retrait (4 cas actifs, tous à l'humain :
-#: deux catalogues solides contre au plus) ; les 3 « liens à revoir » qu'elle
-#: aurait déliés, le run les a depuis remplacés par une page à la durée des
-#: catalogues ; elle ne touche à aucun des 2 verdicts « ✓ Normal » humains.
-REGLES_LIENS_DEEZER_BRANCHEES = True
-
-#: Famille « ID Spotify porté par deux fiches » (`politiques_revue.REGLES_ID_PARTAGE`) :
-#: levé le 2026-10-26 — simulée sur toute la base (2 cas, tranchés comme
-#: l'utilisateur), qui ne veut plus vérifier « des trucs qu'on sait déjà ».
-REGLES_ID_PARTAGE_BRANCHEES = True
-
-#: Famille « même ID de catalogue, deux pages » (`politiques_revue.REGLES_CATALOGUE`) :
-#: levé le 2026-10-27 — règle validée par l'utilisateur (6 / 6 à la main),
-#: rejouée par le code sur la base d'avant les retraits : les mêmes 6.
-REGLES_CATALOGUE_BRANCHEES = True
-
-#: Famille « même compteur Spotify, deux fiches » (`politiques_revue.REGLES_COMPTEUR`,
-#: règle 2a) : levé le 2026-10-27 sur accord de l'utilisateur après simulation.
-REGLES_COMPTEUR_BRANCHEES = True
-
-#: Familles BPM, tonalité, LRC, alias et liens Deezer à confirmer
-#: (`politiques_revue.REGLES_ETENDUES`) : levé le 2026-10-26, chaque politique
-#: simulée sur toute la base et confrontée à un témoin indépendant.
-REGLES_ETENDUES_BRANCHEES = True
-
-#: Famille « vidéo ordinaire d'un autre montage » (`politiques_revue.REGLES_VIDEO`,
-#: ✓ Normal seulement) : levé le 2026-10-27 — simulée sur toute la base
-#: (`scripts/simuler_durees_panneau.py`), chaque cas confronté à la vidéo et
-#: aux catalogues.
-REGLES_VIDEO_BRANCHEES = True
-
-#: Famille « piste YTM ou audio d'un autre montage » (`politiques_revue.REGLES_TEMOIN`,
-#: ✓ Normal seulement) : levé le 2026-11-06, validé par l'utilisateur sur la
-#: simulation (6 cas / 7).
-REGLES_TEMOIN_BRANCHEES = True
-
-#: Famille « hors du disque », ✓ Normal quand l'édition physique Discogs la
-#: liste (`politiques_revue.REGLES_HORS_DISQUE`, R3) : levé le 2026-11-13,
-#: validé par l'utilisateur sur la simulation (8 cas, la règle « Deezer + Apple »
-#: écartée : 6 erreurs sur 19).
-REGLES_HORS_DISQUE_BRANCHEES = True
-
-#: Famille « crédits 🎫 non confirmés » (`politiques_revue.REGLES_CREDITS_API`) :
-#: levé le 2026-11-22, décision utilisateur — confirmés au même rôle par une
-#: autre source : ✓ Normal ; le reste : indécidable (simulé : 96 cas, tous
-#: indécidables, 1 crédit confirmé sur 189).
-REGLES_CREDITS_API_BRANCHEES = True
+#: Coupe-circuit : les familles de `politiques_revue.REGLES` qui ne jugent plus
+#: (leurs cas reviennent à l'humain). Aucune : chacune a été simulée puis validée.
+FAMILLES_COUPEES: frozenset[str] = frozenset()
 
 #: Actions qui n'ont pas de fiche à elles : la piste Deezer « absente » n'est
 #: encore sur aucune.
@@ -226,72 +165,59 @@ def cas_par_regle(
     tracks: dict,
     ctx,
     *,
-    durees: bool = True,
-    id_propose: bool = False,
     deezer: tuple | None = None,
-    liens_deezer: bool = False,
-    id_partage: bool = False,
-    etendues: bool = False,
-    catalogue: bool = False,
-    compteur: bool = False,
-    video: bool = False,
-    temoin: bool = False,
-    hors_disque: bool = False,
-    credits_api: bool = False,
     membres: frozenset = frozenset(),
 ) -> list[tuple[Cas, object]]:
-    """`[(cas, arbitrage)]` que tranche une règle (décisions seules) : les
-    durées VALIDÉES, et la famille « ID Spotify proposé » si demandée."""
-    from src.services.politiques_revue import (
-        A_L_HUMAIN,
-        arbitrage_catalogue,
-        arbitrage_compteur,
-        arbitrage_credits_api,
-        arbitrage_deezer,
-        arbitrage_etendu,
-        arbitrage_hors_disque,
-        arbitrage_id_partage,
-        arbitrage_id_propose,
-        arbitrage_liens_deezer,
-        arbitrage_temoin_hors_colonne,
-        arbitrage_valide,
-        arbitrage_video_hors_colonne,
-    )
+    """`[(cas, arbitrage)]` que tranche une règle (décisions seules), famille par
+    famille dans l'ordre de `politiques_revue.REGLES` : la première qui se
+    prononce l'emporte. `deezer` (`contexte_deezer`) : sans lui, la famille des
+    écarts Deezer ne juge pas.
 
+    Contrôlé à la SORTIE : un arbitrage absent de la table de sa famille n'est
+    pas appliqué. Quinze `return` de `arbitrage_deezer` la contournaient, et
+    quatre règles tournaient sans y être (B6, revue du 2026-12-22)."""
+    from src.services import politiques_revue as pol
+
+    juges = {
+        "durees": pol.arbitrage_valide,
+        "id_propose": pol.arbitrage_id_propose,
+        "liens_deezer": pol.arbitrage_liens_deezer,
+        "id_partage": pol.arbitrage_id_partage,
+        "etendues": pol.arbitrage_etendu,
+        "catalogue": pol.arbitrage_catalogue,
+        "compteur": pol.arbitrage_compteur,
+        "video": pol.arbitrage_video_hors_colonne,
+        "temoin": pol.arbitrage_temoin_hors_colonne,
+        "hors_disque": pol.arbitrage_hors_disque,
+        "credits_api": pol.arbitrage_credits_api,
+    }
+    if deezer is not None:
+        juges["deezer"] = lambda c, t, x: pol.arbitrage_deezer(c, t, x, *deezer, membres=membres)
+    familles = [
+        (nom, juges[nom], regles)
+        for nom, regles in pol.REGLES.items()
+        if nom not in FAMILLES_COUPEES and (nom != "deezer" or deezer is not None)
+    ]
     sortie = []
     for c in revue.actifs:
         if c.detecteur in CODES_FORMELS:
             continue
         if c.nature != DECISION and c.detecteur not in INFORMATIONS_ARBITRABLES:
             continue
-        track = tracks.get(c.track_id)
-        arbitrage = None
-        if durees:
-            arbitrage = arbitrage_valide(c, track, ctx)
-        if arbitrage is None and id_propose:
-            arbitrage = arbitrage_id_propose(c, track, ctx)
-        if arbitrage is None and deezer is not None:
-            arbitrage = arbitrage_deezer(c, track, ctx, *deezer, membres=membres)
-        if arbitrage is None and liens_deezer:
-            arbitrage = arbitrage_liens_deezer(c, track, ctx)
-        if arbitrage is None and id_partage:
-            arbitrage = arbitrage_id_partage(c, track, ctx)
-        if arbitrage is None and etendues:
-            arbitrage = arbitrage_etendu(c, track, ctx)
-        if arbitrage is None and catalogue:
-            arbitrage = arbitrage_catalogue(c, track, ctx)
-        if arbitrage is None and compteur:
-            arbitrage = arbitrage_compteur(c, track, ctx)
-        if arbitrage is None and video:
-            arbitrage = arbitrage_video_hors_colonne(c, track, ctx)
-        if arbitrage is None and temoin:
-            arbitrage = arbitrage_temoin_hors_colonne(c, track, ctx)
-        if arbitrage is None and hors_disque:
-            arbitrage = arbitrage_hors_disque(c, track, ctx)
-        if arbitrage is None and credits_api:
-            arbitrage = arbitrage_credits_api(c, track, ctx)
-        if arbitrage is not None and arbitrage is not A_L_HUMAIN:
-            sortie.append((c, arbitrage))
+        for nom, juger, regles in familles:
+            arbitrage = juger(c, tracks.get(c.track_id), ctx)
+            if arbitrage is None:
+                continue
+            if arbitrage is pol.A_L_HUMAIN:
+                break
+            if (c.detecteur, arbitrage.action) in regles:
+                sortie.append((c, arbitrage))
+            else:
+                logger.warning(
+                    f"À trancher — règle hors table, non appliquée : {nom}, "
+                    f"{c.detecteur} → {arbitrage.action} (« {c.morceau} »)"
+                )
+            break
     return sortie
 
 
@@ -1303,45 +1229,19 @@ def a_corriger(dm, artiste, revue, ctx, tracks) -> list[tuple]:
     unique lu par `corriger` et par l'audit (`audit.a_trancher`), qui range ces
     cas « à faire par un run » : ce n'est pas une décision humaine
     (2026-11-10)."""
-    a_faire = [(c, None) for c in cas_surs(revue)]
-    if (
-        REGLES_BRANCHEES
-        or REGLES_ID_PROPOSE_BRANCHEES
-        or REGLES_DEEZER_BRANCHEES
-        or REGLES_LIENS_DEEZER_BRANCHEES
-        or REGLES_ID_PARTAGE_BRANCHEES
-        or REGLES_ETENDUES_BRANCHEES
-        or REGLES_CATALOGUE_BRANCHEES
-        or REGLES_COMPTEUR_BRANCHEES
-        or REGLES_VIDEO_BRANCHEES
-        or REGLES_TEMOIN_BRANCHEES
-        or REGLES_HORS_DISQUE_BRANCHEES
-        or REGLES_CREDITS_API_BRANCHEES
-    ):
-        rendus = _rendus_a_l_humain(dm, artiste.id)
-        a_faire += [
-            (c, a)
-            for c, a in cas_par_regle(
-                revue,
-                tracks,
-                ctx,
-                durees=REGLES_BRANCHEES,
-                id_propose=REGLES_ID_PROPOSE_BRANCHEES,
-                deezer=contexte_deezer(dm, artiste) if REGLES_DEEZER_BRANCHEES else None,
-                membres=membres_de(dm, artiste) if REGLES_DEEZER_BRANCHEES else frozenset(),
-                liens_deezer=REGLES_LIENS_DEEZER_BRANCHEES,
-                id_partage=REGLES_ID_PARTAGE_BRANCHEES,
-                etendues=REGLES_ETENDUES_BRANCHEES,
-                catalogue=REGLES_CATALOGUE_BRANCHEES,
-                compteur=REGLES_COMPTEUR_BRANCHEES,
-                video=REGLES_VIDEO_BRANCHEES,
-                temoin=REGLES_TEMOIN_BRANCHEES,
-                hors_disque=REGLES_HORS_DISQUE_BRANCHEES,
-                credits_api=REGLES_CREDITS_API_BRANCHEES,
-            )
-            if (c.detecteur, c.cle) not in rendus
-        ]
-    return a_faire
+    rendus = _rendus_a_l_humain(dm, artiste.id)
+    avec_deezer = "deezer" not in FAMILLES_COUPEES
+    return [(c, None) for c in cas_surs(revue)] + [
+        (c, a)
+        for c, a in cas_par_regle(
+            revue,
+            tracks,
+            ctx,
+            deezer=contexte_deezer(dm, artiste) if avec_deezer else None,
+            membres=membres_de(dm, artiste) if avec_deezer else frozenset(),
+        )
+        if (c.detecteur, c.cle) not in rendus
+    ]
 
 
 def _titre_cree(cas: Cas, arbitrage) -> str | None:

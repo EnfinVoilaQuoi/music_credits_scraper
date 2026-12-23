@@ -2,8 +2,8 @@
 
 UN `httpx.AsyncClient` pour tous les appels API du flux async + le
 `DomainRateLimiter` de F1 : jamais deux requêtes simultanées vers le même
-domaine, délai mini `DELAY_BETWEEN_REQUESTS` entre deux requêtes d'un même
-domaine — remplace les limiteurs ad hoc des clients sync (fenêtre Deezer,
+domaine, délai mini entre deux requêtes d'un même domaine (`DELAIS_PAR_DOMAINE`,
+sinon `DELAY_BETWEEN_REQUESTS`) — remplace les limiteurs ad hoc des clients sync (fenêtre Deezer,
 sleeps GetSongBPM), en plus prudent. Deux domaines différents ne se gênent pas.
 
 Le client est créé LAZY au premier `get()` (donc dans la boucle asyncio) et

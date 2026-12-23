@@ -158,7 +158,8 @@ class DeezerAPI:
         self, http: "AsyncHttpSession", endpoint: str, params: dict | None = None
     ) -> dict | None:
         """Jumeau async de `_make_request` — le rate-limit par fenêtre (50/5 s)
-        est remplacé par le limiteur par domaine de la session partagée."""
+        est remplacé par le limiteur par domaine de la session partagée, au délai
+        `deezer_delay` (sous le même quota)."""
         url = f"{self.BASE_URL}/{endpoint}"
         try:
             # La tentative est déjà enregistrée par AsyncHttpSession.get.

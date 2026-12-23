@@ -21,6 +21,7 @@ import json
 import re
 import sqlite3
 from contextlib import closing
+from functools import lru_cache
 from pathlib import Path
 
 from src.utils.catalogue_designe import ECART_MEME_ENREGISTREMENT_S, PAROLES_MEME_ENREGISTREMENT
@@ -195,8 +196,16 @@ def paroles_jugeables(t) -> str | None:
 
 def paires_par_paroles(fiches: list, paroles: dict[int, str]) -> set[frozenset]:
     """Paires d'un artiste aux paroles Genius proches : index inversé des
-    bigrammes (les très fréquents ignorés), confirmé par `recouvrement_bigrammes`."""
-    bgs = {t["id"]: bigrammes(paroles[t["id"]]) for t in fiches if t["id"] in paroles}
+    bigrammes (les très fréquents ignorés), confirmé par `recouvrement_bigrammes`.
+    Retenu pour les mêmes textes : l'ouverture du panneau le demandait trois
+    fois (B7, 2026-12-22)."""
+    return set(_paires_par_paroles(tuple((t["id"], paroles.get(t["id"])) for t in fiches)))
+
+
+@lru_cache(maxsize=2)
+def _paires_par_paroles(textes: tuple[tuple[int, str | None], ...]) -> frozenset[frozenset]:
+    paroles = {tid: texte for tid, texte in textes if texte is not None}
+    bgs = {tid: bigrammes(texte) for tid, texte in paroles.items()}
     index = collections.defaultdict(list)
     for tid, bg in bgs.items():
         for x in bg:
@@ -213,7 +222,7 @@ def paires_par_paroles(fiches: list, paroles: dict[int, str]) -> set[frozenset]:
             score = recouvrement_bigrammes(paroles[a], paroles[b])
             if score is not None and score >= PAROLES_MEME_ENREGISTREMENT:
                 out.add(frozenset((a, b)))
-    return out
+    return frozenset(out)
 
 
 def paires_deja_tranchees(c, pistes) -> set[frozenset]:

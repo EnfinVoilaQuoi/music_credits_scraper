@@ -3620,7 +3620,10 @@ def auditer(
             audit.cas += etape("streams", lambda: streams(c, par))
             audit.cas += etape("echecs", lambda: echecs(c, pistes, pages_desactivees(pistes)))
             audit.cas += etape("heritage_sans_source", lambda: heritage_sans_source(c, pistes))
-            audit.cas += etape("credit_graphie", lambda: credit_graphie(c, pistes))
+            if not masquer_justes:
+                # Que de l'information, écartée par `sans_informations_justes` :
+                # 50 s de calcul jetées à chaque audit (B7, 2026-12-22).
+                audit.cas += etape("credit_graphie", lambda: credit_graphie(c, pistes))
             audit.cas += etape("credit_d_un_homonyme", lambda: credits_d_un_homonyme(c, pistes))
             audit.cas += etape("studio_sur_live", lambda: studio_sur_live(c, pistes))
             audit.cas += etape("singles_fondus", lambda: singles_fondus(c, pistes))

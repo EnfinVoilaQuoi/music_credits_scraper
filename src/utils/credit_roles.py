@@ -238,6 +238,10 @@ def map_role(label: str) -> CreditRole:
         return CreditRole.OTHER
 
     if _commence(mots, "producer", "coproducer"):
+        # La postproduction et l'assistant ne produisent pas le morceau ;
+        # « Associate Producer », si (décision utilisateur 2026-12-23).
+        if "post" in mots or _commence(mots, "assistant", "asst"):
+            return CreditRole.OTHER
         if "co" in mots or "coproducer" in mots:
             return CreditRole.CO_PRODUCER
         if "executive" in mots:
@@ -509,6 +513,8 @@ def _qualifie(role: CreditRole, qualificatif: str) -> CreditRole:
             return assistant
         return en_plus if additionnel else role
     if role is CreditRole.PRODUCER:
+        if _commence(q, "assist", "asst"):
+            return CreditRole.OTHER
         if _commence(q, "executive"):
             return CreditRole.EXECUTIVE_PRODUCER
         if "co" in q or _commence(q, "coproduc"):

@@ -48,6 +48,9 @@ from src.utils.discogs_positions import concerne_la_piste
 #: Ce rôle-là n'a pas gardé son libellé : il se cherche au brut.
 ANCIENS: dict[str, str] = {
     "Engineered At": "Engineer",
+    "Post Producer": "Producer",
+    "Assistant Producer": "Producer",
+    "Assistant Post Producer": "Producer",
     "Additional Engineering": "Engineer",
     "Vocal Editor": "Vocals",
     "Vocal Arranger": "Vocals",
@@ -225,12 +228,16 @@ def lecteur(source: str, url: str, chemin: Path | None):
 
 
 def libelles_de_la_page(reponse: dict | None) -> dict[str, set[str]]:
-    """PUR. `{nom: libellés}` des crédits d'une réponse `GET /songs/{id}`."""
+    """PUR. `{nom: libellés}` des crédits d'une réponse `GET /songs/{id}`. Les
+    producteurs du morceau ont leur champ à part : un « Post Producer » qui le
+    produit AUSSI reste producteur."""
     song = ((reponse or {}).get("response") or {}).get("song") or {}
     par_nom: dict[str, set[str]] = defaultdict(set)
     for groupe in song.get("custom_performances") or []:
         for a in groupe.get("artists") or []:
             par_nom[(a.get("name") or "").strip()].add((groupe.get("label") or "").strip())
+    for a in song.get("producer_artists") or []:
+        par_nom[(a.get("name") or "").strip()].add("Producer")
     return dict(par_nom)
 
 

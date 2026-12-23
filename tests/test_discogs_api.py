@@ -166,6 +166,7 @@ class TestCorrespondanceDesRoles:
             "Directed By [Choir]",
             'Performer ["Represent" Scratches]',
             "Compilation Producer",
+            "Producer [Assistant]",
             "Reissue Producer",
             # Les 14 « Editor » du brut sont du montage numérique, de l'image ou
             # du texte : jamais de la vidéo (alias du 2026-09-03 démenti).

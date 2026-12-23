@@ -3,7 +3,14 @@
 import pytest
 from sqlalchemy import text
 
-from scripts.reclass_credit_roles import _cle, _credit, _etat, credits_du_disque, rejouer
+from scripts.reclass_credit_roles import (
+    _cle,
+    _credit,
+    _etat,
+    credits_du_disque,
+    libelles_de_la_page,
+    rejouer,
+)
 from src.models.track import Credit
 
 
@@ -48,6 +55,29 @@ class TestGenius:
     def test_il_reste_si_un_autre_libelle_le_justifie(self):
         apres = rejouer([_c("Vocals")], None, {"Ana": {"Vocal Editor", "Vocals"}})
         assert set(_lignes(apres)) == {("Ana", "Vocals", ""), ("Ana", "Other", "Vocal Editor")}
+
+    def test_le_producteur_du_morceau_le_reste_s_il_en_fait_la_postproduction(self):
+        page = libelles_de_la_page(
+            {
+                "response": {
+                    "song": {
+                        "producer_artists": [{"id": 1, "name": "Ana"}],
+                        "custom_performances": [
+                            {
+                                "label": "Post Producer",
+                                "artists": [{"name": "Ana"}, {"name": "Bob"}],
+                            }
+                        ],
+                    }
+                }
+            }
+        )
+        apres = rejouer([_c("Producer"), _c("Producer", nom="Bob")], None, page)
+        assert set(_lignes(apres)) == {
+            ("Ana", "Producer", ""),
+            ("Ana", "Other", "Post Producer"),
+            ("Bob", "Other", "Post Producer"),
+        }
 
     def test_sans_la_page_un_role_ne_bouge_pas(self):
         assert _lignes(rejouer([_c("Vocals")], None, {})) == {("Ana", "Vocals", ""): ("genius", [])}

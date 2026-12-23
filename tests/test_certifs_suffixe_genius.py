@@ -10,6 +10,7 @@ import pytest
 from src.models import Artist, Track
 from src.services import audit as au
 from src.services.certifs import options_de_pose
+from src.services.familles_audit import assemblage
 from src.utils.certification_enricher import apply_certifications
 from tests.test_certifs_non_reliees import _certif, _magasin
 
@@ -38,7 +39,7 @@ def test_la_pose_le_reconnait_sous_son_nom_de_credit(data_manager, da_uzi):
 
 def test_l_audit_voit_la_certif_qui_manque(data_manager, da_uzi, monkeypatch):
     m = _magasin(*MAGASIN)
-    monkeypatch.setattr(au, "magasin_des_certifs", lambda: m)
+    monkeypatch.setattr(assemblage, "magasin_des_certifs", lambda: m)
     audit = au.auditer(data_manager, [da_uzi.name], revue=False, persistance=False)
     assert audit.compte_critere().get("certif_non_reliee") == 1
 

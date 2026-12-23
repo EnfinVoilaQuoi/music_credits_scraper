@@ -8,6 +8,7 @@ import pytest
 from src.models import Artist, Track
 from src.services import audit as au
 from src.services.audit_au_fil import FilDAudit, chemin_partiel
+from src.services.familles_audit import assemblage
 
 
 class Coupure(Exception):
@@ -30,18 +31,18 @@ def _couper_a(monkeypatch, nom_fonction):
     def coupe(*_a, **_k):
         raise Coupure
 
-    monkeypatch.setattr(au, nom_fonction, coupe)
+    monkeypatch.setattr(assemblage, nom_fonction, coupe)
 
 
 def _compter(monkeypatch, nom_fonction) -> list:
     appels = []
-    vraie = getattr(au, nom_fonction)
+    vraie = getattr(assemblage, nom_fonction)
 
     def comptee(*a, **k):
         appels.append(1)
         return vraie(*a, **k)
 
-    monkeypatch.setattr(au, nom_fonction, comptee)
+    monkeypatch.setattr(assemblage, nom_fonction, comptee)
     return appels
 
 

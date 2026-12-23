@@ -104,7 +104,7 @@ def test_la_facade_rend_chaque_nom_public(etage):
 def test_aucun_reglage_ne_se_pose_sur_une_facade():
     """`revue.X = …` ne change que la façade : le module garde sa valeur, et une
     simulation mesurerait la même chose deux fois."""
-    noms = "|".join(["pol", *FACADES.values()])
+    noms = "|".join(["pol", "au", "audit", "audit_mod", *FACADES.values()])
     pose = re.compile(rf"^\s*(?:{noms})\.[A-Z_]+\s*=[^=]", re.M)
     patch = re.compile(rf"setattr\(\s*(?:{noms}),\s*\"([A-Z_]+)\"")
     fautifs = [

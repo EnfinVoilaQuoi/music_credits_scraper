@@ -19,10 +19,10 @@ class _FakeReccoClient:
         self._isrc_info = isrc_info
         self._track_info = track_info
 
-    async def get_track_info_by_isrc_async(self, http, isrc):
+    async def get_track_info_by_isrc_async(self, http, isrc, **_k):
         return self._isrc_info
 
-    async def get_track_info_async(self, http, spotify_id):
+    async def get_track_info_async(self, http, spotify_id, **_k):
         return self._track_info
 
 
@@ -150,12 +150,12 @@ class _FakeReccoClientAsync:
         self._track_info = track_info
         self._leve = leve
 
-    async def get_track_info_by_isrc_async(self, http, isrc):
+    async def get_track_info_by_isrc_async(self, http, isrc, **_k):
         if self._leve:
             raise self._leve
         return self._isrc_info
 
-    async def get_track_info_async(self, http, spotify_id):
+    async def get_track_info_async(self, http, spotify_id, **_k):
         if self._leve:
             raise self._leve
         return self._track_info
@@ -375,7 +375,7 @@ class TestVoieIsrc:
 
     def test_api_isrc_en_erreur(self):
         class _Leve(_FakeReccoClient):
-            async def get_track_info_by_isrc_async(self, http, isrc):
+            async def get_track_info_by_isrc_async(self, http, isrc, **_k):
                 raise KeyError("payload inattendu")
 
         track = _track()
@@ -424,7 +424,7 @@ class TestEchecs:
 class TestEchecsAsync:
     def test_erreur_inattendue_tracee(self, caplog):
         class _Client(_FakeReccoClientAsync):
-            async def get_track_info_async(self, http, spotify_id):
+            async def get_track_info_async(self, http, spotify_id, **_k):
                 raise RuntimeError("bug interne")
 
         p = ReccoBeatsProvider(_Client())
@@ -499,3 +499,26 @@ class TestIdExistantUtilisable:
         provider = ReccoBeatsProvider(_FakeReccoClient(track_info={"success": True, "bpm": 120}))
         assert _enrich(provider, track, ctx) is False
         assert track.spotify_id == "PRIS"
+
+
+@pytest.mark.parametrize("forcer", [True, False])
+def test_forcer_arrive_au_client(forcer):
+    """E11 : `force_refresh` existait, sans aucun appelant."""
+    recu = []
+
+    class _Client:
+        async def get_track_info_async(self, *_a, force_refresh=None, **_k):
+            recu.append(("id", force_refresh))
+            return None
+
+        async def get_track_info_by_isrc_async(self, *_a, force_refresh=None, **_k):
+            recu.append(("isrc", force_refresh))
+            return None
+
+    provider = ReccoBeatsProvider(_Client())
+    track = _track()
+    track.spotify_id, track.isrc = "spot123", "FR1234500001"
+    ctx = EnrichmentContext(force_update=forcer)
+    asyncio.run(provider.try_by_isrc_async(track, ctx))
+    asyncio.run(provider.enrich_async(track, ctx))
+    assert recu == [("isrc", forcer), ("id", forcer)]

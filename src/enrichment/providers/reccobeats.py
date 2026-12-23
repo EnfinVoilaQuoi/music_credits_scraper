@@ -155,7 +155,9 @@ class ReccoBeatsProvider:
             return False
 
         try:
-            info = await client.get_track_info_by_isrc_async(ctx.http, isrc)
+            info = await client.get_track_info_by_isrc_async(
+                ctx.http, isrc, force_refresh=ctx.force_update
+            )
         except (AttributeError, TypeError, KeyError) as e:
             logger.error(f"❌ ReccoBeats ISRC API: {e}")
             info = None
@@ -207,7 +209,9 @@ class ReccoBeatsProvider:
             logger.info(f"🎵 Appel ReccoBeats API avec Spotify ID: {spotify_id}")
 
             try:
-                track_info = await client.get_track_info_async(ctx.http, spotify_id)
+                track_info = await client.get_track_info_async(
+                    ctx.http, spotify_id, force_refresh=ctx.force_update
+                )
             except (AttributeError, TypeError, KeyError) as e:
                 logger.error(f"❌ Erreur ReccoBeats API: {e}")
                 return False

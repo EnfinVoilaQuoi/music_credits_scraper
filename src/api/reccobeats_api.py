@@ -160,7 +160,7 @@ class ReccoBeatsIntegratedClient:
         if cached is not None:
             return cached  # servi par le cache : aucune sollicitation de la source
 
-        if self._not_found_is_fresh(cache_key):
+        if not force_refresh and self._not_found_is_fresh(cache_key):
             # Absence deja constatee et non perimee : on ne resollicite pas la source.
             logger.debug(f"Absence ReccoBeats memorisee, non perimee : {cache_key}")
             return None
@@ -174,14 +174,13 @@ class ReccoBeatsIntegratedClient:
                 if not track_data:
                     obs.absent(f"Spotify ID {spotify_id} inconnu de ReccoBeats")
                     self._cache_not_found(cache_key, f"Spotify ID {spotify_id}", obs)
-                    return None
+                    # Redemandée sans réponse, la lecture gardée vaut toujours.
+                    return self._cached_spotify_info(cache_key, spotify_id, use_cache, False)
 
                 result = await self._enrich_result_with_features_async(
                     http, self._base_spotify_result(spotify_id, track_data), track_data
                 )
-
-                self.cache[cache_key] = result
-                self._save_cache()
+                result = self._garder(cache_key, result)
 
                 logger.info(f"✅ Succès complet pour Spotify ID: {spotify_id}")
                 return result
@@ -194,10 +193,9 @@ class ReccoBeatsIntegratedClient:
     def _cached_spotify_info(
         self, cache_key: str, spotify_id: str, use_cache: bool, force_refresh: bool
     ) -> dict | None:
-        """Gestion du cache de `get_track_info` (commun sync/async)."""
-        # Force refresh = nettoyer le cache
+        """Gestion du cache de `get_track_info`. Forcer ne lit pas l'entrée, et ne
+        l'efface pas : seule une réponse la remplace (`_garder`)."""
         if force_refresh and cache_key in self.cache:
-            del self.cache[cache_key]
             logger.info(f"Force refresh pour: {spotify_id}")
 
         # Vérifier le cache
@@ -211,6 +209,21 @@ class ReccoBeatsIntegratedClient:
                     logger.info("✅ Données complètes trouvées dans le cache")
                     return cached
         return None
+
+    def _garder(self, cache_key: str, result: dict) -> dict:
+        """Met `result` en cache et le rend — sauf s'il n'a pas les audio-features
+        (requête en échec) qu'une lecture gardée porte : c'est elle qui reste."""
+        gardee = self.cache.get(cache_key)
+        if (
+            not result.get("audio_features")
+            and isinstance(gardee, dict)
+            and gardee.get("audio_features")
+        ):
+            logger.warning(f"ReccoBeats : {cache_key} relu sans audio-features, lecture gardée")
+            return gardee
+        self.cache[cache_key] = result
+        self._save_cache()
+        return result
 
     def _cache_not_found(self, cache_key: str, label: str, obs) -> None:
         """Mémorise une ABSENCE « not_found » (commun sync/async) — seulement si
@@ -405,7 +418,7 @@ class ReccoBeatsIntegratedClient:
         if cached is not None:
             return cached  # servi par le cache : aucune sollicitation de la source
 
-        if self._not_found_is_fresh(cache_key):
+        if not force_refresh and self._not_found_is_fresh(cache_key):
             # Absence deja constatee et non perimee : on ne resollicite pas la source.
             logger.debug(f"Absence ReccoBeats memorisee, non perimee : {cache_key}")
             return None
@@ -417,14 +430,12 @@ class ReccoBeatsIntegratedClient:
                 if not track_data:
                     obs.absent(f"ISRC {isrc} inconnu de ReccoBeats")
                     self._cache_not_found(cache_key, f"ISRC {isrc}", obs)
-                    return None
+                    return self._cached_isrc_info(cache_key, use_cache, False)
 
                 result = await self._enrich_result_with_features_async(
                     http, self._base_isrc_result(isrc, track_data), track_data
                 )
-
-                self.cache[cache_key] = result
-                self._save_cache()
+                result = self._garder(cache_key, result)
                 logger.info(f"✅ Succès complet pour ISRC: {isrc}")
                 return result
             except Exception as e:
@@ -435,10 +446,7 @@ class ReccoBeatsIntegratedClient:
     def _cached_isrc_info(
         self, cache_key: str, use_cache: bool, force_refresh: bool
     ) -> dict | None:
-        """Gestion du cache de la voie ISRC (commun sync/async)."""
-        if force_refresh and cache_key in self.cache:
-            del self.cache[cache_key]
-
+        """Pendant de `_cached_spotify_info` pour la voie ISRC."""
         if use_cache and not force_refresh and cache_key in self.cache:
             cached = self.cache[cache_key]
             if isinstance(cached, dict) and (

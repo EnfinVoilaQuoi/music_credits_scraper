@@ -517,10 +517,17 @@ class _MediaRun:
                 self.report.skipped[CAT_COVER] += 1
                 continue
             self.progress(f"Cover single : {track.title}")
-            url = track.media.artwork_url or self._deezer_track_cover(
-                self._interprete(track), track.title, track.release_date
-            )
-            result = download_image(url, base)
+            # Une pochette Genius peut être une adresse YouTube collée par un
+            # contributeur (« 2025 », « Lost In Time ») : Deezer prend le relais
+            # quand elle ne se télécharge pas (D14, 2026-12-22).
+            result = None
+            if track.media.artwork_url:
+                result = download_image(track.media.artwork_url, base)
+            if not result:
+                url = self._deezer_track_cover(
+                    self._interprete(track), track.title, track.release_date
+                )
+                result = download_image(url, base)
             if result:
                 track.media.cover_path = self._rel(result)
                 self.report.downloaded[CAT_COVER] += 1

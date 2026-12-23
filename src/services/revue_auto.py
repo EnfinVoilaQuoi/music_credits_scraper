@@ -33,6 +33,8 @@ import functools
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from src.services.revue import (
     CODES_FORMELS,
     DECISION,
@@ -1456,8 +1458,14 @@ def corriger(dm, artiste, seulement: frozenset[str] | None = None) -> BilanCorre
                 continue
             try:
                 compte_rendu, annulation = _avec_photo(dm, track, cas, corriger_cas)
-            except (LookupError, KeyError) as e:
+            except (LookupError, ValueError, TypeError, SQLAlchemyError) as e:
+                # Un cas en échec n'arrête pas les suivants, et se lit au journal :
+                # « 30 échec(s) » ne disait ni lesquels ni pourquoi (B9, 2026-12-22).
                 bilan.echecs.append(f"{cas.morceau} : {e}")
+                logger.warning(
+                    f"À trancher — correction en échec ({cas.detecteur}, fiche {cas.track_id}, "
+                    f"{action}) « {cas.morceau} » : {type(e).__name__} {e}"
+                )
                 continue
             dm.journaliser_correction(artiste.id, cas, action, compte_rendu, annulation)
             dm.retirer_signalement(artiste.id, cas.detecteur, cas.cle)

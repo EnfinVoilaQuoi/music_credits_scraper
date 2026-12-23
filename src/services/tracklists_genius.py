@@ -19,7 +19,6 @@ album déjà complet n'est plus relu pendant `FRAICHEUR`.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -32,6 +31,7 @@ from src.enrichment.observation import Observation
 from src.models import Artist, ReleaseObservation, Track
 from src.utils.dates import completer as completer_date
 from src.utils.dates import parse_flexible
+from src.utils.fichiers_json import ecrire_atomique, lire_cache
 from src.utils.inedits import porte_le_marqueur, titre_sans_marqueur
 from src.utils.logger import get_logger
 from src.utils.pages_genius import page_non_morceau
@@ -59,16 +59,12 @@ class Completion:
 
 
 def _charger() -> dict:
-    try:
-        return json.loads(FICHIER.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    return lire_cache(FICHIER)
 
 
 def _sauver(donnees: dict) -> None:
     try:
-        FICHIER.parent.mkdir(parents=True, exist_ok=True)
-        FICHIER.write_text(json.dumps(donnees, ensure_ascii=False, indent=1), "utf-8")
+        ecrire_atomique(FICHIER, donnees, indent=1)
     except OSError as e:
         logger.warning(f"Cache des tracklists Genius non écrit : {e}")
 

@@ -127,6 +127,11 @@ def _to_iso_date(s: str) -> str:
 _riaa_level = riaa_level
 
 
+def trier_certs(certs: list[dict]) -> list[dict]:
+    """PUR. Les certifications dans l'ordre du matcher (`CertMatcher._cle_de_tri`)."""
+    return sorted(certs, key=CertMatcher.__new__(CertMatcher)._cle_de_tri)
+
+
 class CertMatcher:
     """Magasin unifié + raccordement morceau/album ↔ certifs, multi-pays."""
 

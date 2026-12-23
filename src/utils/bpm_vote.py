@@ -123,6 +123,9 @@ def reconcile_bpm(candidates):
     if not candidates:
         return (None, None, None, 0)
     clusters = []
+    # Dans un ordre FIXE (fiabilité, puis valeur) : le regroupement est glouton,
+    # et l'ordre des observations donnait deux BPM à 15 fiches (C14, 2026-12-22).
+    candidates = sorted(candidates, key=lambda c: (-BPM_SOURCE_RANK.get(c[0], 0), c[1], c[0]))
     for cand in candidates:
         for cl in clusters:
             if any(bpm_agree(cand[1], m[1]) for m in cl):

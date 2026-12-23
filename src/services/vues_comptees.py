@@ -37,8 +37,13 @@ DETECTEUR = "video_etrangere"
 
 
 def cles_validees(dm, artist_id: int) -> set[str]:
-    """Les cas 🎬 marqués « ✓ Normal » pour cet artiste."""
-    return {cle for (det, cle) in dm.verdicts_revue(artist_id) if det == DETECTEUR}
+    """Les cas 🎬 marqués « ✓ Normal » pour cet artiste. « Indécidable » n'en est
+    pas un : il ne fait pas compter les vues (B11, 2026-12-22)."""
+    return {
+        cle
+        for (det, cle), v in dm.verdicts_revue(artist_id).items()
+        if det == DETECTEUR and v["verdict"] == "normal"
+    }
 
 
 #: Catalogues lus par identifiant : témoins de la durée d'une vidéo trouvée

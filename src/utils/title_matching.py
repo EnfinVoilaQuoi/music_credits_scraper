@@ -285,6 +285,16 @@ _FEAT_NU = re.compile(
 )
 
 
+#: « Titre feat. X (Remix) » : le groupe FINAL qui dit une version reste
+#: (« YO feat. Headie One (Remix) » était lu « YO », C12, 2026-12-22). Pas quand
+#: un tiret suit les invités : « Artiste feat. X - Titre (Remix) » (vidéos).
+_FEAT_NU_AVANT_VERSION = re.compile(
+    r"\s+(?:feat|ft)\.?\s+(?:(?!\s[-–])[^\(\[])+"
+    r"(?=[\(\[][^\(\)\[\]]*\b(?:remix|rmx|mix|edit|live)\b[^\(\)\[\]]*[\)\]]\s*$)",
+    re.IGNORECASE,
+)
+
+
 def _retirer_si_invites(m: re.Match) -> str:
     if m.group(1).lower() in ("feat", "ft", "featuring"):
         return ""
@@ -318,6 +328,7 @@ def strip_featuring(s: str) -> str:
     s = _FEAT_DANS_UN_GROUPE.sub(r"\1", s)
     s = _GROUPE_D_INVITES_TRONQUE.sub(_retirer_si_invites, s)
     # "Titre ft. X" sans parenthèses (vu sur kworb : "Ronaldinho qui jongle ft. ISHA")
+    s = _FEAT_NU_AVANT_VERSION.sub(" ", s)
     return _FEAT_NU.sub("", s)
 
 

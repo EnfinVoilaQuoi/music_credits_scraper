@@ -1,259 +1,376 @@
-"""Reclasse les crédits rangés en `Other` grâce à leur libellé d'origine.
+"""Rejoue la traduction des rôles (`credit_roles`) sur les crédits déjà en base.
 
-Quand un parseur ne sait pas traduire un libellé, le crédit est stocké avec
-`role='Other'` et le LIBELLÉ brut dans `role_detail`. Les tables d'alias, elles,
-GROSSISSENT — si bien qu'un libellé aujourd'hui connu reste en `Other` sur tous
-les morceaux scrapés avant. Mesuré le 2026-09-22 : **1 847 crédits** dans ce cas,
-dont 194 `Writers` de Genius (que la table traduit depuis l'extraction de
-`credit_roles.py`) et 407 `Programmer`. C'est ce qui faisait dire à la
-validation « pas d'auteur » sur 62 morceaux qui en avaient un.
+    python scripts/reclass_credit_roles.py                    # à blanc (défaut)
+    python scripts/reclass_credit_roles.py --apply            # backup + journal + écriture
+    python scripts/reclass_credit_roles.py --base copie.db    # sur une autre base
+    python scripts/reclass_credit_roles.py --defaire <journal.json> [--apply]
 
-Tout est déjà en base : aucun réseau. Le script ne duplique AUCUNE
-correspondance — il rejoue le mapper de la SOURCE de chaque ligne
-(`DiscogsClient._map_discogs_role_to_enum` pour Discogs, `credit_roles.map_role`
-pour Genius et les autres), qui restent les seules sources de vérité. Ajouter un
-alias là-bas suffit pour que ce script le prenne en compte.
+Les tables de rôles grossissent et se corrigent ; un crédit garde le rôle que la
+table donnait le jour de sa lecture. Le script ne duplique AUCUNE correspondance :
+il rejoue la table de la SOURCE de chaque ligne, sans réseau, d'après son libellé.
 
-Il ne touche QUE la colonne `role` : `role_detail` garde le libellé Discogs.
-C'est voulu — la provenance reste lisible dans la fiche morceau, et l'unicité
-`(track_id, name, role, role_detail)` empêche toute collision avec une ligne
-Genius (dont `role_detail` est NULL la plupart du temps). Contrepartie assumée :
-une personne créditée par les deux sources au même rôle apparaît deux fois, avec
-un émoji de source distinct — c'est déjà le comportement actuel.
+- **Discogs** : le disque de la fiche (`tracks.discogs_id`) est relu au brut et ses
+  crédits pour la piste (place notée par le run) refont les rôles des personnes
+  que Discogs crédite DÉJÀ — un libellé donne un crédit par rôle. Une personne
+  absente de la fiche n'y entre pas. Disque absent du brut : seuls les `Other`,
+  qui ont gardé leur libellé, se reclassent, sauf ceux que Discogs attache à des
+  pistes (rien ne dit que celle-ci en fait partie).
+- **Genius** : un `Other` porte son libellé. Un rôle FAUX n'en porte pas
+  (« Vocal Editor » rangé en Vocals) : les libellés qui ont changé de rôle
+  (`ANCIENS`) sont relus dans la réponse de l'API gardée au brut.
+- Les autres sources : les `Other`, par leur libellé.
 
-Usage :
-    python scripts/reclass_credit_roles.py             # dry-run (défaut)
-    python scripts/reclass_credit_roles.py --apply     # backup + écriture
-    python scripts/reclass_credit_roles.py --revert    # retour en Other
-    python scripts/reclass_credit_roles.py --source genius
+`role_detail` ne reste que pour un `Other`, comme à la lecture : un libellé gardé
+sous un vrai rôle ferait dédoubler la ligne à la lecture suivante. Un crédit qui
+rejoint une ligne existante s'y fond, sa source en confirmation. Le journal
+(`data/diagnostics/reclass_credits_<date>.json`) garde les lignes d'avant et
+d'après : `--defaire` les échange. Les graphies fondues et l'héritage recalculé
+ensuite n'y sont pas : pour eux, c'est la sauvegarde qui rend l'état d'avant.
 """
 
-import argparse
-import collections
-import re
-import sqlite3
-import sys
+from __future__ import annotations
 
-# Fix encodage Windows (règle projet : reconfigure, jamais de re-wrapping)
-if sys.platform == "win32":
+import argparse
+import json
+import sys
+from collections import Counter, defaultdict
+from datetime import datetime
+from pathlib import Path
+
+from sqlalchemy import text
+
+from src.models.track import Credit, Track
+from src.utils.credit_roles import map_role, roles_discogs, roles_topic
+from src.utils.credit_sources import lignes_de_credit, retirer_source
+from src.utils.discogs_positions import concerne_la_piste
+
+#: Libellé Genius → le rôle que l'ancienne table lui donnait, à tort (2026-12-23).
+#: Ce rôle-là n'a pas gardé son libellé : il se cherche au brut.
+ANCIENS: dict[str, str] = {
+    "Engineered At": "Engineer",
+    "Additional Engineering": "Engineer",
+    "Vocal Editor": "Vocals",
+    "Vocal Arranger": "Vocals",
+    "Vocal Effects": "Vocals",
+    "Vocal Programmer": "Vocals",
+    "Vocal Director": "Vocals",
+    "Additional Vocal Production": "Additional Vocals",
+    "Background Vocal Arranger": "Background Vocals",
+    "Video Casting Director": "Video Director",
+    "Video Art Director": "Video Director",
+    "Video Assistant Director": "Video Director",
+    "Video 1st Assistant Director": "Video Director",
+    "Video 2nd Assistant Director": "Video Director",
+    "Video Production Director": "Video Director",
+    "Video Director Crew": "Video Director",
+    "Video Sound Editor": "Video Editor",
+}
+
+_GENIUS = ("genius", "genius_api")
+
+
+def _cle(c) -> tuple[str, str, str]:
+    role = c.role if isinstance(c.role, str) else c.role.value
+    return c.name, role, c.role_detail or ""
+
+
+def roles_du_libelle(source: str | None, libelle: str) -> list[tuple[str, str | None]]:
+    """PUR. Les `(rôle, détail)` que la source donne AUJOURD'HUI à ce libellé."""
+    if source == "discogs":
+        return [(r.value, d) for r, d in roles_discogs(libelle)]
+    if source in ("youtube_topic", "youtube_clip"):
+        return [(r.value, d) for r, d in roles_topic(libelle)]
+    role = map_role(libelle).value
+    return [(role, libelle if role == "Other" else None)]
+
+
+def credits_du_disque(release: dict, position: str | None) -> dict[str, dict[tuple, str | None]]:
+    """PUR. `{nom: {(rôle, détail): pistes}}` que le run poserait pour la piste."""
+    par_nom: dict[str, dict[tuple, str | None]] = defaultdict(dict)
+    for credit in release.get("extraartists") or []:
+        nom, pistes = credit.get("name"), credit.get("tracks")
+        if nom and concerne_la_piste(pistes, position):
+            for role in roles_du_libelle("discogs", credit.get("role") or "Unknown"):
+                par_nom[nom].setdefault(role, pistes)
+    return dict(par_nom)
+
+
+def _deplacer(credits: list, credit, source: str, cibles: dict[tuple, str | None]) -> list:
+    """La `source` quitte `credit` et donne les `cibles` `{(rôle, détail): pistes}`
+    à sa place (les autres sources de la ligne y restent)."""
+    nom, ident = credit.nom_selon(source), credit.genius_artist_id
+    ouvrage = Track(title="")
+    i = credits.index(credit)
+    ouvrage.credits = credits[:i] + retirer_source([credit], source) + credits[i + 1 :]
+    for (role, detail), pistes in cibles.items():
+        ouvrage.add_credit(
+            Credit(
+                name=nom,
+                role=role,
+                role_detail=detail,
+                tracks=pistes,
+                source=source,
+                genius_artist_id=ident,
+            )
+        )
+    return ouvrage.credits
+
+
+def rejouer(credits: list, disque: dict | None, libelles: dict[str, set[str]]) -> list:
+    """PUR (les crédits reçus sont modifiés sur place). Les crédits d'une fiche,
+    rôles rejoués. `disque` : `credits_du_disque` ; `libelles` : `{nom: libellés}`
+    de la page Genius."""
+    disque = disque or {}
+    # Discogs, personne par personne : le disque refait tous ses rôles.
+    for nom in sorted({c.nom_selon("discogs") for c in credits if "discogs" in c.sources}):
+        voulus = disque.get(nom)
+        if not voulus:
+            continue
+        lignes = [c for c in credits if "discogs" in c.sources and c.nom_selon("discogs") == nom]
+        manquants = {
+            r: p for r, p in voulus.items() if r not in {(c.role, c.role_detail) for c in lignes}
+        }
+        for c in lignes:
+            if (c.role, c.role_detail) not in voulus:
+                credits = _deplacer(credits, c, "discogs", {})
+        if manquants:
+            porteur = Credit(name=nom, role="Other", source="discogs")
+            credits = _deplacer([*credits, porteur], porteur, "discogs", manquants)
+    for c in list(credits):
+        if not any(c is x for x in credits):
+            continue
+        for source in sorted(c.sources):
+            if source == "discogs" and c.nom_selon(source) in disque:
+                continue
+            nom = c.nom_selon(source)
+            cibles: dict[tuple, str | None] = {}
+            if c.role == "Other" and c.role_detail:
+                if source == "discogs" and (c.tracks or "").strip():
+                    continue
+                cibles = dict.fromkeys(roles_du_libelle(source, c.role_detail), c.tracks)
+            elif source in _GENIUS:
+                page = libelles.get(nom, set())
+                faux = sorted(lib for lib in page if ANCIENS.get(lib) == c.role)
+                if faux:
+                    cibles = {r: None for lib in faux for r in roles_du_libelle(source, lib)}
+                    if any(map_role(lib).value == c.role for lib in page):
+                        cibles[(c.role, None)] = c.tracks
+            if not cibles and c.role != "Other" and c.role_detail:
+                cibles = {(c.role, None): c.tracks}
+            if cibles and list(cibles) != [(c.role, c.role_detail)]:
+                credits = _deplacer(credits, c, source, cibles)
+                if not any(c is x for x in credits):
+                    break
+    return credits
+
+
+def _etat(c) -> dict:
+    role = c.role if isinstance(c.role, str) else c.role.value
+    return {
+        "name": c.name,
+        "role": role,
+        "role_detail": c.role_detail,
+        "tracks": c.tracks,
+        "source": c.source,
+        "confirmations": sorted(c.confirmations),
+        "graphies": dict(c.graphies),
+        "genius_artist_id": c.genius_artist_id,
+    }
+
+
+def _credit(etat: dict) -> Credit:
+    return Credit(**{**etat, "confirmations": frozenset(etat["confirmations"])})
+
+
+def lire_base(dm) -> tuple[dict[int, list[Credit]], dict[int, dict]]:
+    """`({track_id: crédits}, {track_id: genius_id, discogs_id, place, titre})`."""
+    with dm.engine.connect() as conn:
+        rows = conn.execute(
+            text("SELECT * FROM credits WHERE name IS NOT NULL ORDER BY id")
+        ).mappings()
+        rows = rows.all()
+        fiches = {
+            r["id"]: dict(r)
+            for r in conn.execute(
+                text(
+                    "SELECT t.id, t.title, t.genius_id, t.discogs_id, a.name AS artiste, "
+                    "(SELECT o.value FROM observations o WHERE o.track_id = t.id "
+                    "AND o.field = 'discogs_position' AND o.source = 'discogs') AS position "
+                    "FROM tracks t JOIN artists a ON a.id = t.artist_id"
+                )
+            ).mappings()
+        }
+    par_fiche: dict[int, list[Credit]] = defaultdict(list)
+    for r, (_i, c) in zip(rows, lignes_de_credit(rows), strict=True):
+        par_fiche[r["track_id"]].append(c)
+    return par_fiche, fiches
+
+
+def lecteur(source: str, url: str, chemin: Path | None):
+    """`identifiant → dict | None`, la dernière réponse gardée au brut."""
+    from src.persistence import brut
+
+    memoire: dict = {}
+
+    def lire(identifiant):
+        if identifiant not in memoire:
+            corps = brut.corps_gardes(source, url.format(identifiant), chemin)
+            try:
+                memoire[identifiant] = json.loads(corps[-1]) if corps else None
+            except ValueError:
+                memoire[identifiant] = None
+        return memoire[identifiant]
+
+    return lire
+
+
+def libelles_de_la_page(reponse: dict | None) -> dict[str, set[str]]:
+    """PUR. `{nom: libellés}` des crédits d'une réponse `GET /songs/{id}`."""
+    song = ((reponse or {}).get("response") or {}).get("song") or {}
+    par_nom: dict[str, set[str]] = defaultdict(set)
+    for groupe in song.get("custom_performances") or []:
+        for a in groupe.get("artists") or []:
+            par_nom[(a.get("name") or "").strip()].add((groupe.get("label") or "").strip())
+    return dict(par_nom)
+
+
+def calculer(dm, chemin_brut: Path | None) -> tuple[dict, dict, Counter]:
+    """`({track_id: (retirer, ajouter)}, fiches, bilan)`. Lecture seule."""
+    par_fiche, fiches = lire_base(dm)
+    disque_de = lecteur("discogs", "https://api.discogs.com/releases/{}", chemin_brut)
+    page_de = lecteur(
+        "genius_api", "https://api.genius.com/songs/{}?text_format=plain", chemin_brut
+    )
+    # Les sœurs s'échangent leurs crédits : le disque de l'une vaut pour toutes.
+    disques: dict = defaultdict(set)
+    for f in fiches.values():
+        if f["discogs_id"]:
+            disques[f["genius_id"] or -f["id"]].add((str(f["discogs_id"]), f["position"]))
+    anciens = set(ANCIENS.values())
+    changements, bilan = {}, Counter()
+    for tid, credits in par_fiche.items():
+        fiche = fiches.get(tid)
+        if fiche is None:
+            continue
+        disque: dict = {}
+        if any("discogs" in c.sources for c in credits):
+            for did, position in sorted(
+                disques[fiche["genius_id"] or -tid], key=lambda d: (d[0], d[1] or "")
+            ):
+                release = disque_de(did)
+                bilan["disque lu au brut" if release else "disque absent du brut"] += 1
+                for nom, roles in credits_du_disque(release or {}, position).items():
+                    for role, pistes in roles.items():
+                        disque.setdefault(nom, {}).setdefault(role, pistes)
+        libelles = {}
+        if fiche["genius_id"] and any(
+            c.role in anciens and set(_GENIUS) & set(c.sources) for c in credits
+        ):
+            libelles = libelles_de_la_page(page_de(fiche["genius_id"]))
+        avant = {_cle(c): _etat(c) for c in credits}
+        restes: dict[tuple, Credit] = {}
+        for c in rejouer(credits, disque, libelles):
+            # Une source partie rend son nom à une autre, qui a peut-être sa ligne.
+            if _cle(c) in restes:
+                restes[_cle(c)].confirmer_par(c)
+            else:
+                restes[_cle(c)] = c
+        apres = {k: _etat(c) for k, c in restes.items()}
+        if avant != apres:
+            changements[tid] = (
+                [_credit(e) for k, e in avant.items() if apres.get(k) != e],
+                [_credit(e) for k, e in apres.items() if avant.get(k) != e],
+            )
+    return changements, fiches, bilan
+
+
+def rapport(changements: dict, fiches: dict, bilan: Counter) -> None:
+    for libelle, n in sorted(bilan.items()):
+        print(f"  {libelle} : {n}")
+    perdus, gagnes = Counter(), Counter()
+    for retirer, ajouter in changements.values():
+        a, b = {_cle(c) for c in retirer}, {_cle(c) for c in ajouter}
+        for _n, role, detail in a - b:
+            perdus[f"Other / {detail}" if role == "Other" else role] += 1
+        for _n, role, detail in b - a:
+            gagnes[f"Other / {detail}" if role == "Other" else role] += 1
+    print(f"\n{len(changements)} fiche(s) changée(s)")
+    print(f"\nLignes en moins ({sum(perdus.values())}) :")
+    for k, n in perdus.most_common(45):
+        print(f"  {n:6}  {k}")
+    print(f"\nLignes en plus ({sum(gagnes.values())}) :")
+    for k, n in gagnes.most_common(60):
+        print(f"  {n:6}  {k}")
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--apply", action="store_true", help="écrit (backup automatique avant)")
+    parser.add_argument("--base", type=Path, help="autre base que data/music_credits.db")
+    parser.add_argument("--brut", type=Path, help="autre brut que data/brut/brut.db")
+    parser.add_argument("--defaire", type=Path, help="journal d'un passage à défaire")
+    args = parser.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from src.api.discogs_api import DiscogsClient
-from src.models.track import CreditRole
-from src.utils.credit_normalize import identity_key
-from src.utils.credit_roles import map_role
-from src.utils.database_backup import get_backup_manager
+    import src.utils.data_manager as module_dm
+    from src.services import heritage_perime
+    from src.utils.database_backup import DatabaseBackupManager, get_backup_manager
+    from src.utils.logger import configurer_journaux
 
-DB_PATH = "data/music_credits.db"
+    configurer_journaux()
+    if args.base:
+        module_dm.DATABASE_URL = f"sqlite:///{args.base.resolve().as_posix()}"
+    dm = module_dm.DataManager()
+    print(f"Base : {dm.db_path}")
 
-# `role_detail` porte soit le LIBELLÉ du rôle, soit la liste des PISTES fournie
-# par Discogs (« 16 », « 3, 5, 7, 14 ») quand elle existe — les deux se disputent
-# la même colonne (cf. WIP). Une valeur purement numérique n'est donc pas un
-# libellé de rôle et ne doit pas être reclassée.
-_PISTES_RE = re.compile(r"^[\d\s,&at to\.\-]+$")
-
-
-def _mapper_discogs():
-    """Le mapper réel, sans passer par `__init__` (qui monte un client réseau)."""
-    return DiscogsClient.__new__(DiscogsClient)
-
-
-def cible_de(source: str | None, libelle: str) -> CreditRole:
-    """Le rôle que la source aurait donné à ce libellé AUJOURD'HUI.
-
-    Discogs a sa propre table (ses libellés sont ceux de son formulaire :
-    « Written-By », « Music By »…) ; tout le reste — Genius, YouTube, Spotify —
-    passe par `credit_roles.map_role`. Envoyer un libellé Genius dans la table
-    Discogs, ou l'inverse, fabriquerait des verdicts que la source n'a jamais
-    rendus : c'est précisément ce que ce script s'interdit.
-    """
-    if (source or "").lower() == "discogs":
-        return _mapper_discogs()._map_discogs_role_to_enum(libelle)
-    return map_role(libelle)
-
-
-def _est_un_libelle(role_detail: str | None) -> bool:
-    return bool(role_detail) and not _PISTES_RE.match(role_detail)
-
-
-def analyser(conn, source: str | None = None) -> tuple[list, list, list, list]:
-    """(reclassements, doublons, collisions, en_attente) — sans rien écrire.
-
-    Un « reclassement » = (id, nom, libellé, rôle cible, source).
-
-    Deux sorts différents quand la personne est DÉJÀ créditée à ce rôle sur ce
-    morceau, et c'est la SOURCE qui les sépare :
-
-    · même source ⇒ **doublon** (24 mesurés) : Genius a nommé Josman deux fois,
-      une fois sous « Writer » et une fois sous le libellé « Writers » resté en
-      `Other`. Reclasser la seconde afficherait la personne deux fois au même
-      rôle — la ligne est SUPPRIMÉE, elle n'apporte rien ;
-    · source différente ⇒ **accord** entre sources (8 mesurés) : Genius ET
-      Discogs nomment Skread comme programmeur. Les deux lignes restent en base
-      — chacune porte SA provenance — et la fiche morceau les affiche sur une
-      seule ligne, « 🎤💿 Skread » (`helpers.lignes_de_credits`). Rien à
-      arbitrer : 136 accords du même genre dormaient déjà en base.
-    """
-    cur = conn.cursor()
-
-    # Index des personnes déjà créditées, par (morceau, rôle), en clé d'identité
-    # normalisée — deux graphies du même nom comptent pour une seule personne.
-    deja = collections.defaultdict(set)
-    for tid, name, role, src in cur.execute("SELECT track_id, name, role, source FROM credits"):
-        deja[(tid, role)].add((identity_key(name), (src or "").lower()))
-
-    reclassements, doublons, collisions, en_attente = [], [], [], []
-    requete = (
-        "SELECT id, track_id, name, role_detail, source, tracks FROM credits WHERE role = 'Other'"
-    )
-    params: tuple = ()
-    if source is not None:
-        requete += " AND source = ?"
-        params = (source,)
-    for cid, tid, name, role_detail, src, pistes in cur.execute(requete, params):
-        if not _est_un_libelle(role_detail):
-            continue
-        cible = cible_de(src, role_detail)
-        if cible == CreditRole.OTHER:
-            continue  # libellé volontairement non mappé, ou inconnu
-        if (pistes or "").strip():
-            # Discogs a nommé des PISTES, et rien ne dit que celle-ci en fait
-            # partie : le crédit a été recopié sur tout le disque (défaut du
-            # 2026-09-22, 1 460 attributions en trop). Promouvoir la ligne d'un
-            # `Other` discret vers un rôle visible — un AUTEUR, qui plus est,
-            # compté par la validation — amplifierait l'erreur. La position
-            # Discogs du morceau n'étant stockée nulle part, seul un re-run
-            # Discogs peut trancher : on attend.
-            en_attente.append((cid, name, role_detail, cible.value, src))
-            continue
-        sources_deja = {s for (n, s) in deja[(tid, cible.value)] if n == identity_key(name)}
-        if (src or "").lower() in sources_deja:
-            doublons.append((cid, name, role_detail, cible.value, src))
-            continue
-        reclassements.append((cid, name, role_detail, cible.value, src))
-        if sources_deja:
-            collisions.append((name, role_detail, cible.value))
-    return reclassements, doublons, collisions, en_attente
-
-
-def rapport(reclassements, doublons, collisions, en_attente, conn):
-    par_libelle = collections.Counter(
-        (src, libelle, cible) for _, _, libelle, cible, src in reclassements
-    )
-    print(f"\n{len(reclassements)} crédit(s) à reclasser :\n")
-    for (src, libelle, cible), n in par_libelle.most_common():
-        print(f"   {n:4}  [{src}] {libelle!r:32} → {cible}")
-
-    restants = collections.Counter(
-        (src, rd)
-        for rd, src in conn.execute("SELECT role_detail, source FROM credits WHERE role='Other'")
-        if _est_un_libelle(rd) and cible_de(src, rd) == CreditRole.OTHER
-    )
-    if restants:
-        print(f"\nLaissés en Other ({sum(restants.values())} crédits) :\n")
-        for (src, libelle), n in restants.most_common(40):
-            print(f"   {n:4}  [{src}] {libelle!r}")
-
-    if en_attente:
-        par_libelle = collections.Counter(lib for _, _, lib, _, _ in en_attente)
-        print(f"\n⏸️  {len(en_attente)} crédit(s) EN ATTENTE — Discogs les rattache à des PISTES")
-        print("    précises et rien ne dit que ce morceau en fait partie : le crédit a été")
-        print("    recopié sur tout le disque. Les promouvoir amplifierait l'erreur.")
-        print("    Remède : re-run Discogs sur ces morceaux, puis relancer ce script.\n")
-        for libelle, n in par_libelle.most_common(10):
-            print(f"   {n:4}  {libelle!r}")
-
-    if doublons:
-        print(f"\n🗑️  {len(doublons)} ligne(s) SUPPRIMÉE(S) — la même source crédite déjà")
-        print("    la personne à ce rôle : reclasser l'afficherait deux fois.\n")
-        for _, name, libelle, cible, src in doublons[:20]:
-            print(f"   [{src}] {name!r} déjà {cible} (arrive via {libelle!r})")
-
-    if collisions:
-        print(f"\n🤝 {len(collisions)} accord(s) entre sources — l'AUTRE source crédite déjà")
-        print("    la personne à ce rôle. Les deux lignes restent (chacune sa provenance) ;")
-        print("    la fiche morceau les affiche sur une seule, « 🎤💿 Nom ».\n")
-        for name, libelle, cible in collisions:
-            print(f"   {name!r} déjà crédité {cible} (arrive via {libelle!r})")
-
-    # `songwriter` → WRITER alimente get_writers(), qui conditionne le badge
-    # « ✅ Crédits complets » : le signaler pour que le changement ne surprenne pas.
-    n_writer = sum(1 for _, _, _, cible, _ in reclassements if cible == CreditRole.WRITER.value)
-    if n_writer:
-        print(
-            f"\nℹ️  {n_writer} crédit(s) deviennent des auteurs : quelques morceaux peuvent"
-            "\n    passer de « ⚠️ Crédits partiels » à « ✅ Crédits complets »."
-        )
-
-
-def appliquer(reclassements, doublons=()) -> tuple[int, int]:
-    """DÉLÈGUE l'écriture au repository (`tests/test_scripts_deleguent`).
-
-    Le script décide — c'est lui qui rejoue les mappers —, le repository écrit,
-    en une seule transaction.
-    """
-    from src.utils.data_manager import DataManager
-
-    roles = {cid: cible for cid, _, _, cible, _ in reclassements}
-    a_retirer = [cid for cid, _, _, _, _ in doublons]
-    return DataManager().reclasser_credits(roles, a_retirer)
-
-
-def revert(conn, source: str | None = None) -> int:
-    """Repasse en Other tout crédit dont le `role_detail` est un libellé que la
-    table de SA source sait mapper — l'inverse exact de `appliquer`."""
-    cur = conn.cursor()
-    requete = "SELECT id, role_detail, source FROM credits WHERE role <> 'Other'"
-    params: tuple = ()
-    if source is not None:
-        requete += " AND source = ?"
-        params = (source,)
-    ids = [
-        cid
-        for cid, rd, src in cur.execute(requete, params)
-        if _est_un_libelle(rd) and cible_de(src, rd) != CreditRole.OTHER
-    ]
-    from src.utils.data_manager import DataManager
-
-    changes, _ = DataManager().reclasser_credits(dict.fromkeys(ids, "Other"))
-    return changes
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--apply", action="store_true", help="écrit réellement (backup avant)")
-    parser.add_argument("--revert", action="store_true", help="repasse les reclassés en Other")
-    parser.add_argument("--source", help="ne traiter qu'une source (genius, discogs…)")
-    args = parser.parse_args()
-
-    conn = sqlite3.connect(DB_PATH)
-    try:
-        if args.revert:
-            backup = get_backup_manager().create_backup("before_reclass_revert")
-            print(f"💾 Backup : {backup}")
-            print(f"↩️  {revert(conn, args.source)} crédit(s) repassés en Other.")
-            return 0
-
-        reclassements, doublons, collisions, en_attente = analyser(conn, args.source)
-        rapport(reclassements, doublons, collisions, en_attente, conn)
-
-        if not args.apply:
-            print("\nℹ️  DRY-RUN : rien n'a été écrit. Relance avec --apply.")
-            return 0
-        if not reclassements and not doublons:
-            print("\nRien à faire.")
-            return 0
-
-        backup = get_backup_manager().create_backup("before_reclass_credit_roles")
-        if not backup:
-            print("❌ Backup impossible — abandon (règle projet : jamais d'écriture sans backup).")
-            return 1
-        print(f"\n💾 Backup : {backup}")
-        n_recl, n_doub = appliquer(reclassements, doublons)
-        print(f"✅ {n_recl} crédit(s) reclassés, {n_doub} doublon(s) supprimé(s).")
+    if args.defaire:
+        lu = json.loads(args.defaire.read_text(encoding="utf-8"))
+        changements = {
+            int(tid): ([_credit(e) for e in c["apres"]], [_credit(e) for e in c["avant"]])
+            for tid, c in lu.items()
+        }
+        print(f"{len(changements)} fiche(s) à rétablir d'après {args.defaire}")
+    else:
+        changements, fiches, bilan = calculer(dm, args.brut)
+        rapport(changements, fiches, bilan)
+    if not args.apply:
+        print("\n(à blanc — relancer avec --apply pour écrire)")
         return 0
-    finally:
-        conn.close()
+    sauvegarde = (
+        DatabaseBackupManager(
+            db_path=str(dm.db_path), backup_dir=str(Path(dm.db_path).parent / "backups")
+        )
+        if args.base
+        else get_backup_manager()
+    )
+    backup = sauvegarde.create_backup("before_reclass_credit_roles")
+    if not backup:
+        print("❌ Backup impossible — abandon (règle projet : jamais d'écriture sans backup).")
+        return 1
+    print(f"💾 Backup : {backup}")
+    if not args.defaire:
+        journal = Path(dm.db_path).parent / "diagnostics"
+        journal.mkdir(parents=True, exist_ok=True)
+        journal /= f"reclass_credits_{datetime.now():%Y%m%d_%H%M%S}.json"
+        journal.write_text(
+            json.dumps(
+                {
+                    tid: {"avant": [_etat(c) for c in r], "apres": [_etat(c) for c in a]}
+                    for tid, (r, a) in changements.items()
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        print(f"📒 Journal : {journal}")
+    retires, ajoutes = dm.remplacer_credits(changements)
+    print(f"✅ {retires} ligne(s) retirée(s), {ajoutes} ajoutée(s)")
+    if not args.defaire:
+        print(f"✅ {dm.reclasser_credits_d_album()} crédit(s) d'album reclassé(s)")
+        print(f"✅ {dm.fondre_graphies_credits(changements)} graphie(s) fondue(s)")
+        n = heritage_perime.retirer_heritages_perimes(dm)
+        print(f"✅ héritage recalculé : {n} crédit(s) hérité(s) sans source retiré(s)")
+    return 0
 
 
 if __name__ == "__main__":

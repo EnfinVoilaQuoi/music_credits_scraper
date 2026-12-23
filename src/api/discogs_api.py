@@ -10,11 +10,12 @@ import requests
 from discogs_client.exceptions import DiscogsAPIError, HTTPError
 
 from src.enrichment.observation import Observation
-from src.models import Artist, ArtistRelation, Credit, CreditRole, ReleaseObservation, Track
+from src.models import Artist, ArtistRelation, Credit, ReleaseObservation, Track
 from src.observability import source_usage
 from src.observability.issues import IssueKind
 from src.utils.codes_barres import code_barres_discogs
 from src.utils.corrections_fiches import discogs_refuses
+from src.utils.credit_roles import roles_discogs
 from src.utils.credit_sources import retirer_source
 from src.utils.discogs_identity import (
     homonymes_de,
@@ -32,15 +33,6 @@ from src.utils.version_heritage import est_herite
 __all__ = ["DiscogsClient", "nom_sans_suffixe", "release_concorde", "token_discogs"]
 
 logger = get_logger(__name__)
-
-
-def _sans_tiret(libelle: str) -> str:
-    """Graphie commune aux libellés Discogs : minuscules, tirets en espaces.
-
-    Discogs panache « Written-By » et « Mixed By » dans le même formulaire ;
-    la table, elle, ne peut en porter qu'une graphie.
-    """
-    return (libelle or "").lower().strip().replace("-", " ").replace("_", " ")
 
 
 #: Clé de `source_health.SOURCES` sous laquelle cet usage est compté.
@@ -531,118 +523,6 @@ class DiscogsClient:
         partagée avec l'audit des disques)."""
         return titre_de_piste(s)
 
-    def _map_discogs_role_to_enum(self, role: str) -> CreditRole:
-        """
-        Mappe un rôle Discogs vers un CreditRole
-
-        Args:
-            role: Rôle Discogs (ex: "Producer", "Mixed By", etc.)
-
-        Returns:
-            CreditRole correspondant
-        """
-        # Discogs écrit ses libellés au TIRET (« Written-By », « Co-Producer »)
-        # et la table en mélangeait les deux graphies. Le rapprochement se
-        # faisant par SOUS-CHAÎNE, « written by » ne reconnaissait pas
-        # « Written-By » : **504 crédits d'écriture** rangés en `Other` pour un
-        # caractère (mesuré 2026-09-22), et autant de morceaux déclarés sans
-        # auteur. Les deux côtés sont donc ramenés à la même graphie — la
-        # longueur ne change pas, le tri du plus spécifique au plus général
-        # reste intact.
-        role_lower = _sans_tiret(role)
-
-        # Mapping des rôles Discogs vers CreditRole
-        role_mapping = {
-            # Production
-            "producer": CreditRole.PRODUCER,
-            "co-producer": CreditRole.CO_PRODUCER,
-            "executive producer": CreditRole.EXECUTIVE_PRODUCER,
-            "vocal producer": CreditRole.VOCAL_PRODUCER,
-            "programmed by": CreditRole.PROGRAMMER,
-            "arranged by": CreditRole.ARRANGER,
-            # Engineering
-            "mixed by": CreditRole.MIXING_ENGINEER,
-            "mastered by": CreditRole.MASTERING_ENGINEER,
-            "recorded by": CreditRole.RECORDING_ENGINEER,
-            "engineer": CreditRole.ENGINEER,
-            "assistant engineer": CreditRole.ASSISTANT_ENGINEER,
-            # Writing
-            "written by": CreditRole.WRITER,
-            "composed by": CreditRole.COMPOSER,
-            "lyrics by": CreditRole.LYRICIST,
-            # Performance
-            "vocals": CreditRole.VOCALS,
-            "lead vocals": CreditRole.LEAD_VOCALS,
-            "backing vocals": CreditRole.BACKGROUND_VOCALS,
-            "choir": CreditRole.CHOIR,
-            # Instruments
-            "guitar": CreditRole.GUITAR,
-            "bass": CreditRole.BASS,
-            "drums": CreditRole.DRUMS,
-            "piano": CreditRole.PIANO,
-            "keyboards": CreditRole.KEYBOARD,
-            "saxophone": CreditRole.SAXOPHONE,
-            # Artwork
-            "artwork": CreditRole.ARTWORK,
-            "design": CreditRole.GRAPHIC_DESIGN,
-            "photography": CreditRole.PHOTOGRAPHY,
-            # ── Alias ajoutés le 2026-09-03 ──────────────────────────────────
-            # Relevés sur les libellés réellement rencontrés (les crédits rangés
-            # en OTHER conservent leur libellé Discogs dans `role_detail`, ce qui
-            # a permis de les inventorier en base). Chaque entrée est soit
-            # lexicalement non ambiguë, soit confirmée par l'ORACLE Genius : ce
-            # que Genius dit de la MÊME personne sur le MÊME morceau.
-            # Cf. scripts/discogs_genius_oracle.py pour rejouer la mesure.
-            "songwriter": CreditRole.WRITER,
-            "graphics": CreditRole.GRAPHIC_DESIGN,
-            "logo": CreditRole.GRAPHIC_DESIGN,
-            "cover": CreditRole.ARTWORK,
-            "scratches": CreditRole.SCRATCHES,
-            # Gravure/mastering vinyle. « direct metal mastering by » est
-            # confirmé par l'oracle (6/6 « Mastering Engineer » chez Genius) ;
-            # « lacquer cut by » est le même métier sans recoupement disponible.
-            "direct metal mastering by": CreditRole.MASTERING_ENGINEER,
-            "lacquer cut by": CreditRole.MASTERING_ENGINEER,
-            "editor": CreditRole.VIDEO_EDITOR,
-            # 2026-09-21 : « Remix » (20 crédits en base) — la personne qui a
-            # retravaillé le morceau, lexicalement non ambigu.
-            "remix": CreditRole.REMIXER,
-            "remixed by": CreditRole.REMIXER,
-            # 2026-09-22 : libellés que la table GENIUS connaissait déjà et que
-            # celle-ci ignorait — un crédit ne doit pas dépendre de la source
-            # qui l'a lu. Lexicalement non ambigus, chacun a sa valeur d'enum.
-            "art direction": CreditRole.ART_DIRECTION,
-            "featuring": CreditRole.FEATURED,
-            "illustration": CreditRole.ILLUSTRATION,
-            "a&r": CreditRole.A_AND_R,
-        }
-
-        # NON mappés DÉLIBÉRÉMENT (décision 2026-09-03) — ne pas « compléter »
-        # sans mesurer d'abord. `music by` (109 crédits) et `realization` (42)
-        # ont un oracle PARTAGÉ : Genius appelle ces personnes Producer,
-        # Mixing Engineer ou Recording Engineer selon les cas. Les forcer vers
-        # un rôle unique inventerait une précision que la donnée n'a pas ; le
-        # libellé reste lisible dans `role_detail`. Idem pour `project manager`,
-        # `management`, `production manager` et `stylist`, sans équivalent dans
-        # l'enum. Verrouillé par tests/test_discogs_api.py.
-
-        # Chercher une correspondance, de la clé la PLUS SPÉCIFIQUE à la plus
-        # générale. Jusqu'au 2026-09-03 la table était parcourue dans son ordre
-        # d'insertion et rendait la PREMIÈRE sous-chaîne trouvée : « producer »
-        # arrivant avant « co-producer », six rôles sur vingt-sept étaient
-        # INATTEIGNABLES malgré leur présence dans la table —
-        #   co-producer / executive producer / vocal producer → PRODUCER
-        #   assistant engineer                                → ENGINEER
-        #   lead vocals / backing vocals                      → VOCALS
-        # Le tri par longueur décroissante est stable : à longueur égale l'ordre
-        # d'insertion (donc le comportement historique) est conservé.
-        for discogs_role in sorted(role_mapping, key=len, reverse=True):
-            if _sans_tiret(discogs_role) in role_lower:
-                return role_mapping[discogs_role]
-
-        # Pas de correspondance → OTHER
-        return CreditRole.OTHER
-
     # ── Formations (lot 3) ───────────────────────────────────────────────────
 
     def _candidats_formation(self, nom: str) -> list:
@@ -993,47 +873,36 @@ class DiscogsClient:
                         ignores += 1
                         continue
                     try:
-                        role_enum = self._map_discogs_role_to_enum(credit_dict["role"])
-
-                        credit = Credit(
-                            name=credit_dict["name"],
-                            role=role_enum,
-                            # `role_detail` qualifie le RÔLE — donc le libellé brut
-                            # quand il tombe en OTHER, et rien sinon (le rôle mappé
-                            # dit déjà tout). Convention commune aux trois écrivains
-                            # (Genius scraper ×2, `Track.add_credit_from_role`).
-                            #
-                            # Les PISTES ont leur propre champ depuis e18. Les deux
-                            # se disputaient la colonne : `pistes or (libellé si OTHER)`
-                            # perdait le libellé, l'inverse perdait les pistes. Mesuré
-                            # sur la base réelle : 209 lignes portaient une référence de
-                            # piste dans `role_detail`, dont 21 en OTHER — les seules
-                            # nuisibles, `Track.get_video_credits` reclassant un OTHER
-                            # en crédit VIDÉO d'après les MOTS de `role_detail`.
-                            role_detail=(
-                                credit_dict["role"] if role_enum == CreditRole.OTHER else None
-                            ),
-                            tracks=credit_dict.get("tracks"),
-                            source="discogs",
-                        )
-
-                        # Un crédit HÉRITÉ à la même clé cède la place : sinon
-                        # `add_credit` le garde et jette celui de Discogs (même
-                        # défaut que le scrape Genius, 2026-10-20). Un crédit
-                        # d'une autre source à la même clé GARDE sa ligne et
-                        # note Discogs en confirmation (`add_credit`).
-                        track.credits = [
-                            c
-                            for c in track.credits
-                            if not (
-                                est_herite(c.source)
-                                and c.name == credit.name
-                                and c.role == credit.role
-                                and c.role_detail == credit.role_detail
+                        # Un crédit par rôle du libellé (« Producer, Mixed By »).
+                        # `role_detail` qualifie le RÔLE : le libellé brut quand il
+                        # tombe en OTHER, rien sinon — convention commune à tous
+                        # les écrivains. Les PISTES ont leur propre champ (e18).
+                        for role_enum, detail in roles_discogs(credit_dict["role"]):
+                            credit = Credit(
+                                name=credit_dict["name"],
+                                role=role_enum,
+                                role_detail=detail,
+                                tracks=credit_dict.get("tracks"),
+                                source="discogs",
                             )
-                        ]
-                        track.add_credit(credit)
-                        credits_added += 1
+
+                            # Un crédit HÉRITÉ à la même clé cède la place : sinon
+                            # `add_credit` le garde et jette celui de Discogs (même
+                            # défaut que le scrape Genius, 2026-10-20). Un crédit
+                            # d'une autre source à la même clé GARDE sa ligne et
+                            # note Discogs en confirmation (`add_credit`).
+                            track.credits = [
+                                c
+                                for c in track.credits
+                                if not (
+                                    est_herite(c.source)
+                                    and c.name == credit.name
+                                    and c.role == credit.role
+                                    and c.role_detail == credit.role_detail
+                                )
+                            ]
+                            track.add_credit(credit)
+                            credits_added += 1
 
                     except (KeyError, TypeError, ValueError) as e:
                         logger.debug(f"Erreur ajout crédit: {e}")

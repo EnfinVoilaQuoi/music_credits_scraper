@@ -78,6 +78,10 @@ def ne_designe_personne(nom: str | None, source: str | None) -> bool:
 
 
 _EXACT: dict[str, CreditRole] = {
+    # Chaque rôle est atteint par SON libellé : 21 ne l'étaient pas, et 31 961
+    # crédits « Copyright © », « Mixed At », « Drum Programmer »… dormaient en
+    # Other (2026-12-23).
+    **{r.value: r for r in CreditRole if r is not CreditRole.OTHER},
     # --- Genius / anglais standard ---
     "Producer": CreditRole.PRODUCER,
     "Producers": CreditRole.PRODUCER,
@@ -116,6 +120,7 @@ _EXACT: dict[str, CreditRole] = {
     "Drums": CreditRole.DRUMS,
     "Piano": CreditRole.PIANO,
     "Keyboard": CreditRole.KEYBOARD,
+    "Keyboards": CreditRole.KEYBOARD,
     "Synthesizer": CreditRole.SYNTHESIZER,
     "Bass": CreditRole.BASS,
     "Percussion": CreditRole.PERCUSSION,
@@ -197,9 +202,23 @@ def map_role(label: str) -> CreditRole:
 
     mots = _mots(lower)
 
+    # « Engineered At », « Produced At » : un LIEU, pas un ingénieur ni un
+    # producteur (128 studios rangés en Engineer, 2026-12-23).
+    if mots[-1:] == ["at"]:
+        return CreditRole.OTHER
+
     if "video" in mots:
         if "director" in mots and "photography" in mots:
             return CreditRole.VIDEO_DIRECTOR_OF_PHOTOGRAPHY
+        # « Casting Director », « 1st Assistant Director », « Art Director » : un
+        # autre métier que le réalisateur ; « Sound Editor », que le monteur
+        # (2026-12-23).
+        if "director" in mots and _commence(
+            mots, "casting", "art", "assistant", "production", "crew"
+        ):
+            return CreditRole.OTHER
+        if "editor" in mots and "sound" in mots:
+            return CreditRole.OTHER
         if "director" in mots:
             return CreditRole.VIDEO_DIRECTOR
         if _commence(mots, "producer"):
@@ -263,6 +282,16 @@ def map_role(label: str) -> CreditRole:
         return CreditRole.SAMPLE
 
     if _commence(mots, "vocal"):
+        # Un métier SUR la voix n'est pas un chanteur (« Vocal Editor » 72,
+        # « Vocal Arranger » 39, « Additional Vocal Production », 2026-12-23).
+        if _commence(mots, "production"):
+            return CreditRole.VOCAL_PRODUCER
+        if _commence(mots, "arrang"):
+            return CreditRole.ARRANGER
+        if _commence(mots, "programm"):
+            return CreditRole.PROGRAMMER
+        if _commence(mots, "edit", "effect", "direct", "coach"):
+            return CreditRole.OTHER
         if "lead" in mots:
             return CreditRole.LEAD_VOCALS
         if "background" in mots or "backing" in mots:
@@ -288,8 +317,9 @@ def map_role(label: str) -> CreditRole:
 # ── Libellés des distributeurs (descriptions YouTube « Topic ») ───────────────
 #
 # Un tiers des crédits Topic tombait en OTHER (2026-12-22 : 4 370 en base). Table
-# À PART de `_EXACT` : Genius et Discogs gardent leurs lignes « Other / libellé »,
-# qu'un rôle nouveau dédoublerait. Clé : `_compact`, les distributeurs écrivent
+# À PART de `_EXACT` : elle perd le détail (« Tenor Saxophone » → Saxophone) que
+# Genius garde en « Other / libellé ». Un libellé ajouté à `_EXACT` ou `_DISCOGS`
+# se rejoue sur la base (`scripts/reclass_credit_roles.py`). Clé : `_compact`, les distributeurs écrivent
 # « Additionalproducer », « A& R », « Re- Mixer ».
 
 _TOPIC: dict[str, tuple[CreditRole, ...]] = {
@@ -366,3 +396,154 @@ def roles_topic(label: str) -> list[tuple[CreditRole, str | None]]:
         return [(role, None)]
     connus = _TOPIC.get(_compact(label))
     return [(r, None) for r in connus] if connus else [(CreditRole.OTHER, label)]
+
+
+# ── Libellés de Discogs ───────────────────────────────────────────────────────
+#
+# « Producer [Additional], Mixed By » : plusieurs rôles séparés par des virgules,
+# chacun suivi d'un qualificatif entre crochets. La table d'avant cherchait par
+# sous-chaîne dans le libellé ENTIER et ne gardait qu'un rôle (mesuré sur les
+# 5 859 disques du brut, 2026-12-23) : 9 498 crédits en perdaient au moins un
+# (parolier 2 421, producteur 1 505), 2 524 « Engineer [Assistant] » passaient
+# pour l'ingénieur, « Sound Designer » pour un graphiste, « Editor [Digital
+# Editing] » pour un monteur vidéo. Ici : par mots entiers, un crédit par rôle.
+
+#: Ce que `map_role` ne sait pas des mots de Discogs. `OTHER` y est une DÉCISION :
+#: l'oracle Genius est partagé sur « Music By » et « Realization » (2026-09-03) ;
+#: produire une compilation ou une réédition n'est pas produire le morceau.
+_DISCOGS: dict[str, CreditRole] = {
+    "music by": CreditRole.OTHER,
+    "realization": CreditRole.OTHER,
+    "compilation producer": CreditRole.OTHER,
+    "reissue producer": CreditRole.OTHER,
+    "samples": CreditRole.OTHER,
+    "programmed by": CreditRole.PROGRAMMER,
+    "drum programming": CreditRole.DRUM_PROGRAMMER,
+    "arranged by": CreditRole.ARRANGER,
+    "composed by": CreditRole.COMPOSER,
+    "lyrics by": CreditRole.LYRICIST,
+    "words by": CreditRole.LYRICIST,
+    "remastered by": CreditRole.MASTERING_ENGINEER,
+    # Gravure : oracle 6/6 « Mastering Engineer » (2026-09-03), 20/20 (2026-12-23).
+    "lacquer cut by": CreditRole.MASTERING_ENGINEER,
+    "direct metal mastering by": CreditRole.MASTERING_ENGINEER,
+    "instrumentation by": CreditRole.INSTRUMENTATION,
+    "double bass": CreditRole.BASS,
+    "contrabass": CreditRole.BASS,
+    "acoustic bass": CreditRole.BASS,
+    "electric bass": CreditRole.BASS,
+    "electric upright bass": CreditRole.BASS,
+    "fretless bass": CreditRole.BASS,
+    "electric piano": CreditRole.PIANO,
+    "grand piano": CreditRole.PIANO,
+    "electric organ": CreditRole.ORGAN,
+    "synth": CreditRole.SYNTHESIZER,
+    "violoncello": CreditRole.CELLO,
+    "bass trombone": CreditRole.TROMBONE,
+    "valve trombone": CreditRole.TROMBONE,
+    "piccolo trumpet": CreditRole.TRUMPET,
+    "alto saxophone": CreditRole.SAXOPHONE,
+    "tenor saxophone": CreditRole.SAXOPHONE,
+    "baritone saxophone": CreditRole.SAXOPHONE,
+    "soprano saxophone": CreditRole.SAXOPHONE,
+    "bass saxophone": CreditRole.SAXOPHONE,
+    "steel drums": CreditRole.DRUMS,
+    "artwork by": CreditRole.ARTWORK,
+    "cover": CreditRole.ARTWORK,
+    "design": CreditRole.GRAPHIC_DESIGN,
+    "design concept": CreditRole.GRAPHIC_DESIGN,
+    "graphics": CreditRole.GRAPHIC_DESIGN,
+    "logo": CreditRole.GRAPHIC_DESIGN,
+    "photography by": CreditRole.PHOTOGRAPHY,
+    "director of photography": CreditRole.VIDEO_DIRECTOR_OF_PHOTOGRAPHY,
+    "film director": CreditRole.VIDEO_DIRECTOR,
+    "film producer": CreditRole.VIDEO_PRODUCER,
+    "film editor": CreditRole.VIDEO_EDITOR,
+}
+
+#: Métier du son → (assistant, additionnel). L'oracle : « Recorded By [Assisted
+#: By] » est un assistant 115 fois sur 127, « Engineer [Assistant] » 65 sur 85.
+_SON: dict[CreditRole, tuple[CreditRole, CreditRole]] = {
+    CreditRole.ENGINEER: (CreditRole.ASSISTANT_ENGINEER, CreditRole.ADDITIONAL_ENGINEERING),
+    CreditRole.MIXING_ENGINEER: (
+        CreditRole.ASSISTANT_MIXING_ENGINEER,
+        CreditRole.ADDITIONAL_MIXING,
+    ),
+    CreditRole.RECORDING_ENGINEER: (
+        CreditRole.ASSISTANT_RECORDING_ENGINEER,
+        CreditRole.ADDITIONAL_RECORDING,
+    ),
+    CreditRole.MASTERING_ENGINEER: (
+        CreditRole.ASSISTANT_MASTERING_ENGINEER,
+        CreditRole.ADDITIONAL_MASTERING,
+    ),
+}
+
+
+def _qualifie(role: CreditRole, qualificatif: str) -> CreditRole:
+    """Le rôle précisé par ce que Discogs met entre crochets."""
+    # « Assisted By, At Conway Recording Studios » : le studio n'est pas un métier.
+    q = _mots(re.split(r"@|\bat\b|\brecording studios?\b", qualificatif.lower())[0])
+    if q in (["featuring"], ["feat"], ["ft"]):
+        return CreditRole.FEATURED
+    if role is CreditRole.OTHER:
+        return CreditRole.A_AND_R if "a&r" in q else role
+    additionnel = _commence(q, "addition")
+    if role is CreditRole.ENGINEER:
+        # « Recording » (59 / 65 à l'oracle), « Mix Engineer » ; les deux à la
+        # fois (« Recording And Mix ») : ingénieur, sans choisir.
+        metiers = [
+            metier
+            for metier, prefixes in (
+                (CreditRole.MIXING_ENGINEER, ("mix",)),
+                (CreditRole.RECORDING_ENGINEER, ("recording", "recorded")),
+                (CreditRole.MASTERING_ENGINEER, ("mastering", "mastered")),
+            )
+            if _commence(q, *prefixes)
+        ]
+        if len(metiers) == 1:
+            role = metiers[0]
+    if role in _SON:
+        assistant, en_plus = _SON[role]
+        if _commence(q, "assist", "asst"):
+            return assistant
+        return en_plus if additionnel else role
+    if role is CreditRole.PRODUCER:
+        if _commence(q, "executive"):
+            return CreditRole.EXECUTIVE_PRODUCER
+        if "co" in q or _commence(q, "coproduc"):
+            return CreditRole.CO_PRODUCER
+        if _commence(q, "vocal"):
+            return CreditRole.VOCAL_PRODUCER
+        return CreditRole.ADDITIONAL_PRODUCTION if additionnel else role
+    if role is CreditRole.VOCALS:
+        if "background" in q or "backing" in q:
+            return CreditRole.BACKGROUND_VOCALS
+        return CreditRole.ADDITIONAL_VOCALS if additionnel else role
+    return role
+
+
+def _role_discogs(base: str, qualificatif: str) -> CreditRole:
+    mots = _mots(base.lower())  # Discogs panache « Written-By » et « Mixed By »
+    if mots == ["other"]:
+        # « Other [Mixed By Assistant] » : le métier est entre les crochets.
+        mots_q = _mots(qualificatif.lower())
+        for n in range(len(mots_q), 0, -1):
+            debut = " ".join(mots_q[:n])
+            role = _DISCOGS.get(debut) or _EXACT_LOWER.get(debut)
+            if role:
+                return _qualifie(role, " ".join(mots_q[n:]))
+    cle = " ".join(mots)
+    return _qualifie(_DISCOGS.get(cle) or map_role(cle), qualificatif)
+
+
+def roles_discogs(label: str) -> list[tuple[CreditRole, str | None]]:
+    """PUR. Les `(rôle, détail)` d'un libellé Discogs, un par rôle reconnu. Aucun
+    rôle reconnu : `Other`, avec le libellé entier en détail."""
+    roles: list[CreditRole] = []
+    for morceau in re.split(r",(?![^\[]*\])", label or ""):
+        base, _, qualificatif = morceau.partition("[")
+        role = _role_discogs(base, qualificatif)
+        if role is not CreditRole.OTHER and role not in roles:
+            roles.append(role)
+    return [(r, None) for r in roles] or [(CreditRole.OTHER, label)]

@@ -14,7 +14,7 @@ Ce qui se reconstruit sans réseau, et seulement à la MÊME clé de table :
 2. Discogs, depuis le brut : le disque Discogs de la fiche (`tracks.discogs_id`,
    celui que le run a retenu), relu dans sa dernière réponse gardée ; ses
    crédits qui concernent la piste (`concerne_la_piste`, place notée par le run)
-   et dont le rôle se range comme au run (`DiscogsClient._map_discogs_role_to_enum`)
+   et dont les rôles se rangent comme au run (`credit_roles.roles_discogs`)
    confirment le crédit existant de même clé.
 
 Pas les descriptions YouTube : le brut `youtube_data` ne date que du 2026-10-29
@@ -66,19 +66,16 @@ def credits_discogs_de_la_piste(release: dict, position: str | None) -> set[tupl
     """PUR. Les clés `(nom, rôle, détail)` que le run poserait depuis ce disque
     pour la piste à `position` (`discogs_api` : crédits du DISQUE, filtrés par
     leurs pistes ; détail = libellé brut d'un rôle rangé en OTHER)."""
-    from src.api.discogs_api import DiscogsClient
-    from src.models.track import CreditRole
+    from src.utils.credit_roles import roles_discogs
     from src.utils.discogs_positions import concerne_la_piste
 
-    ranger = DiscogsClient._map_discogs_role_to_enum
     cles = set()
     for credit in release.get("extraartists") or []:
         nom = credit.get("name")
         if not nom or not concerne_la_piste(credit.get("tracks"), position):
             continue
-        libelle = credit.get("role") or "Unknown"
-        role = ranger(None, libelle)
-        cles.add((nom, role.value, libelle if role == CreditRole.OTHER else ""))
+        for role, detail in roles_discogs(credit.get("role") or "Unknown"):
+            cles.add((nom, role.value, detail or ""))
     return cles
 
 

@@ -94,10 +94,13 @@ class TestJugeDuRattrapage:
         assert id_du_credit(_c("Lucci (LTF)"), page) == RAPPEUR
 
     def test_role_other_par_son_libelle(self):
-        page = [("Studio X", "Recorded At", 42)]
-        credit = _c("Studio X", CreditRole.OTHER, role_detail="Recorded At")
+        page = [("Studio X", "Produced At", 42)]
+        credit = _c("Studio X", CreditRole.OTHER, role_detail="Produced At")
         assert id_du_credit(credit, page) == 42
-        assert id_du_credit(_c("Studio X", CreditRole.OTHER, role_detail="Mixed At"), page) is None
+        assert (
+            id_du_credit(_c("Studio X", CreditRole.OTHER, role_detail="Remastered At"), page)
+            is None
+        )
 
 
 class TestGraphiesJamaisDeuxId:

@@ -33,6 +33,7 @@ DETAIL = {
     "custom_performances": [
         {"label": "Assistant Mixing Engineer", "artists": [{"id": 4, "name": "Noah Goldstein"}]},
         {"label": "Phonographic Copyright ℗", "artists": [{"id": 5, "name": "Def Jam"}]},
+        {"label": "Horns", "artists": [{"id": 7, "name": "Hornz Unlimited"}]},
         {"label": "Genre", "artists": [{"id": 6, "name": "Hip-Hop"}]},
         {"label": "Programmer", "artists": [{"id": 2, "name": "Kid Cudi"}]},
     ],
@@ -61,7 +62,8 @@ class TestCreditsDuDetail:
             ("Kid Cudi", CreditRole.PROGRAMMER),
             ("Pusha T", CreditRole.FEATURED),
             ("Noah Goldstein", CreditRole.ASSISTANT_MIXING_ENGINEER),
-            ("Def Jam", CreditRole.OTHER),
+            ("Def Jam", CreditRole.PHONOGRAPHIC_COPYRIGHT),
+            ("Hornz Unlimited", CreditRole.OTHER),
         }
         assert all(c.source == "genius_api" for c in credits)
 
@@ -69,7 +71,8 @@ class TestCreditsDuDetail:
         """Même convention que le scrape : sans le libellé, un `Other` ne
         pourrait jamais être reclassé (cas des assistants du 2026-09-26)."""
         par_nom = {c.name: c for c in cga.credits_du_detail(DETAIL)}
-        assert par_nom["Def Jam"].role_detail == "Phonographic Copyright ℗"
+        assert par_nom["Hornz Unlimited"].role_detail == "Horns"
+        assert par_nom["Def Jam"].role_detail is None
         assert par_nom["Pusha T"].role_detail is None
 
     def test_metadonnees_ecartees_comme_au_scrape(self):
@@ -375,7 +378,7 @@ class TestTexteLibre:
 
     def test_lieux_separes_par_point_virgule_seulement(self, scraper):
         credits = scraper._extract_fallback_bs4(_PAGE)
-        lieux = [c.name for c in credits if c.role_detail == "Recorded At"]
+        lieux = [c.name for c in credits if c.role == CreditRole.RECORDED_AT]
         assert lieux == ["Cabo, Mexico", "Pio Pico, Los Angeles, CA"]
 
     def test_un_lieu_avec_parentheses_reste_entier(self, scraper):
@@ -383,7 +386,7 @@ class TestTexteLibre:
             "Cabo, Mexico; Pio Pico, Los Angeles, CA", "Powerhouse Studios (Yonkers, NY)"
         )
         credits = scraper._extract_fallback_bs4(page)
-        assert [c.name for c in credits if c.role_detail == "Recorded At"] == [
+        assert [c.name for c in credits if c.role == CreditRole.RECORDED_AT] == [
             "Powerhouse Studios (Yonkers, NY)"
         ]
 

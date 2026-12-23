@@ -71,6 +71,8 @@ EXCEPTIONS: dict[str, str] = {
     "remplacer_credits_youtube": _CREDITS,
     "purger_credits_relations_deguisees": _CREDITS + " (purge par lots)",
     "reclasser_credits": _CREDITS + " (reclassement par lots)",
+    "reclasser_credits_d_album": _CREDITS_ALBUM,
+    "remplacer_credits": _CREDITS + " (rôles rejoués, rattrapage par lots)",
     # ── Données propres à la ligne ──
     # (Titre, album repère et interprète principal n'en sont PLUS, 2026-10-29 :
     # la durée lit le titre, le total YTM et les streams lisent titre, album et

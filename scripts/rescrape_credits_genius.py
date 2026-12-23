@@ -43,7 +43,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 _CIBLE = """
     SELECT t.id, t.artist_id, a.name FROM tracks t JOIN artists a ON a.id = t.artist_id
     WHERE t.id IN (
-        SELECT track_id FROM credits WHERE source = 'genius' AND role_detail = 'Recorded At'
+        SELECT track_id FROM credits WHERE source = 'genius' AND role = 'Recorded At'
     )
     ORDER BY a.name, t.id
 """
@@ -62,7 +62,7 @@ _FAMILLES = """
             GROUP BY genius_id HAVING COUNT(DISTINCT artist_id) > 1
         ) AND id IN (
             SELECT track_id FROM credits
-            WHERE source = 'genius' AND role_detail = 'Recorded At'
+            WHERE source = 'genius' AND role = 'Recorded At'
         )
         GROUP BY genius_id
     )

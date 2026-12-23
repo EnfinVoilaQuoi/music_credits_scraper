@@ -15,6 +15,7 @@ from src.api.ytmusic_api import MetaVideos, YTMusicAPI
 from src.enrichment.observation import Observation
 from src.models import Artist, Track, TrackVideo
 from src.services import revue, revue_auto
+from src.services.panneau.detecteurs import analyse
 from src.utils import corrections_fiches as cf
 from src.utils import videos_mortes
 from src.utils.update_video_views import update_video_views
@@ -153,7 +154,7 @@ def constatee(data_manager):
 
 class TestInterrupteur:
     def test_baisse_aucun_cas_et_rien_ne_part(self, data_manager, constatee, monkeypatch):
-        monkeypatch.setattr(revue, "VIDEOS_MORTES_BRANCHEES", False)
+        monkeypatch.setattr(analyse, "VIDEOS_MORTES_BRANCHEES", False)
         artiste = _artiste(data_manager, constatee)
         assert not [
             c for c in revue.analyser(data_manager, artiste).actifs if c.detecteur == "video_morte"

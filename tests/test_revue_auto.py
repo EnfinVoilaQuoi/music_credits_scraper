@@ -8,6 +8,8 @@ import pytest
 from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.services import revue, revue_auto
+from src.services.panneau.correcteurs import deezer as correcteur_deezer
+from src.services.panneau.correcteurs import moteur
 from src.utils.corrections_fiches import (
     certifs_refusees,
     cle_certif,
@@ -114,7 +116,7 @@ def test_apres_run_ne_leve_jamais(data_manager, artiste, monkeypatch):
     def casse(*_a, **_k):
         raise RuntimeError("boum")
 
-    monkeypatch.setattr(revue_auto, "corriger", casse)
+    monkeypatch.setattr(moteur, "corriger", casse)
     bilan = revue_auto.corriger_apres_run(data_manager, artiste)
     assert bilan.echecs and not bilan.appliquees
 
@@ -227,7 +229,7 @@ def _fiche_durees(dm, artiste, titre, gid, durees, **kw):
 
 
 def test_interrupteur_baisse_rien_par_regle(data_manager, artiste, monkeypatch):
-    monkeypatch.setattr(revue_auto, "FAMILLES_COUPEES", frozenset({"durees"}))
+    monkeypatch.setattr(moteur, "FAMILLES_COUPEES", frozenset({"durees"}))
     durees = {"deezer": 146, "spotify_web": 146, "apple_music": 147, "youtube": 337}
     _fiche_durees(data_manager, artiste, "Chaos", 10, durees)
     _charger(data_manager, artiste)
@@ -351,7 +353,7 @@ def _id_propose(monkeypatch, verdict_du_gate: bool):
 
 
 def test_id_propose_interrupteur_baisse_rien(data_manager, artiste, monkeypatch):
-    monkeypatch.setattr(revue_auto, "FAMILLES_COUPEES", frozenset({"id_propose"}))
+    monkeypatch.setattr(moteur, "FAMILLES_COUPEES", frozenset({"id_propose"}))
     _fiche_proposee(data_manager, artiste, "Gold Digger", 20, "SPG")
     _charger(data_manager, artiste)
     assert revue_auto.corriger(data_manager, artiste).appliquees == []
@@ -411,7 +413,7 @@ def test_deezer_interrupteur_baisse_rien(data_manager, artiste, monkeypatch):
 
     _ecarts_deezer(data_manager, artiste, ed.PisteDeezer(id=9, title="Inédit", duration=200))
     _charger(data_manager, artiste)
-    monkeypatch.setattr(revue_auto, "FAMILLES_COUPEES", frozenset({"deezer"}))
+    monkeypatch.setattr(moteur, "FAMILLES_COUPEES", frozenset({"deezer"}))
     assert revue_auto.corriger(data_manager, artiste).appliquees == []
 
 
@@ -1622,14 +1624,14 @@ def test_le_correcteur_prend_la_fiche_designee(monkeypatch):
     a, b = Track(id=10, title="Interlude (HLM)"), Track(id=11, title="Interlude 2 (HLM)")
     artiste = SimpleNamespace(id=1, tracks=[a, b])
     monkeypatch.setattr(
-        revue_auto, "_rattacher_a", lambda dm, art, preuve, fiche, par: (fiche.id, {})
+        correcteur_deezer, "_rattacher_a", lambda dm, art, preuve, fiche, par: (fiche.id, {})
     )
     cas = revue.Cas("deezer_absent", None, "Interlude", "", 0, {"ecart": {}}, "k")
     rendu = revue_auto._deezer_rattacher_fiche(None, None, cas, artiste=artiste, cible_id=11)
     assert rendu[0] == 11
 
-    monkeypatch.setattr(revue_auto, "charger_contexte", lambda *a: None)
-    monkeypatch.setattr(revue_auto, "cibles_des_rattachements", lambda ctx: [])
+    monkeypatch.setattr(correcteur_deezer, "charger_contexte", lambda *a: None)
+    monkeypatch.setattr(correcteur_deezer, "cibles_des_rattachements", lambda ctx: [])
     with pytest.raises(LookupError):
         revue_auto._deezer_rattacher_fiche(None, None, cas, artiste=artiste, cible_id=99)
 

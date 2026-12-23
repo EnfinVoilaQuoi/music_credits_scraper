@@ -7,8 +7,8 @@ from __future__ import annotations
 import re
 from difflib import SequenceMatcher
 
-from src.services.panneau.durees import _durees
 from src.services.panneau.modele import ECART_FICHIER_S, ECART_VERSION_S
+from src.services.panneau.regles.durees import _durees
 from src.utils.sources_par_id import CATALOGUES
 from src.utils.version_descriptors import titre_generique
 

@@ -2250,7 +2250,7 @@ def disques_en_bloc(c, pistes, lire=_lire_deezer_au_brut) -> list[Cas]:
     montre (2026-12-22). Sans le lien de membre, la même forme est celle d'un
     vrai disque commun (*Balafrés*) : rien. Lecture du brut seulement ; un disque
     reconnu à la main (`memoriser_disque_accepte`) n'est pas montré."""
-    from src.services.panneau.deezer_credits import credit_en_bloc
+    from src.services.panneau.regles.deezer_credits import credit_en_bloc
 
     membres = {
         (aid, normalize_name(nom))

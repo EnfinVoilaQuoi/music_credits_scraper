@@ -6,8 +6,8 @@ l'essentiel. Une politique par famille de décision : elle dit, pour un cas,
 dans quel SENS elle le trancherait, et par quelle action (celle du panneau,
 `revue_actions`, quand elle existe).
 
-Le code vit dans `src/services/panneau/`, une famille par fichier (§6 de la
-revue du 2026-12-22). `REGLES` (`panneau/table.py`) est la SEULE table des règles
+Le code vit dans `src/services/panneau/regles/`, une famille par fichier (§6 de la
+revue du 2026-12-22). `REGLES` (`regles/table.py`) est la SEULE table des règles
 branchées : famille → (détecteur, action), dans l'ordre où elles jugent.
 `revue_auto.cas_par_regle` y contrôle chaque arbitrage à la sortie : hors table,
 rien n'est fait. Une règle n'y entre qu'après simulation sur toute la base copiée
@@ -18,17 +18,29 @@ Chaque politique est PURE : `(cas, fiche, contexte) -> Arbitrage | None`
 (None = elle ne tranche pas, le cas reste à l'humain).
 
 ⚠ Ici, des noms, pas des réglages : écrire `politiques_revue.X = …` ne change que
-la façade. Un interrupteur se règle dans son module (`panneau.durees`…).
+la façade. Un interrupteur se règle dans son module (`regles.durees`…).
 """
 
-from src.services.panneau.credits import (
+from src.services.panneau.detecteurs.videos_partagees import (
+    FAMILLES_SANS_LE_CLIP,
+    versions_de_la_page_principale,
+)
+from src.services.panneau.modele import (
+    A_L_HUMAIN,
+    ECART_FICHIER_S,
+    ECART_VERSION_S,
+    FAMILLES_JAMAIS_MENTION_DE_SUPPORT,
+    Arbitrage,
+    Politique,
+)
+from src.services.panneau.regles.credits import (
     REGLES_CREDITS_API,
     SOURCES_TEMOINS_CREDITS,
     SOURCES_TEMOINS_VOISINS,
     arbitrage_credits_api,
 )
-from src.services.panneau.deezer import REGLES_DEEZER, arbitrage_deezer
-from src.services.panneau.deezer_credits import (
+from src.services.panneau.regles.deezer import REGLES_DEEZER, arbitrage_deezer
+from src.services.panneau.regles.deezer_credits import (
     ARTISTES_D_UN_CREDIT_EN_BLOC,
     CONTRIBUTEURS_DE_COMPLAISANCE,
     PISTES_D_UN_CREDIT_EN_BLOC,
@@ -36,13 +48,13 @@ from src.services.panneau.deezer_credits import (
     credit_en_bloc,
     credits_de_complaisance,
 )
-from src.services.panneau.deezer_creer import (
+from src.services.panneau.regles.deezer_creer import (
     _generique_d_un_disque_propre,
     _live_sans_original,
     _piste_nommee_sans_fiche,
     _version_d_un_disque_propre,
 )
-from src.services.panneau.deezer_fiches import (
+from src.services.panneau.regles.deezer_fiches import (
     TYPES_DU_DISQUE_D_ORIGINE,
     edition_du_meme_disque,
     fiche_de_l_edition_de_support,
@@ -57,7 +69,7 @@ from src.services.panneau.deezer_fiches import (
     fiches_de_l_isrc,
     generique_du_disque_le_plus_ancien,
 )
-from src.services.panneau.deezer_rattacher import (
+from src.services.panneau.regles.deezer_rattacher import (
     _edition_a_dix_secondes,
     _edition_du_disque,
     _generique_de_son_disque,
@@ -65,7 +77,7 @@ from src.services.panneau.deezer_rattacher import (
     _version_portee_par_une_fiche,
     politique_ecarts_deezer,
 )
-from src.services.panneau.durees import (
+from src.services.panneau.regles.durees import (
     EDITION_SPOTIFY_NORMALE,
     REGLES_TEMOIN,
     REGLES_VALIDEES,
@@ -81,12 +93,12 @@ from src.services.panneau.durees import (
     politique_songbpm_audio_de_la_page,
     politique_songbpm_version,
 )
-from src.services.panneau.hors_disque import (
+from src.services.panneau.regles.hors_disque import (
     REGLES_HORS_DISQUE,
     arbitrage_hors_disque,
     parution_discogs_du_brut,
 )
-from src.services.panneau.kworb import (
+from src.services.panneau.regles.kworb import (
     juger_variante_kworb,
     politique_id_au_titre_nu,
     politique_kworb,
@@ -94,18 +106,18 @@ from src.services.panneau.kworb import (
     politique_kworb_tiers,
     politique_kworb_variante,
 )
-from src.services.panneau.liens import (
+from src.services.panneau.regles.liens import (
     FICHES_MIN_LIEN,
     FORMATIONS_MB_ET_DISCOGS,
     _membre_d_une_formation,
     politique_alias,
 )
-from src.services.panneau.liens_deezer import (
+from src.services.panneau.regles.liens_deezer import (
     REGLES_LIENS_DEEZER,
     arbitrage_liens_deezer,
     politique_liens_deezer,
 )
-from src.services.panneau.lrc import (
+from src.services.panneau.regles.lrc import (
     LRC_AUDIO_ECART_S,
     LRC_AUTRE_MIN,
     LRC_COURT_S,
@@ -117,20 +129,12 @@ from src.services.panneau.lrc import (
     politique_lrc,
     politique_paroles_autre_fiche,
 )
-from src.services.panneau.mesures import (
+from src.services.panneau.regles.mesures import (
     politique_bpm,
     politique_songbpm_titre_contenu,
     politique_tonalite,
 )
-from src.services.panneau.modele import (
-    A_L_HUMAIN,
-    ECART_FICHIER_S,
-    ECART_VERSION_S,
-    FAMILLES_JAMAIS_MENTION_DE_SUPPORT,
-    Arbitrage,
-    Politique,
-)
-from src.services.panneau.pages import (
+from src.services.panneau.regles.pages import (
     PAROLES_DEUX_ENREGISTREMENTS_MAX,
     artistes_de_la_page,
     nature_non_musique,
@@ -139,7 +143,7 @@ from src.services.panneau.pages import (
     politique_non_musique,
     politique_page_traduction,
 )
-from src.services.panneau.spotify import (
+from src.services.panneau.regles.spotify import (
     REGLES_CATALOGUE,
     REGLES_COMPTEUR,
     REGLES_ID_PARTAGE,
@@ -157,10 +161,9 @@ from src.services.panneau.spotify import (
     politique_spotify_confirme,
     refus_id_propose,
 )
-from src.services.panneau.table import POLITIQUES, REGLES, REGLES_ETENDUES, arbitrage_etendu
-from src.services.panneau.videos import (
+from src.services.panneau.regles.table import POLITIQUES, REGLES, REGLES_ETENDUES, arbitrage_etendu
+from src.services.panneau.regles.videos import (
     ECART_VIDEO_ETRANGERE_S,
-    FAMILLES_SANS_LE_CLIP,
     politique_recherche_dementie,
     politique_recherche_perimee,
     politique_video_autre_chaine,
@@ -168,7 +171,6 @@ from src.services.panneau.videos import (
     politique_video_morte,
     politique_video_partagee,
     politique_video_trop_longue,
-    versions_de_la_page_principale,
 )
 from src.utils.version_descriptors import titre_d_original
 

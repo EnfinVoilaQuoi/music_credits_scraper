@@ -46,9 +46,10 @@ FAMILLES_VALIDEES = {
 
 def couper_les_autres(famille: str) -> None:
     """Seule `famille` juge ; les corrections formelles tournent toujours."""
-    from src.services import politiques_revue, revue_auto
+    from src.services import politiques_revue
+    from src.services.panneau.correcteurs import moteur
 
-    revue_auto.FAMILLES_COUPEES = frozenset(politiques_revue.REGLES) - {FAMILLES_VALIDEES[famille]}
+    moteur.FAMILLES_COUPEES = frozenset(politiques_revue.REGLES) - {FAMILLES_VALIDEES[famille]}
 
 
 def copier_la_base(copie: Path) -> None:

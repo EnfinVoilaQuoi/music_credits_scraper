@@ -34,7 +34,7 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ("src/utils/spotify_audit.py", "rejeter_spotify_id"): (
         "la primitive elle-même : ses appelants sont jugés"
     ),
-    ("src/services/revue_auto.py", "retablir"): (
+    ("src/services/panneau/correcteurs/annulation.py", "retablir"): (
         "ANNULE la pose d'un ID par une règle (`pose_spotify`) : rien n'a été "
         "jugé faux, l'ID peut revenir"
     ),

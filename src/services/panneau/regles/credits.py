@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from src.services import revue
-from src.services.panneau.modele import Arbitrage
+from src.services.panneau.modele import RUN, Arbitrage
+from src.utils.credits_genius_api import SOURCE_API
 
 # ── Crédits 🎫 que la page ne confirme pas (2026-11-22) ────────────────────
 
@@ -59,9 +59,9 @@ def arbitrage_credits_api(cas, track, _ctx) -> Arbitrage | None:
     (Vocals, Engineer : hors familles)."""
     from src.utils.title_matching import normalize_name
 
-    if cas.detecteur != "credits_api" or track is None or cas.nature == revue.RUN:
+    if cas.detecteur != "credits_api" or track is None or cas.nature == RUN:
         return None
-    api = [c for c in track.credits if c.source == revue.SOURCE_API]
+    api = [c for c in track.credits if c.source == SOURCE_API]
     if not api:
         return None
     # Toutes les sources d'un crédit comptent, pas seulement celle de sa ligne

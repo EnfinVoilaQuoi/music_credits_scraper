@@ -2071,7 +2071,7 @@ def enregistrer_signalements(data_manager, artist, bilan, *, traites=()) -> int:
     """Les écarts d'une détection RÉUSSIE deviennent des signalements du panneau
     « À trancher » (2026-09-27), un détecteur par nature. `traites` : les écarts
     que l'utilisateur vient d'appliquer, retirés. Rend le nombre écrit."""
-    from src.services import revue
+    from src.services.panneau.detecteurs.signalements import cas_de_run
 
     if bilan is None or bilan.ambigu or not bilan.complete:
         return 0
@@ -2089,7 +2089,7 @@ def enregistrer_signalements(data_manager, artist, bilan, *, traites=()) -> int:
             if e.motifs:
                 motif += " (" + ", ".join(e.motifs) + ")"
             cas.append(
-                revue.cas_de_run(
+                cas_de_run(
                     f"deezer_{nature}",
                     e.existing_track,
                     e.titre,

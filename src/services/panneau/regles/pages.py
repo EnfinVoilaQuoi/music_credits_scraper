@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from src.services.panneau.detecteurs.jumelles import ACTIONS_JUMELLE
 from src.services.panneau.modele import Arbitrage
 
 
@@ -12,8 +13,6 @@ def politique_jumelle_annee(cas, track, _ctx):
     revient à la jumelle quand la source le dit (`revue.donnee_de_la_jumelle`
     a posé `retirer`) : la fiche la perd, par un refus de règle. Les
     identifiants (ID Spotify, Deezer, ISRC) restent à l'humain."""
-    from src.services.revue import ACTIONS_JUMELLE
-
     preuves = cas.preuves or {}
     if cas.detecteur != "jumelle_annee" or track is None or not preuves.get("retirer"):
         return None

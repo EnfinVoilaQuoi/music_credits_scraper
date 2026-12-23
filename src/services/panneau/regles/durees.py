@@ -6,8 +6,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from src.services import revue
+from src.services.panneau.detecteurs.durees import _TEMOINS_ISOLABLES, durees_du_vote
 from src.services.panneau.modele import ECART_FICHIER_S, ECART_VERSION_S, Arbitrage
+from src.utils.duree_youtube import SOURCE_AUDIO
 from src.utils.sources_par_id import TEMOINS_HORS_VIDEO
 from src.utils.version_descriptors import titre_d_original
 from src.utils.vote_durees import FRAGILES, ISOLEE, SOUTENUE, TOLERANCE_S, famille, voter
@@ -34,7 +35,7 @@ def _dementie(durees: dict, source: str, editions, minimum: int):
     catalogues SOLIDES d'autres familles la contredisent, ils s'accordent entre
     eux (à la tolérance du vote), aucun autre catalogue ne la soutient. Rend la
     durée commune des contradicteurs, sinon None."""
-    audio = durees.get(revue.SOURCE_AUDIO)
+    audio = durees.get(SOURCE_AUDIO)
     if (
         source == _HIT_DE_RECHERCHE
         and durees.get(source)
@@ -68,7 +69,7 @@ def _dementie(durees: dict, source: str, editions, minimum: int):
 
 
 def _durees(track) -> dict:
-    return revue.durees_du_vote(track)
+    return durees_du_vote(track)
 
 
 def _colonne_impactee(track, source: str) -> bool:
@@ -155,7 +156,7 @@ def politique_durees(minimum: int) -> Callable:
 
             if porte_une_version(track.title) or titre_generique(track.title):
                 return None
-            for source in revue._TEMOINS_ISOLABLES:
+            for source in _TEMOINS_ISOLABLES:
                 if not durees.get(source):
                     continue
                 ref = _dementie(durees, source, editions, minimum)
@@ -359,8 +360,8 @@ def _durees_lues_par_id(track, durees: dict, temoin: str) -> dict:
         lues["deezer"] = int(durees["deezer"])
     if track.apple_music_id and durees.get("apple_music"):
         lues["apple_music"] = int(durees["apple_music"])
-    if temoin != revue.SOURCE_AUDIO and durees.get(revue.SOURCE_AUDIO):
-        lues[revue.SOURCE_AUDIO] = int(durees[revue.SOURCE_AUDIO])
+    if temoin != SOURCE_AUDIO and durees.get(SOURCE_AUDIO):
+        lues[SOURCE_AUDIO] = int(durees[SOURCE_AUDIO])
     if track.spotify_id and durees.get("spotify_web"):
         lues["spotify_web"] = int(durees["spotify_web"])
     if (
@@ -394,7 +395,7 @@ def arbitrage_temoin_hors_colonne(cas, track, _ctx) -> Arbitrage | None:
     if "manual" in durees:
         return None
     piste = durees.get(_HIT_DE_RECHERCHE)
-    for source in (revue.SOURCE_AUDIO, _HIT_DE_RECHERCHE):
+    for source in (SOURCE_AUDIO, _HIT_DE_RECHERCHE):
         d = durees.get(source)
         lues = _durees_lues_par_id(track, durees, source)
         if not d or not lues or len({famille(s) for s in lues}) < 2:
@@ -407,7 +408,7 @@ def arbitrage_temoin_hors_colonne(cas, track, _ctx) -> Arbitrage | None:
         if abs(int(track.duration) - ref) > ECART_FICHIER_S or _colonne_impactee(track, source):
             return None
         if (
-            source == revue.SOURCE_AUDIO
+            source == SOURCE_AUDIO
             and abs(int(d) - ref) > ECART_VERSION_S
             and not (piste and abs(int(piste) - ref) <= ECART_FICHIER_S)
         ):

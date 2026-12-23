@@ -1,9 +1,14 @@
-"""Règles du panneau « À trancher », une famille par fichier.
+"""Le panneau « À trancher » : ce qui est suspect, ce qu'on en fait, comment.
 
-`modele` (l'arbitrage et ses seuils) ne dépend d'aucune famille ; `table` les
-réunit toutes : `REGLES` y est la SEULE table des règles branchées. Entre les
-deux, un module par famille de décision. Aucun cycle entre eux
-(`tests/test_panneau_structure.py`).
+Trois étages, et une famille porte le même nom dans chacun :
 
-Ce fichier reste VIDE : y importer une famille tirerait tout le panneau.
+- `detecteurs/` : fonctions PURES qui signalent un cas ; `table` les réunit,
+  `analyse` lit le contexte et rend la liste ;
+- `regles/` : politiques PURES qui tranchent un cas ; `table.REGLES` est la SEULE
+  table des règles branchées ;
+- `correcteurs/` : l'écriture, journalisée ; `moteur` déroule, `annulation` défait.
+
+Chaque étage ne lit que les précédents et `modele`
+(`tests/test_panneau_structure.py`). `services.revue`, `politiques_revue` et
+`revue_auto` en sont les façades. Ce fichier reste VIDE.
 """

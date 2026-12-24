@@ -52,6 +52,7 @@ from src.gui_qt.fenetres_windows import colorer_barre_titre
 from src.gui_qt.fiche import FenetreFiche, VueFiche
 from src.gui_qt.file_taches import FileTaches
 from src.gui_qt.formations import FenetreFormations
+from src.gui_qt.gestes import GestesDuMorceau
 from src.gui_qt.modele import ModeleMorceaux, ProxyMorceaux
 from src.gui_qt.notifications import Notifications
 from src.gui_qt.pont import Taches, en_fond
@@ -68,6 +69,7 @@ from src.presentation.artistes import ResumeArtiste, suggestions
 from src.presentation.filtres import Filtre
 from src.presentation.pied import Portee
 from src.presentation.runs import PorteeFlux
+from src.services import gestes_fiche
 from src.taches.gardes import bilans_du_run
 from src.taches.modele import A_REGARDER, Origine, artiste_de
 from src.taches.superviseur import Fermeture
@@ -212,7 +214,12 @@ class FenetrePrincipale(QMainWindow):
         self.pile.addWidget(self.vue_albums)
         self.cartouche = CartoucheArtiste()
         self.pied = PiedTable()
-        self.fiche = VueFiche(contexte_versions=self._contexte_versions)
+        self.fiche = VueFiche(
+            contexte_versions=self._contexte_versions, decisions=gestes_fiche.decisions_de
+        )
+        self.gestes = GestesDuMorceau(
+            runtime, lambda: self.chargement.artist, self._sauvegarder_avant, self
+        )
 
         central = QWidget()
         couche = QVBoxLayout(central)
@@ -544,6 +551,13 @@ class FenetrePrincipale(QMainWindow):
         self.vue.menu_ligne.connect(self._menu_ligne)
         self.vue.entete.colonnes_changees.connect(lambda: self.vue.sauver(self.reglages))
         self.vue_albums.menu_album.connect(self._menu_album)
+        self._relier_fiche(self.fiche)
+        self.gestes.modifie.connect(self._relire_l_artiste)
+        self.gestes.dit.connect(lambda texte: self.statusBar().showMessage(texte, 8000))
+
+    def _relier_fiche(self, vue: VueFiche) -> None:
+        vue.geste_demande.connect(self.gestes.sur_geste)
+        vue.saisie_demandee.connect(lambda ligne: self.gestes.saisir(ligne.track))
 
     # ── artistes ─────────────────────────────────────────────────────────────
     def _charger_liste_artistes(self) -> None:
@@ -606,6 +620,7 @@ class FenetrePrincipale(QMainWindow):
                 self.modele.remplacer(c.lignes)
             else:
                 self.modele.charger(c.lignes, garder_selection=True)
+            self._rafraichir_fiches()
         else:
             self.modele.charger(c.lignes)
             colonne_triee_par_defaut(self.vue)
@@ -625,6 +640,19 @@ class FenetrePrincipale(QMainWindow):
         )
         self._etat_boutons()
         self._rafraichir_pied()
+
+    def _rafraichir_fiches(self) -> None:
+        """Les fiches ouvertes suivent la base : le geste qu'on vient d'y faire doit
+        s'y voir. Celle d'un morceau supprimé se ferme."""
+        par_id = {ligne.id: ligne for ligne in self.modele.lignes if ligne.id is not None}
+        if self.fiche.ligne is not None:
+            self.fiche.afficher(par_id.get(self.fiche.ligne.id))
+        for f in list(self._fenetres_fiche):
+            ligne = par_id.get(f.vue.ligne.id)
+            if ligne is None:
+                f.close()
+            else:
+                f.vue.afficher(ligne)
 
     def _afficher_vide(self) -> None:
         self.cartouche.afficher(None)
@@ -670,6 +698,12 @@ class FenetrePrincipale(QMainWindow):
         from src.utils.database_backup import get_backup_manager
 
         return get_backup_manager().create_backup(f"suppression_artiste_{nom}")
+
+    @staticmethod
+    def _sauvegarder_avant(operation: str):
+        from src.utils.database_backup import get_backup_manager
+
+        return get_backup_manager().create_backup(operation)
 
     def _sur_artiste_supprime(self, nom: str) -> None:
         self.reglages.remove(f"pourcentages/{_cle_de_nom(nom)}")
@@ -954,7 +988,8 @@ class FenetrePrincipale(QMainWindow):
         self.fiche.afficher(ligne)
 
     def _fiche_detachee(self, ligne) -> None:
-        f = FenetreFiche(ligne, self, self._contexte_versions)
+        f = FenetreFiche(ligne, self, self._contexte_versions, gestes_fiche.decisions_de)
+        self._relier_fiche(f.vue)
         self._fenetres_fiche.append(f)
         f.finished.connect(lambda _: self._fenetres_fiche.remove(f))
         f.show()
@@ -986,6 +1021,13 @@ class FenetrePrincipale(QMainWindow):
             for texte, url in liens:
                 if url:
                     menu.addAction(texte, lambda u=url: QDesktopServices.openUrl(QUrl(u)))
+        if ligne.id is not None:
+            self.gestes.completer_le_menu(
+                menu, t, self.runtime.data_manager.get_track_releases(ligne.id)
+            )
+            if len(self.modele.selection) == 2:
+                fusion = menu.addAction("Fusionner les 2 titres cochés (version CustomTkinter)")
+                fusion.setEnabled(False)
         menu.exec(position)
 
     # ── désactivation ────────────────────────────────────────────────────────

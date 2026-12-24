@@ -287,6 +287,7 @@ def test_fiche_sept_onglets(qtbot):
 def fenetre(qtbot, data_manager, tmp_path, monkeypatch):
     from src.gui_qt.fenetre import FenetrePrincipale
     from src.services.panneau.detecteurs import analyse
+    from src.utils.deleted_tracks_manager import DeletedTracksManager
     from src.utils.disabled_tracks_manager import DisabledTracksManager
 
     # Le panneau Décisions lit les pages désactivées du dossier RÉEL : jamais
@@ -299,7 +300,9 @@ def fenetre(qtbot, data_manager, tmp_path, monkeypatch):
 
     desactives = DisabledTracksManager()
     desactives.disabled_tracks_dir = tmp_path
-    runtime = SimpleNamespace(data_manager=data_manager, disabled=desactives)
+    supprimes = DeletedTracksManager()
+    supprimes.deleted_tracks_dir = tmp_path
+    runtime = SimpleNamespace(data_manager=data_manager, disabled=desactives, deleted=supprimes)
     artiste = Artist(name="Isha")
     data_manager.save_artist(artiste)
     # Les crédits se sauvent tels quels (le BPM, lui, vit dans les observations).
@@ -335,6 +338,177 @@ def test_fenetre_charge_un_artiste(qtbot, fenetre):
     assert fenetre.pied.selection.text() == "0 titre sélectionné (0/3)"
     assert all(b.isEnabled() for b in fenetre.boutons_flux.values())
     assert fenetre.reglages.value("artiste") == "Isha"
+
+
+# ── gestes sur un morceau (G10 de la revue du 2026-12-22) ────────────────────
+
+
+def _carres(vue, action: str) -> list:
+    """Les carrés ✓ / ✖ de l'onglet Technique dont l'infobulle commence par `action`."""
+    from PyQt6.QtWidgets import QToolButton
+
+    page = vue.onglets.widget(vue.onglets.count() - 1)
+    return [b for b in page.findChildren(QToolButton) if b.toolTip().startswith(action)]
+
+
+def _attendre_relecture(qtbot, f, geste) -> None:
+    """Fait `geste` et attend que l'artiste soit relu."""
+    avant = f.chargement
+    geste()
+    qtbot.waitUntil(lambda: f.chargement is not avant, timeout=10_000)
+
+
+def _ligne(f, titre):
+    return next(x for x in f.modele.lignes if x.track.title == titre)
+
+
+def test_refuser_un_id_depuis_la_fiche(qtbot, fenetre):
+    _charger(qtbot, fenetre)
+    fenetre.fiche.afficher(_ligne(fenetre, "Ailleurs"))
+    sid = _ligne(fenetre, "Ailleurs").track.spotify_id
+    assert len(_carres(fenetre.fiche, "C'est le bon")) == 1  # l'ID Spotify
+    (non,) = _carres(fenetre.fiche, "Ce n'est pas")
+    _attendre_relecture(qtbot, fenetre, non.click)
+    assert _ligne(fenetre, "Ailleurs").track.spotify_id is None
+    # La fiche ouverte suit : l'ID refusé reste montré, et se lève d'un clic.
+    (refuse,) = _carres(fenetre.fiche, "Refusé")
+    assert not _carres(fenetre.fiche, "C'est le bon")
+    _attendre_relecture(qtbot, fenetre, refuse.click)
+    assert not _carres(fenetre.fiche, "Refusé")
+    assert sid not in str(_ligne(fenetre, "Ailleurs").track.spotify_id)
+
+
+def test_accepter_un_id_est_une_decision(qtbot, fenetre):
+    _charger(qtbot, fenetre)
+    fenetre.fiche.afficher(_ligne(fenetre, "Ailleurs"))
+    (oui,) = _carres(fenetre.fiche, "C'est le bon")
+    _attendre_relecture(qtbot, fenetre, oui.click)
+    assert len(_carres(fenetre.fiche, "Confirmé")) == 1
+    assert not _carres(fenetre.fiche, "Ce n'est pas"), "décidé : le seul carré choisi"
+
+
+def test_un_run_en_cours_retient_le_geste(qtbot, fenetre, monkeypatch):
+    from src.persistence.ecrivain import BaseOccupee
+
+    def occupee(*_):
+        raise BaseOccupee("un run écrit")
+
+    dits = []
+    monkeypatch.setattr("src.gui_qt.ecriture.geste", occupee)
+    monkeypatch.setattr("src.gui_qt.ecriture.QMessageBox.information", lambda *a: dits.append(a))
+    _charger(qtbot, fenetre)
+    fenetre.fiche.afficher(_ligne(fenetre, "Ailleurs"))
+    _carres(fenetre.fiche, "Ce n'est pas")[0].click()
+    assert dits and _ligne(fenetre, "Ailleurs").track.spotify_id
+
+
+def test_le_crayon_saisit(qtbot, fenetre, monkeypatch):
+    from src.gui_qt.gestes import DialogueSaisie
+
+    _charger(qtbot, fenetre)
+
+    def remplir(d):
+        d.champs["bpm"].setText("vite")
+        d.accept()
+        assert "BPM invalide" in d.erreur.text() and d.result() != d.DialogCode.Accepted
+        d.champs["bpm"].setText("96")
+        d.champs["titre"].setText("Ailleurs (bis)")
+        d.accept()
+        return d.result()
+
+    monkeypatch.setattr(DialogueSaisie, "exec", remplir)
+    ligne = _ligne(fenetre, "Ailleurs")
+    _attendre_relecture(qtbot, fenetre, lambda: fenetre.fiche.saisie_demandee.emit(ligne))
+    assert _ligne(fenetre, "Ailleurs (bis)").track.audio.bpm == 96
+
+
+def test_un_champ_inchange_ne_s_ecrit_pas(qtbot):
+    """Rouvrir et valider ne doit pas figer en `manual` ce qu'une source a mesuré."""
+    from src.gui_qt.gestes import DialogueSaisie
+
+    d = DialogueSaisie(morceau(1, "Ailleurs"))
+    qtbot.addWidget(d)
+    d.accept()
+    assert d.titre == "" and not d.mesures
+
+
+def _entrees(f, titre) -> dict:
+    from PyQt6.QtWidgets import QMenu
+
+    menu = QMenu()
+    ligne = _ligne(f, titre)
+    f.gestes.completer_le_menu(
+        menu, ligne.track, f.runtime.data_manager.get_track_releases(ligne.id)
+    )
+    return {a.text(): a for a in menu.actions() if a.text()} | {"": menu}
+
+
+def test_le_clic_droit_grise_ce_qui_n_a_pas_d_objet(qtbot, fenetre):
+    from src.services import gestes_fiche
+
+    _charger(qtbot, fenetre)
+    t = _ligne(fenetre, "Ailleurs").track
+    avant = _entrees(fenetre, "Ailleurs")
+    assert not avant["Confirmer une parution proposée…"].isEnabled()
+    gestes_fiche.rattacher_parution(fenetre.runtime.data_manager, t, "Compile", tiers=True)
+    apres = _entrees(fenetre, "Ailleurs")
+    assert apres["Retirer d'une parution…"].isEnabled()
+    assert apres["Rattacher à une parution…"].isEnabled()
+
+
+def test_retirer_d_une_parution(qtbot, fenetre, monkeypatch):
+    from src.services import gestes_fiche
+
+    _charger(qtbot, fenetre)
+    dm = fenetre.runtime.data_manager
+    t = _ligne(fenetre, "Ailleurs").track
+    gestes_fiche.rattacher_parution(dm, t, "Compile", tiers=True, credite="Booska-P")
+    vus = []
+
+    def choisir(_parent, _titre, _texte, libelles, *_):
+        vus.extend(libelles)
+        return next(x for x in libelles if x.startswith("Compile")), True
+
+    monkeypatch.setattr("src.gui_qt.gestes.QInputDialog.getItem", choisir)
+    _attendre_relecture(
+        qtbot, fenetre, lambda: fenetre.gestes.retirer(t, dm.get_track_releases(t.id))
+    )
+    assert "Compile (Booska-P)" in vus
+    assert "Compile" not in {p["title"] for p in dm.get_track_releases(t.id)}
+
+
+def test_supprimer_sauvegarde_d_abord_et_ferme_la_fiche(qtbot, fenetre, monkeypatch):
+    from src.gui_qt.gestes import QMessageBox
+
+    _charger(qtbot, fenetre)
+    ligne = _ligne(fenetre, "J.000.$")
+    fenetre.fiche.afficher(ligne)
+    reponses = [QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Yes]
+    monkeypatch.setattr("src.gui_qt.gestes.QMessageBox.warning", lambda *a, **k: reponses.pop(0))
+    sauvees = []
+    fenetre.gestes.sauvegarder = sauvees.append
+    fenetre.gestes.supprimer(ligne.track)
+    assert not sauvees and len(fenetre.modele.lignes) == 3
+    _attendre_relecture(qtbot, fenetre, lambda: fenetre.gestes.supprimer(ligne.track))
+    assert sauvees == ["suppression_morceau"]
+    assert {x.track.title for x in fenetre.modele.lignes} == {"Ailleurs", "Sans crédits"}
+    assert fenetre.fiche.ligne is None
+
+
+def test_le_lien_youtube_propose_puis_enregistre(qtbot, fenetre, monkeypatch):
+    from src.services import gestes_fiche
+
+    _charger(qtbot, fenetre)
+    url = "https://www.youtube.com/watch?v=abcdefghijk"
+    monkeypatch.setattr(gestes_fiche, "lien_propose", lambda track, nom: url)
+    monkeypatch.setattr(
+        "src.gui_qt.gestes.QInputDialog.getText",
+        lambda _p, _t, _texte, _echo, propose: (propose, True),
+    )
+    t = _ligne(fenetre, "Ailleurs").track
+    _attendre_relecture(qtbot, fenetre, lambda: fenetre.gestes.lien_youtube(t))
+    relu = _ligne(fenetre, "Ailleurs").track
+    assert (relu.youtube_url, relu.youtube_url_source) == (url, "manual")
 
 
 def test_clic_sur_un_compteur_filtre_les_manquants(qtbot, fenetre):

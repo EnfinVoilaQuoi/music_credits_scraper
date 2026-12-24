@@ -71,6 +71,14 @@ def _oublier_video(data_manager, track, video_id) -> None:
     track.videos = [v for v in track.videos if v.video_id != video_id]
 
 
+def oublier_video(data_manager, track, video_id: str) -> None:
+    """Défait un lien choisi : la vidéo quitte la fiche, SANS être refusée."""
+    if extract_video_id(track.youtube_url) == video_id:
+        clear_youtube_link(data_manager, track)
+    else:
+        _oublier_video(data_manager, track, video_id)
+
+
 def clear_youtube_link(data_manager, track) -> None:
     """Retire le lien YouTube d'un morceau (retour à la recherche live).
 

@@ -878,6 +878,36 @@ def actions_pour(cas: Cas) -> list[Action]:
     return []
 
 
+#: Le ✖ de la fiche : (geste du panneau, preuve qui porte la donnée visée).
+_REFUS_DE_LA_FICHE: dict[str, tuple[Callable, str | None]] = {
+    "spotify": (_retirer_spotify, "spotify_id"),
+    "deezer": (_delier_deezer, "deezer_id"),
+    "video": (_rejeter_video, "video_id"),
+    "certif": (_retirer_certif, "certification"),
+    "lrc": (_retirer_lrc, None),
+}
+
+
+def _geste_de_fiche(executer_: Callable, dm, artiste, track, preuves: dict) -> str:
+    """Le geste du panneau, demandé depuis la fiche au lieu d'un cas."""
+    cas = Cas("fiche", track.id, track.title, "", preuves=preuves)
+    return executer_(ContexteAction(dm, artiste, {track.id: track}), cas)
+
+
+def refuser_sur_la_fiche(dm, artiste, track, nature: str, valeur=None) -> str:
+    """Un ✖ de la fiche fait exactement ce que fait celui du panneau."""
+    executer_, preuve = _REFUS_DE_LA_FICHE[nature]
+    return _geste_de_fiche(executer_, dm, artiste, track, {preuve: valeur} if preuve else {})
+
+
+def sortir_du_disque(
+    dm, artiste, track, release_id: int, titre: str, remplacement: int | None = None
+) -> str:
+    """« Retirer d'une parution » : le geste 💿 `hors_du_disque` du panneau."""
+    preuves = {"release_id": release_id, "parution": titre, "remplacement": remplacement}
+    return _geste_de_fiche(_sortir_du_disque, dm, artiste, track, preuves)
+
+
 def executer(action: Action, ctx: ContexteAction, cas: Cas) -> str:
     """Exécute l'action ; si elle RÉSOUT le cas, le signalement éventuel quitte la
     liste sans attendre le prochain run. Lève en cas d'échec (l'appelant l'affiche)."""

@@ -296,7 +296,7 @@ class TestRun:
         monkeypatch.setattr(
             disco, "_constater_les_pages_mortes", lambda *a: constats.append(1) or []
         )
-        artist = Artist(name="A")
+        artist = Artist(name="A", genius_id=1)
         artist.id = 1
         artist.tracks = []
         liste = MorceauxListes([_t("x", gid=1)])

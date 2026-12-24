@@ -959,11 +959,14 @@ def completer(
             logger.info("⏹️ Parutions hors plateformes : arrêt demandé")
             break
         track = fiche(artist, p, piste)
-        if any(t.title == track.title and not t.genius_id for t in base):
-            if not titre_generique(track.title):
-                bilan.douteuses.append(f"{track.title} [{p.titre}, {p.source}] : titre déjà pris")
-                continue
+        # Sans page Genius, `save_track` écrit SUR la fiche au même titre, à page
+        # Genius ou non (l'« Outro » de Paco, `ecarts_deezer.creer_lignes`).
+        titres = {t.title for t in base}
+        if track.title in titres and titre_generique(track.title):
             track.title = clean_stored_title(generique_de_son_disque(track.title, p.titre))
+        if track.title in titres:
+            bilan.douteuses.append(f"{track.title} [{p.titre}, {p.source}] : titre déjà pris")
+            continue
         relier_a_son_original(track, base, artist)
         dm.save_track(track)
         dm.record_pending(track)

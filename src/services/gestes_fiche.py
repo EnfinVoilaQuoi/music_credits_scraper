@@ -327,12 +327,15 @@ def retirer_parution(dm, artiste, track, parution: dict, remplacement: int | Non
 def supprimer(
     dm, supprimes, artiste, track, sauvegarder: Callable[[], object] | None = None
 ) -> None:
-    """Efface la fiche et ce qu'elle porte, et retient sa page Genius pour que la
-    discographie ne la recrée pas. `sauvegarder` lève si la base n'a pu être copiée."""
+    """Efface la fiche et ce qu'elle porte, et retient sa page Genius (sinon sa
+    piste Deezer, sinon son titre) pour que la discographie ne la recrée pas. `sauvegarder` lève si la base n'a pu être copiée.
+    """
     if sauvegarder is not None:
         sauvegarder()
     if not dm.delete_track(track.id):
         raise LookupError(f"« {track.title} » n'est plus en base")
-    if track.genius_id and not supprimes.add_deleted(artiste.name, track.genius_id, track.title):
+    if not supprimes.add_deleted(
+        artiste.name, track.genius_id, track.title, deezer_id=track.deezer_id
+    ):
         logger.warning(f"Suppression de « {track.title} » non mémorisée : elle peut revenir")
     logger.info(f"🗑️ Morceau supprimé : {track.title}")

@@ -9,7 +9,7 @@ import pytest
 from src import config
 from src.models.artist import Artist
 from src.models.track import Track
-from src.services import discographie, identite
+from src.services import discographie, identite, parutions_hors_plateformes
 from src.services.runtime import Hooks
 from src.utils import lectures_hors_plateformes as lectures
 from src.utils.deleted_tracks_manager import DeletedTracksManager
@@ -78,6 +78,23 @@ def test_le_disque_absent_entre_sans_ecraser_l_intro_d_un_autre(hocus):
         "Intro (Première Faze)": "Première Faze",
         "Karma": "Première Faze",
     }
+
+
+def test_une_fiche_a_page_genius_au_meme_titre_n_est_pas_ecrasee(hocus):
+    """Sans page Genius, `save_track` retombe sur la fiche au même titre, même
+    quand elle a sa page (l'« Outro » de Paco, 2026-12-21)."""
+    rt, artist = hocus
+    dm = rt.data_manager
+    avec_page = Track(title="Outro", artist=artist, genius_id=42, album="73 Touches")
+    dm.save_track(avec_page)
+    disque = {**PREMIERE_FAZE, "media": [{**PREMIERE_FAZE["media"][0]}]}
+    piste = {"id": "t9", "position": 9, "title": "Outro", "recording": {"title": "Outro"}}
+    disque["media"][0]["tracks"] = [piste]
+    mb = N(artiste_par_lien=lambda _: "mbid", parutions_de_l_artiste=lambda _: [disque])
+    parutions_hors_plateformes.completer(dm, artist, musicbrainz=mb)
+    fiches = {t.title: (t.album, t.genius_id) for t in dm.get_artist_tracks(artist.id)}
+    assert fiches["Outro"] == ("73 Touches", 42)
+    assert fiches["Outro (Première Faze)"] == ("Première Faze", None)
 
 
 def test_un_second_passage_ne_relit_ni_ne_cree_rien(hocus):

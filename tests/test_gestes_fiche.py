@@ -190,6 +190,17 @@ class TestSupprimer:
         assert vues == [True] and _relire(data_manager, fiche) is None
         assert supprimes.load_deleted_ids("Isha") == {7}
 
+    def test_une_fiche_sans_page_genius_se_retient_par_sa_piste_deezer(
+        self, data_manager, fiche, supprimes
+    ):
+        """La discographie d'un artiste sans page Genius la recréerait depuis Deezer."""
+        sans_page = Track(title="Sans page", artist=fiche.artist)
+        sans_page.deezer_id = 43
+        data_manager.save_track(sans_page)
+        g.supprimer(data_manager, supprimes, fiche.artist, sans_page)
+        assert supprimes.load_deleted_deezer_ids("Isha") == {43}
+        assert supprimes.load_deleted_ids("Isha") == set()
+
     def test_sans_sauvegarde_rien_ne_part(self, data_manager, fiche, supprimes):
         def rate():
             raise RuntimeError("disque plein")

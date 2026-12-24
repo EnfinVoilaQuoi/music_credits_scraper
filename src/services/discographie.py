@@ -830,7 +830,7 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
             f"({len(bilan.oublies)}): {', '.join(bilan.oublies[:8])}"
         )
 
-    _apres_les_ecritures(runtime, artist, bilan)
+    _apres_les_ecritures(runtime, artist, hooks, bilan, pages_mortes)
     bilan.albums_api = sum(1 for t in bilan.traitees if t.album)
     bilan.dates_api = sum(1 for t in bilan.traitees if t.release_date)
     logger.info(
@@ -840,10 +840,12 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     return bilan
 
 
-def _apres_les_ecritures(runtime: Runtime, artist: Artist, bilan: BilanDisco) -> None:
+def _apres_les_ecritures(
+    runtime: Runtime, artist: Artist, hooks: Hooks, bilan: BilanDisco, pages_mortes=()
+) -> None:
     """L'aval commun aux deux sources de la discographie (Genius, Deezer) :
     doublons inédits, éditions, versions, medleys, lignes des tiers, pages
-    vides remplies. `artist.tracks` en sort rechargé."""
+    vides remplies, remplaçantes des `pages_mortes`. `artist.tracks` en sort rechargé."""
     dm = runtime.data_manager
     # Le badge « nouveautés » listait des titres que ce run vient peut-être de
     # récupérer : son cache du jour ne vaut plus rien.
@@ -991,7 +993,7 @@ def _run_par_deezer(
     bilan.dates_api = sum(1 for t in crees if t.release_date)
     if options.download_images and crees and not hooks.should_stop():
         _images_des_fiches_creees(runtime, artist, crees, hooks, bilan)
-    _apres_les_ecritures(runtime, artist, bilan)
+    _apres_les_ecritures(runtime, artist, hooks, bilan)
     logger.info(
         f"✅ Discographie Deezer : {bilan.nouveaux} fiche(s) créée(s), "
         f"{bilan.mis_a_jour} liée(s), {len(lecture.ecarts) - len(choisis)} écart(s) laissé(s) "

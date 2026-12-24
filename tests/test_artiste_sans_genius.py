@@ -435,6 +435,13 @@ class _Discogs:
         return HORS["discogs"]["redbong"]
 
 
+def _discogs_muet(monkeypatch):
+    """Les preuves du premier passage liraient les parutions Discogs en ligne."""
+    from src.api.discogs_api import DiscogsClient
+
+    monkeypatch.setattr(DiscogsClient, "titres_des_parutions", lambda *_: None)
+
+
 class TestHorsPlateformes:
     """La discographie d'un artiste sans Genius ajoute ce que les plateformes
     n'ont pas (décision utilisateur 2026-12-19) : Redbong, 43 fiches Deezer,
@@ -442,6 +449,7 @@ class TestHorsPlateformes:
 
     @pytest.fixture
     def redbong(self, data_manager, monkeypatch):
+        _discogs_muet(monkeypatch)
         mb = _MusicBrainz()
         monkeypatch.setattr(disco, "clients_hors_plateformes", lambda artist: (mb, _Discogs()))
         rt = _runtime(data_manager)
@@ -481,6 +489,7 @@ class TestHorsPlateformes:
     def test_une_fiche_supprimee_ne_revient_pas_par_son_titre(
         self, data_manager, deleted, monkeypatch
     ):
+        _discogs_muet(monkeypatch)
         monkeypatch.setattr(
             disco, "clients_hors_plateformes", lambda artist: (_MusicBrainz(), _Discogs())
         )
@@ -509,6 +518,7 @@ class TestChaineDuLabel:
 
     @pytest.fixture
     def redbong(self, data_manager, monkeypatch):
+        _discogs_muet(monkeypatch)
         monkeypatch.setattr(
             disco, "clients_hors_plateformes", lambda artist: (_MusicBrainz(), _Discogs())
         )

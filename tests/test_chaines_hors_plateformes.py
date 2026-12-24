@@ -217,6 +217,7 @@ class TestLecteurDeChaine:
         )
         api = YTMusicAPI.__new__(YTMusicAPI)
         api._use_yt_api = True
+        api._metas_lues = {}
         return api, appels
 
     def test_toutes_les_pages_puis_durees_et_vues(self, monkeypatch):

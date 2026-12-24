@@ -126,12 +126,22 @@ class TestCloture:
 
 class TestLigneDeCommande:
     def test_un_rapport_en_erreur_sort_en_1(self, capsys):
-        assert cert_depot.code_nettoyage(lambda apply: {"error": "vide"}, str, a_blanc=True) == 1
-        assert cert_depot.code_nettoyage(lambda apply: {"rows_in": 1}, str, a_blanc=False) == 0
+        assert (
+            cert_depot.code_nettoyage(
+                lambda apply: {"error": "vide"}, str, a_blanc=True, dire=print
+            )
+            == 1
+        )
+        assert (
+            cert_depot.code_nettoyage(lambda apply: {"rows_in": 1}, str, a_blanc=False, dire=print)
+            == 0
+        )
 
     def test_from_sans_to_est_mal_formee(self, capsys):
-        assert cert_depot.code_periode(lambda *_: True, "01-01-2026", None) == 2
-        assert cert_depot.code_periode(lambda *_: False, "01-01-2026", "02-01-2026") == 1
+        assert cert_depot.code_periode(lambda *_: True, "01-01-2026", None, dire=print) == 2
+        assert (
+            cert_depot.code_periode(lambda *_: False, "01-01-2026", "02-01-2026", dire=print) == 1
+        )
 
 
 class TestNettoyage:

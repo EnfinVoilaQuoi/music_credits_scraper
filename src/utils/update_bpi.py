@@ -475,7 +475,7 @@ def main() -> int:
     try:
         if args.clean:
             return cert_depot.code_nettoyage(
-                clean_certif_csv, format_clean_report, a_blanc=args.dry_run
+                clean_certif_csv, format_clean_report, a_blanc=args.dry_run, dire=print
             )
         if args.stats:
             stats()
@@ -483,7 +483,7 @@ def main() -> int:
         if args.artist:
             return 0 if fetch_artists(args.artist) else 1
         if args.debut or args.fin:
-            return cert_depot.code_periode(fetch_periode, args.debut, args.fin)
+            return cert_depot.code_periode(fetch_periode, args.debut, args.fin, dire=print)
         if args.full:
             return 0 if full_sweep() else 1
         if args.auto:

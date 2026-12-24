@@ -110,7 +110,6 @@ tracks = Table(
     Column("duration", Integer),
     Column("genre", Text),
     Column("genius_url", Text),
-    Column("spotify_url", Text),
     Column("youtube_url", Text),
     Column("is_featuring", _BOOL, server_default=_FALSE),
     Column("primary_artist_name", Text),
@@ -209,17 +208,6 @@ credits = Table(
     # plus. NULL = inconnu (source sans ID Genius, ou pas encore rattrapé).
     Column("genius_artist_id", Integer),
     UniqueConstraint("track_id", "name", "role", "role_detail"),
-    sqlite_autoincrement=True,
-)
-
-
-scraping_errors = Table(
-    "scraping_errors",
-    metadata,
-    Column("id", Integer, primary_key=True),
-    Column("track_id", Integer, ForeignKey("tracks.id"), nullable=False),
-    Column("error_message", Text),
-    Column("error_time", TIMESTAMP),
     sqlite_autoincrement=True,
 )
 
@@ -358,7 +346,6 @@ release_tracks = Table(
     Column("track_id", Integer, ForeignKey("tracks.id"), nullable=False),
     Column("disc_number", Integer),
     Column("track_number", Integer),
-    Column("source_track_id", Integer),
     Column("source", Text),
     # deezer_id | isrc | manual | legacy : pourquoi le rapprochement est sûr.
     Column("matched_by", Text),
@@ -735,8 +722,7 @@ source_usage_daily = Table(
 
 
 # Fenêtre glissante des derniers échecs PAR SOURCE (50), pour le diagnostic.
-# Ne double pas `scraping_errors`, qui est indexée par morceau : celle-ci l'est
-# par source et porte la NATURE de l'échec. Purgée au vidage, jamais à chaque
+# Indexée par source, elle porte la NATURE de l'échec. Purgée au vidage, jamais à chaque
 # insertion → plafond dur d'environ 800 lignes quelle que soit l'ancienneté de
 # la base.
 source_usage_failures = Table(

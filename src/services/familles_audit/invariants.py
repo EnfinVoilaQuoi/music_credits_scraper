@@ -142,8 +142,8 @@ def _editions_par_ligne(c, ids) -> dict[int, frozenset]:
 #: fermée d'avant oubliait `revue_signalements`, `kworb_decisions` et tout
 #: `artist_id` / `release_id`). Vérifié table par table le 2026-11-09 : chaque
 #: `artist_id` désigne `artists.id` (pour `releases`, l'artiste dont on lit le
-#: catalogue, qui existe toujours). `release_tracks.source_track_id` et les
-#: `external_track_id` sont des ID de SOURCE, pas des clés de la base.
+#: catalogue, qui existe toujours). Les `external_track_id` sont des
+#: ID de SOURCE, pas des clés de la base.
 CIBLES_DES_LIENS = {
     "track_id": "tracks",
     "artist_id": "artists",

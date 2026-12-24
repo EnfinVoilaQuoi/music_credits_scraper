@@ -96,7 +96,6 @@ _GARDE_SI_ABSENT = (
     "duration",
     "genre",
     "genius_url",
-    "spotify_url",
     "youtube_url",
     "youtube_url_source",
     # Tri-état (2026-09-25) : seul « non renseigné » garde la base. Une transition
@@ -364,7 +363,6 @@ class TrackRepository(
                 "duration": track.duration,
                 "genre": track.genre,
                 "genius_url": track.genius_url,
-                "spotify_url": track.spotify_url,
                 "youtube_url": track.youtube_url,
                 "youtube_url_source": track.youtube_url_source,
                 "is_featuring": track.is_featuring,
@@ -415,7 +413,7 @@ class TrackRepository(
                         deezer_id, deezer_checked_at, deezer_url, explicit_lyrics,
                         apple_music_id, apple_music_checked_at, genius_detail_checked_at,
                         duration, genre,
-                        genius_url, spotify_url, youtube_url, youtube_url_source,
+                        genius_url, youtube_url, youtube_url_source,
                         is_featuring, primary_artist_name, secondary_role,
                         lyrics, lyrics_scraped_at, lyrics_source, lyrics_synced, lyrics_synced_source, lyrics_synced_confidence, has_lyrics, anecdotes,
                         instrumental, unreleased,
@@ -428,7 +426,7 @@ class TrackRepository(
                         :deezer_id, :deezer_checked_at, :deezer_url, :explicit_lyrics,
                         :apple_music_id, :apple_music_checked_at, :genius_detail_checked_at,
                         :duration, :genre,
-                        :genius_url, :spotify_url, :youtube_url, :youtube_url_source,
+                        :genius_url, :youtube_url, :youtube_url_source,
                         COALESCE(:is_featuring, 0), :primary_artist_name, :secondary_role,
                         :lyrics, :lyrics_scraped_at, :lyrics_source, :lyrics_synced, :lyrics_synced_source, :lyrics_synced_confidence, :has_lyrics, :anecdotes,
                         :instrumental, :unreleased,
@@ -471,16 +469,6 @@ class TrackRepository(
                         text("UPDATE tracks SET updated_at = :now WHERE id = :id"),
                         {"now": params["now"], "id": track.id},
                     )
-
-            # Sauvegarder les erreurs
-            for error in track.scraping_errors:
-                conn.execute(
-                    text(
-                        "INSERT INTO scraping_errors (track_id, error_message, error_time) "
-                        "VALUES (:track_id, :error_message, :error_time)"
-                    ),
-                    {"track_id": track.id, "error_message": error, "error_time": datetime.now()},
-                )
 
             # Observations fraîches du run (phase E5) : upsert DANS la même
             # transaction que les colonnes legacy — la moitié « persistance » de
@@ -867,9 +855,6 @@ class TrackRepository(
                 self._toucher(conn, *self._porteurs_des_videos(conn, track_id, videos))
                 self._repointer_relations(conn, track_id, None)
                 conn.execute(text("DELETE FROM credits WHERE track_id = :tid"), {"tid": track_id})
-                conn.execute(
-                    text("DELETE FROM scraping_errors WHERE track_id = :tid"), {"tid": track_id}
-                )
                 # Observations : pas de cascade FK (PRAGMA foreign_keys jamais
                 # activé) → suppression explicite (E4).
                 conn.execute(

@@ -977,8 +977,7 @@ class FenetrePrincipale(QMainWindow):
             ("Ouvrir sur Genius", t.genius_url),
             (
                 "Ouvrir sur Spotify",
-                t.spotify_url
-                or (f"https://open.spotify.com/track/{t.spotify_id}" if t.spotify_id else None),
+                f"https://open.spotify.com/track/{t.spotify_id}" if t.spotify_id else None,
             ),
             ("Ouvrir sur YouTube", t.youtube_url),
         ]

@@ -240,7 +240,6 @@ def track_from_row(row, artist: Artist, observations=None) -> Track | None:
     track.audio.musical_key = None
     track.audio.time_signature = None
     track.genius_url = _clean(row["genius_url"])
-    track.spotify_url = _clean(row["spotify_url"])
     track.spotify_page_title = _clean(row["spotify_page_title"])
     track.created_at = _clean_datetime(row["created_at"])
     track.updated_at = _clean_datetime(row["updated_at"])

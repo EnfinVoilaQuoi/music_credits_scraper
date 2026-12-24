@@ -21,7 +21,6 @@ EXCEPTIONS = {
     ("monthly_listeners_history", "artist_id"): "historique, lu par lot, jamais par fiche",
     ("revue_corrections", "artist_id"): "journal des gestes du panneau, lu par lot",
     ("source_usage_daily", "artist_id"): "observabilité, lue par jour (index `day`)",
-    ("scraping_errors", "track_id"): "journal d'erreurs, lu par lot",
     ("source_track_failures", "artist_id"): "lue par (source, track_id), sa clé",
     ("source_usage_failures", "artist_id"): "observabilité, lue par lot",
     ("source_usage_failures", "track_id"): "observabilité, lue par lot",

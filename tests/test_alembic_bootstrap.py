@@ -521,3 +521,35 @@ class TestBackupAvantUpgrade:
 
         monkeypatch.setattr(mod.DatabaseBackupManager, "__init__", _init)
         return dossier
+
+
+def test_e78_verse_les_id_de_piste_avant_de_retirer_les_colonnes_mortes(tmp_path):
+    """Deux liens Deezer posés à la main n'avaient leur ID que dans la colonne."""
+    path = str(tmp_path / "colonnes-mortes.db")
+    _upgrade_to(path, "e77_sources_uniques_et_invites")
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("INSERT INTO artists (id, name) VALUES (1, 'A')")
+        conn.execute("INSERT INTO tracks (id, title, artist_id) VALUES (1, 'T', 1), (2, 'U', 1)")
+        conn.execute(
+            "INSERT INTO releases (id, artist_id, title, scope, identity_key) "
+            "VALUES (1, 1, 'Album', 'own', 'x')"
+        )
+        conn.execute(
+            "INSERT INTO release_tracks (id, release_id, track_id, source_track_id, source, "
+            "matched_by) VALUES (1, 1, 1, 77, 'deezer', 'manual'), (2, 1, 2, NULL, 'deezer', 'x')"
+        )
+    _upgrade_to(path, "e78_colonnes_mortes")
+    _upgrade_to(path, "e78_colonnes_mortes")
+    with closing(sqlite3.connect(path)) as conn, conn:
+        assert conn.execute(
+            "SELECT release_track_id, source, external_track_id, matched_by "
+            "FROM release_track_sources"
+        ).fetchall() == [(1, "deezer", "77", "manual")]
+        colonnes = {
+            t: {r[1] for r in conn.execute(f"PRAGMA table_info({t})")}
+            for t in ("tracks", "release_tracks", "scraping_errors")
+        }
+        assert "spotify_url" not in colonnes["tracks"] and "title" in colonnes["tracks"]
+        assert "source_track_id" not in colonnes["release_tracks"]
+        assert colonnes["scraping_errors"] == set()
+        assert conn.execute("SELECT COUNT(*) FROM tracks").fetchone() == (2,)

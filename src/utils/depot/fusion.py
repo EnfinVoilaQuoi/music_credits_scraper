@@ -83,7 +83,6 @@ class DepotFusion:
     #: est son identité, celle de l'absorbée est mémorisée à part.
     _COLONNES_IDENTITE_FUSION = (
         "spotify_id",
-        "spotify_url",
         "spotify_page_title",
         "spotify_id_checked_at",
         "isrc",
@@ -98,7 +97,6 @@ class DepotFusion:
     #: Colonne dépendante → l'identifiant qu'elle décrit : refusé, il ne passe
     #: pas non plus.
     _COLONNE_DE_L_ID = {
-        "spotify_url": "spotify_id",
         "spotify_page_title": "spotify_id",
         "spotify_id_checked_at": "spotify_id",
         "deezer_url": "deezer_id",
@@ -522,12 +520,6 @@ class DepotFusion:
                     {"keep_id": keep_id, "delete_id": delete_id},
                 ).rowcount
                 fondre_graphies_en_base(conn, keep_id)
-                conn.execute(
-                    text(
-                        "UPDATE scraping_errors SET track_id = :keep_id WHERE track_id = :delete_id"
-                    ),
-                    {"keep_id": keep_id, "delete_id": delete_id},
-                )
                 # Suivi des échecs (e44) : ceux du doublon portaient sur SA fiche
                 # (son titre, ses identifiants) ; la fiche conservée garde les
                 # siens, et un run retentera ce qui manque encore.

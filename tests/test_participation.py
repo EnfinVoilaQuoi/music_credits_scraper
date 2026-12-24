@@ -3,6 +3,7 @@ secondaire, exclusifs ; Inédit, Version alt., « a produit », cumulables."""
 
 import pytest
 
+from src.models.artist import Artist
 from src.models.track import Credit, CreditRole, Track
 from src.utils.participation import (
     Badges,
@@ -79,6 +80,58 @@ class TestParticipation:
         )
         assert participation(t, KANYE) == Participation.SECONDAIRE
         assert est_version_alt(t)
+
+
+class TestNomVoisin:
+    """C16 (revue du 2026-12-22) : un feat chez un artiste au nom VOISIN comptait
+    comme un morceau de l'artiste, par les mots en commun."""
+
+    def _fiche(self, artiste, principal, id_du_principal, *, feat=True):
+        t = Track(title="Polémique", artist=Artist(name=artiste, genius_id=592670))
+        t.primary_artist_name = principal
+        t.is_featuring = feat
+        if id_du_principal:
+            t.credits = [
+                Credit(
+                    name=principal,
+                    role=CreditRole.WRITER,
+                    source="genius",
+                    genius_artist_id=id_du_principal,
+                )
+            ]
+        return participation(t, [artiste])
+
+    def test_un_autre_id_genius_est_un_autre_artiste(self):
+        assert self._fiche("Kalash Criminel", "Kalash", 33290) == Participation.FEAT
+        assert self._fiche("Sofiane", "Sofiane Pamart", 1016022) == Participation.FEAT
+
+    def test_la_production_d_un_voisin_n_est_pas_la_sienne(self):
+        """Sofiane, arrangeur de « By My Side » de Sofiane Pamart qui la produit."""
+        t = Track(title="By My Side", artist=Artist(name="Sofiane", genius_id=12085))
+        t.primary_artist_name, t.is_featuring = "Sofiane Pamart", True
+        t.secondary_role = "Arranger"
+        t.credits = [
+            Credit(
+                name="Sofiane", role=CreditRole.ARRANGER, source="genius", genius_artist_id=12085
+            ),
+            Credit(
+                name="Sofiane Pamart",
+                role=CreditRole.PRODUCER,
+                source="genius",
+                genius_artist_id=324313,
+            ),
+        ]
+        assert participation(t, ["Sofiane"]) == Participation.SECONDAIRE
+
+    def test_son_nom_entier_reste_le_sien(self):
+        assert self._fiche("Logic", "Peanuts (Logic)", 3777018) == Participation.PRINCIPAL
+        assert self._fiche("Jul", "Jul & SCH", 1) == Participation.PRINCIPAL
+
+    def test_sans_preuve_rien_ne_change(self):
+        assert self._fiche("Everlast", "Everlast Band", None) == Participation.PRINCIPAL
+        assert self._fiche("Caballero & JeanJass", "Caballero", 5, feat=False) == (
+            Participation.PRINCIPAL
+        )
 
 
 class TestAttributs:

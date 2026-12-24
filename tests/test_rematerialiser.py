@@ -8,11 +8,7 @@ from sqlalchemy import text
 
 from src.enrichment.observation import Observation
 from src.models import Artist, Track, TrackVideo
-
-
-def _col(dm, tid, col):
-    with dm.engine.connect() as conn:
-        return conn.execute(text(f"SELECT {col} FROM tracks WHERE id = :t"), {"t": tid}).scalar()
+from tests.aide_fiches import colonne as _col
 
 
 def _fiche_decalee(dm):

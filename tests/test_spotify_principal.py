@@ -14,6 +14,7 @@ from sqlalchemy import text
 from src.models import Artist, Track
 from src.services import audit as au
 from src.utils.track_repository import ecart_spotify_principal
+from tests.aide_fiches import executer_sql as _sql
 
 _ID = "4KkqGgQhWPGASVu5Yx2545"
 _AUTRE = "6iohvhm4PSX3QIwrkkxQSz"
@@ -37,11 +38,6 @@ def _lignes(dm, tid) -> dict[str, tuple]:
                 {"t": tid},
             )
         }
-
-
-def _sql(dm, requete, **params):
-    with dm.engine.begin() as conn:
-        conn.execute(text(requete), params)
 
 
 def _cas(dm):

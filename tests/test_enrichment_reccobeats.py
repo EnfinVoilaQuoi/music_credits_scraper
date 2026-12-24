@@ -12,6 +12,7 @@ from src.enrichment.context import EnrichmentContext
 from src.enrichment.providers.reccobeats import ReccoBeatsProvider
 from src.models.artist import Artist
 from src.models.track import Track
+from tests.aide_fiches import enrichir as _enrich
 
 
 class _FakeReccoClient:
@@ -45,10 +46,6 @@ class _FakeSpotifyScraper:
 
 def _track():
     return Track(title="Solo", artist=Artist(name="Sofiane Pamart"))
-
-
-def _enrich(provider, track, ctx):
-    return asyncio.run(provider.enrich_async(track, ctx))
 
 
 def _isrc(provider, track, ctx):

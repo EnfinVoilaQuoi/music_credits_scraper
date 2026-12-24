@@ -13,14 +13,7 @@ import json
 from sqlalchemy import text
 
 from src.models import Artist, Credit, CreditRole, Track
-
-
-def _fiche(dm, artiste, titre, **kw):
-    t = Track(title=titre, artist=artiste)
-    for k, v in kw.items():
-        setattr(t, k, v)
-    t.id = dm.save_track(t)
-    return t
+from tests.aide_fiches import fiche_en_base as _fiche
 
 
 def _colonnes(dm, tid, *cols):

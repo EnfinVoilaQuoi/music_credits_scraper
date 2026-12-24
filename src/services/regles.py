@@ -27,6 +27,25 @@ from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
+#: Le juge des titres, module par module : `version_descriptors` n'en est plus que la
+#: façade, son empreinte ne verrait aucune règle changer (2026-12-24).
+#: → garde : `tests/test_titres_structure.py`
+JUGE_DES_TITRES = tuple(
+    f"src.utils.titres.{m}"
+    for m in (
+        "vocabulaire",
+        "lecture",
+        "generiques",
+        "parties",
+        "versions",
+        "cle",
+        "disques",
+        "questions",
+        "graphie",
+        "video",
+    )
+)
+
 #: Les modules dont le CODE décide de chaque portier. « module:f, g » : seulement
 #: ces fonctions et ce qu'elles appellent DANS le module (`code_atteint`).
 PORTIERS: dict[str, tuple[str, ...]] = {
@@ -37,7 +56,7 @@ PORTIERS: dict[str, tuple[str, ...]] = {
         "src.utils.certification_enricher",
         # (e72) Les certifs d'album portées par le projet.
         "src.utils.certifs_projets",
-        "src.utils.version_descriptors",
+        *JUGE_DES_TITRES,
         "src.utils.title_matching",
     ),
     # Le regroupement des éditions en projets (e67) : une règle changée refait
@@ -62,7 +81,7 @@ PORTIERS: dict[str, tuple[str, ...]] = {
         "src.utils.cles_revue:cle_du_cas",
         # La vidéo d'un disque entier ne compte pas : même portier.
         "src.utils.contenants:video_de_disque",
-        "src.utils.version_descriptors",
+        *JUGE_DES_TITRES,
         "src.utils.version_heritage",
         "src.utils.title_matching",
     ),

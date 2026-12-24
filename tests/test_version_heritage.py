@@ -203,6 +203,25 @@ class TestHeritageCouvert:
         ]
         assert len(vh.sans_heritage_couvert(credits)) == 2
 
+    def test_un_ingenieur_direct_ne_chasse_pas_le_producteur_herite(self):
+        """C16 (revue du 2026-12-22) : Gorillaz « Feel Good Inc. (Instrumental) »
+        perdait ses producteurs pour un assistant au mixage."""
+        credits = [
+            self._c("Danger Mouse", CreditRole.PRODUCER, "heritage"),
+            self._c("Jason Cox", CreditRole.MIXING_ENGINEER, "heritage"),
+            self._c("Steve Sedgwick", CreditRole.ASSISTANT_MIXING_ENGINEER, "youtube_topic"),
+        ]
+        restent = [c.name for c in vh.sans_heritage_couvert(credits)]
+        assert restent == ["Danger Mouse", "Steve Sedgwick"]
+
+    def test_un_producteur_direct_chasse_aussi_le_studio_herite(self):
+        """Un remaster a son propre mastering : l'ancien ne revient pas."""
+        credits = [
+            self._c("Ancien", CreditRole.MASTERING_ENGINEER, "heritage"),
+            self._c("Nouveau", CreditRole.PRODUCER, "genius"),
+        ]
+        assert [c.name for c in vh.sans_heritage_couvert(credits)] == ["Nouveau"]
+
     def test_sans_source_directe_l_heritage_reste(self):
         credits = [self._c("A2H", CreditRole.WRITER, "heritage")]
         assert vh.sans_heritage_couvert(credits) == credits

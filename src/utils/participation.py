@@ -78,8 +78,45 @@ _RELATIONS_DE_SAMPLE = {"samples", "interpolates"}
 _RELATIONS_DE_VERSION = {"version_of", "remix_of", "cover_of"}
 
 
+#: Ce qui sépare plusieurs noms dans un même crédit d'interprète.
+_NOMS_REUNIS = re.compile(r"[(),&/+]|\s(?:x|et|and|feat\.?|ft\.?)\s", re.IGNORECASE)
+
+
 def _est_l_artiste(nom: str | None, noms) -> bool:
     return bool(nom) and any(names_match_as_words(n, nom) for n in noms if n)
+
+
+def _nom_voisin(nom: str | None, noms) -> bool:
+    """PUR. `nom` ne ressemble à l'artiste que par des mots en commun : « Kalash »
+    et Kalash Criminel, « Sofiane Pamart » et Sofiane. Pas un nom voisin : le sien
+    écrit en entier entre parenthèses ou parmi d'autres (« Peanuts (Logic) »,
+    « Jul & SCH »), ni celui d'un membre dans le nom du groupe (« JeanJass »)."""
+    if not nom or not _est_l_artiste(nom, noms):
+        return False
+    siens = {normalize_name(p) for n in noms if n for p in (n, *_NOMS_REUNIS.split(n))}
+    return not any(normalize_name(p) in siens - {""} for p in (nom, *_NOMS_REUNIS.split(nom)))
+
+
+def _principal_est_un_autre(track: Track, noms) -> bool:
+    """Un feat dont l'interprète porte un nom VOISIN de celui de l'artiste, et un
+    autre ID Genius : il comptait comme un morceau de l'artiste (C16 de la revue du
+    2026-12-22). Sans ID au crédit de l'interprète, rien ne le dit autre
+    (« Everlast Band »)."""
+    from src.utils.credit_normalize import cle_de_lettres
+    from src.utils.profils_genius import canonique
+
+    artiste, principal = track.artist, track.primary_artist_name
+    if not track.is_featuring or artiste is None or not artiste.genius_id:
+        return False
+    if not _est_l_artiste(artiste.name, noms) or not _nom_voisin(principal, noms):
+        return False
+    cle = cle_de_lettres(principal)
+    ids = {
+        canonique(c.genius_artist_id)
+        for c in track.credits
+        if c.genius_artist_id and cle_de_lettres(c.name) == cle
+    }
+    return bool(ids) and canonique(artiste.genius_id) not in ids
 
 
 def _interprete_sous_un_alias_court(track: Track, noms) -> bool:
@@ -102,11 +139,24 @@ def credits_de_la_fiche(track: Track, noms) -> list:
     ne lui est jamais rattaché par son nom (« Lucci (LTF) », rappeur 316221,
     n'est pas « Lucci’ (FRA) », producteur 1839505). Seulement quand `noms` sont
     ceux de l'artiste de la fiche : pour le membre d'une formation (fiche de la
-    formation), l'ID de l'artiste de la ligne ne dit rien de lui."""
+    formation), l'ID de l'artiste de la ligne ne dit rien de lui. Ni ceux
+    de l'interprète d'un feat reconnu comme un AUTRE (`_principal_est_un_autre`) :
+    « Sofiane Pamart (Producer) » n'est pas Sofiane. Lui seul : étendu à tout nom
+    voisin, « AP du 113 » n'était plus du 113 (simulé le 2026-12-24)."""
+    from src.utils.credit_normalize import cle_de_lettres
+
     artiste = track.artist
     if artiste is None or not artiste.genius_id or not _est_l_artiste(artiste.name, noms):
         return list(track.credits)
-    return [c for c in track.credits if not est_un_homonyme(c, artiste.name, artiste.genius_id)]
+    autre = (
+        cle_de_lettres(track.primary_artist_name) if _principal_est_un_autre(track, noms) else None
+    )
+    return [
+        c
+        for c in track.credits
+        if not est_un_homonyme(c, artiste.name, artiste.genius_id)
+        and (autre is None or cle_de_lettres(c.name) != autre)
+    ]
 
 
 def est_un_homonyme(credit, nom: str | None, genius_id) -> bool:
@@ -248,7 +298,7 @@ def participation(track: Track, noms, formations=()) -> Participation:
     role = (track.secondary_role or "").strip()
     if role.lower() in _ROLES_DE_VERSION:
         return Participation.SECONDAIRE
-    if _est_l_artiste(track.primary_artist_name, noms):
+    if _est_l_artiste(track.primary_artist_name, noms) and not _principal_est_un_autre(track, noms):
         return Participation.PRINCIPAL
     if _interprete_sous_un_alias_court(track, noms):
         return Participation.PRINCIPAL

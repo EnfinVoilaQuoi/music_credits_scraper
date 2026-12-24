@@ -26,6 +26,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "paires_titres.json"
 
 #: Les modules du juge : la clé, ses primitives et les questions sur deux titres.
 JUGE = {
+    # Le paquet `utils/titres/` en est le cœur ; ceci, sa façade.
     "utils/version_descriptors.py",
     "utils/title_matching.py",
     # Juges spécialisés, bâtis sur la clé : certif ↔ fiche, titre + année nue,
@@ -72,7 +73,7 @@ def _sites() -> dict[str, int]:
     sites = {}
     for chemin in SRC.rglob("*.py"):
         rel = chemin.relative_to(SRC).as_posix()
-        if rel in JUGE:
+        if rel in JUGE or rel.startswith("utils/titres/"):
             continue
         n = _lectures(ast.parse(chemin.read_text(encoding="utf-8")))
         if n:
@@ -146,7 +147,7 @@ def _sites_egalites() -> dict[str, int]:
     sites = {}
     for chemin in SRC.rglob("*.py"):
         rel = chemin.relative_to(SRC).as_posix()
-        if rel in JUGE:
+        if rel in JUGE or rel.startswith("utils/titres/"):
             continue
         n = _egalites(ast.parse(chemin.read_text(encoding="utf-8")))
         if n:

@@ -80,6 +80,7 @@ data/fusions/
 # il manque. Sauvegardes du brut : `cert_store` → `backups/`.
 data/certifications/**/*_raw.csv
 data/certifications/snep/certif-.csv
+data/certifications/snep/certif-.ecartees.csv
 !data/certifications/**/*.meta.json
 !data/certifications/**/metadata.json
 !data/certifications/**/manual_fixes.json

@@ -66,6 +66,7 @@ class TestReponseDeYoutube:
         )
         api = YTMusicAPI.__new__(YTMusicAPI)
         api._use_yt_api = True
+        api._metas_lues = {}
         return api
 
     def test_un_lot_qui_repond_dit_ce_qu_il_n_a_pas(self, monkeypatch):

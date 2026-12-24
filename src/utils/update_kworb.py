@@ -865,6 +865,22 @@ def _recevable(fiche, sid, lire_identite) -> bool:
     return any(names_match_as_words(fiche.primary_artist_name, a) for a in credites)
 
 
+def _avec_memoire(lire_identite):
+    """Le même lecteur, qui ne relit pas une page `/embed/` déjà lue dans ce run :
+    plusieurs juges interrogent la même ligne. Un échec (None) se redemande."""
+    lues: dict[str, dict] = {}
+
+    def lire(sid: str) -> dict | None:
+        if sid not in lues:
+            identite = lire_identite(sid)
+            if identite is None:
+                return None
+            lues[sid] = identite
+        return lues[sid]
+
+    return lire
+
+
 def _identite_embed(sid: str, lire_identite) -> dict | None:
     """L'identité d'un ID lue à sa page `/embed/` : la dernière lecture gardée
     dans le BRUT d'abord (zéro réseau, rejeu compris), sinon le lecteur."""
@@ -1566,7 +1582,7 @@ def relier_ids_kworb(artist, data_manager, scraper=None, lire_identite=None) -> 
         return res
     res["page"] = True
     index = construire_index(data_manager.get_artist_tracks(artist.id))
-    lire_identite = lire_identite or spotify_identity.lire_identite_http
+    lire_identite = _avec_memoire(lire_identite or spotify_identity.lire_identite_http)
     try:
         from src.utils.kworb_links_manager import KworbLinksManager
 
@@ -1640,7 +1656,7 @@ def rapprochements(artist, data_manager, scraper=None, lire_identite=None) -> li
     if not page:
         return None
     index = construire_index(data_manager.get_artist_tracks(artist.id))
-    lire_identite = lire_identite or spotify_identity.lire_identite_http
+    lire_identite = _avec_memoire(lire_identite or spotify_identity.lire_identite_http)
     try:
         from src.utils.kworb_links_manager import KworbLinksManager
 
@@ -1820,7 +1836,7 @@ def update_kworb_streams(
     # lu dans son module À L'APPEL : importé par nom, l'original était figé et la
     # neutralisation des tests (conftest) ne l'atteignait pas — le test de backfill
     # interrogeait le vrai open.spotify.com (mesuré 2026-09-28)
-    lire_identite = lire_identite or spotify_identity.lire_identite_http
+    lire_identite = _avec_memoire(lire_identite or spotify_identity.lire_identite_http)
     result["ids_partages"] = [
         (sid, sorted(t.title for t in ts)) for sid, ts in sorted(index.ids_partages.items())
     ]

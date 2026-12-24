@@ -2523,3 +2523,19 @@ def test_le_generique_remasterise_n_est_pas_l_intro_d_un_autre_disque():
     assert not _generique_d_un_autre_disque("a", fiche("Intro", "a"))
     assert not _generique_d_un_autre_disque("b", fiche("Intro", None))
     assert not _generique_d_un_autre_disque("b", fiche("Balance la sauce", "a"))
+
+
+def test_une_page_embed_ne_se_lit_qu_une_fois_par_run():
+    """E17 de la revue du 2026-12-22 ; un échec, lui, se redemande."""
+    from src.utils.update_kworb import _avec_memoire
+
+    appels = []
+
+    def lire(sid):
+        appels.append(sid)
+        return None if sid == "panne" else {"name": sid}
+
+    lire_une_fois = _avec_memoire(lire)
+    assert lire_une_fois("a") == {"name": "a"} == lire_une_fois("a")
+    assert lire_une_fois("panne") is None is lire_une_fois("panne")
+    assert appels == ["a", "panne", "panne"]

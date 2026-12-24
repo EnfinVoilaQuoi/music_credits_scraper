@@ -54,6 +54,7 @@ def _api(yt=None, avec_cle=False):
     api = YTMusicAPI.__new__(YTMusicAPI)
     api.yt = yt or _FauxYT()
     api._use_yt_api = avec_cle
+    api._metas_lues = {}
     return api
 
 
@@ -476,6 +477,23 @@ class TestComptesDeVuesEnLot:
         assert len(appels) == 3
         assert len(appels[0].split(",")) == 50
         assert len(appels[2].split(",")) == 20
+
+    def test_les_metas_du_releve_ne_sont_pas_redemandees(self, monkeypatch):
+        """E17 de la revue du 2026-12-22 : le relevé du canal puis celui des vues
+        lisaient les mêmes vidéos deux fois. Une vidéo absente se redemande, elle :
+        c'est cette réponse qui la constate morte."""
+        item = {
+            "id": "V1",
+            "statistics": {"viewCount": "100"},
+            "snippet": {"title": "T", "channelTitle": "C", "description": "D"},
+        }
+        api, appels = self._api_avec_reponses(monkeypatch, [{"items": [item]}, {"items": []}])
+        api.fetch_view_counts_batch(["V1", "V2"], details={})
+        meta = api.fetch_video_meta_batch(["V1", "V2"])
+        assert appels == ["V1,V2", "V2"]
+        assert meta == {"V1": {"views": 100, "title": "T", "channel": "C", "description": "D"}}
+        assert meta.absentes == {"V2"}
+        assert api.fetch_video_meta_batch(["V1"])["V1"]["views"] == 100 and len(appels) == 2
 
     def test_doublons_dedupliques(self, monkeypatch):
         api, appels = self._api_avec_reponses(monkeypatch, [self._stats(("V1", 100))])

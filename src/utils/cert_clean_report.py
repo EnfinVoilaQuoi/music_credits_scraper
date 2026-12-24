@@ -49,6 +49,17 @@ def rapport_vierge(path: str) -> dict:
     }
 
 
+def compter_changements(colonne, canoniser) -> dict[str, int]:
+    """{« brut → canonique »: n} pour les valeurs que `canoniser` modifierait."""
+    change: dict[str, int] = {}
+    for brut in colonne:
+        canon = canoniser(brut)
+        if canon != brut:
+            cle = f"{brut} → {canon}"
+            change[cle] = change.get(cle, 0) + 1
+    return change
+
+
 def comparer_au_fichier(derive, chemin) -> tuple[bool, int]:
     """(le résultat est-il identique au fichier en place ?, lignes qui changent).
 

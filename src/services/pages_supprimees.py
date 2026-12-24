@@ -599,29 +599,39 @@ def _proposer(runtime, track, pages: list[Candidate]) -> None:
 def constater_les_absentes(runtime, artist, tracks, listees: set[int], should_stop) -> list[int]:
     """Fin de discographie : les fiches de l'artiste dont la page n'est plus dans
     sa liste Genius, sans constat récent. Le DÉTAIL tranche (`page_repond`) : une
-    page hors liste est souvent vivante (tracklist d'un album, rôle secondaire).
-    Constate et rend celles qui ne répondent plus."""
-    hors_liste = [
+    page hors liste est souvent vivante (tracklist d'un album, rôle secondaire) :
+    constatée telle (`ABSENCE_LISTE_GENIUS`), elle n'est plus relue avant
+    l'expiration. Constate et rend celles qui ne répondent plus."""
+    from src.observability.repository import ABSENCE_LISTE_GENIUS as cle
+    from src.services import runtime as module_runtime
+
+    siennes = [
         t
         for t in tracks
-        if t.genius_id
-        and int(t.genius_id) not in listees
-        and not (t.artist and t.artist.id and t.artist.id != artist.id)
+        if t.genius_id and not (t.artist and t.artist.id and t.artist.id != artist.id)
     ]
-    if runtime.genius_api is None or not listees or not hors_liste:
+    hors_liste = [t for t in siennes if int(t.genius_id) not in listees]
+    if runtime.genius_api is None or not listees or not siennes:
         return []
     deja = pages_constatees(runtime)
     desactives: set[int] = set()
     if runtime.disabled is not None:
         desactives = set(runtime.disabled.load_disabled_tracks(artist.name))
-    mortes = []
+    vues_vivantes = set(module_runtime.absences_recentes(runtime, [cle]))
+    mortes, vivantes = [], []
     for t in hors_liste:
-        if t.id in deja or t.id in desactives:
+        if t.id in deja or t.id in desactives or t.id in vues_vivantes:
             continue
         if should_stop():
             break
-        if runtime.genius_api.page_repond(t.genius_id, t.id) is False:
+        reponse = runtime.genius_api.page_repond(t.genius_id, t.id)
+        if reponse is False:
             mortes.append(t.id)
+        elif reponse:
+            vivantes.append((t.id, datetime.now()))
+    # Revenue dans la liste : si elle la quitte de nouveau, elle sera testée.
+    revenues = [t.id for t in siennes if t.id in vues_vivantes and int(t.genius_id) in listees]
+    module_runtime.constater_absences(runtime, cle, vivantes, revenues)
     if mortes:
         constater(runtime, mortes, ())
     return mortes

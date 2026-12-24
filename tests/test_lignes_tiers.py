@@ -14,12 +14,7 @@ from src.services.lignes_tiers import (
     rattraper,
     retirer_lignes_donnees,
 )
-
-
-def _artiste(dm, nom):
-    a = Artist(name=nom)
-    a.id = dm.save_artist(a)
-    return a
+from tests.aide_fiches import artiste_en_base as _artiste
 
 
 def _remix(dm, booba, *roles):

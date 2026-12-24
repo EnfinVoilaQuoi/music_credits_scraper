@@ -54,7 +54,6 @@ _COLUMNS = [
     "duration",
     "genre",
     "genius_url",
-    "spotify_url",
     "spotify_page_title",
     "created_at",
     "updated_at",

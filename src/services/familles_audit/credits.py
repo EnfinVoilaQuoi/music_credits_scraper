@@ -10,7 +10,7 @@ from src.services.panneau.modele import INFORMATION
 from src.utils.artist_repository import ALIAS_LETTRES_MIN
 from src.utils.credit_roles import SOURCES_DE_TEXTE
 from src.utils.participation import (
-    SQL_SIGNATURES_DE_DISQUES,
+    SQL_SIGNATURES_DE_LA_BASE,
     est_un_homonyme,
     sans_participation,
     signe_son_disque,
@@ -310,7 +310,7 @@ def fiches_sans_participation(c, pistes) -> list[Cas]:
                 continue
             credites[r["track_id"]].add(r["name"])
     signatures = collections.defaultdict(list)
-    for r in c.execute(SQL_SIGNATURES_DE_DISQUES, {"artiste": None}):
+    for r in c.execute(SQL_SIGNATURES_DE_LA_BASE):
         if r["track_id"] in voulues:
             signatures[r["track_id"]].append((r["titre"], r["credit"]))
     cas = []

@@ -86,10 +86,10 @@ def _certifs(args: Sequence[str]) -> frozenset[str]:
     action = args[1] if len(args) > 1 else ""
     if action == "apply":
         return frozenset({ECRITURE})
-    if action == "update":
+    if action in ("update", "nettoyer", "combler"):
         sources = [a.upper() for a in args[2:] if not a.startswith("--")] or list(SOURCES_CERTIFS)
         tenues = {certifs(s) for s in sources}
-        if CERTIFS_PAR_CHROME & set(sources):
+        if CERTIFS_PAR_CHROME & set(sources) and action != "nettoyer":
             tenues.add(CHROME_CDP)
         # Elle ne fait que TÉLÉCHARGER (corpus CSV) : la pose part en tâches
         # `certifs apply`. Elle tourne donc pendant un run qui n'emprunte pas le

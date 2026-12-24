@@ -14,7 +14,9 @@ dépôt privé `therapie_studio`, ignoré quand il n'est pas à côté — en CI
   dans `memoire/<domaine>.md`, dont la section « Règles en vigueur » subit les mêmes
   contrôles de références que `PROJET.md`.
 
-Le dossier des notes est celui du dépôt studio voisin ; `NOTES_SCRAPER_DIR` en désigne
+Le dossier des notes est celui du dépôt studio voisin, trouvé aussi depuis un
+worktree (la garde y était muette, là où travaillent les agents : H13 de la revue du
+2026-12-22) ; `NOTES_SCRAPER_DIR` en désigne
 un autre (notes d'un worktree, avant leur fusion).
 
 Ce test n'attrape pas une phrase fausse, seulement une référence morte : la
@@ -34,8 +36,21 @@ from src.cli import build_parser
 
 RACINE = Path(__file__).resolve().parents[1]
 README = RACINE / "README.md"
+
+
+def depot_principal(racine: Path) -> Path:
+    """Le dépôt dont `racine` est un worktree, ou `racine` elle-même. Un worktree a
+    un FICHIER `.git` (« gitdir: <dépôt>/.git/worktrees/<nom> »)."""
+    marque = racine / ".git"
+    if not marque.is_file():
+        return racine
+    gitdir = Path(marque.read_text(encoding="utf-8").removeprefix("gitdir:").strip())
+    return (racine / gitdir).resolve().parents[2]
+
+
 NOTES = Path(
-    os.environ.get("NOTES_SCRAPER_DIR") or RACINE.parent / "therapie_studio" / "notes" / "scraper"
+    os.environ.get("NOTES_SCRAPER_DIR")
+    or depot_principal(RACINE).parent / "therapie_studio" / "notes" / "scraper"
 )
 PROJET = NOTES / "PROJET.md"
 FICHIERS_DE_TRAVAIL = [NOTES / "WIP.md", NOTES / "CORRECTIFS.md"]
@@ -172,3 +187,13 @@ def test_le_plafond_voit_la_taille_et_la_ligne() -> None:
     assert _trop_long("court\n" * 10) == []
     assert _trop_long("x" * (PROJET_MAX_LIGNE + 1))[0].startswith("ligne 1 :")
     assert "plafond 25000" in _trop_long("court\n" * PROJET_MAX_CARACTERES)[0]
+
+
+def test_les_notes_se_trouvent_depuis_un_worktree(tmp_path):
+    depot = tmp_path / "depot"
+    (depot / ".git" / "worktrees" / "w").mkdir(parents=True)
+    worktree = depot / ".claude" / "worktrees" / "w"
+    worktree.mkdir(parents=True)
+    (worktree / ".git").write_text(f"gitdir: {depot / '.git' / 'worktrees' / 'w'}\n", "utf-8")
+    assert depot_principal(worktree) == depot.resolve()
+    assert depot_principal(depot) == depot

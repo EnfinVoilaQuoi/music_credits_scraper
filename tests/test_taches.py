@@ -81,6 +81,13 @@ class TestRessources:
         assert all(R.certifs(s) in toutes for s in R.SOURCES_CERTIFS)
         assert R.CHROME_CDP in R.ressources_de(("certifs", "update", "RIAA"))  # son repli
 
+    def test_la_maintenance_d_un_corpus_ne_tient_que_lui(self):
+        """Un seul à la fois écrit un corpus ; nettoyer ne télécharge rien."""
+        assert R.ressources_de(("certifs", "nettoyer", "RIAA")) == {R.certifs("RIAA")}
+        combler = R.ressources_de(("certifs", "combler", "RIAA"))
+        assert combler == {R.certifs("RIAA"), R.CHROME_CDP}
+        assert combler & R.ressources_de(("certifs", "update", "RIAA"))
+
     def test_une_maj_des_certifs_ne_fait_que_telecharger(self):
         """La pose part en tâches `certifs apply` : la MàJ tourne pendant un run."""
         for args in (("certifs", "update"), ("certifs", "noms", "Alpha Wann", "1995")):

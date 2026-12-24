@@ -374,6 +374,15 @@ def build_parser() -> argparse.ArgumentParser:
     _certifs_sources_arg(noms)
     upd = ce_sub.add_parser("update", help="MàJ GLOBALE des magasins (longue)")
     upd.add_argument("sources", nargs="*", help="parmi SNEP BRMA RIAA BPI (défaut : les 4)")
+    for action, aide in (
+        ("nettoyer", "régénère le corpus d'une base depuis son brut (sauvegarde avant)"),
+        ("combler", "relit les mois vides d'une base, à la maille que son site permet"),
+    ):
+        ma = ce_sub.add_parser(action, help=aide)
+        ma.add_argument("source", type=str.upper, choices=tuple(certifs.MISES_A_JOUR))
+        ma.add_argument(
+            "--a-blanc", action="store_true", help="dit ce qui serait fait, sans écrire"
+        )
 
     ec = sub.add_parser(
         "echecs", help="morceaux gardés de côté : échecs de source restés sans réponse"
@@ -877,6 +886,42 @@ def _poser_en_file(runtime: Runtime, stockage, avant: set, sources: list[str]) -
         _imprimer_bilan("Certifs — pose des nouvelles, en file", ", ".join(noms))
 
 
+def _poser_les_nouvelles(runtime: Runtime, avant: set, sources: list[str]) -> None:
+    """Après une MàJ : en file si le gestionnaire l'a lancée, sinon tout de suite (une
+    source aboutie suffit)."""
+    lien = lien_run.depuis_l_environnement()
+    if lien is not None:
+        _poser_en_file(runtime, lien.stockage, avant, sources)
+        return
+    poses = certifs.reposer_apres_maj(runtime, avant, progres=print)
+    if poses:
+        _imprimer_bilan("Certifs — pose des nouvelles", "\n".join(poses))
+
+
+def _executer_maintenance(a: argparse.Namespace, runtime: Runtime, hooks: Hooks) -> int:
+    """`certifs nettoyer|combler <source>` (`services.certifs_maintenance`)."""
+    from src.services import certifs_maintenance as maintenance
+
+    if a.action == "nettoyer":
+        constat = maintenance.nettoyer(a.source, appliquer=not a.a_blanc)
+        _imprimer_bilan(constat.resume, constat.texte)
+        return COMPLET if constat.ok else ERREUR
+    plan = maintenance.plan_de_rattrapage(a.source, maintenance.valider(a.source).trous)
+    if a.a_blanc or not plan.commandes:
+        _imprimer_bilan(f"Certifs — trous de {a.source}", plan.apercu)
+        return COMPLET
+    avant = certifs.cles_du_corpus()
+    bilan = maintenance.rattraper(
+        a.source,
+        plan.commandes,
+        progres=_dire_les_certifs(hooks),
+        should_stop=hooks.should_stop,
+    )
+    _imprimer_bilan(f"Certifs — trous de {a.source}", "\n".join(bilan.lignes))
+    _poser_les_nouvelles(runtime, avant, [a.source])
+    return code_de(bilan)
+
+
 def _dire_les_sorties(art, tracks, plan) -> None:
     titres = {t.id: t.title for t in tracks}
     lignes = [f"{len(tracks)} morceau(x), {len(plan.maintenant)} à traiter maintenant"]
@@ -918,15 +963,11 @@ def _executer_commande(a: argparse.Namespace, runtime: Runtime) -> tuple[int, ob
             [s.upper() for s in a.sources] or None, should_stop=hooks.should_stop, progres=dire
         )
         _imprimer_bilan("Certifs — mise à jour globale", "\n".join(bilan.lignes))
-        lien = lien_run.depuis_l_environnement()
-        if lien is not None:
-            _poser_en_file(runtime, lien.stockage, avant, a.sources)
-            return code_de(bilan), None
-        # Une source aboutie suffit : ses certifs nouvelles se posent tout de suite.
-        poses = certifs.reposer_apres_maj(runtime, avant, progres=print)
-        if poses:
-            _imprimer_bilan("Certifs — pose des nouvelles", "\n".join(poses))
+        _poser_les_nouvelles(runtime, avant, a.sources)
         return code_de(bilan), None
+
+    if a.commande == "certifs" and a.action in ("nettoyer", "combler"):
+        return _executer_maintenance(a, runtime, hooks), None
 
     if a.commande == "certifs" and a.action == "noms":
         bilan = certifs.rechercher_artiste(
@@ -1266,7 +1307,10 @@ def _tenir_la_base(a: argparse.Namespace, runtime: Runtime, argv: list[str]):
 
     args = tuple(x for x in argv if x not in ("-v", "--verbeux"))
     ecrit = ECRITURE in ressources_de(args) and a.commande != "audit"
-    if args[:2] == ("certifs", "update") and lien_run.depuis_l_environnement() is None:
+    if (
+        args[:2] in (("certifs", "update"), ("certifs", "combler"))
+        and lien_run.depuis_l_environnement() is None
+    ):
         ecrit = True  # hors du gestionnaire, elle pose elle-même
     if not ecrit:
         return contextlib.nullcontext()

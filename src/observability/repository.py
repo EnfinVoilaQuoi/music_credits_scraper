@@ -55,6 +55,12 @@ def cle_absence(source: str, donnee: str) -> str:
 #: (YTM continue de chercher). Lu par `services.pages_supprimees`.
 ABSENCE_PAGE_GENIUS = cle_absence("genius_scrape", "page")
 
+#: Page Genius VIVANTE mais absente de la liste de l'artiste (tracklist, rôle
+#: secondaire). Une fiche qui vient de quitter la liste est testée tout de suite ;
+#: une fois sa page constatée vivante, elle ne l'est plus qu'à l'expiration
+#: (D13 de la revue du 2026-12-22 : 92 s par run chez Kanye).
+ABSENCE_LISTE_GENIUS = cle_absence("genius_api", "liste")
+
 
 #: La page titre Spotify lue SANS compteur (2026-11-15) : Spotify n'affiche pas
 #: un petit compteur. Expire selon l'âge de la sortie (`peremption.sans_compteur_perime`).

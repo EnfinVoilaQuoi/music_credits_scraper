@@ -15,13 +15,8 @@ import pytest
 
 from src.models import Artist, ArtistRelation, Credit, CreditRole, Track
 from src.utils.artist_repository import _sans_la_copie_d_une_formation
+from tests.aide_fiches import artiste_en_base as _artiste
 from tests.aide_invites import feats
-
-
-def _artiste(data_manager, nom: str) -> Artist:
-    a = Artist(name=nom)
-    a.id = data_manager.save_artist(a)
-    return a
 
 
 def _rel(nom, kind="member_of", **kw):

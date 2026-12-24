@@ -1,13 +1,15 @@
 """La fiche d'un morceau — UN widget, posé dans le panneau latéral (qui suit la
-sélection) ou dans une fenêtre détachée (double-clic). Lecture seule : son
-contenu vient de `presentation.fiche`.
+sélection) ou dans une fenêtre détachée (double-clic). Son contenu vient de
+`presentation.fiche` ; ✓, ✖ et le crayon n'écrivent rien ici : ils le DEMANDENT
+(`geste_demande`, `saisie_demandee`), et `gui_qt.gestes` écrit.
 """
 
 from __future__ import annotations
 
 import html
+from collections.abc import Callable
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QDialog,
     QFrame,
@@ -15,15 +17,19 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QScrollArea,
+    QSizePolicy,
     QTabWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from src.gui_qt import icones
+from src.gui_qt.formations import bouton_decision
 from src.gui_qt.theme import TOKENS
 from src.presentation import fiche as presentation_fiche
-from src.presentation.fiche import Fiche, Onglet, Section
+from src.presentation.fiche import Fiche, Geste, Onglet, Section
+from src.presentation.formations import Decision
 
 _LOGOS = {
     "genius": ("brand-genius", "genius"),
@@ -55,7 +61,41 @@ def _label(texte: str, *, discret: bool = False, riche: bool = False) -> QLabel:
     return lbl
 
 
-def _section(section: Section) -> QWidget:
+#: Ce que demande un clic : (geste, « confirmer » | « refuser » | « retablir »).
+SurGeste = Callable[[Geste, str], None]
+
+_TAILLE_CARRE = 24
+
+
+def _carres(geste: Geste, sur_geste: SurGeste) -> QWidget:
+    """À décider : ✓ et ✖ pleins ; décidé : le seul carré choisi, en contour, à sa
+    place (convention de la fenêtre Alias • Formations)."""
+    boite = QWidget()
+    h = QHBoxLayout(boite)
+    h.setContentsMargins(0, 0, 0, 0)
+    h.setSpacing(4)
+
+    def carre(oui: bool, plein: bool, infobulle: str, action: str) -> None:
+        b = bouton_decision(oui, plein, infobulle, _TAILLE_CARRE)
+        b.clicked.connect(lambda: sur_geste(geste, action))
+        h.addWidget(b)
+
+    if geste.etat is Decision.CONFIRME:
+        carre(True, False, "Confirmé — clic : rétablir", "retablir")
+        h.addSpacing(_TAILLE_CARRE + 4)
+    elif geste.etat is Decision.REFUSE:
+        h.addSpacing(_TAILLE_CARRE + 4)
+        carre(False, False, "Refusé — clic : lever le refus", "retablir")
+    else:
+        if geste.confirmable:
+            carre(True, True, "C'est le bon", "confirmer")
+        else:
+            h.addSpacing(_TAILLE_CARRE + 4)
+        carre(False, True, "Ce n'est pas ce morceau (ne reviendra pas)", "refuser")
+    return boite
+
+
+def _section(section: Section, sur_geste: SurGeste | None = None) -> QWidget:
     cadre = QFrame()
     couche = QVBoxLayout(cadre)
     couche.setContentsMargins(16, 12, 16, 12)
@@ -82,6 +122,8 @@ def _section(section: Section) -> QWidget:
             grille.addWidget(_label(_lien(e.valeur, e.url), riche=True), rang, 1)
             grille.addWidget(_label(e.source, discret=True), rang, 2)
             grille.addWidget(_label(e.date, discret=True), rang, 3)
+            if e.geste is not None and sur_geste is not None:
+                grille.addWidget(_carres(e.geste, sur_geste), rang, 4)
         grille.setColumnStretch(1, 1)
         couche.addLayout(grille)
     else:
@@ -90,28 +132,61 @@ def _section(section: Section) -> QWidget:
             lbl = _label(_lien(texte, e.url), discret=e.discret, riche=True)
             if e.discret:
                 lbl.setContentsMargins(12, 0, 0, 0)
-            couche.addWidget(lbl)
+            if e.geste is None or sur_geste is None:
+                couche.addWidget(lbl)
+                continue
+            rangee = QHBoxLayout()
+            rangee.addWidget(lbl, 1)
+            rangee.addWidget(_carres(e.geste, sur_geste))
+            couche.addLayout(rangee)
     if section.texte:
         couche.addWidget(_label(section.texte))
     return cadre
 
 
-def _onglet(onglet: Onglet) -> QWidget:
+def _bande(texte: str, saisir: Callable[[], None] | None) -> QWidget:
+    """La bande violette d'un onglet, et le crayon de la saisie manuelle."""
+    bandeau = QLabel(texte)
+    bandeau.setObjectName("bandeau")
+    bandeau.setWordWrap(True)
+    if saisir is None:
+        return bandeau
+    crayon = QToolButton()
+    crayon.setObjectName("discret")
+    crayon.setIcon(icones.icone("pencil", TOKENS["texte_sur_accent"], 18))
+    crayon.setIconSize(QSize(18, 18))
+    crayon.setToolTip("Saisir le titre, le BPM, la tonalité ou la durée")
+    crayon.setAccessibleName("Saisie manuelle")
+    crayon.clicked.connect(lambda: saisir())
+    bande = QWidget()
+    bande.setObjectName("bande")
+    bande.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+    bande.setStyleSheet(f"QWidget#bande {{ background: {TOKENS['cadre']}; }}")
+    bande.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+    h = QHBoxLayout(bande)
+    h.setContentsMargins(0, 0, 8, 0)
+    h.addWidget(bandeau, 1)
+    h.addWidget(crayon)
+    return bande
+
+
+def _onglet(
+    onglet: Onglet,
+    sur_geste: SurGeste | None = None,
+    saisir: Callable[[], None] | None = None,
+) -> QWidget:
     page = QWidget()
     couche = QVBoxLayout(page)
     couche.setContentsMargins(0, 0, 0, 0)
     couche.setSpacing(0)
-    bandeau = QLabel(onglet.bandeau)
-    bandeau.setObjectName("bandeau")
-    bandeau.setWordWrap(True)
-    couche.addWidget(bandeau)
+    couche.addWidget(_bande(onglet.bandeau, saisir))
     defile = QScrollArea()
     defile.setWidgetResizable(True)
     contenu = QWidget()
     contenu.setObjectName("carte")
     interieur = QVBoxLayout(contenu)
     for section in onglet.sections:
-        interieur.addWidget(_section(section))
+        interieur.addWidget(_section(section, sur_geste))
     interieur.addStretch()
     defile.setWidget(contenu)
     couche.addWidget(defile, 1)
@@ -119,10 +194,18 @@ def _onglet(onglet: Onglet) -> QWidget:
 
 
 class VueFiche(QWidget):
-    """En-tête, liens, onglets, pied de statut. `afficher(None)` vide la fiche."""
+    """En-tête, liens, onglets, pied de statut. `afficher(None)` vide la fiche.
+    Sans `decisions` (lecture de ce qui est tranché), elle est en lecture seule."""
 
-    def __init__(self, parent=None, contexte_versions=None) -> None:
+    #: (ligne, `Geste`, « confirmer » | « refuser » | « retablir »)
+    geste_demande = pyqtSignal(object, object, str)
+    saisie_demandee = pyqtSignal(object)
+
+    def __init__(self, parent=None, contexte_versions=None, decisions=None) -> None:
         super().__init__(parent)
+        self.ligne = None
+        #: track -> `gestes_fiche.Decisions`, lue en base.
+        self.decisions = decisions
         self._onglet_courant = 0
         #: track -> (éditions, fiches chargées), pour l'onglet Versions ; posé par
         #: la fenêtre, qui seule connaît la base et la discographie chargée.
@@ -162,17 +245,25 @@ class VueFiche(QWidget):
 
     def afficher(self, ligne) -> None:
         """Affiche la fiche d'une `LigneMorceau` (ou rien)."""
+        self.ligne = ligne
         visible = ligne is not None
         for w in (self.titre, self.entete, self.onglets, self.pied):
             w.setVisible(visible)
         self.vide.setVisible(not visible)
         if not visible:
             return
+        # Une fiche sans ligne en base n'a rien à trancher ni à saisir.
+        modifiable = self.decisions is not None and ligne.track.id is not None
         editions, fiches = (
             self.contexte_versions(ligne.track) if self.contexte_versions else ((), ())
         )
         f: Fiche = presentation_fiche.construire(
-            ligne.track, ligne.constat, ligne.contenu_dans, editions, fiches
+            ligne.track,
+            ligne.constat,
+            ligne.contenu_dans,
+            editions,
+            fiches,
+            **({"decisions": self.decisions(ligne.track)} if modifiable else {}),
         )
         self.titre.setText(f.titre)
         self._vider(self.grille)
@@ -194,7 +285,16 @@ class VueFiche(QWidget):
         self.onglets.blockSignals(True)
         self.onglets.clear()
         for onglet in f.onglets:
-            self.onglets.addTab(_onglet(onglet), onglet.titre)
+            page = (
+                _onglet(
+                    onglet,
+                    lambda g, action, x=ligne: self.geste_demande.emit(x, g, action),
+                    lambda x=ligne: self.saisie_demandee.emit(x),
+                )
+                if modifiable
+                else _onglet(onglet)
+            )
+            self.onglets.addTab(page, onglet.titre)
         self.onglets.setCurrentIndex(min(courant, self.onglets.count() - 1))
         self.onglets.blockSignals(False)
         self.pied.setText(f.pied)
@@ -203,14 +303,14 @@ class VueFiche(QWidget):
 class FenetreFiche(QDialog):
     """La fiche détachée (double-clic, Entrée avec la touche Maj)."""
 
-    def __init__(self, ligne, parent=None, contexte_versions=None) -> None:
+    def __init__(self, ligne, parent=None, contexte_versions=None, decisions=None) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Détails • {ligne.track.title}")
         self.resize(780, 900)
         self.setModal(False)
         couche = QVBoxLayout(self)
         couche.setContentsMargins(0, 0, 0, 0)
-        self.vue = VueFiche(self, contexte_versions)
+        self.vue = VueFiche(self, contexte_versions, decisions)
         couche.addWidget(self.vue)
         self.vue.afficher(ligne)
         from src.gui_qt.fenetres_windows import colorer_barre_titre

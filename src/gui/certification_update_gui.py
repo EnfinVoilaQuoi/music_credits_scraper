@@ -1,21 +1,19 @@
 """Interface graphique pour la mise à jour des certifications musicales"""
 
-import sys
 import webbrowser
-from datetime import datetime
 from pathlib import Path
 from tkinter import TclError, messagebox
 
 import customtkinter as ctk
-import requests
 
 from src.concurrency.lifecycle import start_worker, stop_requested
 from src.config import DATA_PATH
+from src.presentation import certifs as presentation
 from src.services import certifs
+from src.services import certifs_maintenance as maintenance
 from src.services.certifs import MISES_A_JOUR, MiseAJour  # noqa: F401 — ré-export
 from src.utils.cert_normalize import drapeau, libelle_tronque
 from src.utils.cert_trous import BRUTS_PAR_SOURCE as _BRUTS_PAR_SOURCE
-from src.utils.cert_trous import periodes_manquantes
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -192,16 +190,13 @@ class CertificationUpdateDialog(ctk.CTkToplevel):
                 width=120,
                 fg_color=couleur,
             ).pack(side="right", padx=(5, 10), pady=5)
-            # SNEP a son validateur/nettoyeur Python propres (`_check_snep`) ; les
-            # trois autres passent par la méthode générique dérivée du nom.
-            valider = self._check_snep if nom == "SNEP" else (lambda n=nom: self._check_source(n))
             ctk.CTkButton(
                 ligne,
                 # Le brut PARTOUT (SNEP comme les trois autres) : c'est lui qui
                 # porte les trous et ce que « Nettoyer » corrige. Dit dans le
                 # libellé pour lever l'ambiguïté d'avant (brut/clean selon la ligne).
                 text="🔎 Valider le brut",
-                command=valider,
+                command=lambda n=nom: self._check_source(n),
                 width=130,
                 fg_color="gray40",
                 hover_color="gray30",
@@ -302,102 +297,21 @@ class CertificationUpdateDialog(ctk.CTkToplevel):
     def _update_status(self):
         """Met à jour l'affichage de l'état"""
         try:
-            status_text = "📊 ÉTAT DES CERTIFICATIONS\n"
-            status_text += "=" * 40 + "\n\n"
-
-            # Vérifier les fichiers de données
-            data_path = Path(DATA_PATH) / "certifications"
-
-            def _fmt(iso):
-                if not iso:
-                    return None
-                try:
-                    return datetime.fromisoformat(iso).strftime("%d/%m/%Y %H:%M")
-                except (ValueError, TypeError):
-                    return str(iso)[:16]
-
-            # Fraîcheur UNIFORME par source (E7f) : chaque CertificationSource lit
-            # son propre metadata.json (MàJ NON-artiste la plus récente, pas le
-            # mtime que bumpe une recherche artiste). Plus de code ad-hoc par pays.
             from src.enrichment.cert_source import all_certification_sources
 
-            for source in all_certification_sources():
-                flag = drapeau(source.name)
-                fresh = source.freshness()
-                if not fresh["available"]:
-                    status_text += f"{flag} {source.name}: ❌ Pas de données\n"
-                    continue
-                if fresh["last_global"]:
-                    # La date reste VRAIE — on a bien vérifié à cette heure-là.
-                    # Ce qui manquait est à côté d'elle : sans le motif, un run
-                    # partiel affiche la même coche verte qu'un run complet, et
-                    # la boîte d'erreur qui le contredisait a disparu depuis
-                    # longtemps quand on revient regarder le panneau.
-                    marque = "⚠️" if fresh["partial"] else "✅"
-                    status_text += (
-                        f"{flag} {source.name}: {marque} Dernière MàJ globale: "
-                        f"{_fmt(fresh['last_global'])}\n"
-                    )
-                    if fresh["partial"]:
-                        status_text += f"   ⚠️ PARTIELLE — {fresh['partial']}\n"
-                else:
-                    # Aucune MàJ globale tracée : repli sur le mtime, signalé.
-                    mod_time = datetime.fromtimestamp(source.clean_path.stat().st_mtime)
-                    status_text += (
-                        f"{flag} {source.name}: ⚠️ MàJ globale jamais tracée "
-                        f"(fichier modifié {mod_time:%d/%m/%Y %H:%M})\n"
-                    )
-                if fresh["last_artist"]:
-                    status_text += f"   ↳ Dernière récup. artiste: {_fmt(fresh['last_artist'])}\n"
-                # `count` (nb de lignes clean) était calculé par freshness() et
-                # jamais montré — on le raccorde, c'est le volume que le panneau
-                # est censé donner.
-                if fresh.get("count") is not None:
-                    status_text += f"   ↳ {fresh['count']} certification(s) au total\n"
-                if source.name in self.missing_periods:
-                    infos = self.missing_periods[source.name]
-                    if infos.get("erreur"):
-                        status_text += f"   ⚠️ trous non calculés : {infos['erreur']}\n"
-                    elif infos.get("gaps"):
-                        status_text += f"   ⚠️ {len(infos['gaps'])} période(s) manquante(s)\n"
-
-            # Informations système
-            status_text += f"\n📅 Vérification: {datetime.now():%d/%m/%Y %H:%M:%S}\n"
-            status_text += f"💾 Dossier données: {data_path}\n"
-
-            # Afficher les détails des périodes manquantes
-            if self.missing_periods:
-                status_text += "\n" + "=" * 40 + "\n"
-                status_text += "📋 DÉTAILS DES PÉRIODES MANQUANTES\n"
-                status_text += "=" * 40 + "\n"
-
-                for source, data in self.missing_periods.items():
-                    if data.get("erreur"):
-                        status_text += f"\n🔍 {source}: ⚠️ {data['erreur']}\n"
-                        continue
-                    gaps = data.get("gaps", [])
-                    if gaps:
-                        status_text += f"\n🔍 {source}:\n"
-                        status_text += f"   Total: {data.get('total', 0)} certifications\n"
-                        if data.get("date_range"):
-                            status_text += f"   Période: {data['date_range']}\n"
-                        status_text += f"   Périodes manquantes ({len(gaps)}):\n"
-                        # Afficher max 10 gaps
-                        for gap in gaps[:10]:
-                            status_text += f"   • {gap}\n"
-                        if len(gaps) > 10:
-                            status_text += f"   ... et {len(gaps) - 10} autre(s)\n"
-
-            self.status_text.delete("0.0", "end")
-            self.status_text.insert("0.0", status_text)
-
+            status_text = presentation.texte_etat(
+                [(s.name, s.freshness(), s.clean_path) for s in all_certification_sources()],
+                self.missing_periods,
+                Path(DATA_PATH) / "certifications",
+            )
         except Exception as e:
             # Dernier ressort : construire l'état touche le code arbitraire de
             # chaque CertificationSource (freshness, fichiers) ; il ne doit
             # jamais laisser le panneau vide sans rien dire.
             logger.exception("Mise à jour de l'état des certifications")
-            self.status_text.delete("0.0", "end")
-            self.status_text.insert("0.0", f"❌ Erreur: {e}")
+            status_text = f"❌ Erreur: {e}"
+        self.status_text.delete("0.0", "end")
+        self.status_text.insert("0.0", status_text)
 
     def _apply_to_current_artist(self):
         """Rematche les certifs de l'artiste courant depuis les CSV clean puis
@@ -543,70 +457,6 @@ class CertificationUpdateDialog(ctk.CTkToplevel):
         """
         self._lancer_maj("RIAA")
 
-    def _check_snep(self):
-        """Lance le validateur complet du CSV maître SNEP et affiche le rapport."""
-
-        def run():
-            try:
-                from src.utils.snep_validator import format_report, validate_snep_csv
-
-                csv_path = Path(DATA_PATH) / "certifications" / "snep" / "certif-.csv"
-
-                if not csv_path.exists():
-                    self._set_progress("❌ SNEP : fichier introuvable")
-                    return
-
-                self._set_progress("🔎 Validation du CSV SNEP...")
-                # Le validateur lit le CSV, qui porte encore les libellés
-                # fautifs tant que le nettoyage n'a pas tourné : on lui passe
-                # les décisions déjà prises pour qu'il n'en redemande pas.
-                from src.utils.cert_fixes_io import charger_acceptes, charger_fixes
-
-                report = validate_snep_csv(
-                    csv_path, fixes=charger_fixes("snep"), acceptes=charger_acceptes("snep")
-                )
-                text = format_report(report)
-
-                # Synthèse courte dans le bandeau de progression
-                n_gaps = len(report.get("month_gaps", []))
-                verdict = "RAS" if report.get("ok") else "anomalies"
-                self._set_progress(
-                    f"{'✅' if report.get('ok') else '⚠️'} SNEP : {verdict}"
-                    f" — {n_gaps} mois sans certif (années actives)"
-                )
-                actions = [
-                    ("🧹 Nettoyer", self._clean_snep),
-                    ("✏️ Corriger les libellés", self._editer_titres_corrompus),
-                ]
-                # Le rattrapage n'apparaît QUE s'il y a des trous : proposer une
-                # action sans objet, c'est laisser croire qu'il y a à faire.
-                trous = report.get("month_gaps") or []
-                if trous:
-                    actions.append(
-                        (
-                            "🕳️ Rescraper les périodes",
-                            lambda g=list(trous): self._rescraper_periodes(
-                                "SNEP", ["src", "utils", "update_snep.py"], g
-                            ),
-                        )
-                    )
-                # Rapport détaillé dans une fenêtre dédiée, avec l'accès à la
-                # correction manuelle des libellés que le nettoyeur ne sait pas
-                # réparer tout seul.
-                self.after(
-                    0,
-                    lambda: self._show_report_window(
-                        "Validation CSV SNEP",
-                        text,
-                        actions=actions,
-                    ),
-                )
-            except Exception as e:
-                logger.exception("Validation du CSV SNEP")
-                self._signaler_erreur("Validation SNEP", f"Erreur validation SNEP : {e}")
-
-        start_worker(run)
-
     def _audit_snep_artist(self):
         """Audite les certifs SNEP de l'artiste face à sa discographie :
         liste les certifs orphelines (rattachées à aucun morceau).
@@ -639,126 +489,27 @@ class CertificationUpdateDialog(ctk.CTkToplevel):
 
         def run():
             try:
-                from src.utils.cert_matcher import get_cert_matcher
-
                 self._set_progress(f"🔎 Audit des certifs de {artist}...")
-                res = get_cert_matcher().audit_artist_certifications(
-                    artist, self.artist_tracks, self.artist_albums, autres_noms=autres
+                constat = maintenance.auditer_artiste(
+                    artist,
+                    self.artist_tracks,
+                    self.artist_albums,
+                    autres_noms=autres,
+                    ecartes=ecartes,
                 )
-
-                probable = [o for o in res["orphans"] if o["ratio"] >= 0.6]
-                absent = [o for o in res["orphans"] if o["ratio"] < 0.6]
-
-                L = []
-                L.append("=" * 50)
-                L.append(f"🔎 AUDIT CERTIFS — {res['artist']}")
-                L.append("=" * 50)
-                if autres:
-                    L.append(f"Noms audités : {' ; '.join([artist, *autres])}")
-                if ecartes:
-                    L.append(f"Collectifs non audités    : {' ; '.join(ecartes)}")
-                L.append(f"Certifs SNEP de l'artiste : {res['total']}")
-                L.append(f"Rattachées à un morceau   : {res.get('matched_tracks', 0)}")
-                L.append(f"Rattachées à un album     : {res.get('matched_albums', 0)}")
-                L.append(f"Orphelines                : {len(res['orphans'])}")
-
-                def fmt(o):
-                    d = (o["certification_date"] or "")[:10]
-                    kind = o.get("kind", "morceau")
-                    sous = f" — sous « {o['nom']} »" if o.get("nom") not in (None, artist) else ""
-                    return (
-                        f"  • {o['title']!r} ({o['certification']}, {o['category']}, {d}){sous}\n"
-                        f"      ≈ {kind} proche : {o['closest']!r}  (sim. {o['ratio']})"
-                    )
-
-                if probable:
-                    L.append("")
-                    L.append(
-                        f"── Probablement tronquées/corrompues ({len(probable)}) "
-                        f"— récupérables ──"
-                    )
-                    for o in probable:
-                        L.append(fmt(o))
-                if absent:
-                    L.append("")
-                    L.append(
-                        f"── Absentes de la discographie ({len(absent)}) "
-                        f"— morceau non scrapé ? ──"
-                    )
-                    for o in absent:
-                        L.append(fmt(o))
-                if not res["orphans"]:
-                    L.append("")
-                    L.append("✅ Toutes les certifs de l'artiste sont rattachées à un morceau.")
-                L.append("")
-                L.append("=" * 50)
-
-                text = "\n".join(L)
-                self.after(0, lambda: self._show_report_window(f"Audit certifs — {artist}", text))
-                self._set_progress(
-                    f"🔎 {artist} : {len(res['orphans'])} certif(s) orpheline(s) "
-                    f"sur {res['total']}"
-                )
+                self._montrer(f"Audit certifs — {artist}", constat)
             except Exception as e:
                 logger.exception(f"Audit des certifications de {artist}")
                 self._signaler_erreur("Audit certifs", f"Erreur audit {artist} : {e}")
 
         start_worker(run)
 
-    def _clean_snep(self):
-        """Aperçu (dry-run) du nettoyage du CSV maître SNEP, puis application
-        sur confirmation (un backup est créé avant écriture)."""
-
-        def run():
-            try:
-                from src.utils.snep_cleaner import clean_snep_csv, format_report
-
-                csv_path = Path(DATA_PATH) / "certifications" / "snep" / "certif-.csv"
-                if not csv_path.exists():
-                    self._set_progress("❌ SNEP : fichier introuvable")
-                    return
-
-                self._set_progress("🧹 Analyse du nettoyage (aperçu)...")
-                dry = clean_snep_csv(csv_path, apply=False)
-
-                def appliquer():
-                    def travail():
-                        self._set_progress("🧹 Nettoyage en cours...")
-                        res = clean_snep_csv(csv_path, apply=True)
-                        self.after(
-                            0,
-                            lambda: self._show_report_window(
-                                "Nettoyage CSV SNEP — appliqué", format_report(res)
-                            ),
-                        )
-                        self._set_progress(
-                            f"✅ SNEP nettoyé : {res['rows_in']}→{res['rows_out']} lignes"
-                        )
-                        self.after(500, self._update_status)
-
-                    start_worker(travail)
-
-                def montrer():
-                    # Le verdict vient du RAPPORT et de lui seul. La GUI le
-                    # recalculait de son côté, en oubliant les apostrophes
-                    # restaurées et les corrections manuelles : elle concluait
-                    # « déjà propre » et n'offrait donc jamais d'appliquer, alors
-                    # que le rapport annonçait 15 lignes à modifier.
-                    actions = None
-                    if dry.get("deja_propre"):
-                        self._set_progress("✅ SNEP : CSV déjà propre")
-                    else:
-                        actions = [("✅ Appliquer le nettoyage", appliquer)]
-                    self._show_report_window(
-                        "Nettoyage CSV SNEP — aperçu", format_report(dry), actions=actions
-                    )
-
-                self.after(0, montrer)
-            except Exception as e:
-                logger.exception("Nettoyage du CSV SNEP")
-                self._signaler_erreur("Nettoyage SNEP", f"Erreur nettoyage SNEP : {e}")
-
-        start_worker(run)
+    def _montrer(self, titre: str, constat: maintenance.Constat, actions: list | None = None):
+        """Un `Constat` du service : bandeau et fenêtre de rapport (depuis un fil de fond)."""
+        self._set_progress(constat.resume)
+        if self._ferme:
+            return
+        self.after(0, lambda: self._show_report_window(titre, constat.texte, actions=actions))
 
     def _show_report_window(self, title: str, text: str, actions: list | None = None):
         """Affiche un rapport texte dans une fenêtre scrollable + bouton copier.
@@ -837,55 +588,17 @@ class CertificationUpdateDialog(ctk.CTkToplevel):
         `manual_fixes.json` et est réappliqué à chaque « 🧹 Nettoyer » — une
         ré-importation SNEP ressert sinon le libellé fautif.
         """
-        from src.utils.cert_fixes_io import (
-            accepter,
-            candidats_a_corriger,
-            charger_acceptes,
-            charger_fixes,
-            enregistrer_fix,
-        )
-        from src.utils.snep_cleaner import _read_rows
-
-        csv_path = Path(DATA_PATH) / "certifications" / "snep" / "certif-.csv"
-        if not csv_path.exists():
-            messagebox.showinfo("Titres à corriger", "CSV SNEP introuvable.", parent=self)
-            return
-
-        try:
-            _header, rows = _read_rows(csv_path)
-        except (OSError, ValueError) as e:
-            messagebox.showerror("Titres à corriger", f"Lecture impossible : {e}", parent=self)
-            return
-
-        # L'oracle des slugs (2026-09-17) : l'index REST du site, rafraîchi par
-        # `modified_after` (une requête ; ~120 la première fois) — dans un fil,
-        # la fenêtre s'ouvre ensuite. Sans réseau, on ouvre sans oracle : les
-        # libellés restent à arbitrer, simplement sans suggestion.
-        from src.utils import snep_slugs
 
         def preparer():
-            index = None
             try:
-                index = snep_slugs.rafraichir(progres=self._set_progress)
-            except (requests.RequestException, OSError, ValueError) as e:
-                logger.warning(f"[SNEP] index des slugs indisponible : {e}")
-                index = snep_slugs.charger()
-                self._set_progress("⚠️ slugs SNEP indisponibles — sans suggestion")
-            oracle = (lambda a, t: snep_slugs.verdict_troncature(a, t, index)) if index else None
-            candidats = candidats_a_corriger(
-                rows, charger_fixes("snep"), charger_acceptes("snep"), oracle=oracle
-            )
-            suggestions = {}
-            if index is not None:
-                for _suspect, artiste, titre, _fix in candidats:
-                    if libelle_tronque(titre):
-                        sugg = snep_slugs.suggestion(artiste, titre, index)
-                        if sugg:
-                            suggestions[(artiste, titre)] = sugg
+                libelles = maintenance.libelles_a_corriger(self._set_progress)
+            except (OSError, ValueError) as e:
+                self._signaler_erreur("Titres à corriger", f"Lecture impossible : {e}")
+                return
             self._set_progress("")
 
             def ouvrir():
-                if not candidats:
+                if not libelles:
                     messagebox.showinfo(
                         "Titres à corriger",
                         "Aucun libellé cassé ou tronqué à arbitrer : ce que la restauration "
@@ -893,17 +606,17 @@ class CertificationUpdateDialog(ctk.CTkToplevel):
                         parent=self,
                     )
                     return
-                self._fenetre_correction(candidats, enregistrer_fix, accepter, suggestions)
+                self._fenetre_correction(libelles)
 
             self.after(0, ouvrir)
 
         self._demarrer("slugs", preparer, "Index des slugs SNEP")
 
-    def _fenetre_correction(self, candidats: list, enregistrer_fix, accepter, suggestions=None):
+    def _fenetre_correction(self, candidats: list[maintenance.Libelle]):
         """Fenêtre de saisie des corrections (une ligne par libellé).
 
-        `suggestions[(artiste, titre)] = (titre reconstruit, lien)` : ce que le
-        slug du site sait d'un titre COUPÉ (`snep_slugs`). Pré-rempli dans le
+        `Libelle.suggestion` = (titre reconstruit, lien) : ce que le slug du site
+        sait d'un titre COUPÉ (`snep_slugs`). Pré-rempli dans le
         champ, accents et apostrophes à remettre à la main — le slug les a
         perdus — et le lien de la page pour vérifier.
 
@@ -976,7 +689,7 @@ class CertificationUpdateDialog(ctk.CTkToplevel):
         saisies = []
 
         def _ligne_correction(candidat):
-            suspect, artiste, titre, correction = candidat
+            suspect, artiste, titre, correction, suggestion = candidat
             ligne = ctk.CTkFrame(zone)
             ligne.pack(fill="x", pady=3)
             ctk.CTkLabel(
@@ -1004,7 +717,7 @@ class CertificationUpdateDialog(ctk.CTkToplevel):
                     border_color=couleur,
                     border_width=2 if couleur else 1,
                 )
-                sugg = (suggestions or {}).get((artiste, titre)) if cle == "title" else None
+                sugg = suggestion if cle == "title" else None
                 champ.insert(0, (correction or {}).get(cle) or (sugg[0] if sugg else valeur))
                 champ.pack(side="left", padx=6, pady=4)
                 champs[cle] = champ
@@ -1024,21 +737,12 @@ class CertificationUpdateDialog(ctk.CTkToplevel):
         remplir()
 
         def enregistrer():
-            n_corrections = n_acceptes = 0
-            for artiste, titre, champs, correct in saisies:
-                if correct.get():
-                    accepter("snep", artiste, titre)
-                    n_acceptes += 1
-                    continue
-                artiste_fixe = champs["artist"].get().strip() or artiste
-                titre_fixe = champs["title"].get().strip() or titre
-                if (artiste_fixe, titre_fixe) != (artiste, titre):
-                    enregistrer_fix("snep", artiste, titre, artiste_fixe, titre_fixe)
-                    logger.info(
-                        f"[SNEP] correction manuelle : {artiste!r} — {titre!r} → "
-                        f"{artiste_fixe!r} — {titre_fixe!r}"
-                    )
-                    n_corrections += 1
+            n_corrections, n_acceptes = maintenance.enregistrer_libelles(
+                maintenance.Decision(
+                    artiste, titre, champs["artist"].get(), champs["title"].get(), correct.get()
+                )
+                for artiste, titre, champs, correct in saisies
+            )
             win.destroy()
             messagebox.showinfo(
                 "Libellés à corriger",
@@ -1058,271 +762,87 @@ class CertificationUpdateDialog(ctk.CTkToplevel):
             side="right", padx=5
         )
 
-    def _valider_source(self, source, dossier, fichier, importer, nettoyeur, script):
-        """Valide le CSV d'une source, affiche le rapport et propose les suites.
-
-        Factorisé entre BRMA, RIAA et BPI : les trois boutons faisaient
-        exactement la même chose à trois noms près. Une troisième copie aurait
-        été la copie de trop — ce projet a déjà payé le prix d'un garde-fou posé
-        sur une seule de deux voies jumelles.
-
-        `importer` diffère l'import du validateur (qui charge pandas) jusqu'au
-        thread de fond, comme le faisait chaque copie.
-        """
+    def _check_source(self, nom: str):
+        """Valide le CSV BRUT d'une source, affiche le rapport et propose les
+        suites : nettoyer, corriger les libellés (SNEP), combler les trous."""
 
         def run():
             try:
-                valider, formater = importer()
-                csv_path = Path(DATA_PATH) / "certifications" / dossier / fichier
-                if not csv_path.exists():
-                    self._set_progress(f"❌ {source} : fichier introuvable")
-                    return
-                self._set_progress(f"🔎 Validation du CSV {source}...")
-                report = valider(csv_path)
-                text = formater(report)
-                verdict = "RAS" if report.get("ok") else "anomalies"
-                self._set_progress(
-                    f"{'✅' if report.get('ok') else '⚠️'} {source} : {verdict} — "
-                    f"{len(report.get('month_gaps', []))} mois sans certif (années actives)"
-                )
-                actions = [("🧹 Nettoyer", nettoyeur)]
+                self._set_progress(f"🔎 Validation du CSV {nom}...")
+                constat = maintenance.valider(nom)
+                actions = [("🧹 Nettoyer", lambda: self._nettoyer(nom))]
+                if nom == "SNEP":
+                    actions.append(("✏️ Corriger les libellés", self._editer_titres_corrompus))
                 # Le rattrapage n'apparaît QUE s'il y a des trous : proposer une
                 # action sans objet, c'est laisser croire qu'il y a à faire.
-                trous = report.get("month_gaps") or []
-                if trous:
+                if constat.trous:
                     actions.append(
                         (
                             "🕳️ Rescraper les périodes",
-                            lambda g=list(trous): self._rescraper_periodes(source, script, g),
+                            lambda: self._rescraper_periodes(nom, constat.trous),
                         )
                     )
-                self.after(
-                    0,
-                    lambda: self._show_report_window(
-                        f"Validation CSV {source}", text, actions=actions
-                    ),
-                )
+                self._montrer(f"Validation CSV {nom}", constat, actions)
             except Exception as e:
-                logger.exception(f"Validation du CSV {source}")
-                self._signaler_erreur(f"Validation {source}", f"Erreur validation {source} : {e}")
+                logger.exception(f"Validation du CSV {nom}")
+                self._signaler_erreur(f"Validation {nom}", f"Erreur validation {nom} : {e}")
 
         start_worker(run)
 
-    #: Argument de nettoyage du script de chaque source non-SNEP (SNEP a son
-    #: propre nettoyeur Python, appelé en direct). BRMA déduplique, les deux
-    #: autres nettoient.
-    _ARG_NETTOYAGE = {"BRMA": "--dedup", "RIAA": "--clean", "BPI": "--clean"}
-
-    def _check_source(self, nom: str):
-        """Valide le CSV BRUT d'une source non-SNEP (BRMA/RIAA/BPI), affiche le
-        rapport et propose le nettoyage et le rescrape des trous.
-
-        Tout se DÉRIVE du nom — dossier, fichier, validateur, script — au lieu
-        des trois méthodes jumelles `_check_brma/riaa/bpi` + `_clean_*`, qui
-        étaient la sixième énumération parallèle des quatre sources.
-
-        C'est le BRUT qui est validé, comme pour SNEP : c'est lui qui porte les
-        trous (l'accumulation complète, avant dérivation) et ce que le nettoyage
-        va corriger. Le validateur accepte l'un ou l'autre — brut et clean ont
-        le même schéma pour ces trois sources, seul le contenu diffère.
-        """
-        import importlib
-
-        folder, fichier = _BRUTS_PAR_SOURCE[nom]
-        script = ["src", "utils", MISES_A_JOUR[nom].script]
-
-        def importer():
-            mod = importlib.import_module(f"src.utils.{folder}_validator")
-            return getattr(mod, f"validate_{folder}_csv"), mod.format_report
-
-        self._valider_source(
-            nom,
-            folder,
-            fichier,
-            importer,
-            lambda n=nom, s=script: self._nettoyer_avec_apercu(n, s, [self._ARG_NETTOYAGE[n]]),
-            script,
-        )
-
-    @staticmethod
-    def _resume_humain(sortie: str, lignes_max: int = 8) -> str:
-        """Ce qu'un humain veut lire à la fin d'une MàJ, pas le journal brut.
-
-        La sortie relayée porte les préfixes de logging des sous-processus
-        (`INFO:module:`, `2026-… - INFO - `) et l'initialisation d'Alembic : de
-        quoi noyer les deux lignes qui comptent. On dépréfixe, on écarte le
-        bruit d'amorçage, on dédoublonne — le détail complet reste en console et
-        dans le fichier de log du jour.
-        """
-        import re
-
-        bruit = (
-            "alembic.",
-            "Base de données initialisée",
-            "setup plugin",
-            "Context impl",
-            "non-transactional DDL",
-        )
-        vues, propres = set(), []
-        for ligne in sortie.splitlines():
-            texte = re.sub(r"^(?:\w+:[\w.]+:|[\d-]{10} [\d:,]+ - \w+ - )+", "", ligne).strip()
-            if not texte or any(motif in texte for motif in bruit) or texte in vues:
-                continue
-            vues.add(texte)
-            propres.append(texte)
-        return "\n".join(propres[-lignes_max:])
-
-    @staticmethod
-    def _extraire_rapport(sortie: str) -> str:
-        """Isole le rapport encadré des lignes de log qui le précèdent.
-
-        Les scripts sont lancés en sous-processus : leur sortie porte aussi
-        l'initialisation Alembic et les logs du module. Le rapport commence à sa
-        première ligne de séparation.
-        """
-        lignes = sortie.splitlines()
-        for i, ligne in enumerate(lignes):
-            if ligne.startswith("===="):
-                return "\n".join(lignes[i:])
-        return sortie
-
-    def _rescraper_periodes(self, source: str, script: list[str], gaps: list[str]):
-        """Relance la collecte sur les mois signalés par la validation.
-
-        Le chaînon qui manquait : les validateurs savaient DIRE quels mois sont
-        vides, rien ne savait aller les chercher. Les trois sources ne se visent
-        pas à la même maille — le site l'impose — d'où la traduction dans
-        `cert_rescrape`, module pur et donc vérifiable sans réseau.
-        """
-        from src.utils.cert_rescrape import commandes, resume
-
-        chemin = str(Path(__file__).parent.parent.parent.joinpath(*script))
-        a_lancer = commandes(source, gaps, chemin)
-        if not a_lancer:
+    def _rescraper_periodes(self, source: str, gaps: list[str]):
+        """Relance la collecte sur les mois signalés par la validation, après accord."""
+        plan = maintenance.plan_de_rattrapage(source, gaps)
+        if not plan.commandes:
             messagebox.showinfo(f"Rescraper {source}", "Aucune période ciblable.", parent=self)
             return
-
-        apercu = (
-            resume(source, gaps)
-            + "\n\n"
-            + "\n".join(
-                "$ " + " ".join(Path(c[1]).name if i == 1 else c for i, c in enumerate(cmd))
-                for cmd in a_lancer[:8]
-            )
-        )
-        if len(a_lancer) > 8:
-            apercu += f"\n… et {len(a_lancer) - 8} autre(s)"
         if not messagebox.askyesno(
             f"Rescraper {source}",
-            f"{apercu}\n\nLancer ? (les données sont fusionnées, jamais remplacées)",
+            f"{plan.apercu}\n\nLancer ? (les données sont fusionnées, jamais remplacées)",
             parent=self,
         ):
             return
 
         def travail():
-            # Les codes de retour étaient JETÉS : douze rattrapages qui échouent
-            # tous s'affichaient « ✅ 12 période(s) relancée(s) ». C'est le seul
-            # chemin de comblement de trous du logiciel — il ne pouvait pas dire
-            # qu'il n'avait rien comblé.
-            echecs = []
-            for i, cmd in enumerate(a_lancer, 1):
-                if stop_requested():
-                    break
-                self._set_progress(f"🕳️ {source} : période {i}/{len(a_lancer)}…")
-                code, _ = self._run_streaming(cmd, f"{source} rattrapage {i}/{len(a_lancer)}")
-                if code != 0:
-                    echecs.append(i)
-            if echecs:
-                self._set_progress(
-                    f"❌ {source} : {len(echecs)}/{len(a_lancer)} période(s) en ÉCHEC"
-                )
-                self.after(
-                    0,
-                    lambda: messagebox.showerror(
-                        f"Rescraper {source}",
-                        f"{len(echecs)} période(s) sur {len(a_lancer)} ont échoué "
-                        f"(n° {', '.join(map(str, echecs[:10]))}).\n\n"
-                        "Les trous correspondants n'ont PAS été comblés — "
-                        "voir la console pour le détail.",
-                        parent=self,
-                    ),
-                )
+            bilan = maintenance.rattraper(
+                source, plan.commandes, progres=self._set_progress, should_stop=stop_requested
+            )
+            if bilan.complete:
+                self._set_progress(f"✅ {source} : {len(bilan.lignes)} période(s) relancée(s)")
             else:
-                self._set_progress(f"✅ {source} : {len(a_lancer)} période(s) relancée(s)")
+                self._signaler_erreur(f"Rescraper {source}", f"{source} : {bilan.motif}")
             self.after(500, self._update_status)
 
         start_worker(travail)
 
-    def _nettoyer_avec_apercu(self, source: str, script: list[str], args: list[str]):
-        """Dry-run → rapport → confirmation → application (déroulé commun).
+    def _nettoyer(self, source: str):
+        """À blanc → rapport → confirmation → application, pour les quatre sources."""
 
-        Factorisé entre BRMA et RIAA : ces deux boutons faisaient la même chose
-        à la ligne près, et c'est exactement ainsi que leurs comportements
-        avaient fini par diverger de celui de SNEP.
-        """
+        def executer(appliquer: bool, titre: str, bandeau: str, suite):
+            def run():
+                try:
+                    self._set_progress(f"🧹 {source} : {bandeau}…")
+                    suite(titre, maintenance.nettoyer(source, appliquer=appliquer))
+                except Exception as e:
+                    logger.exception(f"Nettoyage du CSV {source}")
+                    self._signaler_erreur(f"Nettoyage {source}", f"Erreur nettoyage {source} : {e}")
 
-        def run():
-            try:
-                racine = Path(__file__).parent.parent.parent
-                chemin = str(racine.joinpath(*script))
+            start_worker(run)
 
-                self._set_progress(f"🧹 {source} : analyse (aperçu)…")
-                _code, sortie = self._run_streaming(
-                    [sys.executable, chemin, *args, "--dry-run"], f"{source} aperçu"
-                )
-                apercu = self._extraire_rapport(sortie)
+        def applique(titre, constat):
+            self._montrer(titre, constat)
+            self.after(500, self._update_status)
 
-                # Verdict du rapport : inutile de proposer une réécriture qui
-                # ne changerait rien (même déroulé que le nettoyeur SNEP).
-                deja_propre = "DÉJÀ à jour" in apercu
+        def appliquer():
+            executer(True, f"Nettoyage CSV {source} — appliqué", "nettoyage en cours", applique)
 
-                def appliquer():
-                    def travail():
-                        self._set_progress(f"🧹 {source} : nettoyage en cours…")
-                        code, sortie_appliquee = self._run_streaming(
-                            [sys.executable, chemin, *args], f"{source} nettoyage"
-                        )
-                        try:
-                            from src.utils.cert_matcher import reset_cert_matcher
+        def apercu(titre, constat):
+            # Inutile de proposer une réécriture qui ne changerait rien.
+            a_faire = constat.ok and not constat.deja_propre
+            self._montrer(
+                titre, constat, [("✅ Appliquer le nettoyage", appliquer)] if a_faire else None
+            )
 
-                            reset_cert_matcher()
-                        except ImportError as e:
-                            logger.warning(f"Matcher non rafraîchi : {e}")
-                        # « ✅ nettoyé » s'affichait même quand le script sortait
-                        # en erreur : le rapport à l'écran décrivait alors une
-                        # réécriture qui n'avait pas eu lieu.
-                        self._set_progress(
-                            f"✅ {source} nettoyé"
-                            if code == 0
-                            else f"❌ {source} : nettoyage ÉCHOUÉ"
-                        )
-                        self.after(
-                            0,
-                            lambda: self._show_report_window(
-                                f"Nettoyage CSV {source} — appliqué",
-                                self._extraire_rapport(sortie_appliquee),
-                            ),
-                        )
-                        self.after(500, self._update_status)
-
-                    start_worker(travail)
-
-                def montrer():
-                    actions = None
-                    if deja_propre:
-                        self._set_progress(f"✅ {source} : le CSV est déjà propre")
-                    else:
-                        actions = [("✅ Appliquer le nettoyage", appliquer)]
-                    self._show_report_window(
-                        f"Nettoyage CSV {source} — aperçu", apercu, actions=actions
-                    )
-
-                self.after(0, montrer)
-            except OSError as e:
-                logger.exception(f"Nettoyage du CSV {source}")
-                self._signaler_erreur(f"Nettoyage {source}", f"Erreur nettoyage {source} : {e}")
-
-        start_worker(run)
+        executer(False, f"Nettoyage CSV {source} — aperçu", "analyse (aperçu)", apercu)
 
     def _update_all(self):
         """Les quatre sources, EN SÉRIE et avec leurs vrais arguments.
@@ -1375,13 +895,15 @@ class CertificationUpdateDialog(ctk.CTkToplevel):
                     self._set_progress(f"✅ Mise à jour {nom} réussie")
                     self.after(500, self._rafraichir_apres_ecriture)
                     # Retour visible, DÉBRUITÉ : la console garde le détail.
-                    summary = self._resume_humain(sortie) or "Mise à jour terminée."
+                    summary = presentation.resume_humain(sortie) or "Mise à jour terminée."
                     self.after(
                         0,
                         lambda: messagebox.showinfo(f"Mise à jour {nom}", summary, parent=self),
                     )
                 else:
-                    error_msg = self._resume_humain(sortie, lignes_max=12) or "Erreur inconnue"
+                    error_msg = (
+                        presentation.resume_humain(sortie, lignes_max=12) or "Erreur inconnue"
+                    )
                     self._set_progress(f"❌ Erreur {nom}: {error_msg[:50]}...")
                     logger.error(f"Erreur mise à jour {nom}: {error_msg}")
                     self.after(
@@ -1408,11 +930,6 @@ class CertificationUpdateDialog(ctk.CTkToplevel):
 
         self.after(0, update)
 
-    def _run_streaming(self, cmd: list[str], tag: str, env: dict | None = None) -> tuple[int, str]:
-        """Lance un script de certifs en RELAYANT sa sortie (service `run_streaming`),
-        le bandeau suivant au plus toutes les 0,3 s."""
-        return certifs.run_streaming(cmd, tag, env=env, progres=self._set_progress)
-
     def _check_missing_periods_all(self):
         """Cherche les périodes manquantes des quatre sources, EN UN SEUL fil.
 
@@ -1433,31 +950,16 @@ class CertificationUpdateDialog(ctk.CTkToplevel):
         self._demarrer("trous", travail, "Vérification des périodes manquantes")
 
     def _analyser_trous(self, source_name: str) -> None:
-        """Analyse le CSV BRUT d'UNE source (accumulation complète, avec sa
-        colonne de date native) — distinct de l'audit PAR ARTISTE.
-
-        Dossier et fichier viennent de `BRUTS_PAR_SOURCE` (le référentiel
-        partagé) : les recevoir en argument, c'était les redonner à l'appel
-        alors que la table les porte déjà."""
-        try:
-            folder, filename = _BRUTS_PAR_SOURCE[source_name]
-            csv_path = Path(DATA_PATH) / "certifications" / folder / filename
-            if not csv_path.exists():
-                self._set_progress(f"❌ {source_name}: Fichier introuvable")
-                return
-
-            self._set_progress(f"🔍 Analyse de {source_name}...")
-            infos = periodes_manquantes(csv_path, source_name)
-            self.missing_periods[source_name] = infos
-
-            if infos.get("erreur"):
-                self._set_progress(f"❌ {source_name}: {infos['erreur']}")
-            elif infos["gaps"]:
-                self._set_progress(
-                    f"⚠️ {source_name}: {len(infos['gaps'])} période(s) manquante(s) détectée(s)"
-                )
-            else:
-                self._set_progress(f"✅ {source_name}: Aucune période manquante")
-        except (OSError, ValueError, KeyError) as e:
-            logger.exception(f"Vérification {source_name}")
-            self._set_progress(f"❌ Erreur vérification {source_name}: {e}")
+        """Les périodes manquantes d'UNE source, depuis son brut — distinct de
+        l'audit PAR ARTISTE."""
+        self._set_progress(f"🔍 Analyse de {source_name}...")
+        infos = maintenance.trous(source_name)
+        self.missing_periods[source_name] = infos
+        if infos.get("erreur"):
+            self._set_progress(f"❌ {source_name}: {infos['erreur']}")
+        elif infos["gaps"]:
+            self._set_progress(
+                f"⚠️ {source_name}: {len(infos['gaps'])} période(s) manquante(s) détectée(s)"
+            )
+        else:
+            self._set_progress(f"✅ {source_name}: Aucune période manquante")

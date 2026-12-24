@@ -5,24 +5,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from sqlalchemy import create_engine
-
-from alembic import command
-from src.persistence.bootstrap import make_alembic_config
-
-
-def _migrer(db_path: Path, revision: str, *, descendre: bool = False) -> None:
-    engine = create_engine(f"sqlite:///{db_path.as_posix()}")
-    try:
-        with engine.connect() as conn:
-            config = make_alembic_config(conn)
-            if descendre:
-                command.downgrade(config, revision)
-            else:
-                command.upgrade(config, revision)
-            conn.commit()
-    finally:
-        engine.dispose()
+from tests.aide_fiches import migrer as _migrer
 
 
 def _colonnes(db_path: Path) -> list[str]:

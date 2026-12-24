@@ -12,6 +12,7 @@ from src.enrichment.context import EnrichmentContext
 from src.enrichment.providers.deezer import DeezerProvider
 from src.models.artist import Artist
 from src.models.track import Track
+from tests.aide_fiches import enrichir as _enrich
 from tests.aide_invites import feats
 
 
@@ -59,11 +60,6 @@ class _FakeDeezerClient:
         self.piste_ids = getattr(self, "piste_ids", []) + [deezer_id]
         self.autres_albums = autres_albums
         return self._result
-
-
-def _enrich(provider, track, ctx):
-    """La voie de production (async) — la voie sync est retirée (2026-10-13)."""
-    return asyncio.run(provider.enrich_async(track, ctx))
 
 
 def _track():

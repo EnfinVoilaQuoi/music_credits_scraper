@@ -9,11 +9,13 @@ de chaque base et ce qui manque, rien de plus.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from pathlib import Path
 
-from src.utils.cert_normalize import drapeau
+from src.utils.cert_normalize import contient_caractere_corrompu, drapeau, libelle_tronque
 
 PAYS = {"SNEP": "France", "BRMA": "Belgique", "RIAA": "USA", "BPI": "UK"}
 
@@ -99,6 +101,14 @@ def ligne(
     )
 
 
+def couleur_du_libelle(libelle: str) -> str | None:
+    """La couleur (`theme.TOKENS`) d'un libellé SNEP fautif : un « ? » se remplace,
+    un libellé COUPÉ demande de retrouver le texte manquant. `None` = sain."""
+    if contient_caractere_corrompu(libelle):
+        return "alerte"
+    return "accent" if libelle_tronque(libelle) else None
+
+
 def detail_trous(source: str, trous: Mapping) -> str:
     """Le détail des périodes manquantes d'une base (infobulle)."""
     if trous.get("erreur"):
@@ -111,3 +121,73 @@ def detail_trous(source: str, trous: Mapping) -> str:
     if len(gaps) > 10:
         lignes.append(f"… et {len(gaps) - 10} autre(s)")
     return "\n".join(lignes)
+
+
+def texte_etat(
+    etats: list[tuple[str, Mapping, Path]],
+    trous: Mapping[str, Mapping],
+    dossier: Path,
+    maintenant: datetime | None = None,
+) -> str:
+    """L'état des bases en texte (fenêtre CustomTkinter) : `etats` = (source,
+    fraîcheur, chemin du clean), `trous` = ceux déjà cherchés."""
+    lignes = ["📊 ÉTAT DES CERTIFICATIONS", "=" * 40, ""]
+    for source, frais, clean in etats:
+        tete = f"{drapeau(source)} {source}:"
+        if not frais["available"]:
+            lignes.append(f"{tete} ❌ Pas de données")
+            continue
+        if frais["last_global"]:
+            # La date reste VRAIE ; sans le motif à côté, un run partiel affiche
+            # la même coche verte qu'un run complet.
+            marque = "⚠️" if frais["partial"] else "✅"
+            lignes.append(f"{tete} {marque} Dernière MàJ globale: {_jour(frais['last_global'])}")
+            if frais["partial"]:
+                lignes.append(f"   ⚠️ PARTIELLE — {frais['partial']}")
+        else:
+            modifie = datetime.fromtimestamp(clean.stat().st_mtime)
+            lignes.append(
+                f"{tete} ⚠️ MàJ globale jamais tracée (fichier modifié {modifie:%d/%m/%Y %H:%M})"
+            )
+        if frais["last_artist"]:
+            lignes.append(f"   ↳ Dernière récup. artiste: {_jour(frais['last_artist'])}")
+        if frais.get("count") is not None:
+            lignes.append(f"   ↳ {frais['count']} certification(s) au total")
+        infos = trous.get(source) or {}
+        if infos.get("erreur"):
+            lignes.append(f"   ⚠️ trous non calculés : {infos['erreur']}")
+        elif infos.get("gaps"):
+            lignes.append(f"   ⚠️ {len(infos['gaps'])} période(s) manquante(s)")
+    lignes += [
+        "",
+        f"📅 Vérification: {maintenant or datetime.now():%d/%m/%Y %H:%M:%S}",
+        f"💾 Dossier données: {dossier}",
+    ]
+    a_detailler = {s: t for s, t in trous.items() if t.get("erreur") or t.get("gaps")}
+    if a_detailler:
+        lignes += ["", "=" * 40, "📋 DÉTAILS DES PÉRIODES MANQUANTES", "=" * 40]
+        for source, infos in a_detailler.items():
+            lignes += ["", detail_trous(source, infos)]
+    return "\n".join(lignes) + "\n"
+
+
+#: Amorçage des sous-processus : de quoi noyer les deux lignes qui comptent.
+_BRUIT = (
+    "alembic.",
+    "Base de données initialisée",
+    "setup plugin",
+    "Context impl",
+    "non-transactional DDL",
+)
+_PREFIXE_JOURNAL = re.compile(r"^(?:\w+:[\w.]+:|[\d-]{10} [\d:,]+ - \w+ - )+")
+
+
+def resume_humain(sortie: str, lignes_max: int = 8) -> str:
+    """Ce qu'un humain veut lire à la fin d'une MàJ : les dernières lignes, sans
+    préfixe de journal, sans amorçage ni doublon. Le détail reste dans le journal."""
+    propres: dict[str, None] = {}
+    for ligne in sortie.splitlines():
+        texte = _PREFIXE_JOURNAL.sub("", ligne).strip()
+        if texte and not any(motif in texte for motif in _BRUIT):
+            propres.setdefault(texte)
+    return "\n".join(list(propres)[-lignes_max:])

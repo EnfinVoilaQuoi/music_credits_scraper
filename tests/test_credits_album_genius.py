@@ -11,16 +11,15 @@ from pathlib import Path
 
 import pytest
 import requests
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
-from alembic import command
 from src.api.genius_api import GeniusAPI, QuotaGeniusAtteint
 from src.models import Artist, ReleaseObservation, Track
 from src.observability import source_usage
 from src.observability.issues import SansReponse
-from src.persistence.bootstrap import make_alembic_config
 from src.services import credits_album
 from src.utils.credits_album_genius import ABSENT, ECHEC, LU, CreditAlbum, credits_de_l_album
+from tests.aide_fiches import migrer as _migrer
 
 MAN = 876733
 
@@ -431,20 +430,6 @@ def test_albums_seuls_ne_relit_aucune_fiche(data_manager):
 
 
 # ── Migration e66 ─────────────────────────────────────────────────────────────
-
-
-def _migrer(db_path: Path, revision: str, *, descendre: bool = False) -> None:
-    engine = create_engine(f"sqlite:///{db_path.as_posix()}")
-    try:
-        with engine.connect() as conn:
-            config = make_alembic_config(conn)
-            if descendre:
-                command.downgrade(config, revision)
-            else:
-                command.upgrade(config, revision)
-            conn.commit()
-    finally:
-        engine.dispose()
 
 
 def _tables(db_path: Path) -> set[str]:

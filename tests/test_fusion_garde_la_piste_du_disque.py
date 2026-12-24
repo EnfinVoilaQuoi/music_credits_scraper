@@ -11,15 +11,8 @@ autre page Deezer du même enregistrement devient une ÉDITION, avec sa durée.
 
 from sqlalchemy import text
 
-from src.models import Artist, Track
-
-
-def _fiche(dm, artiste, titre, **kw):
-    t = Track(title=titre, artist=artiste)
-    for k, v in kw.items():
-        setattr(t, k, v)
-    t.id = dm.save_track(t)
-    return t
+from src.models import Artist
+from tests.aide_fiches import fiche_en_base as _fiche
 
 
 def _lier(conn, release_id, track_id, source, externe, place=None):

@@ -199,7 +199,7 @@ class TestFenetreDeCorrection:
         csv = tmp_path / "certifications" / "snep" / "certif-.csv"
         csv.parent.mkdir(parents=True)
         csv.write_text("x\n", encoding="utf-8")
-        monkeypatch.setattr(gui, "DATA_PATH", str(tmp_path))
+        monkeypatch.setattr("src.services.certifs_maintenance.DATA_PATH", str(tmp_path))
         monkeypatch.setattr(
             "src.utils.snep_cleaner._read_rows",
             lambda p: ("h", [["LORENZO", "TU LE C"], ["IAM", "L'empire du c"]]),
@@ -217,16 +217,11 @@ class TestFenetreDeCorrection:
         # arrive à la fenêtre, pas orchestrer des threads.
         monkeypatch.setattr(gui, "start_worker", lambda fn: fn())
         monkeypatch.setattr(dialogue, "after", lambda _ms, fn=None: fn() if fn else None)
-        recu = {}
-        monkeypatch.setattr(
-            dialogue,
-            "_fenetre_correction",
-            lambda candidats, enregistrer, accepter, suggestions=None: recu.update(
-                candidats=candidats, suggestions=suggestions
-            ),
-        )
+        recu = []
+        monkeypatch.setattr(dialogue, "_fenetre_correction", recu.extend)
 
         dialogue._editer_titres_corrompus()
 
-        assert [(a, t) for _s, a, t, _f in recu["candidats"]] == [("IAM", "L'empire du c")]
-        assert recu["suggestions"][("IAM", "L'empire du c")][0] == "L'empire du cote obscur"
+        [libelle] = recu
+        assert (libelle.artiste, libelle.titre) == ("IAM", "L'empire du c")
+        assert libelle.suggestion[0] == "L'empire du cote obscur"

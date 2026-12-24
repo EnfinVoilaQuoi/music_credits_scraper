@@ -11,22 +11,9 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from sqlalchemy import create_engine
-
-from alembic import command
-from src.persistence.bootstrap import make_alembic_config
+from tests.aide_fiches import migrer as _upgrade
 
 _AVANT = "e19_deezer_identifiants"
-
-
-def _upgrade(db_path: Path, revision: str) -> None:
-    engine = create_engine(f"sqlite:///{db_path.as_posix()}")
-    try:
-        with engine.connect() as conn:
-            command.upgrade(make_alembic_config(conn), revision)
-            conn.commit()
-    finally:
-        engine.dispose()
 
 
 def _base_a_la_revision_precedente(tmp_path: Path) -> Path:

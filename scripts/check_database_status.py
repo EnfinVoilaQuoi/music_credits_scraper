@@ -142,7 +142,7 @@ def main():
         cursor.execute("SELECT name FROM sqlite_master WHERE type='table'")
         tables = [row[0] for row in cursor.fetchall()]
 
-        required_tables = ["artists", "tracks", "credits", "scraping_errors"]
+        required_tables = ["artists", "tracks", "credits", "observations"]
         missing = [t for t in required_tables if t not in tables]
 
         if missing:

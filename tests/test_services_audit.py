@@ -12,6 +12,7 @@ from sqlalchemy import text
 from src.models import Artist, Track
 from src.services import audit as au
 from src.services.familles_audit import images
+from tests.aide_fiches import executer_sql as _sql
 
 
 @pytest.fixture
@@ -22,11 +23,6 @@ def isha(data_manager):
     t.genius_id = 4242
     data_manager.save_track(t)
     return a, t
-
-
-def _sql(dm, requete, **params):
-    with dm.engine.begin() as conn:
-        conn.execute(text(requete), params)
 
 
 def _familles(audit):

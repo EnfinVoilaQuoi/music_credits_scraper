@@ -31,7 +31,7 @@ class TestBrmaRaw:
         db = tmp_path / "certif_brma.csv"
         pd.DataFrame([_cert("A", "T")]).to_csv(db, index=False, encoding="utf-8-sig")
         u = _updater(tmp_path)
-        raw = u._load_raw()
+        raw = u._depot().lire_brut()
         assert len(raw) == 1
         assert raw.iloc[0]["artist"] == "A"
 

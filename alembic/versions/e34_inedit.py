@@ -29,7 +29,7 @@ Pas de backfill ici : le constat doit précéder le RENOMMAGE (retirer
 l'astérisque), qui passe par `rename_track` — donc par la déduplication, la
 synchronisation des sœurs, et un refus explicite en cas de collision. Une
 migration ne sait rien faire de tout cela : c'est le travail de
-`scripts/backfill_inedits.py`.
+`backfill_inedits.py` (archivé).
 """
 
 from collections.abc import Sequence

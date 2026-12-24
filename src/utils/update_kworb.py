@@ -1059,9 +1059,12 @@ def variante_suspecte(entry, track, decisions: dict) -> bool:
     quand le libellé désigne la version de la fiche au qualificatif près
     (Diam's « La Gamberge - Live 2006 » : fiche « (Live 2006; Version EP) »)
     ou par son seul début, coupé par Kworb (« Cudi the Kid (Lucky Date VIP
-    Drumstep Edit) », 2026-10-31)."""
+    Drumstep Edit) », 2026-10-31), ni quand l'ISRC a désigné l'ID et que Spotify
+    omet seulement la version (`prouve_par_isrc`, 2026-12-24)."""
+    from src.utils.spotify_identity import prouve_par_isrc
+
     titre = entry["title"]
-    if lien_tranche(entry, track, decisions):
+    if lien_tranche(entry, track, decisions) or prouve_par_isrc(track, entry["spotify_id"], titre):
         return False
     tronque = len(titre) >= TITRE_KWORB_MAX
     return not libelle_de_la_version(titre, track.title, tronque=tronque)

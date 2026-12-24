@@ -41,10 +41,11 @@ from src.utils.version_descriptors import titre_d_original, titre_d_original_a_l
 
 # ── Famille « écarts Deezer » — VALIDÉE le 2026-10-21 ──────────────────────
 
-#: Restreinte aux originaux sans ambiguïté (piste ET fiche) : toute version
-#: Deezer (live, remix, radio edit…) reste à l'humain, donc aussi les éditions
-#: d'un socle ; un lien à revoir (délier) aussi (validée : 45 corrections au
-#: passage à blanc). Les exceptions se sont ajoutées depuis, une par ligne.
+#: Validée sur les originaux sans ambiguïté, piste ET fiche (45 corrections au
+#: passage à blanc) ; les autres cas se sont ajoutés depuis, une ligne chacun. Un
+#: titre ambigu ou une version se tranche aussi quand l'ISRC, ou la durée à 2 s avec
+#: le même titre, le prouve (décision utilisateur 2026-12-24 : 354 rattachés, aucun
+#: défait). Reste à l'humain ce qu'aucune ligne ne nomme : délier, par exemple.
 REGLES_DEEZER = frozenset(
     {
         ("deezer_absent", "deezer_appliquer"),
@@ -121,8 +122,8 @@ def arbitrage_deezer(
     nom_artiste: str = "",
     membres: frozenset = frozenset(),
 ):
-    """L'arbitrage de la famille « écarts Deezer », restreint aux originaux
-    sans ambiguïté — le titre de la PISTE Deezer et celui de la fiche.
+    """L'arbitrage de la famille « écarts Deezer » : les originaux sans ambiguïté
+    (titre de la PISTE et de la fiche), et les autres sur preuve (`REGLES_DEEZER`).
     `lire_deezer` (`id -> GET /track`) : par défaut, Deezer."""
     if not any(cas.detecteur == d for d, _ in REGLES_DEEZER):
         return None

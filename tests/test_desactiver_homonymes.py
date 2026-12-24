@@ -1,14 +1,9 @@
 """Les pages d'un homonyme, triées à la main, se désactivent de façon réversible."""
 
-from src.models import Artist, Track
+from src.models import Track
 from src.utils import corrections_fiches as cf
 from src.utils.disabled_tracks_manager import DisabledTracksManager
-
-
-def _artiste(dm, nom):
-    a = Artist(name=nom)
-    a.id = dm.save_artist(a)
-    return a
+from tests.aide_fiches import artiste_en_base as _artiste
 
 
 def _fiche(dm, artiste, titre, genius_id):

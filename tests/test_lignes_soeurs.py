@@ -17,6 +17,7 @@ from src.enrichment.observation import Observation
 from src.models import Artist, Track, TrackSpotifyId, TrackVideo
 from src.models.track import Credit, CreditRole
 from src.utils.track_soeurs import synchroniser_soeurs, unir_observations
+from tests.aide_fiches import colonne as _colonne
 
 _GENIUS = 3365192
 
@@ -39,13 +40,6 @@ def famille(data_manager):
     chez_isha.primary_artist_name = "Swing"
     data_manager.save_track(chez_isha)
     return chez_swing, chez_isha
-
-
-def _colonne(data_manager, track_id, colonne):
-    with data_manager.engine.connect() as conn:
-        return conn.execute(
-            text(f"SELECT {colonne} FROM tracks WHERE id = :t"), {"t": track_id}
-        ).scalar()
 
 
 class TestPropagation:

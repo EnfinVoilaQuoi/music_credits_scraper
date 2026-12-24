@@ -6,13 +6,8 @@ morceaux. `UNIQUE(title, artist_id)` l'interdirait de toute façon, et cela
 doublerait streams et certifications.
 """
 
-from src.models import Artist, ArtistRelation, Track
-
-
-def _artiste(data_manager, nom: str) -> Artist:
-    a = Artist(name=nom)
-    a.id = data_manager.save_artist(a)
-    return a
+from src.models import ArtistRelation, Track
+from tests.aide_fiches import artiste_en_base as _artiste
 
 
 def _rel(nom, kind="member_of", **kw):

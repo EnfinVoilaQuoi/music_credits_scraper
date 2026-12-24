@@ -10,20 +10,8 @@ ne les trouvait pas chez lui et en créait des copies — 54 fiches sans page et
 from src.models import Artist, ArtistRelation, Track
 from src.services import credits
 from src.services.runtime import Runtime
-
-
-def _artiste(dm, nom: str) -> Artist:
-    a = Artist(name=nom)
-    a.id = dm.save_artist(a)
-    return a
-
-
-def _fiche(dm, artiste: Artist, titre: str, **kw) -> Track:
-    t = Track(title=titre, artist=artiste)
-    for k, v in kw.items():
-        setattr(t, k, v)
-    t.id = dm.save_track(t)
-    return t
+from tests.aide_fiches import artiste_en_base as _artiste
+from tests.aide_fiches import fiche_en_base as _fiche
 
 
 def _lignes(dm, artiste: Artist) -> list[str]:

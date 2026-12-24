@@ -19,6 +19,7 @@ from src.models import Artist, ArtistRelation, Track
 from src.persistence.binding import date_bind
 from src.persistence.schema import artist_spotify_ids, artists, monthly_listeners_history
 from src.utils.logger import get_logger
+from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.title_matching import names_match_as_words, normalize_name
 
 logger = get_logger(__name__)
@@ -34,6 +35,35 @@ ALIAS_LETTRES_MIN = 3
 SEUIL_PRESENCE_ALBUM = 0.5
 #: En dessous, un seul crédit ferait basculer le disque (un single 2 titres).
 MIN_TITRES_ALBUM = 3
+
+
+def _sans_la_copie_d_une_formation(morceaux: list[Track]) -> list[Track]:
+    """PUR. La même piste chez l'artiste et chez sa formation (même ISRC, durée
+    à ± 2 s) ne reste qu'une fois : « Mes soleils et mes lunes » d'Akhenaton est
+    aussi sur *Galaxie* d'IAM, ses streams comptaient double (2026-12-24, 6
+    paires). La fiche à page Genius l'emporte, sinon la première, celle de
+    l'artiste. Deux PAGES restent : deux enregistrements selon Genius, ou un
+    doublon que le panneau juge."""
+    gardees: dict[str, list[int]] = {}
+    resultat: list[Track] = []
+    for track in morceaux:
+        rangs = gardees.setdefault((track.isrc or "").upper(), []) if track.isrc else []
+        copie = next((i for i in rangs if _meme_piste_ailleurs(resultat[i], track)), None)
+        if copie is None:
+            rangs.append(len(resultat))
+            resultat.append(track)
+        elif track.genius_id and not resultat[copie].genius_id:
+            resultat[copie] = track
+    return resultat
+
+
+def _meme_piste_ailleurs(a: Track, b: Track) -> bool:
+    if a.genius_id and b.genius_id:
+        return False
+    chez = [t.artist.name if t.artist else None for t in (a, b)]
+    if None in chez or chez[0] == chez[1]:
+        return False
+    return bool(a.duration and b.duration and abs(a.duration - b.duration) <= MEME_FICHIER_S)
 
 
 def _signe_par_une_formation(track, formations: set[str]) -> bool:
@@ -1349,7 +1379,9 @@ class ArtistRepository:
         }
         return noms
 
-    def discographie_reunie(self, artist: "Artist") -> list["Track"]:
+    def discographie_reunie(
+        self, artist: "Artist", *, une_par_enregistrement: bool = True
+    ) -> list["Track"]:
         """Morceaux de l'artiste, de ses GROUPES, et sa part dans ses COLLECTIFS.
 
         **Le cœur du lot 3.** Les deux natures de formation ne se lisent pas de
@@ -1371,6 +1403,11 @@ class ArtistRepository:
         dise : un morceau qui disparaît sans un mot ressemble à une perte.
         Un collectif n'est jamais filtré par date : le crédit prouve déjà la
         présence, mieux qu'une date.
+
+        `une_par_enregistrement` (2026-12-24) : la même piste chez l'artiste et
+        chez sa formation, sans page Genius pour les relier, n'entre qu'une fois
+        (`_sans_la_copie_d_une_formation`). Le comparateur Deezer la demande
+        entière : chaque ligne y répond d'une piste du catalogue.
         """
         vus, resultat = set(), []
         formations = self.noms_des_formations(artist.id)
@@ -1400,7 +1437,7 @@ class ArtistRepository:
                     track.via_group = track.artist.name
                     vus.add(track)
                     resultat.append(track)
-        return resultat
+        return _sans_la_copie_d_une_formation(resultat) if une_par_enregistrement else resultat
 
     def _periodes_des_groupes(
         self, artist_id: int

@@ -18,7 +18,12 @@ from src.utils.compteurs_partages import (
     version_proche,
 )
 from src.utils.concordance_paroles import paroles_de_reference, recouvrement_bigrammes
-from src.utils.spotify_identity import CHAMP_ID_PROPOSE, remix_d_autres_artistes, variante_etrangere
+from src.utils.spotify_identity import (
+    CHAMP_ID_PROPOSE,
+    prouve_par_isrc,
+    remix_d_autres_artistes,
+    variante_etrangere,
+)
 from src.utils.title_matching import names_match_as_words
 from src.utils.version_descriptors import reeditions_evidentes, remixeur_du_titre
 
@@ -68,6 +73,8 @@ def id_spotify_autre_version(track, _ctx=None):
     if not track.spotify_id or not page:
         return None
     titre, _, credits = page.partition(" • ")
+    if prouve_par_isrc(track, track.spotify_id, titre):
+        return None
     if not variante_etrangere(track, {"name": titre}):
         # Un remix nu dont la page crédite d'autres artistes que les siens (et
         # pas ses invités) : un autre remix, que le titre seul ne trahit pas.

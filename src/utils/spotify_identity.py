@@ -43,6 +43,8 @@ from src.utils.version_descriptors import (
     meme_disque_edition,
     meme_famille_de_version,
     meme_titre_normalise,
+    porte_une_version,
+    socle_du_titre,
     titre_generique,
     titre_sans_son_disque,
     titres_confondus,
@@ -468,6 +470,7 @@ def identite_concorde(
     tolerance: int = MEME_ENREGISTREMENT_S,
     titres_tranches: bool = False,
     accepte: bool = False,
+    noms_admis=(),
 ):
     """Le morceau servi par Spotify est-il celui-ci ? → `(verdict, motif)`.
 
@@ -508,12 +511,14 @@ def identite_concorde(
     `accepte=True` : l'ID est ACCEPTÉ à la main (`est_accepte`, table
     `acceptations`) — l'artiste, l'homonyme et le titre sont désarmés, la
     DURÉE garde seule (un ID accepté dont la piste change ne passe plus).
+
+    `noms_admis` : d'autres noms qui valent l'artiste (`valider_par_isrc`).
     """
     if not identite:
         return True, ""
 
     artistes = [a for a in identite.get("artists") or [] if a]
-    attendus = noms_attendus(track)
+    attendus = [*noms_attendus(track), *noms_admis]
     if (
         not accepte
         and artistes
@@ -810,6 +815,7 @@ def _juger(
     titres_tranches: bool = False,
     album: str | None = None,
     exiger_preuve_si_posterieur: bool = False,
+    noms_admis=(),
 ) -> bool:
     """Décision COMMUNE aux voies sync et async : seul le transport diffère.
 
@@ -864,7 +870,11 @@ def _juger(
         )
         return False
     accepte, motif = identite_concorde(
-        track, identite, tolerance=tolerance, titres_tranches=titres_tranches
+        track,
+        identite,
+        tolerance=tolerance,
+        titres_tranches=titres_tranches,
+        noms_admis=noms_admis,
     )
     if accepte:
         motif = motif_titre_generique(track, identite, album)
@@ -931,6 +941,7 @@ def valider_identite(
     titres_tranches: bool = False,
     lire_album=None,
     exiger_preuve_si_posterieur: bool = False,
+    noms_admis=(),
 ):
     """Vérifie qu'un ID désigne bien ce morceau avant de l'accepter (voie sync).
 
@@ -959,26 +970,65 @@ def valider_identite(
         titres_tranches,
         album,
         exiger_preuve_si_posterieur=exiger_preuve_si_posterieur,
+        noms_admis=noms_admis,
+    )
+
+
+#: Provenance d'un ID désigné par l'ISRC de la fiche (`identite.relier_par_isrc`).
+SOURCE_ISRC = "reccobeats_isrc"
+
+
+def version_omise(titre_fiche: str | None, titre_servi: str | None) -> bool:
+    """PUR. La fiche dit une version (« Broken (Acoustic) », « Aquemini (Version
+    <disque>) ») et la plateforme sert le même titre SANS elle, sans en nommer
+    une autre. Ne prouve rien seul : c'est aussi la signature de l'ID de
+    l'original posé sur une version."""
+    return bool(
+        porte_une_version(titre_fiche)
+        and titre_servi
+        and not porte_une_version(titre_servi)
+        and meme_titre_normalise(socle_du_titre(titre_fiche), titre_servi)
+    )
+
+
+def prouve_par_isrc(track, spotify_id: str | None, titre_servi: str | None) -> bool:
+    """L'ID vient de l'ISRC de la fiche, et Spotify omet seulement sa version :
+    ce n'est pas « l'ID d'une autre version » (panneau, Kworb)."""
+    return version_omise(track.title, titre_servi) and any(
+        e.spotify_id == spotify_id and e.source == SOURCE_ISRC
+        for e in track.spotify_id_entries or []
     )
 
 
 def valider_par_isrc(track, spotify_id: str, lire_identite=None) -> bool:
-    """`valider_identite` pour un ID que l'ISRC de la fiche désigne (décision
-    utilisateur 2026-12-24) : au MÊME titre, l'écart de durée admis va jusqu'à
-    `AUTRE_VERSION_S`. Deux catalogues coupent le même enregistrement autrement
-    (Cozz « Knock tha Hustle (Remix) » : 243 s chez Deezer, 250 s chez Spotify, un
-    seul ISRC). Simulé sur toute la base : 3 fiches de plus, justes. Le titre reste
-    exigé : l'ISRC d'une fiche peut être celui d'un autre morceau (« Rollin' » de
-    The Game : « Life Is But a Dream »). Artiste, homonyme, version et refus
-    gardent comme ailleurs."""
+    """`valider_identite` pour un ID que l'ISRC de la fiche désigne (décisions
+    utilisateur 2026-12-24). L'ISRC nomme l'enregistrement : il lève trois refus.
+
+    - Au MÊME titre, l'écart de durée va jusqu'à `AUTRE_VERSION_S` : deux
+      catalogues coupent autrement (Cozz « Knock tha Hustle (Remix) », 243 s chez
+      Deezer, 250 s chez Spotify).
+    - À ± `MEME_FICHIER_S`, Spotify peut omettre la version (`version_omise`).
+      Simulé : 131 fiches ; pour 114, l'original en base a un AUTRE ID.
+    - À ± `MEME_FICHIER_S` et au même titre, un GROUPE confirmé de l'artiste vaut
+      son nom (« Entre la pierre et la plume » d'Akhenaton, créditée à IAM).
+
+    Le titre reste exigé : l'ISRC d'une fiche peut être celui d'un autre morceau
+    (« Rollin' » de The Game : « Life Is But a Dream »). Homonyme, titre
+    générique, version nommée et refus gardent comme ailleurs."""
     lecteur = lire_identite or lire_identite_http
     identite = lecteur(spotify_id)
-    meme_titre = titres_equivalents(track.title, (identite or {}).get("name"))
+    servi = (identite or {}).get("name")
+    duree, servie = _clean_duration(track.duration), (identite or {}).get("duration")
+    meme_fichier = bool(duree and servie and abs(duree - servie) <= MEME_FICHIER_S)
+    meme_titre = titres_equivalents(track.title, servi)
+    omise = meme_fichier and version_omise(track.title, servi)
     return valider_identite(
         track,
         spotify_id,
         lambda sid: identite if sid == spotify_id else lecteur(sid),
         tolerance=AUTRE_VERSION_S if meme_titre else MEME_ENREGISTREMENT_S,
+        titres_tranches=omise,
+        noms_admis=track.groupes_artiste if meme_fichier and (meme_titre or omise) else (),
     )
 
 

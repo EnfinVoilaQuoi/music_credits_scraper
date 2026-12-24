@@ -838,6 +838,48 @@ class TestIsrcVersSpotify:
         assert valider_par_isrc(t, "3b5YHReWhnrlfHS7nk7YeQ", lire) is pose
         assert len(lus) == 1
 
+    @pytest.mark.parametrize(
+        ("titre", "servi", "duree", "pose"),
+        [
+            ("Broken (Acoustic)", "Broken", 287, True),
+            ("Aquemini (Version Big Boi & Dre Present...OutKast)", "Aquemini", 285, True),
+            ("Broken (Acoustic)", "Broken", 290, False),  # au-delà de 2 s : l'original ?
+            ("Broken (Acoustic)", "Broken - Live", 287, False),  # une autre version nommée
+            ("Broken (Acoustic)", "Autre titre", 287, False),
+            ("Broken", "Broken - Instrumental", 287, False),  # la fiche ne dit pas la version
+        ],
+    )
+    def test_spotify_omet_la_version_que_l_isrc_designe(self, titre, servi, duree, pose):
+        """131 fiches (décision utilisateur 2026-12-24)."""
+        from src.models import Artist
+        from src.models.track import TrackSpotifyId
+        from src.utils.spotify_identity import prouve_par_isrc, valider_identite, valider_par_isrc
+
+        t = Track(title=titre, artist=Artist(name="Everlast"), duration=287)
+        lire = lambda _s: {"name": servi, "artists": ["Everlast"], "duration": duree}  # noqa: E731
+        assert valider_par_isrc(t, "ID", lire) is pose
+        assert not valider_identite(t, "ID", lire)  # hors de l'ISRC, le gate ne change pas
+        if pose:
+            t.spotify_id_entries = [TrackSpotifyId(spotify_id="ID", source="genius_media")]
+            assert not prouve_par_isrc(t, "ID", servi)
+            t.spotify_id_entries[0].source = "reccobeats_isrc"
+            assert prouve_par_isrc(t, "ID", servi)
+
+    @pytest.mark.parametrize(
+        ("groupes", "duree", "pose"),
+        [(("IAM",), 283, True), (("IAM",), 290, False), ((), 283, False)],
+    )
+    def test_un_groupe_confirme_vaut_l_artiste_par_l_isrc(self, groupes, duree, pose):
+        """Akhenaton « Entre la pierre et la plume », créditée à IAM (2026-12-24)."""
+        from src.models import Artist
+        from src.utils.spotify_identity import valider_par_isrc
+
+        titre = "Entre la pierre et la plume"
+        t = Track(title=titre, artist=Artist(name="Akhenaton"), duration=284)
+        t.groupes_artiste = groupes
+        servi = {"name": titre, "artists": ["IAM"], "duration": duree}
+        assert valider_par_isrc(t, "ID", lambda _s: servi) is pose
+
     def test_un_id_refuse_le_reste_par_l_isrc(self, monkeypatch):
         from src.models import Artist
         from src.utils import corrections_fiches

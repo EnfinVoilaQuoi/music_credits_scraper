@@ -181,6 +181,28 @@ def test_une_fusion_refusee_n_ecrit_rien(fiches):
     assert _contenu(dm.db_path) == avant
 
 
+def test_un_doublon_inedit_fusionne_se_defait_avec_sa_consigne(data_manager):
+    """La consigne s'écrit dans la fusion, pas après elle (2026-12-24)."""
+    from src.services.discographie import fusionner_doublons_inedits
+
+    dm = data_manager
+    a = Artist(name="SCH")
+    a.id = dm.save_artist(a)
+    for gid, titre in ((1, "Gagarine"), (2, "Gagarine (Unreleased)")):
+        t = Track(title=titre, artist=a, unreleased=True)
+        t.genius_id = gid
+        dm.save_track(t)
+    avant = _contenu(dm.db_path)
+    faites = fusionner_doublons_inedits(dm, a, dm.get_artist_tracks(a.id))
+    assert faites == ["Gagarine (Unreleased) → Gagarine"]
+    assert corrections_fiches.genius_ids_absorbes("SCH") == {2}
+    with dm.engine.connect() as conn:
+        plan = jf.planifier(conn.connection.driver_connection, jf.lire(_journal(dm)))
+    assert not plan.ecarts and "corrections" in {x["table"] for x in plan.a_ecrire}
+    dm.defaire_fusion(plan)
+    assert _contenu(dm.db_path) == avant
+
+
 def test_un_upsert_et_un_replace_repetes_se_journalisent(tmp_path):
     """Essai sur une copie de la vraie base (2026-12-22) : l'UPSERT d'un compteur
     YTM faisait échouer toute fusion."""

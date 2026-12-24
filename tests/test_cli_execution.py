@@ -93,6 +93,47 @@ class TestSousCommandes:
         cli.main(["certifs", "update"])
         assert vus["noms"] is None
 
+    def test_certifs_nettoyer(self, sans_effets, monkeypatch, capsys):  # noqa: F811
+        from src.services import certifs_maintenance as m
+
+        vus = []
+
+        def nettoyer(source, *, appliquer):
+            vus.append((source, appliquer))
+            return m.Constat("le rapport", "BPI nettoyé", ok=source == "BPI")
+
+        monkeypatch.setattr(m, "nettoyer", nettoyer)
+        assert cli.main(["certifs", "nettoyer", "bpi"]) == cli.COMPLET
+        assert cli.main(["certifs", "nettoyer", "SNEP", "--a-blanc"]) == cli.ERREUR
+        assert vus == [("BPI", True), ("SNEP", False)]
+        assert "le rapport" in capsys.readouterr().out
+
+    def test_certifs_combler(self, sans_effets, monkeypatch, capsys):  # noqa: F811
+        from src.services import certifs_maintenance as m
+
+        trous = ["2020-02"]
+        monkeypatch.setattr(m, "valider", lambda s: m.Constat("", "", trous=trous))
+        lances = []
+
+        def rattraper(source, commandes, **_):
+            lances.append((source, len(commandes)))
+            b = certifs.BilanCertifs(lignes=["BPI 1/1 : ok"])
+            b.interrompu("1 en échec")
+            return b
+
+        monkeypatch.setattr(m, "rattraper", rattraper)
+        poses = []
+        monkeypatch.setattr(cli.certifs, "cles_du_corpus", set)
+        monkeypatch.setattr(
+            cli.certifs, "reposer_apres_maj", lambda rt, avant, progres=None: poses.append(1)
+        )
+        assert cli.main(["certifs", "combler", "BPI", "--a-blanc"]) == cli.COMPLET
+        assert "--from 01-02-2020" in capsys.readouterr().out and not lances
+        assert cli.main(["certifs", "combler", "BPI"]) == cli.PARTIEL
+        assert lances == [("BPI", 1)] and poses, "ce qui est arrivé se pose, même partiel"
+        trous.clear()
+        assert cli.main(["certifs", "combler", "BPI"]) == cli.COMPLET and len(lances) == 1
+
     def test_certifs_apply(self, sans_effets, monkeypatch, capsys):  # noqa: F811
         art = SimpleNamespace(name="S", id=1, tracks=[])
         monkeypatch.setattr(cli.artiste, "charger", lambda rt, nom: art)

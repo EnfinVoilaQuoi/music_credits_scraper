@@ -100,3 +100,19 @@ def test_un_index_partiel_ne_compte_pas():
     ]
     assert [i.name for i in pleins] == ["ix_tracks_artist_id"]
     assert len(partiels) == 2
+
+
+def test_les_signatures_d_un_artiste_passent_par_l_index(data_manager):
+    """« Paramètre NULL ou égal » interdit tout index : charger un artiste parcourait les
+    parutions et les observations de toute la base (12 s et plus, 2026-12-24)."""
+    from src.utils.participation import SQL_SIGNATURES_D_UN_ARTISTE, SQL_SIGNATURES_DE_LA_BASE
+
+    with data_manager.engine.connect() as conn:
+        plan = [
+            r[3]
+            for r in conn.exec_driver_sql(
+                f"EXPLAIN QUERY PLAN {SQL_SIGNATURES_D_UN_ARTISTE}", {"artiste": 1}
+            )
+        ]
+        conn.exec_driver_sql(SQL_SIGNATURES_DE_LA_BASE)
+    assert plan and not [x for x in plan if x.startswith("SCAN")], plan

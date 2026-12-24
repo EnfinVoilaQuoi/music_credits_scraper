@@ -172,6 +172,18 @@ def feuille_de_style(t=TOKENS) -> str:
         selection-background-color: {t['selection']};
         selection-color: {t['texte']};
     }}
+    /* Cases à cocher : le trait par défaut disparaît sur le fond sombre. */
+    QCheckBox::indicator, QTableWidget::indicator {{
+        width: 16px;
+        height: 16px;
+        border: 2px solid {t['texte_discret']};
+        border-radius: 4px;
+        background: transparent;
+    }}
+    QCheckBox::indicator:checked, QTableWidget::indicator:checked {{
+        border-color: {t['accent']};
+        background: {t['accent']};
+    }}
     QHeaderView::section {{
         background: {t['entete_table']};
         color: {t['texte_doux']};

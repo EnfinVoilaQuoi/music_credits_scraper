@@ -363,7 +363,19 @@ def _inserer(
         return bool(c.execute(sql, params).rowcount)
 
 
-def _oublier(track, nature: str, valeur, table: str = "refus") -> bool:
+def refus_de(track, nature: str) -> list[dict]:
+    """Les refus de `nature` qui visent la fiche, tels qu'en base (`valeur`,
+    `detail`, `origine` : `None` = posé à la main). Lecture, pour les montrer."""
+    return _lignes(track, nature)
+
+
+def lever_refus(track, nature: str, cle: str) -> bool:
+    """Lève un refus désigné par sa CLÉ en base (`refus_de`) : on ne connaît plus
+    toujours la donnée d'origine (un LRC n'y est qu'une empreinte)."""
+    return _oublier(track, nature, None, cle=cle)
+
+
+def _oublier(track, nature: str, valeur, table: str = "refus", *, cle: str | None = None) -> bool:
     """Pendant de `_memoriser` : retire le refus de la fiche (une correction
     automatique qu'on RÉTABLIT). Rend False s'il n'y était pas."""
     artiste = track.artist.name if track.artist else None
@@ -392,7 +404,7 @@ def _oublier(track, nature: str, valeur, table: str = "refus") -> bool:
                     "c": _cle_fiche(designation),
                     "a": artiste,
                     "n": nature,
-                    "v": _cle(nature, valeur),
+                    "v": cle if cle is not None else _cle(nature, valeur),
                 },
             ).rowcount
         )

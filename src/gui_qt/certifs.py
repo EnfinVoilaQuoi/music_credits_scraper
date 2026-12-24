@@ -6,9 +6,8 @@ l'artiste chargé) passe par la LISTE DE TÂCHES (`Taches`) : un seul écrivain 
 la fois, progression, récit et arrêt au même endroit que les runs. Ce qui ne
 fait que lire (état des bases, périodes manquantes) part en fond.
 
-Les outils de maintenance de la fenêtre CustomTkinter (valider le brut,
-nettoyer, audit SNEP, corriger les titres corrompus) n'y sont pas encore : ils
-iront derrière le mode Debug.
+Les outils de maintenance (valider le brut, nettoyer, audit SNEP, libellés
+corrompus) sont derrière le mode Debug du Menu (`certifs_maintenance`).
 
 Lectures INJECTÉES (`etats`, `trous`) : un test ne lit jamais `data/` réel.
 """
@@ -34,6 +33,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from src.gui_qt.certifs_maintenance import CarteMaintenance
 from src.gui_qt.pont import en_fond
 from src.gui_qt.theme import TOKENS
 from src.presentation import certifs as presentation
@@ -57,6 +57,7 @@ class FenetreCertifs(QDialog):
         trous: Callable[[str], dict] | None = None,
         mettre_en_file: Callable[..., bool] | None = None,
         parent=None,
+        debug: bool = False,
     ) -> None:
         super().__init__(parent)
         self.runtime = runtime
@@ -98,6 +99,10 @@ class FenetreCertifs(QDialog):
         globales.addStretch()
         couche.addLayout(globales)
         couche.addWidget(self._carte_artiste())
+        self.maintenance = CarteMaintenance(runtime, artist, mettre_en_file, self)
+        self.maintenance.setVisible(debug)
+        self.maintenance.dit.connect(lambda texte: self.etat.setText(texte))
+        couche.addWidget(self.maintenance)
         self.etat = QLabel()
         self.etat.setObjectName("discret")
         self.etat.setWordWrap(True)

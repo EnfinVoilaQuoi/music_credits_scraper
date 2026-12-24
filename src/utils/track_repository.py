@@ -54,7 +54,7 @@ from src.utils.depot.verdicts import DepotVerdicts
 from src.utils.depot.videos import DepotVideos
 from src.utils.inedits import constat_a_ecrire
 from src.utils.logger import get_logger
-from src.utils.participation import SQL_SIGNATURES_DE_DISQUES
+from src.utils.participation import SQL_SIGNATURES_D_UN_ARTISTE
 from src.utils.projets_en_base import regrouper_en_base
 from src.utils.title_matching import cle_album, clean_stored_title
 from src.utils.track_mapper import _clean_duration, track_from_row
@@ -694,7 +694,9 @@ class TrackRepository(
                 videos_by_track = self._videos_by_artist(conn, artist_id)
                 credits_by_track = self._credits_by_artist(conn, artist_id)
                 signatures_by_track: dict[int, list] = {}
-                for ligne in conn.execute(text(SQL_SIGNATURES_DE_DISQUES), {"artiste": artist_id}):
+                for ligne in conn.execute(
+                    text(SQL_SIGNATURES_D_UN_ARTISTE), {"artiste": artist_id}
+                ):
                     signatures_by_track.setdefault(ligne.track_id, []).append(
                         (ligne.titre, ligne.credit)
                     )

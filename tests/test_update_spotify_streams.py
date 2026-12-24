@@ -39,7 +39,7 @@ class _Track:
         # Les refus se lisent par enregistrement (page Genius) depuis le
         # chantier C : un vrai `Track` a toujours ce champ.
         self.genius_id = None
-        self.streams = SimpleNamespace(spotify_streams=streams)
+        self.streams = SimpleNamespace(spotify_streams=streams, compte_sur=None)
 
 
 class _DataManager:
@@ -73,6 +73,9 @@ class _DataManager:
 
     def get_artist_tracks(self, artist_id):
         return self._tracks
+
+    def lectures_web_par_id(self, spotify_ids):
+        return {}
 
     def get_albums_for_artist(self, artist_id):
         return self._albums
@@ -932,3 +935,54 @@ def test_une_edition_secondaire_ne_donne_pas_sa_duree():
     )
     result = _run(dm, scraper)
     assert dm.duration_calls == [] and result["durees"] == 0
+
+
+class TestJumeaux:
+    """Un compteur partagé se lit avec celui de sa paire (2026-12-24)."""
+
+    def _paire(self, **kw):
+        a = _Track(10, _ID_A, title="Eazy", streams=None)
+        b = _Track(11, _ID_B, title="Eazy (Remix)", streams=120_385_638)
+        a.streams.compte_sur = "Eazy (Remix)"
+        dm = _DataManager([a, b])
+        # Tous deux lus hier : sans la paire, aucun ne serait relu.
+        hier = datetime.now().isoformat()
+        dm.get_stream_observation_dates = lambda _s: kw.get("vus", {10: hier, 11: hier})
+        pages = {
+            i: {"name": "x", "playcounts": {i: 121_000_000}, "durations": {}}
+            for i in (_ID_A, _ID_B)
+        }
+        return dm, pages
+
+    def test_la_fiche_nommee_entraine_l_autre(self):
+        dm, pages = self._paire()
+        scraper = _Scraper(_page_artiste(), track_pages=pages)
+        res = _run(dm, scraper, fiches={10})
+        assert scraper.visited == [_ID_A, _ID_B] and res["jumeaux"] == 1
+        assert {c["track_id"] for c in dm.streams_calls} == {10, 11}
+
+    def test_un_top_10_entraine_l_autre_meme_frais(self):
+        dm, pages = self._paire()
+        scraper = _Scraper(_page_artiste(playcounts={_ID_B: 121_000_000}), track_pages=pages)
+        assert _run(dm, scraper)["jumeaux"] == 1 and scraper.visited == [_ID_A]
+
+    def test_la_file_les_lit_l_un_apres_l_autre_et_une_fois(self):
+        dm, pages = self._paire(vus={})
+        scraper = _Scraper(_page_artiste(), track_pages=pages)
+        _run(dm, scraper)
+        assert sorted(scraper.visited) == [_ID_A, _ID_B]
+
+    def test_une_page_illisible_n_est_tentee_qu_une_fois(self):
+        dm, pages = self._paire()
+        scraper = _Scraper(
+            _page_artiste(playcounts={_ID_B: 121_000_000}), track_pages={_ID_B: pages[_ID_B]}
+        )
+        _run(dm, scraper)
+        assert scraper.visited == [_ID_A]
+
+    def test_le_plafond_du_run_vaut_aussi(self, monkeypatch):
+        dm, pages = self._paire()
+        monkeypatch.setattr("src.config.settings.spotify_web_max_pages_per_run", 1)
+        scraper = _Scraper(_page_artiste(playcounts={_ID_B: 121_000_000}), track_pages=pages)
+        _run(dm, scraper)
+        assert scraper.visited == []

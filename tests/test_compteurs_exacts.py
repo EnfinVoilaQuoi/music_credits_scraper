@@ -9,7 +9,7 @@ from src.models import Artist, Track
 from src.services import politiques_revue as pol
 from src.services import revue
 from src.utils.cles_revue import cle_du_cas
-from src.utils.compteurs_partages import paires_au_compteur_exact, titres_sans_rapport
+from src.utils.compteurs_partages import jumeaux, paires_au_compteur_exact, titres_sans_rapport
 
 _J = datetime(2026, 11, 10)
 _N = 245_330_400
@@ -131,3 +131,21 @@ def test_les_lectures_du_seul_lecteur_web(data_manager):
     lues = data_manager.lectures_web_par_id([t.spotify_id, None])
     assert [v for v, _lu in lues.pop(t.spotify_id)] == [_N] and not lues
     assert data_manager.lectures_web_par_id([]) == {}
+
+
+class TestJumeaux:
+    def test_deja_partages(self):
+        (a, b), _ctx = _paire("Eazy", "Eazy (Remix)")
+        a.streams.spotify_streams, a.streams.compte_sur = None, "Eazy (Remix)"
+        assert jumeaux([a, b], {}) == {"S1": {"S2"}, "S2": {"S1"}}
+
+    def test_titres_parents_dans_la_fenetre(self):
+        (a, b), _ctx = _paire("Eazy", "Eazy (Remix)")
+        assert jumeaux([a, b], {}) == {"S1": {"S2"}, "S2": {"S1"}}
+        b.streams.spotify_streams = _N * 2
+        assert jumeaux([a, b], {}) == {}
+
+    def test_sans_parente_il_faut_l_egalite_lue(self):
+        (a, b), ctx = _paire("Purple Hills", "Purple Pills")
+        assert jumeaux([a, b], {}) == {}
+        assert jumeaux([a, b], ctx.lectures_web) == {"S1": {"S2"}, "S2": {"S1"}}

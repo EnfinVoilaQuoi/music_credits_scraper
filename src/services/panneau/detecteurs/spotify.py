@@ -7,6 +7,7 @@ from __future__ import annotations
 from src.services.panneau.detecteurs.doublons import doublon_de_titre
 from src.utils.catalogue_designe import meme_enregistrement_prouve
 from src.utils.compteurs_partages import (
+    FENETRE_COMPTEUR,
     PLANCHER,
     compteurs_separes,
     lectures,
@@ -257,14 +258,6 @@ def identite_derivee(track, ctx):
     return None
 
 
-#: Fenêtre de recherche des paires : deux compteurs lus à quelques semaines
-#: d'écart restent à 5 % l'un de l'autre ; `meme_compteur` juge ensuite. Vaut
-#: aussi pour une égalité exacte : au-delà, Kworb compte deux morceaux (« Deuces
-#: (Remix) » 22,8 M / 17,6 M) ou l'égalité est un hasard (Caballero « NEW » /
-#: « Gambinos », 1 017 993 lus à trois jours d'écart, 2026-12-24).
-_FENETRE_COMPTEUR = 1.05
-
-
 def _paires_de_compteur(ctx) -> dict:
     """`{track_id: [(autre fiche, recouvrement des paroles, compteur exact)]}` :
     deux fiches (pages Genius et ID Spotify différents) dont les compteurs
@@ -294,12 +287,12 @@ def _paires_de_compteur(ctx) -> dict:
         for a in par_id[sa]:
             for b in par_id[sb]:
                 bas, haut = sorted((a.streams.spotify_streams, b.streams.spotify_streams))
-                if haut > bas * _FENETRE_COMPTEUR or (a.genius_id and a.genius_id == b.genius_id):
+                if haut > bas * FENETRE_COMPTEUR or (a.genius_id and a.genius_id == b.genius_id):
                     continue
                 noter(a, b, compteur)
     for i, a in enumerate(fiches):
         for b in fiches[i + 1 :]:
-            if b.streams.spotify_streams > a.streams.spotify_streams * _FENETRE_COMPTEUR:
+            if b.streams.spotify_streams > a.streams.spotify_streams * FENETRE_COMPTEUR:
                 break
             if a.spotify_id == b.spotify_id or (a.genius_id and a.genius_id == b.genius_id):
                 continue

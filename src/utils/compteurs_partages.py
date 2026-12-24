@@ -50,6 +50,12 @@ DELAI_EGALITE_JOURS = 2
 #: Plancher Kworb : en dessous, deux compteurs égaux peuvent être un hasard
 #: (« DON'T KILL THE PARTY (Sped Up) » / « Unbreakable (Live) », 49 207).
 PLANCHER = 100_000
+#: Fenêtre de recherche des paires : deux compteurs lus à quelques semaines
+#: d'écart restent à 5 % l'un de l'autre ; `meme_compteur` juge ensuite. Vaut
+#: aussi pour une égalité exacte : au-delà, Kworb compte deux morceaux (« Deuces
+#: (Remix) » 22,8 M / 17,6 M) ou l'égalité est un hasard (Caballero « NEW » /
+#: « Gambinos », 1 017 993 lus à des jours différents, 2026-12-24).
+FENETRE_COMPTEUR = 1.05
 
 _PARENTHESE = re.compile(r"[\(\[]")
 
@@ -140,6 +146,45 @@ def titres_parents(a: str | None, b: str | None) -> bool:
     pa, pb = _titre_principal(a), _titre_principal(b)
     na, nb = normalize_title(a or ""), normalize_title(b or "")
     return bool(pa and pb) and (contains_as_words(pa, nb) or contains_as_words(pb, na))
+
+
+def jumeaux(fiches: Iterable, lectures_web: Mapping[str, Sequence]) -> dict[str, set[str]]:
+    """PUR. `{ID Spotify: {ID à lire en même temps}}` (idée utilisateur
+    2026-12-24) : lus à des semaines d'écart, deux compteurs ne se comparent
+    plus, et une séparation ne se voit pas (9 partages sur 45). Trois raisons :
+    le compteur de l'une compte déjà sur l'autre (`Streams.compte_sur`) ; il a
+    été lu égal à l'unité ; titres parents et totaux dans la fenêtre."""
+    avec_id = [t for t in fiches if t.spotify_id]
+    liens: dict[str, set[str]] = defaultdict(set)
+
+    def lier(a: str, b: str) -> None:
+        if a != b:
+            liens[a].add(b)
+            liens[b].add(a)
+
+    par_titre = defaultdict(list)
+    for t in avec_id:
+        par_titre[t.title].append(t.spotify_id)
+    for t in avec_id:
+        for sid in par_titre[t.streams.compte_sur] if t.streams.compte_sur else ():
+            lier(t.spotify_id, sid)
+    comptees = sorted(
+        (t for t in avec_id if (t.streams.spotify_streams or 0) >= PLANCHER),
+        key=lambda t: t.streams.spotify_streams,
+    )
+    lues = {t.spotify_id: lectures_web.get(t.spotify_id, ()) for t in comptees}
+    exacts = paires_au_compteur_exact(lues)
+    for i, a in enumerate(comptees):
+        for b in comptees[i + 1 :]:
+            if b.streams.spotify_streams > a.streams.spotify_streams * FENETRE_COMPTEUR:
+                break
+            if a.genius_id and a.genius_id == b.genius_id:
+                continue
+            if frozenset((a.spotify_id, b.spotify_id)) in exacts or titres_parents(
+                a.title, b.title
+            ):
+                lier(a.spotify_id, b.spotify_id)
+    return dict(liens)
 
 
 #: Un mot commun d'au moins tant de lettres, ou des titres proches à cette part :

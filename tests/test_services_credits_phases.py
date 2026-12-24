@@ -33,7 +33,7 @@ class TestOptions:
             "Crédits Genius/Discogs(forcé)",
             "Crédits YouTube (Topic/clip)",
             "Paroles",
-            "Timestamps LRCLIB/YTM/Musixmatch(forcé)",
+            "Timestamps LRCLIB/YTM/Deezer/Musixmatch(forcé)",
         ]
 
     def test_taches_vide_quand_tout_est_decoche(self):
@@ -301,7 +301,7 @@ class TestSauvegarde:
         assert bilan.sauves == 1 and bilan.erreurs == ["save B"]
 
 
-_SYNC = {"lrclib": 2, "ytm": 1, "musixmatch": 0, "cross": 1, "review": 2, "text": 0}
+_SYNC = {"lrclib": 2, "ytm": 1, "deezer": 0, "musixmatch": 0, "cross": 1, "review": 2, "text": 0}
 
 
 class TestResume:
@@ -326,7 +326,7 @@ class TestResume:
             "Topic: 2 • Clip: 1",
             "📝 Paroles:",
             "⏱ Timestamps (synchro):",
-            "LRCLIB: 2 • YTM: 1 • Musixmatch: 0",
+            "LRCLIB: 2 • YTM: 1 • Deezer: 0 • Musixmatch: 0",
             "À vérifier (conf. 1): 2",
             "4 morceaux désactivés ignorés",
             "Run INCOMPLET : arrêt",

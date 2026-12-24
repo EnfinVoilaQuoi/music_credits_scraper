@@ -212,6 +212,9 @@ def _credits_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--force-paroles", action="store_true")
     _bool_flags(p, "lrclib", True, "timestamps LRCLIB (source 1)")
     _bool_flags(p, "ytm", True, "timestamps YTM (source 2)")
+    _bool_flags(
+        p, "deezer-lrc", None, "timestamps Deezer par l'ID (source 3 ; défaut : suit LRCLIB et YTM)"
+    )
     _bool_flags(p, "musixmatch", False, "timestamps Musixmatch (dernier recours)")
     p.add_argument("--force-sync", action="store_true")
     p.add_argument(
@@ -505,6 +508,7 @@ def options_credits(a: argparse.Namespace) -> credits.OptionsCredits:
         force_paroles=a.force_paroles,
         sync_lrclib=a.lrclib,
         sync_ytm=a.ytm,
+        sync_deezer=getattr(a, "deezer_lrc", None),
         sync_musixmatch=a.musixmatch,
         force_sync=a.force_sync,
         lrc_sans_duree_audio=getattr(a, "lrc_sans_duree_audio", False),

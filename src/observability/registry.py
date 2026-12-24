@@ -90,6 +90,9 @@ DOMAIN_TO_KEY: dict[str, str] = {
     "lrclib.net": "lrclib",
     "api.deezer.com": "deezer",
     "e-cdns-images.dzcdn.net": "deezer",
+    # Les paroles du lecteur web : hôtes, jeton et pannes distincts de l'API publique.
+    "pipe.deezer.com": "deezer_paroles",
+    "auth.deezer.com": "deezer_paroles",
     "api.getsong.co": "getsongbpm",
     "api.reccobeats.com": "reccobeats",
     "api.discogs.com": "discogs",
@@ -158,7 +161,7 @@ PROVIDER_TO_KEYS: dict[str, tuple[str, ...]] = {
     "deezer": ("deezer",),
     "discogs": ("discogs",),
     "getsongbpm": ("getsongbpm",),
-    "lyrics": ("lrclib", "musixmatch", "genius_scrape"),
+    "lyrics": ("lrclib", "deezer_paroles", "musixmatch", "genius_scrape"),
     "reccobeats": ("reccobeats",),
     "songbpm": ("songbpm",),
     "spotify_id": ("spotify_embed",),

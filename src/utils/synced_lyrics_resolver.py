@@ -40,7 +40,8 @@ class SyncedLyricsOutcome:
     lyrics_synced: str | None = None
     lyrics_synced_source: str | None = None
     lyrics_synced_confidence: int | None = None
-    # Origine du verdict pour les compteurs GUI : "lrclib" | "ytm" | "musixmatch" | None.
+    # Origine du verdict pour les compteurs GUI : "lrclib" | "ytm" | "deezer" |
+    # "musixmatch" | None.
     synced_kind: str | None = None
     synced_is_cross: bool = False  # confidence >= 2 (croisé/validé)
     # Sources qui ont RENDU un LRC à cette lecture, retenu ou écarté (2026-10-27).
@@ -71,12 +72,36 @@ def videos_connues(track) -> list[str]:
     return list(dict.fromkeys(v.video_id for v in vues))
 
 
+def _lrc_deezer(track, artist_name: str, deezer, retenu, out, now) -> str | None:
+    """Le LRC de Deezer pour l'ID de la fiche, jugé par `retenu` (paroles,
+    refus, autre fiche) ; ses observations vont dans `out`. Aucune garde de
+    titre : l'ID désigne l'enregistrement, il n'y a pas eu de recherche."""
+    from src.utils.lrc_garde import CHAMP_DUREE_AUDIO
+
+    if deezer is None or not track.deezer_id:
+        return None
+    res = deezer.get_synced_par_id(track.deezer_id, f"{artist_name} — {track.title}")
+    if not res or not res.get("lyrics_synced"):
+        return None
+    out.sources_repondues.add("deezer_paroles")
+    lrc = retenu(res["lyrics_synced"], "Deezer")
+    if not lrc:
+        return None
+    out.observations.append(Observation("lyrics_synced", lrc, "deezer_paroles", seen_at=now))
+    if res.get("duration"):
+        out.observations.append(
+            Observation(CHAMP_DUREE_AUDIO, int(res["duration"]), "deezer_paroles", seen_at=now)
+        )
+    return lrc
+
+
 def resolve_track_synced_lyrics(
     track,
     artist_name: str,
     *,
     lrclib=None,
     ytm=None,
+    deezer=None,
     mxm=None,
     need_sync: bool,
     need_text: bool,
@@ -247,8 +272,15 @@ def resolve_track_synced_lyrics(
                 f"⏱ {track.title}: {verdict['source']} (conf {verdict['confidence']}) "
                 f"— {verdict['note']}"
             )
+        elif (lrc_deezer := _lrc_deezer(track, artist_name, deezer, _retenu, out, now)) is not None:
+            # SOURCE 3 (Deezer) : LRCLIB et YTM vides.
+            out.lyrics_synced = lrc_deezer
+            out.lyrics_synced_source = "Deezer"
+            out.lyrics_synced_confidence = 1
+            out.synced_kind = "deezer"
+            logger.info(f"⏱ {track.title}: Deezer (conf 1) — source unique (lu par ID)")
         elif mxm is not None:
-            # SOURCE 3 (Musixmatch) : dernier recours, LRCLIB+YTM vides.
+            # SOURCE 4 (Musixmatch) : dernier recours, LRCLIB, YTM et Deezer vides.
             try:
                 mres = mxm.get_synced_as_source3(track.title, artist_name, duration=duration)
             except (AttributeError, TypeError, KeyError) as e:

@@ -320,6 +320,7 @@ class TestSelection:
             "genius_api",
             "lrclib",
             "ytmusic",
+            "deezer_paroles",
             "musixmatch",
         )
 

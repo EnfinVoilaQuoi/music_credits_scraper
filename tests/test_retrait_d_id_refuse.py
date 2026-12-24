@@ -34,9 +34,12 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ("src/utils/spotify_audit.py", "rejeter_spotify_id"): (
         "la primitive elle-même : ses appelants sont jugés"
     ),
-    ("src/services/panneau/correcteurs/annulation.py", "retablir"): (
+    ("src/services/panneau/correcteurs/spotify.py", "_retirer_id_pose"): (
         "ANNULE la pose d'un ID par une règle (`pose_spotify`) : rien n'a été "
         "jugé faux, l'ID peut revenir"
+    ),
+    ("src/services/panneau/correcteurs/kworb.py", "_defaire_somme_kworb"): (
+        "ANNULE l'ID venu avec une ligne Kworb sommée par une règle : même raison"
     ),
     ("scripts/ponctuels/decisions_humaines_20261030b.py", "forever_et_might_go"): (
         "one-shot appliqué AVANT le refus d'un ID Apple (2026-11-09) ; ses ID sont refusés après coup (`scripts/ponctuels/refuser_ids_apple_retires.py`)"

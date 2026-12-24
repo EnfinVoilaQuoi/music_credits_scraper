@@ -32,11 +32,13 @@ réglages : `FAMILLES_COUPEES` se règle dans `correcteurs.moteur`.
 """
 
 from src.services.panneau.correcteurs.annulation import (
+    ANNULATIONS,
+    Annulation,
     preuves_de_la_correction,
     retablir,
     rouvrir_normal_de_regle,
 )
-from src.services.panneau.correcteurs.commun import PREFIXE_REGLE, _marquer_normal
+from src.services.panneau.correcteurs.commun import PREFIXE_REGLE, Retablissement, _marquer_normal
 from src.services.panneau.correcteurs.deezer import (
     _deezer_appliquer,
     _deezer_rattacher_fiche,
@@ -74,6 +76,9 @@ from src.services.panneau.correcteurs.videos import (
 )
 
 __all__ = [
+    "ANNULATIONS",
+    "Annulation",
+    "Retablissement",
     "BilanCorrections",
     "FAMILLES_COUPEES",
     "LABEL_COUPE",

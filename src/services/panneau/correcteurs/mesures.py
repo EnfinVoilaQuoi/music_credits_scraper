@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.services.panneau.correcteurs.commun import PREFIXE_REGLE
+from src.services.panneau.correcteurs.commun import PREFIXE_REGLE, Retablissement
 from src.services.panneau.modele import Cas
 
 
@@ -74,3 +74,24 @@ def _corriger_getsongbpm(dm, track, cas: Cas) -> tuple[str, dict]:
         f"{n} mesure(s) GetSongBPM retirée(s) de « {track.title} » — {cas.motif}",
         {"type": "observations", "observations": retirees},
     )
+
+
+def _retablir_observations(r: Retablissement) -> str:
+    from src.utils.corrections_fiches import (
+        oublier_mesure_songbpm_refusee,
+        oublier_page_getsongbpm_refusee,
+        oublier_page_songbpm_refusee,
+        pages_des_observations,
+        pages_getsongbpm_des_observations,
+    )
+
+    track, observations = r.track, r.annulation.get("observations")
+    # Mesures SongBPM rétablies : leur page n'est plus refusée.
+    for page in pages_des_observations(observations):
+        oublier_page_songbpm_refusee(track, page)
+    for page in pages_getsongbpm_des_observations(observations):
+        oublier_page_getsongbpm_refusee(track, page)
+    if r.annulation.get("mesure_songbpm"):
+        oublier_mesure_songbpm_refusee(track, r.annulation["mesure_songbpm"])
+    n = r.dm.restaurer_observations(observations or [])
+    return f"{n} mesure(s) rétablie(s) sur « {track.title} »"

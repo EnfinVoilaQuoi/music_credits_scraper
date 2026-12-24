@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.services.panneau.correcteurs.commun import PREFIXE_REGLE
+from src.services.panneau.correcteurs.commun import PREFIXE_REGLE, Retablissement
 from src.services.panneau.modele import Cas
 
 #: Motif d'une page « Non-Music » désactivée (celui des désactivations à la main).
@@ -36,3 +36,20 @@ def _supprimer_non_musique(dm, track, cas: Cas, *, artiste) -> tuple[str, dict]:
         "genius_id": track.genius_id,
         "titre": track.title,
     }
+
+
+def _reactiver_page(r: Retablissement) -> str:
+    from src.utils.disabled_tracks_manager import DisabledTracksManager
+
+    DisabledTracksManager().reactiver(r.artiste.name, [r.annulation["track_id"]])
+    return f"« {r.correction['morceau']} » réactivée"
+
+
+def _oublier_suppression(r: Retablissement) -> str:
+    from src.utils.deleted_tracks_manager import DeletedTracksManager
+
+    DeletedTracksManager().remove_deleted(r.artiste.name, r.annulation["genius_id"])
+    return (
+        f"« {r.annulation['titre']} » n'est plus notée supprimée : "
+        "la prochaine discographie la recrée"
+    )

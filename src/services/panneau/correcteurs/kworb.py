@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from src.services.panneau.correcteurs.commun import _contexte_action
+from src.services.panneau.correcteurs.commun import (
+    Retablissement,
+    _contexte_action,
+    _fiche_a_supprimer,
+)
 from src.services.panneau.modele import Cas
 
 
@@ -97,3 +101,37 @@ def _kworb_sommer(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
         "spotify_id": pose,
         "observations": compteurs,
     }
+
+
+def _defaire_fiche_kworb(r: Retablissement) -> str:
+    from src.services import revue_actions
+
+    dm, titre = r.dm, r.annulation["kworb_title"]
+    creee = _fiche_a_supprimer(r.correction, dm.get_artist_tracks(r.artiste.id))
+    if creee is not None:
+        dm.delete_track(creee.id)
+    revue_actions._kworb_links().oublier_decision(r.artiste.name, titre)
+    return (
+        f"« {titre} » : "
+        + ("fiche retirée" if creee is not None else "aucune fiche n'avait été créée")
+        + ", proposition rendue"
+    )
+
+
+def _defaire_somme_kworb(r: Retablissement) -> str:
+    from src.services import revue_actions
+    from src.utils.spotify_audit import rejeter_spotify_id
+
+    dm, annulation, titre = r.dm, r.annulation, r.annulation["kworb_title"]
+    fiche = next(
+        (t for t in dm.discographie_reunie(r.artiste) if t.id == annulation["track_id"]),
+        None,
+    )
+    if fiche is None:
+        raise LookupError("la fiche sommée n'est plus là")
+    if annulation.get("spotify_id"):
+        rejeter_spotify_id(dm, fiche, annulation["spotify_id"])
+    dm.forget_spotify_streams_observation(fiche.id, "kworb")
+    dm.restaurer_observations(annulation.get("observations") or [])
+    revue_actions._kworb_links().oublier_decision(r.artiste.name, titre)
+    return f"« {titre} » : ligne retirée de « {fiche.title} »"

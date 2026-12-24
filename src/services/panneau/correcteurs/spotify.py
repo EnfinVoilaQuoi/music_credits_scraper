@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.services.panneau.correcteurs.commun import PREFIXE_REGLE
+from src.services.panneau.correcteurs.commun import PREFIXE_REGLE, Retablissement
 from src.services.panneau.modele import Cas
 
 
@@ -181,3 +181,79 @@ def _retirer_identite_derivee(dm, track, cas: Cas) -> tuple[str, dict]:
             "autre": autre,
         },
     )
+
+
+def _retablir_spotify(r: Retablissement) -> str:
+    from src.utils.corrections_fiches import oublier_id_refuse
+
+    dm, track, sid = r.dm, r.track, r.annulation["spotify_id"]
+    oublier_id_refuse(track, sid)
+    if r.photo is not None:
+        dm.reposer_photo(r.photo)
+    else:
+        dm.update_track_spotify_id(track.id, sid, source="retabli")
+        dm.restaurer_observations(r.annulation.get("observations") or [])
+    return f"ID Spotify {sid} rétabli sur « {track.title} »"
+
+
+def _retirer_id_pose(r: Retablissement) -> str:
+    from src.utils.spotify_audit import rejeter_spotify_id
+
+    rejeter_spotify_id(r.dm, r.track, r.annulation["spotify_id"])
+    return f"ID Spotify {r.annulation['spotify_id']} retiré de « {r.track.title} »"
+
+
+def _lever_refus_spotify(r: Retablissement) -> str:
+    from src.utils.corrections_fiches import oublier_id_refuse
+
+    oublier_id_refuse(r.track, r.annulation["spotify_id"])
+    return f"refus de l'ID {r.annulation['spotify_id']} levé pour « {r.track.title} »"
+
+
+def _compter_de_nouveau(r: Retablissement) -> str:
+    from src.utils.corrections_fiches import oublier_compteur_refuse
+
+    dm, track = r.dm, r.track
+    oublier_compteur_refuse(track, r.annulation["spotify_id"])
+    if r.photo is not None:
+        dm.reposer_photo(r.photo)
+    dm.recalculer_streams(track.id)
+    return f"compteur Spotify de nouveau compté sur « {track.title} »"
+
+
+def _partager_de_nouveau(r: Retablissement) -> str:
+    from src.utils.corrections_fiches import memoriser_compteur_refuse
+
+    dm, track = r.dm, r.track
+    memoriser_compteur_refuse(
+        track,
+        r.annulation["spotify_id"],
+        origine=f"{PREFIXE_REGLE}compteur_partage",
+        porteuse=r.annulation.get("porteuse"),
+    )
+    if r.photo is not None:
+        dm.reposer_photo(r.photo)
+    dm.recalculer_streams(track.id)
+    return f"compteur Spotify de « {track.title} » compté de nouveau sur l'autre fiche"
+
+
+def _retablir_identite_derivee(r: Retablissement) -> str:
+    from src.utils.corrections_fiches import oublier_apple_refuse, oublier_isrc_refuse
+
+    dm, track, annulation = r.dm, r.track, r.annulation
+    isrc, apple = annulation.get("isrc"), annulation.get("apple_music_id")
+    if isrc:
+        oublier_isrc_refuse(track, isrc)
+    if apple:
+        oublier_apple_refuse(track, apple)
+    if r.photo is not None:
+        dm.reposer_photo(r.photo)
+    else:
+        if isrc:
+            dm.fill_track_identities(track.id, isrc=isrc)
+        if apple:
+            dm.record_apple_music(track.id, apple)
+        dm.restaurer_observations(annulation.get("observations") or [])
+        for label in annulation.get("editions") or ():
+            dm.deplacer_edition(annulation["autre"], label, track.id)
+    return f"ISRC / ID Apple / éditions rétablis sur « {track.title} »"

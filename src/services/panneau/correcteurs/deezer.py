@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from src.services.panneau.correcteurs.commun import PREFIXE_REGLE, _contexte_action, _marquer_normal
+from src.services.panneau.correcteurs.commun import (
+    PREFIXE_REGLE,
+    Retablissement,
+    _contexte_action,
+    _fiche_a_supprimer,
+    _marquer_normal,
+)
 from src.services.panneau.detecteurs.analyse import charger_contexte, cibles_des_rattachements
 from src.services.panneau.modele import Cas
 from src.services.panneau.regles.deezer_fiches import (
@@ -290,3 +296,93 @@ def _delier_deezer(dm, track, cas: Cas, *, artiste) -> tuple[str, dict]:
         "observations": retirees,
         "ecart": cas.preuves.get("ecart"),
     }
+
+
+def _delier_lien_deezer(dm, artiste, fiche, preuve: dict) -> str:
+    """Défait le lien de la piste Deezer à `fiche` (`delier`), chez `artiste`,
+    l'artiste de la fiche."""
+    from src.services import ecarts_deezer
+
+    e = ecarts_deezer.ecart_depuis(preuve, {fiche.id: fiche})
+    e.nature, e.existing_track = "link_review", fiche
+    notee = any(
+        ed.get("deezer_id") is not None and int(ed["deezer_id"]) == int(e.piste.id)
+        for ed in dm.get_track_editions(fiche.id)
+    )
+    compte_rendu = ecarts_deezer.delier(dm, artiste, e, oublier_la_duree=not notee)
+    # Le rattachement a pu noter la page en « autre édition Deezer »
+    # (`_renseigner_fiche`) : elle n'est pas plus une édition de la fiche
+    # que sa parution — #8199, 2026-10-27, l'édition restait.
+    retirees = ecarts_deezer.retirer_editions_de_la_page(dm, fiche.id, e.piste.id)
+    if retirees:
+        compte_rendu += f" — édition(s) retirée(s) : {', '.join(retirees)}"
+    return compte_rendu
+
+
+def _fiche_du_membre(dm, lien: dict) -> tuple[object, object]:
+    """`(membre, fiche)` d'un lien posé chez un membre de la formation."""
+    membre = next((a for a in dm.artistes_de_la_base() if a.id == lien["artist_id"]), None)
+    fiche = next(
+        (t for t in dm.get_artist_tracks(lien["artist_id"]) if t.id == lien["track_id"]), None
+    )
+    if membre is None or fiche is None:
+        raise LookupError(f"la fiche #{lien['track_id']} du membre n'est plus en base")
+    return membre, fiche
+
+
+def _defaire_fiche_deezer(r: Retablissement) -> str:
+    from src.services.lignes_tiers import retirer_lignes_donnees
+
+    dm, artiste = r.dm, r.artiste
+    creee = _fiche_a_supprimer(r.correction, dm.get_artist_tracks(artiste.id))
+    if creee is None:
+        return (
+            f"« {r.correction['morceau']} » : la règle n'avait créé aucune fiche, "
+            "rien n'est supprimé"
+        )
+    retirer_lignes_donnees(dm, creee, artiste)
+    dm.delete_track(creee.id)
+    return f"fiche « {creee.title} » (créée par règle) supprimée"
+
+
+def _defaire_lien_deezer(r: Retablissement) -> str:
+    dm, artiste, annulation = r.dm, r.artiste, r.annulation
+    if annulation.get("membres"):
+        return " ; ".join(
+            _delier_lien_deezer(dm, *_fiche_du_membre(dm, m), annulation["ecart"])
+            for m in annulation["membres"]
+        )
+    fiche = next((t for t in artiste.tracks or [] if t.id == annulation.get("track_id")), None)
+    if fiche is None:
+        raise LookupError("la fiche rattachée n'est plus dans la discographie")
+    return _delier_lien_deezer(dm, artiste, fiche, annulation["ecart"])
+
+
+def _defaire_edition_deezer(r: Retablissement) -> str:
+    label = r.annulation["label"]
+    if not r.dm.retirer_edition(r.annulation["track_id"], label):
+        raise LookupError(f"édition « {label} » introuvable")
+    return f"édition « {label} » retirée"
+
+
+def _retablir_lien_deezer(r: Retablissement) -> str:
+    from src.utils.corrections_fiches import oublier_deezer_refuse
+
+    dm, track, annulation = r.dm, r.track, r.annulation
+    did = annulation["deezer_id"]
+    oublier_deezer_refuse(track, did)
+    if r.photo is not None:
+        dm.reposer_photo(r.photo)
+    else:
+        if annulation.get("ecart"):
+            # La parution revient (`creer_lignes`, nature « link ») : elle
+            # renseigne aussi la fiche (ID, ISRC, durée) comme au premier lien.
+            from src.services import ecarts_deezer
+
+            e = ecarts_deezer.ecart_depuis(annulation["ecart"], {track.id: track})
+            e.nature, e.existing_track, e.matched_by = "link", track, "retabli"
+            ecarts_deezer.creer_lignes(dm, r.artiste, [e])
+        elif annulation.get("avait_l_id"):
+            dm.fill_track_identities(track.id, deezer_id=did)
+        dm.restaurer_observations(annulation.get("observations") or [])
+    return f"lien Deezer {did} rétabli sur « {track.title} »"

@@ -8,7 +8,7 @@ fiche sur UNE page — la relation à l'artiste tranchée par le détail Genius
 des pages mélangées (`TrackRepository.rattacher_page_genius`).
 
 Partagé par `scripts/repair_chimeres_genius.py` (fiche au MAUVAIS genius_id) et
-`scripts/repair_relation_artiste.py` (bon genius_id, champs d'un homonyme).
+`repair_relation_artiste.py` (archivé) (bon genius_id, champs d'un homonyme).
 """
 
 from __future__ import annotations

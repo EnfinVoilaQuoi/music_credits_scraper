@@ -71,10 +71,12 @@ class LyricsProvider:
         *,
         sync_lrclib: bool = True,
         sync_ytm: bool = True,
+        sync_deezer: bool = False,
         sync_musixmatch: bool = False,
         lyrics_ytm: bool = True,
         lrclib=None,
         ytm=None,
+        deezer=None,
         mxm=None,
         http=None,
         runner=run_sync,
@@ -82,12 +84,14 @@ class LyricsProvider:
         # Sources activées (dérivées des cases du dialogue GUI).
         self._sync_lrclib = sync_lrclib
         self._sync_ytm = sync_ytm
+        self._sync_deezer = sync_deezer
         self._sync_musixmatch = sync_musixmatch
         self._lyrics_ytm = lyrics_ytm
         # Clients : injectés (tests) ou créés LAZY au 1er usage selon les sources
         # (comme le worker historique : une seule instance par batch).
         self._lrclib = lrclib
         self._ytm = ytm
+        self._deezer = deezer
         self._mxm = mxm
         # Voie async : session httpx partagée (lazy, créée dans la boucle au 1er
         # usage) + runner (run_sync par défaut, injectable pour tests offline).
@@ -121,6 +125,14 @@ class LyricsProvider:
             self._ytm = YTMusicAPI()
         return self._ytm
 
+    def _deezer_client(self):
+        # Sync, comme YTM : une lecture par ID, sans recherche.
+        if self._deezer is None and self._sync_deezer:
+            from src.api.deezer_paroles_api import DeezerParolesAPI
+
+            self._deezer = DeezerParolesAPI()
+        return self._deezer
+
     def _mxm_client(self):
         # Client injecté (tests) : utilisé tel quel. Sinon pont async Musixmatch.
         if self._mxm is None and self._sync_musixmatch:
@@ -143,6 +155,7 @@ class LyricsProvider:
             artist_name,
             lrclib=self._lrclib_client(),
             ytm=self._ytm_client(),
+            deezer=self._deezer_client(),
             mxm=self._mxm_client(),
             need_sync=need_sync,
             need_text=need_text,
@@ -164,7 +177,7 @@ class LyricsProvider:
     def close(self) -> None:
         """Ferme les clients qui l'exposent (défensif) PUIS la session async
         partagée (« qui crée ferme » ; idempotente, rouverte au batch suivant)."""
-        for client in (self._lrclib, self._ytm, self._mxm):
+        for client in (self._lrclib, self._ytm, self._deezer, self._mxm):
             close = getattr(client, "close", None)
             if callable(close):
                 try:

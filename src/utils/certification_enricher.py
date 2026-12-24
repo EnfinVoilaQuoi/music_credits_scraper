@@ -14,7 +14,12 @@ from src.models import Artist, Track
 from src.models.certification import Certification
 from src.models.track import CreditRole
 from src.utils.cert_matcher import trier_certs
-from src.utils.cert_titres import certif_du_morceau, cle, equivalents_ou_numerotes
+from src.utils.cert_titres import (
+    certif_du_morceau,
+    cle,
+    equivalents_ou_numerotes,
+    remix_d_un_autre,
+)
 from src.utils.corrections_fiches import certifs_refusees, cle_certif
 from src.utils.dates import parse_flexible, sorties_proches
 from src.utils.logger import get_logger
@@ -666,6 +671,14 @@ def apply_certifications(
     sans_certif: set[int] = set()  # fiches qui ne cherchent rien (`_exclusivite`)
 
     for track in tracks:
+        if track.via_group:
+            # La fiche d'une FORMATION, lue dans la fenêtre d'un membre
+            # (`discographie_reunie`) : ses certifs se cherchent au nom de la
+            # formation, chez elle. Au nom du membre, rien ne se trouvait, et la
+            # liste vide s'écrivait : un run de Big Boi ôtait son Diamant au
+            # « Hey Ya! » d'Outkast (2026-12-23). Non recalculée, elle garde sa
+            # part dans `_exclusivite`.
+            continue
         try:
             title = _normalize_title(track.title)
             cherche, extra, exiges, en_tete = _qui_chercher(track, artist.name, alias, formations)
@@ -716,6 +729,7 @@ def apply_certifications(
                     certif_du_morceau(track.title, m.get("title"))
                     or certif_du_generique(track.title, track.album, track.release_date, m)
                 )
+                and not remix_d_un_autre(track.title, m.get("title"), m.get("artist_name"))
             ]
             if porte_une_version(track.title):
                 # Une VERSION ne prend pas les certifs de l'original : le

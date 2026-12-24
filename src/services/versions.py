@@ -23,6 +23,7 @@ from src.utils.version_heritage import (
     credits_herites_perimes,
     est_herite,
     est_instrumental,
+    extrait_sans_les_paroles,
     famille_de,
     heriter,
     remixeurs_du_titre,
@@ -45,7 +46,8 @@ def heriter_versions(dm, tracks) -> int:
     d'aujourd'hui ne poserait plus partent, sœurs comprises
     (`credits_herites_perimes` : l'original a perdu le crédit, la famille ne
     transmet plus le rôle). Sans original unique, seul un rôle que la famille
-    ne transmet pas part (la production d'une reprise). Une fiche qui n'a rien
+    ne transmet pas part (la production d'une reprise). Les paroles entières
+    héritées par un extrait partent aussi (2026-12-24). Une fiche qui n'a rien
     à recevoir ni à rendre n'est pas réécrite."""
     n = 0
     index = IndexSocles(tracks)  # une fois : sinon chaque version relit tout
@@ -62,6 +64,18 @@ def heriter_versions(dm, tracks) -> int:
                 for c in version.credits
                 if not (est_herite(c.source) and (c.name, c.role.value) in perimes)
             ]
+        extrait = est_herite(version.lyrics.source) and extrait_sans_les_paroles(
+            version, version.lyrics.text
+        )
+        if extrait:
+            # Avant l'écriture : `save_track` ne sait pas vider des paroles, et
+            # l'objet qui les garderait les rendrait à la colonne.
+            if version.id is not None:
+                dm.retirer_heritage(version.id, garder_ecriture=True, garder_credits=True)
+            version.lyrics.text = None
+            version.lyrics.present = False
+            version.lyrics.source = None
+            version.lyrics.scraped_at = None
         recu = not heriter(version, socle).vide
         if recu:
             dm.save_track(version)
@@ -72,7 +86,7 @@ def heriter_versions(dm, tracks) -> int:
             logger.info(
                 f"↩ « {version.title} » : {retires} crédit(s) hérité(s) sans source retiré(s)"
             )
-        if recu or perimes:
+        if recu or perimes or extrait:
             n += 1
     if n:
         logger.info(f"↩ Héritage appliqué à {n} fiche(s) de version")

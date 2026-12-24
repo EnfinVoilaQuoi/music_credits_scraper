@@ -714,9 +714,12 @@ def _reconcile_lyrics_synced(
     `musixmatch`), `confidence=None`. La stratégie :
       - si LRCLIB et/ou YTM ont répondu → `compare_synced(lrclib, ytm, durée)`
         (fonction pure existante) tranche : concordance=2, divergence/unique=1 ;
-      - sinon si Musixmatch a répondu → verdict direct `confidence=1` (source 3,
-        asymétrie assumée : jamais croisée).
-    `Resolution.source` = LABEL du verdict (`LRCLIB`/`YouTube Music`/`Musixmatch`)
+      - sinon Deezer (`deezer_paroles`, lu par ID) → verdict direct `confidence=1` ;
+      - sinon si Musixmatch a répondu → verdict direct `confidence=1` (source 4,
+        asymétrie assumée : jamais croisée) ;
+      - sinon le CALAGE des paroles sur l'audio (`calage`), une estimation.
+    `Resolution.source` = LABEL du verdict (`LRCLIB`/`YouTube Music`/`Deezer`/`Musixmatch`/
+    `Calage audio`)
     → la colonne legacy `lyrics_synced_source` garde exactement sa sémantique.
     La `confidence` (1/2) est calculée ICI, pas portée par les observations.
 
@@ -806,9 +809,19 @@ def _reconcile_lyrics_synced(
         return Resolution(
             LYRICS_SYNCED_FIELD, verdict["lrc"], verdict["source"], float(verdict["confidence"])
         )
+    deezer = by_source.get("deezer_paroles")
+    if deezer is not None:
+        # Lu par l'ID du morceau, sans recherche (2026-12-24) : jamais croisé,
+        # il ne sert que si LRCLIB et YTM n'ont rien.
+        return Resolution(LYRICS_SYNCED_FIELD, deezer.value, "Deezer", 1.0)
     mxm = by_source.get("musixmatch")
     if mxm is not None:
         return Resolution(LYRICS_SYNCED_FIELD, mxm.value, "Musixmatch", 1.0)
+    calage = by_source.get("calage")
+    if calage is not None:
+        # Paroles Genius calées sur l'audio par `scripts/caler_paroles.py`
+        # (2026-12-24) : une ESTIMATION, elle cède à tout LRC publié.
+        return Resolution(LYRICS_SYNCED_FIELD, calage.value, "Calage audio", 1.0)
     if any(o.source in _SOURCES_LRC for o in observations):
         # Des sources ont répondu et les paroles (ou la durée confirmée) les
         # DÉMENTENT toutes : le verdict est « pas de LRC » — sans lui la colonne
@@ -818,7 +831,7 @@ def _reconcile_lyrics_synced(
 
 
 #: Sources dont une observation `lyrics_synced` est un LRC candidat.
-_SOURCES_LRC = frozenset({"lrclib", "ytmusic", "musixmatch"})
+_SOURCES_LRC = frozenset({"lrclib", "ytmusic", "deezer_paroles", "musixmatch", "calage"})
 
 
 def apply_resolutions(track, resolutions: dict[str, Resolution]) -> None:

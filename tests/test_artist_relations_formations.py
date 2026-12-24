@@ -11,7 +11,10 @@ vraiment les deux :
     ensemble, et il peut abriter un groupe plus petit.
 """
 
-from src.models import ArtistRelation, Credit, CreditRole, Track
+import pytest
+
+from src.models import Artist, ArtistRelation, Credit, CreditRole, Track
+from src.utils.artist_repository import _sans_la_copie_d_une_formation
 from tests.aide_fiches import artiste_en_base as _artiste
 from tests.aide_invites import feats
 
@@ -395,3 +398,39 @@ class TestGroupeDate:
         _date(data_manager, t, "2010-01-01")
 
         assert {t.title for t in data_manager.discographie_reunie(solaar)} == {"Tard"}
+
+
+class TestUnePisteUneFois:
+    """Akhenaton « Mes soleils et mes lunes », aussi sur *Galaxie* d'IAM : la
+    même piste (ISRC) entrait deux fois, ses streams avec (2026-12-24)."""
+
+    @staticmethod
+    def _fiche(titre, nom, *, page=None, isrc="FRY680108330", duree=247):
+        t = Track(title=titre, artist=Artist(name=nom))
+        t.genius_id, t.isrc, t.duration = page, isrc, duree
+        return t
+
+    def test_la_fiche_a_page_l_emporte_quel_que_soit_l_ordre(self):
+        a = self._fiche("Mes soleils", "Akhenaton", page=82530)
+        b = self._fiche("Mes soleils (feat. Sako)", "IAM")
+        assert _sans_la_copie_d_une_formation([a, b]) == [a]
+        assert _sans_la_copie_d_une_formation([b, a]) == [a]
+
+    def test_sans_page_la_premiere_reste(self):
+        a, b = self._fiche("Nout", "Akhenaton"), self._fiche("Nout", "IAM", duree=249)
+        assert [t.artist.name for t in _sans_la_copie_d_une_formation([a, b])] == ["Akhenaton"]
+
+    @pytest.mark.parametrize(
+        "autre",
+        [
+            {"nom": "IAM", "page": 2},  # deux pages : au panneau
+            {"nom": "Akhenaton"},  # chez le même artiste : un doublon à montrer
+            {"nom": "IAM", "duree": 300},
+            {"nom": "IAM", "duree": None},
+            {"nom": "IAM", "isrc": "AUTRE"},
+            {"nom": "IAM", "isrc": None},
+        ],
+    )
+    def test_le_reste_n_est_pas_une_copie(self, autre):
+        a = self._fiche("Mes soleils", "Akhenaton", page=1)
+        assert len(_sans_la_copie_d_une_formation([a, self._fiche("Autre", **autre)])) == 2

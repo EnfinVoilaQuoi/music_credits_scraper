@@ -47,6 +47,10 @@ class OptionsCredits:
     force_paroles: bool = False
     sync_lrclib: bool = True
     sync_ytm: bool = True
+    #: Paroles synchronisées de Deezer, par l'ID de la fiche (2026-12-24) :
+    #: demandées seulement quand LRCLIB et YTM n'ont rien. `None` : suit ces deux
+    #: sources, si bien que les couper toutes deux coupe encore la synchro.
+    sync_deezer: bool | None = None
     sync_musixmatch: bool = False
     force_sync: bool = False
     tout_youtube: bool = False
@@ -77,8 +81,14 @@ class OptionsCredits:
         return self.paroles_genius or self.paroles_ytm
 
     @property
+    def deezer_demande(self) -> bool:
+        if self.sync_deezer is None:
+            return self.sync_lrclib or self.sync_ytm
+        return self.sync_deezer
+
+    @property
     def sync(self) -> bool:
-        return self.sync_lrclib or self.sync_ytm or self.sync_musixmatch
+        return self.sync_lrclib or self.sync_ytm or self.deezer_demande or self.sync_musixmatch
 
     def taches(self) -> list[str]:
         """Libellés des phases actives (confirmation GUI, en-tête CLI)."""
@@ -98,6 +108,7 @@ class OptionsCredits:
                 for n, on in (
                     ("LRCLIB", self.sync_lrclib),
                     ("YTM", self.sync_ytm),
+                    ("Deezer", self.deezer_demande),
                     ("Musixmatch", self.sync_musixmatch),
                 )
                 if on
@@ -123,6 +134,8 @@ class OptionsCredits:
             cles.append("lrclib")
         if self.sync_ytm or self.paroles_ytm:
             cles.append("ytmusic")
+        if self.deezer_demande:
+            cles.append("deezer_paroles")
         if self.sync_musixmatch:
             cles.append("musixmatch")
         return tuple(cles)
@@ -338,6 +351,7 @@ def _lyrics_provider(options: OptionsCredits):
     return LyricsProvider(
         sync_lrclib=options.sync_lrclib,
         sync_ytm=options.sync_ytm,
+        sync_deezer=options.deezer_demande,
         sync_musixmatch=options.sync_musixmatch,
         lyrics_ytm=options.paroles_ytm,
     )
@@ -632,6 +646,8 @@ def sources_de_la_synchro(options) -> tuple[str, ...]:
         cles.append("lrclib")
     if options.sync_ytm or options.paroles_ytm:
         cles.append("ytmusic")
+    if options.deezer_demande:
+        cles.append("deezer_paroles")
     if options.sync_musixmatch:
         cles.append("musixmatch")
     return tuple(cles)
@@ -881,7 +897,7 @@ def run(
                 try:
                     provider = clients.lyrics(options)
                     cpt = dict.fromkeys(
-                        ("lrclib", "ytm", "musixmatch", "cross", "review", "text"), 0
+                        ("lrclib", "ytm", "deezer", "musixmatch", "cross", "review", "text"), 0
                     )
                     # Les LRC des AUTRES fiches de l'artiste (discographie réunie,
                     # pas la seule sélection) : un LRC qui appartient à l'une d'elles
@@ -946,7 +962,7 @@ def run(
                             au_fil.fiche_finie(t)
                     logger.info(
                         f"⏱ Synchro : {cpt['lrclib']} LRCLIB, {cpt['ytm']} YTM, "
-                        f"{cpt['musixmatch']} Musixmatch ; {cpt['cross']} croisé(s), "
+                        f"{cpt['deezer']} Deezer, {cpt['musixmatch']} Musixmatch ; {cpt['cross']} croisé(s), "
                         f"{cpt['review']} à vérifier ; {cpt['text']} texte(s) fallback"
                     )
                     bilan.sync = cpt
@@ -1253,7 +1269,10 @@ def resume(bilan: BilanCredits, options: OptionsCredits, desactives: int = 0) ->
     if bilan.sync and options.sync:
         s = bilan.sync
         msg += "\n⏱ Timestamps (synchro):\n"
-        msg += f"  - LRCLIB: {s['lrclib']} • YTM: {s['ytm']} • Musixmatch: {s['musixmatch']}\n"
+        msg += (
+            f"  - LRCLIB: {s['lrclib']} • YTM: {s['ytm']} • Deezer: {s['deezer']} "
+            f"• Musixmatch: {s['musixmatch']}\n"
+        )
         msg += f"  - Croisés (conf. 2): {s['cross']}\n"
         if s["review"]:
             msg += f"  - À vérifier (conf. 1): {s['review']}\n"

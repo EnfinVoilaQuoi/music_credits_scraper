@@ -178,6 +178,7 @@ class TestFabriquesDuServiceCredits:
         assert vus == {
             "sync_lrclib": False,
             "sync_ytm": True,
+            "sync_deezer": True,
             "sync_musixmatch": True,
             "lyrics_ytm": False,
         }

@@ -235,7 +235,7 @@ SOURCES_DU_MANQUE: dict[Manque, tuple[str, ...]] = {
     Manque.CREDITS_GENIUS: ("genius_scrape", ABSENCE_CREDITS_GENIUS, ABSENCE_PAGE_GENIUS),
     Manque.CREDITS_DISCOGS: ("discogs", ABSENCE_CREDITS_DISCOGS),
     Manque.PAROLES: ("genius_scrape", "ytmusic"),
-    Manque.TIMESTAMPS: ("lrclib", "ytmusic", "musixmatch"),
+    Manque.TIMESTAMPS: ("lrclib", "ytmusic", "deezer_paroles", "musixmatch"),
     Manque.AUDIO: ("reccobeats", "getsongbpm", "songbpm", "deezer"),
 }
 

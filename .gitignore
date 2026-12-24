@@ -151,6 +151,8 @@ scripts/*
 !scripts/sonoteller_worklist.py
 # Pilote analyse audio locale : tempo/tonalité mesurés contre le consensus en base (2026-09-17)
 !scripts/pilote_audio.py
+!scripts/caler_paroles.py
+!scripts/lire_details_genius.py
 # Crédits Discogs : table d'alias et oracle Genius (2026-09-03)
 !scripts/reclass_credit_roles.py
 !scripts/discogs_genius_oracle.py
@@ -315,7 +317,6 @@ therapie_studio/
 !scripts/mesurer_codes_barres.py
 !scripts/reclasser_samples_genius.py
 !scripts/repair_discogs_pistes.py
-!scripts/repair_heritage_versions.py
 !scripts/repair_spotify_checked_at.py
 !scripts/requalifier_renditions_editions.py
 !scripts/reverifier_lrc.py

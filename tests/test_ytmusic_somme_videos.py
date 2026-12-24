@@ -609,6 +609,23 @@ class TestDureeVideoPerimee:
     (Remix) » 257 s d'une vidéo de FLYNTMC devant les 399 s de Spotify, « Feel
     A Way » 252 s sans plus aucune vidéo."""
 
+    def test_une_video_refusee_ne_rend_pas_sa_duree(self, sans_recherche, monkeypatch):
+        """JeanJass « Disconnect » : l'audio refusé à la main, revu par la
+        recherche, reposait ses 366 s devant les 266 s des catalogues
+        (2026-12-23)."""
+        from src.utils import corrections_fiches
+
+        monkeypatch.setattr(corrections_fiches, "videos_refusees", lambda t: {"audioaudioa"})
+        api = FakeAPI(
+            raw_tracks=[{"title": "Disconnect", "video_id": "audioaudioa", "views_str": None}],
+            vues={"audioaudioa": 5},
+            details={"audioaudioa": {"duration": 366, "channel": "Isha - Topic"}},
+        )
+        tracks = [_track(1, "Disconnect", durations_observees={"spotify_web": 266})]
+        dm, result = _lancer(api, tracks)
+        assert dm.durees == []
+        assert result["durees_youtube"] == 0
+
     def test_vues_relues_sans_audio_topic_la_duree_part(self, sans_recherche):
         api = FakeAPI(
             raw_tracks=[],

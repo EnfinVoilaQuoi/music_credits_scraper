@@ -597,10 +597,14 @@ def test_une_fiche_sautee_par_la_synchro_solde_ses_echecs(monkeypatch):
 
 def test_sources_de_la_synchro():
     o = credits.OptionsCredits
-    assert credits.sources_de_la_synchro(o()) == ("lrclib", "ytmusic")
-    assert credits.sources_de_la_synchro(o(sync_ytm=False, paroles_ytm=False)) == ("lrclib",)
+    assert credits.sources_de_la_synchro(o()) == ("lrclib", "ytmusic", "deezer_paroles")
+    assert credits.sources_de_la_synchro(o(sync_ytm=False, paroles_ytm=False)) == (
+        "lrclib",
+        "deezer_paroles",
+    )
     assert credits.sources_de_la_synchro(o(sync_lrclib=False, sync_musixmatch=True)) == (
         "ytmusic",
+        "deezer_paroles",
         "musixmatch",
     )
 

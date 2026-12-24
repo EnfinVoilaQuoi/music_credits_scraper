@@ -95,6 +95,7 @@ def _track(idx, title, album="Alb", spotify_streams=None, youtube_url=None, vide
     return SimpleNamespace(
         id=idx,
         genius_id=None,
+        artist=None,
         spotify_id=None,
         deezer_id=None,
         durations_observees={},

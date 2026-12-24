@@ -271,8 +271,8 @@ class ArtistRepository:
 
     def resume_des_artistes(self) -> list[dict[str, Any]]:
         """Chaque artiste en base avec son nombre de titres, de crédits, et la
-        date de sa dernière écriture (`MAX(tracks.updated_at)` — le dernier run
-        qui l'a touché). Une ligne par artiste, triée par nom.
+        date de son dernier CHANGEMENT (`MAX(tracks.updated_at)` : un run qui
+        ne change rien ne la bouge pas). Une ligne par artiste, triée par nom.
 
         Requête UNIQUE pour les deux interfaces : la fenêtre « Charger » de
         CustomTkinter et l'auto-complétion PyQt6. Dates en TEXTE (`text()` non

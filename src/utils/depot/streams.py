@@ -10,7 +10,7 @@ from src.config import settings
 from src.enrichment.observation import Observation
 from src.persistence.binding import date_bind
 from src.persistence.schema import tracks
-from src.utils.corrections_fiches import compteurs_refuses
+from src.utils.corrections_fiches import refus_de_la_fiche
 from src.utils.depot.commun import (
     CHAMP_COMPTEURS_YTM,
     COMPTEUR_SANS_VIDEO,
@@ -509,21 +509,14 @@ class DepotStreams:
     def _compteur_partage(self, conn, track_id: int) -> bool:
         """L'ID Spotify PRINCIPAL de la fiche a son compteur refusé ici
         (`corrections_fiches.compteurs_refuses`) : il compte sur une autre fiche."""
-        from types import SimpleNamespace
-
-        r = conn.execute(
-            text(
-                "SELECT t.title, t.album, t.genius_id, a.name, t.spotify_id FROM tracks t "
-                "LEFT JOIN artists a ON a.id = t.artist_id WHERE t.id = :id"
-            ),
-            {"id": track_id},
-        ).first()
-        if r is None or not r[3] or not r[4]:
+        principal = conn.execute(
+            text("SELECT spotify_id FROM tracks WHERE id = :id"), {"id": track_id}
+        ).scalar()
+        if not principal:
             return False
-        fiche = SimpleNamespace(
-            title=r[0], album=r[1], genius_id=r[2], artist=SimpleNamespace(name=r[3])
-        )
-        return r[4] in compteurs_refuses(fiche)
+        # Dans CETTE transaction : une seconde connexion ne voyait ni le refus
+        # qu'elle vient d'écrire, ni la bonne base sur une copie (A12).
+        return principal in refus_de_la_fiche(conn, track_id, "compteur_spotify")
 
     def record_variant_streams(
         self,

@@ -13,6 +13,7 @@ import time
 from datetime import datetime
 
 from sqlalchemy import func, select, text, update
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.models import Track
@@ -847,6 +848,24 @@ class TrackRepository(
             logger.error(f"❌ Erreur dans get_artist_tracks: {e}")
 
         return result
+
+    def fiches_a_paraitre(self, apres: datetime) -> list[RowMapping]:
+        """Les fiches dont la date de sortie est postérieure à `apres`, tous artistes :
+        `id`, `genius_id`, `title`, `release_date`, `artiste` (lecture seule)."""
+        requete = (
+            select(
+                tracks.c.id,
+                tracks.c.genius_id,
+                tracks.c.title,
+                tracks.c.release_date,
+                artists.c.name.label("artiste"),
+            )
+            .join(artists, artists.c.id == tracks.c.artist_id)
+            .where(tracks.c.release_date > apres)
+            .order_by(tracks.c.release_date, tracks.c.id)
+        )
+        with self.engine.connect() as conn:
+            return list(conn.execute(requete).mappings())
 
     def delete_track(self, track_id: int) -> bool:
         """Supprime définitivement un morceau et ses données associées"""

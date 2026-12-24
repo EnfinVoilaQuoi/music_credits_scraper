@@ -7,6 +7,7 @@ d'un fichier temporaire.
 """
 
 import time
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -18,11 +19,14 @@ from PyQt6.QtCore import QSettings, Qt  # noqa: E402
 
 from src.concurrency import lifecycle  # noqa: E402
 from src.gui_qt import pont  # noqa: E402
+from src.gui_qt.file_taches import FileTaches  # noqa: E402
 from src.gui_qt.modele import ModeleMorceaux, ProxyMorceaux  # noqa: E402
 from src.gui_qt.pont import Etat, Taches, etat_final  # noqa: E402
 from src.models import Artist, Track  # noqa: E402
 from src.models.track import Credit, CreditRole  # noqa: E402
 from src.presentation import filtres, table  # noqa: E402
+from src.taches import modele as taches_modele  # noqa: E402
+from src.taches.stockage import Stockage  # noqa: E402
 from src.utils.database_backup import SauvegardeImpossible  # noqa: E402
 from src.utils.track_validation import Contexte  # noqa: E402
 
@@ -290,6 +294,8 @@ def fenetre(qtbot, data_manager, tmp_path, monkeypatch):
     monkeypatch.setattr(analyse, "fiches_actives", lambda artiste: list(artiste.tracks or []))
     # Ni les bases de certifs réelles (pastille au démarrage).
     monkeypatch.setattr(FenetrePrincipale, "_compter_certifs", lambda self: None)
+    # Ni la vraie file des tâches : une file à part, sans superviseur (cliente).
+    monkeypatch.setattr(FileTaches, "ouvrir", classmethod(_file_de_test(tmp_path)))
 
     desactives = DisabledTracksManager()
     desactives.disabled_tracks_dir = tmp_path
@@ -305,6 +311,15 @@ def fenetre(qtbot, data_manager, tmp_path, monkeypatch):
     f = FenetrePrincipale(runtime, reglages)
     qtbot.addWidget(f)
     return f
+
+
+def _file_de_test(tmp_path):
+    stockage = Stockage(tmp_path / "taches.db")
+
+    def ouvrir(cls, *a, parent=None, **k):
+        return cls(stockage, None, externe="(test) aucun superviseur", parent=parent)
+
+    return ouvrir
 
 
 def _charger(qtbot, f, nom="Isha"):
@@ -633,42 +648,224 @@ def test_temps_restant_estime():
     assert Tache("y", "Y", courant=0, total=100).restant is None
 
 
-def test_run_mis_en_attente_puis_lance(qtbot, fenetre, monkeypatch):
-    import threading
-
+def _repondre_oui(monkeypatch):
     from PyQt6.QtWidgets import QMessageBox
 
-    from src.services import cycle
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    boites = []
+    monkeypatch.setattr(QMessageBox, "show", lambda self: boites.append(self.windowTitle()))
+    infos = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: infos.append(a[2]))
+    return boites, infos
+
+
+def test_les_boutons_mettent_en_file_et_suivent_le_run(qtbot, fenetre, monkeypatch, tmp_path):
+    from PyQt6.QtWidgets import QMessageBox
 
     _charger(qtbot, fenetre)
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
-    monkeypatch.setattr(QMessageBox, "show", lambda self: None)
-    libere = threading.Event()
-    lances = []
-
-    def faux_run(runtime, nom, options, hooks):
-        lances.append(options.only)
-        if len(lances) == 1:
-            libere.wait(5)
-        return cycle.BilanCycle(artist_name=nom)
-
-    monkeypatch.setattr(cycle, "run", faux_run)
-    monkeypatch.setattr(fenetre, "_recharger", lambda nom: None)
+    boites, infos = _repondre_oui(monkeypatch)
+    details = []
+    monkeypatch.setattr(QMessageBox, "setDetailedText", lambda self, texte: details.append(texte))
+    relus = []
+    monkeypatch.setattr(fenetre, "_recharger", relus.append)
     fenetre.boutons_flux["enrich"].click()
-    qtbot.waitUntil(lambda: fenetre.taches.occupe, timeout=5_000)
-    assert fenetre.boutons_flux["streams"].isEnabled()
     fenetre.boutons_flux["streams"].click()
-    assert [e.cle for e in fenetre.file_attente] == ["streams"]
+    stockage = fenetre.file.stockage
+    enrich, streams = stockage.lister()
+    assert enrich.args == ("enrich", "Isha", "--artiste-entier")
+    assert enrich.titre == "Données Tech. — Isha"
+    assert streams.args == ("streams", "Isha", "--artiste-entier")
     assert fenetre.b_file.pastille == "2"
+    fenetre.boutons_flux["enrich"].click()  # même demande : pas de doublon
+    assert len(stockage.lister()) == 2 and "déjà en file" in infos[0]
+
     fenetre._ouvrir_centre()
-    textes = [fenetre._centre.liste.item(i).text() for i in range(fenetre._centre.liste.count())]
-    assert "En attente" in textes and "Streams — Isha" in textes
-    libere.set()
-    qtbot.waitUntil(lambda: lances == [("enrich",), ("streams",)], timeout=10_000)
-    qtbot.waitUntil(lambda: not fenetre.taches.occupe, timeout=10_000)
-    assert fenetre.file_attente == []
-    assert "Cycle — Isha" in fenetre.taches.tache("streams").message
-    fenetre.taches.fermer()
+    textes = fenetre._centre.textes()
+    assert any("EN ATTENTE" in t for t in textes) and any(
+        "Données Tech. — Isha" in t for t in textes
+    )
+    assert "aucun superviseur" in fenetre._centre.statut.text()
+
+    # Le superviseur (simulé) lance le run, qui publie sa progression.
+    stockage.changer_etat(enrich.id, taches_modele.Etat.EN_COURS, debut=datetime.now())
+    stockage.noter_progression(enrich.id, 5, 10, "Morceau 5", "ReccoBeats")
+    fenetre.file.relire()
+    b = fenetre.boutons_flux["enrich"]
+    assert b.en_cours and b.isEnabled() and "ReccoBeats" in b.toolTip()
+    stockage.noter_progression(enrich.id, 6, 10, "Morceau 6", "SongBPM")
+    fenetre.file.relire()  # étape suivante : la table se relit pendant le run
+    assert relus == ["Isha"]
+    journal = tmp_path / "run.txt"
+    journal.write_text(
+        "récit\n\n──── enrich ────\nBPM : 3 remplis\nTonalité : 2\n\nautre récit\n"
+        "\n──── Audit des données ────\nrien de neuf\n\n",
+        encoding="utf-8",
+    )
+    stockage.changer_etat(
+        enrich.id, taches_modele.Etat.OK, code=0, fin=datetime.now(), journal=str(journal)
+    )
+    fenetre.file.relire()
+    assert not b.en_cours
+    assert relus == ["Isha", "Isha"]
+    assert boites == ["Données Tech. — Isha — terminé"]
+    # Le compte rendu du run, comme une étape lancée dans l'app (G1, 2026-12-22).
+    assert details == [
+        "──── enrich ────\nBPM : 3 remplis\nTonalité : 2\n\n"
+        "──── Audit des données ────\nrien de neuf"
+    ]
+    assert fenetre.b_file.pastille == "1"
+    fenetre._centre.close()
+
+
+def test_un_bouton_annule_ne_met_rien_en_file(qtbot, fenetre, monkeypatch):
+    from PyQt6.QtWidgets import QMessageBox
+
+    _charger(qtbot, fenetre)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
+    fenetre.boutons_flux["cycle"].click()
+    assert fenetre.file.stockage.lister() == []
+
+
+def test_centre_deplace_annule_et_remet_en_file(qtbot, fenetre, monkeypatch):
+    from src.gui_qt.centre_taches import CentreTaches
+
+    stockage = fenetre.file.stockage
+    a, b_, c = (
+        fenetre.file.mettre_en_file(("streams", n, "--fiches", "1"), f"Streams {n}")
+        for n in ("A", "B", "C")
+    )
+    centre = CentreTaches(fenetre.file)
+    qtbot.addWidget(centre)
+    centre.show()
+    centre.selectionner(c.id)
+    centre.en_tete.click()
+    attente = [t.id for t in fenetre.file.sections()["attente"]]
+    assert attente == [c.id, a.id, b_.id]
+    assert centre.id_courant() == c.id
+    centre.descendre.click()
+    assert [t.id for t in fenetre.file.sections()["attente"]] == [a.id, c.id, b_.id]
+    centre.annuler.click()
+    assert stockage.tache(c.id).etat is taches_modele.Etat.ANNULEE
+    assert any("TERMINÉES  (1)" in t for t in centre.textes())
+    centre.selectionner(c.id)
+    assert centre.remettre.isEnabled() and not centre.arreter.isEnabled()
+    centre.remettre.click()
+    assert [t.titre for t in fenetre.file.sections()["attente"]] == [
+        "Streams A",
+        "Streams B",
+        "Streams C",
+    ]
+    stockage.changer_etat(a.id, taches_modele.Etat.EN_COURS, debut=datetime.now())
+    fenetre.file.relire()
+    centre.selectionner(a.id)
+    centre.arreter.click()
+    assert stockage.tache(a.id).etat is taches_modele.Etat.ARRET_DEMANDE
+
+
+def test_centre_replie_une_categorie_et_garde_le_separateur(qtbot, fenetre, tmp_path):
+    from src.gui_qt.centre_taches import CentreTaches
+
+    reglages = QSettings(str(tmp_path / "taches.ini"), QSettings.Format.IniFormat)
+    a = fenetre.file.mettre_en_file(("streams", "A", "--fiches", "1"), "Streams A")
+    centre = CentreTaches(fenetre.file, None, reglages)
+    qtbot.addWidget(centre)
+    centre.show()
+    attente = centre.liste.topLevelItem(1)
+    assert attente.text(0) == "▾  EN ATTENTE  (1)"
+    centre.liste.itemClicked.emit(attente, 0)
+    assert attente.text(0) == "▸  EN ATTENTE  (1)"
+    assert centre.id_courant() == a.id  # la tâche choisie le reste
+    # Une tâche de plus refait la liste : la catégorie reste repliée, le compte suit.
+    fenetre.file.mettre_en_file(("streams", "B", "--fiches", "1"), "Streams B")
+    centre._rafraichir()
+    attente = centre.liste.topLevelItem(1)
+    assert not attente.isExpanded() and attente.text(0) == "▸  EN ATTENTE  (2)"
+    centre.separateur.setSizes([150, 400])
+    centre.separateur.splitterMoved.emit(150, 1)
+    tailles = centre.separateur.sizes()
+    # Retrouvés à la prochaine ouverture.
+    autre = CentreTaches(fenetre.file, None, reglages)
+    qtbot.addWidget(autre)
+    autre.show()
+    assert not autre.liste.topLevelItem(1).isExpanded()
+    assert autre.separateur.sizes() == tailles
+
+
+def test_bandeau_de_rattrapage(qtbot, data_manager, tmp_path, monkeypatch):
+    from src.gui_qt.fenetre import FenetrePrincipale
+    from src.gui_qt.file_taches import Rattrapage
+
+    monkeypatch.setattr(FenetrePrincipale, "_compter_certifs", lambda self: None)
+    stockage = Stockage(tmp_path / "taches.db")
+    attendue = stockage.ajouter(
+        taches_modele.Tache(args=("streams", "X", "--fiches", "1"), titre="Streams X")
+    )
+    coupee = stockage.ajouter(
+        taches_modele.Tache(args=("credits", "Y", "--fiches", "2"), titre="Crédits Y")
+    )
+    stockage.changer_etat(coupee.id, taches_modele.Etat.INTERROMPUE)
+    file = FileTaches(stockage, None, rattrapage=Rattrapage(1, (stockage.tache(coupee.id),)))
+    reglages = QSettings(str(tmp_path / "reglages.ini"), QSettings.Format.IniFormat)
+    runtime = SimpleNamespace(data_manager=data_manager, disabled=None)
+    f = FenetrePrincipale(runtime, reglages, file)
+    qtbot.addWidget(f)
+    assert f.bandeau.isVisibleTo(f)
+    assert f.b_file.pastille == "1"  # dès l'ouverture
+    assert "1 tâche en file" in f.bandeau_texte.text()
+    assert "1 interrompue" in f.bandeau_texte.text()
+    f.b_rattraper.click()
+    assert not f.bandeau.isVisibleTo(f)
+    titres = [t.titre for t in file.sections()["attente"]]
+    assert titres == ["Crédits Y", "Streams X"]  # l'interrompue remise EN TÊTE
+    assert attendue.id in {t.id for t in file.sections()["attente"]}
+
+
+class _FauxHote:
+    def __init__(self) -> None:
+        import threading
+
+        self.fini = threading.Event()
+        self.fermetures = []
+        self.sup = SimpleNamespace(retenue=False, refus=None, message="", session=None)
+
+    def fermer(self, mode) -> None:
+        self.fermetures.append(mode)
+
+    def reveiller(self) -> None:
+        pass
+
+
+def test_fermer_pendant_un_run_attend_la_fin(qtbot, fenetre, monkeypatch):
+    from PyQt6.QtWidgets import QMessageBox
+
+    from src.taches.superviseur import Fermeture
+
+    hote = _FauxHote()
+    fenetre.file.hote = hote
+    t = fenetre.file.mettre_en_file(("streams", "Isha", "--fiches", "1"), "Streams — Isha")
+    fenetre.file.stockage.changer_etat(t.id, taches_modele.Etat.EN_COURS, debut=datetime.now())
+    fenetre.file.relire()
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+    monkeypatch.setattr(
+        QMessageBox,
+        "clickedButton",
+        lambda self: next(b for b in self.buttons() if b.text().startswith("Fermer après")),
+    )
+    fenetre.show()
+    assert not fenetre.close()  # la fermeture attend
+    assert hote.fermetures == [Fermeture.APRES_COURANTE]
+    assert not fenetre.isVisible() and fenetre._attente_fermeture.isVisible()
+    hote.fini.set()
+    qtbot.waitUntil(lambda: fenetre._fermeture_prete, timeout=5_000)
+    assert not fenetre._attente_fermeture.isVisible()
+
+
+def test_fermer_sans_run_ne_demande_rien(qtbot, fenetre):
+    hote = _FauxHote()
+    fenetre.file.hote = hote
+    fenetre.show()
+    assert fenetre.close()
+    assert [m.value for m in hote.fermetures] == ["apres_courante"]
 
 
 # ── Décisions • Erreurs ──────────────────────────────────────────────────────
@@ -787,44 +984,262 @@ def test_fenetre_certifs_met_a_jour_par_la_liste_de_taches(qtbot, monkeypatch):
     taches.fermer()
 
 
-def test_maj_des_certifs_mise_en_attente_pendant_un_run(qtbot, fenetre, monkeypatch):
-    import threading
-
-    from PyQt6.QtWidgets import QMessageBox
-
+def test_maj_des_certifs_mise_en_file(qtbot, fenetre, monkeypatch):
     from src.gui_qt.certifs import FenetreCertifs
-    from src.services import certifs as service
-    from src.services import cycle
 
     _charger(qtbot, fenetre)
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
-    monkeypatch.setattr(QMessageBox, "show", lambda self: None)
-    monkeypatch.setattr(fenetre, "_recharger", lambda nom: None)
-    libere = threading.Event()
-    ordre = []
-
-    def faux_run(runtime, nom, options, hooks):
-        ordre.append("run")
-        libere.wait(5)
-        return SimpleNamespace(complete=True, resume=lambda: "ok")
-
-    def fausse_maj(nom, progres):
-        ordre.append(f"maj {nom}")
-        return 0, "ok"
-
-    monkeypatch.setattr(cycle, "run", faux_run)
-    monkeypatch.setattr(service, "executer_maj", fausse_maj)
-    fenetre.boutons_flux["enrich"].click()
-    qtbot.waitUntil(lambda: fenetre.taches.occupe, timeout=5_000)
+    _repondre_oui(monkeypatch)
     d = FenetreCertifs(
-        fenetre.runtime, fenetre.taches, None, lambda: [], lambda s: {}, fenetre.demander_tache
+        fenetre.runtime,
+        fenetre.taches,
+        fenetre.chargement.artist,
+        lambda: [],
+        lambda s: {},
+        mettre_en_file=fenetre.mettre_en_file,
     )
     qtbot.addWidget(d)
     d.mettre_a_jour("SNEP")
-    assert [e.titre for e in fenetre.file_attente] == ["Mise à jour SNEP"]
-    assert "mis en attente" in d.etat.text()
-    libere.set()
-    qtbot.waitUntil(lambda: ordre == ["run", "maj SNEP"], timeout=10_000)
-    qtbot.waitUntil(lambda: not fenetre.taches.occupe, timeout=10_000)
-    assert fenetre.file_attente == []
-    fenetre.taches.fermer()
+    d.tout_mettre_a_jour()
+    d.appliquer()
+    d.noms.setText("Alpha Wann ; 1995")
+    d.recuperer_artiste()
+    assert [t.args for t in fenetre.file.sections()["attente"]] == [
+        ("certifs", "update", "SNEP"),
+        ("certifs", "update", "BRMA"),
+        ("certifs", "update", "RIAA"),
+        ("certifs", "update", "BPI"),
+        ("certifs", "apply", "Isha"),
+        ("certifs", "noms", "Alpha Wann", "1995"),
+    ]
+    assert fenetre.file.genantes(("streams", "Isha", "--fiches", "1")) == 1  # l'écriture : apply
+    assert "mis en file" in d.etat.text()
+    assert not fenetre.taches.occupe  # rien ne tourne dans l'app
+    # Tous les noms de l'artiste chargé : le run est à noter au registre (G6).
+    d.noms.setText("Isha")
+    d.recuperer_artiste()
+    derniere = fenetre.file.sections()["attente"][-1]
+    assert derniere.args == ("certifs", "noms", "Isha", "--artiste", "Isha")
+
+
+def test_fermer_sans_run_attend_que_la_session_soit_rangee(qtbot, fenetre):
+    """2026-12-22 : fermée pendant le contrôle des verdicts, l'app sortait en le
+    laissant tourner, code figé en place."""
+    from src.taches.superviseur import Fermeture
+
+    hote = _FauxHote()
+    hote.sup.session = "20261222_003050"
+    fenetre.file.hote = hote
+    fenetre.show()
+    fenetre.close()
+    assert hote.fermetures == [Fermeture.APRES_COURANTE]
+    attente = fenetre._attente_fermeture
+    assert attente.isVisible() and not fenetre._fermeture_prete
+    for fermer in (attente.close, attente.reject):  # la croix, Échap : elle se réduit
+        fermer()
+        assert attente.isVisible() and attente.isMinimized()
+    hote.sup.session = None
+    hote.fini.set()
+    qtbot.waitUntil(lambda: fenetre._fermeture_prete, timeout=3000)
+
+
+def test_la_file_detruite_avant_la_fenetre_des_certifs(qtbot, fenetre, monkeypatch):
+    """2026-12-22 : l'app plantait en quittant (« FileTaches has been deleted »)."""
+    from PyQt6 import sip
+
+    from src.gui_qt import certifs
+
+    monkeypatch.setattr(certifs, "_etats_reels", lambda: [])
+    fenetre._ouvrir_certifs()
+    d = fenetre.findChild(certifs.FenetreCertifs)
+    stockage = fenetre.file.stockage
+    fenetre.file.fermer_minuterie()
+    sip.delete(fenetre.file)
+    sip.delete(d)  # une exception ici fait échouer le test (pytest-qt)
+    fenetre.file = FileTaches(stockage, None)  # pour la fermeture de la fixture
+
+
+def test_une_tache_planifiee_ne_retient_pas_la_file(qtbot, tmp_path):
+    from datetime import timedelta
+
+    chemin = tmp_path / "taches.db"
+    Stockage(chemin).ajouter(
+        taches_modele.Tache(
+            args=("sorties", "X", "--fiches", "1", "--passage", "1"),
+            titre="Sortie — X",
+            pas_avant=datetime.now() + timedelta(days=3),
+        )
+    )
+    from src.taches.superviseur import Fermeture
+
+    file = FileTaches.ouvrir(chemin, tmp_path)
+    try:
+        assert file.rattrapage.vide
+        assert len(file.sections()["planifiees"]) == 1
+    finally:
+        file.fermer_minuterie()
+        file.hote.fermer(Fermeture.APRES_COURANTE)
+        assert file.hote.fini.wait(5)
+
+
+@pytest.mark.parametrize("etat,boites", [("OK", 0), ("ERREUR", 1)])
+def test_un_run_de_regle_ne_dit_que_ce_qui_est_a_regarder(
+    qtbot, fenetre, monkeypatch, etat, boites
+):
+    from PyQt6.QtWidgets import QMessageBox
+
+    vues = []
+    monkeypatch.setattr(QMessageBox, "show", lambda self: vues.append(self))
+    fenetre._sur_fin_tache(
+        taches_modele.Tache(
+            args=("streams", "X", "--fiches", "1"),
+            titre="Streams X",
+            etat=taches_modele.Etat[etat],
+            origine=taches_modele.Origine.REGLE,
+        )
+    )
+    assert len(vues) == boites
+
+
+def test_planifications_activees_a_la_main(qtbot, tmp_path):
+    from src.gui_qt.planifications import FenetrePlanifications
+    from src.taches.planification import RECETTES
+
+    stockage = Stockage(tmp_path / "planifs.db")
+    d = FenetrePlanifications(stockage)
+    qtbot.addWidget(d)
+    assert stockage.planifications() == []  # proposées, jamais posées d'office
+    ligne = d.lignes[RECETTES[0].args]
+    ligne["active"].setChecked(True)
+    ligne["fenetre"].setText("pas une heure")
+    ligne["fenetre"].editingFinished.emit()
+    assert "illisible" in d.message.text()
+    ligne["fenetre"].setText("23-7")
+    ligne["fenetre"].editingFinished.emit()
+    (p,) = stockage.planifications()
+    assert p.active and p.fenetre == "23:00-07:00"
+    ligne["retirer"].click()
+    assert stockage.planifications() == []
+
+
+def test_pause_remet_le_run_en_tete_et_retient_la_file(qtbot, fenetre):
+    hote = _FauxHote()
+    hote.retenir = lambda oui: None
+    fenetre.file.hote = hote
+    run = fenetre.file.mettre_en_file(("streams", "Isha", "--fiches", "1"), "Streams — Isha")
+    fenetre.file.mettre_en_file(("enrich", "Isha", "--fiches", "2"), "Données — Isha")
+    fenetre.file.stockage.changer_etat(run.id, taches_modele.Etat.EN_COURS, debut=datetime.now())
+    fenetre.file.relire()
+    finies = []
+    fenetre.file.terminee.connect(finies.append)
+    fenetre.file.mettre_en_pause(run.id)
+    assert fenetre.file.retenue
+    assert fenetre.file.stockage.etat(run.id) is taches_modele.Etat.ARRET_DEMANDE
+    fenetre.file.stockage.changer_etat(run.id, taches_modele.Etat.ARRETEE)
+    fenetre.file.relire()
+    assert [t.args[0] for t in fenetre.file.sections()["attente"]] == ["streams", "enrich"]
+    assert finies == []
+    fenetre.file.hote = None
+
+
+def test_un_geste_pendant_le_run_du_meme_artiste_est_refuse(qtbot, fenetre, monkeypatch):
+    from PyQt6.QtWidgets import QMessageBox
+
+    from src.gui_qt import ecriture
+    from src.persistence.ecrivain import BaseOccupee
+
+    _charger(qtbot, fenetre)
+
+    def occupe(db_path, artiste):
+        raise BaseOccupee(f"run sur {artiste}")
+
+    dits = []
+    monkeypatch.setattr(ecriture, "geste", occupe)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a: dits.append(a[-1]))
+    avant = set(fenetre.chargement.ctx.desactives)
+    fenetre._desactiver([fenetre.modele.lignes[0].id], True)
+    assert dits == ["run sur Isha"]
+    assert set(fenetre.chargement.ctx.desactives) == avant
+    assert fenetre.runtime.disabled.load_disabled_tracks("Isha") == avant
+
+
+def _finir(fenetre, tache, etat):
+    fenetre.file.stockage.changer_etat(tache.id, etat, fin=datetime.now())
+    fenetre.file.relire()
+
+
+def test_notifications_ce_qui_attend_un_humain_et_la_fin(qtbot, fenetre, tmp_path):
+    from src.gui_qt.notifications import Notifications
+
+    dites, devant = [], [False]
+    n = Notifications(
+        fenetre.file,
+        None,
+        lambda: None,
+        montrer=lambda titre, texte: dites.append(titre),
+        app_devant=lambda: devant[0],
+    )
+    a, b, c = (
+        fenetre.file.mettre_en_file((etape, "Isha", "--fiches", "1"), etape)
+        for etape in ("streams", "credits", "enrich")
+    )
+    journal = tmp_path / "run.txt"
+    journal.write_text(
+        "défi non levé seul après 15 s — fenêtre au premier plan, résous-le : u\n", "utf-8"
+    )
+    fenetre.file.stockage.changer_etat(
+        b.id, taches_modele.Etat.EN_COURS, debut=datetime.now(), journal=str(journal)
+    )
+    fenetre.file.relire()
+    fenetre.file.relire()
+    assert dites == ["Un défi Cloudflare vous attend"]  # une fois par défi
+    dites.clear()
+    _finir(fenetre, a, taches_modele.Etat.OK)
+    _finir(fenetre, b, taches_modele.Etat.EN_HAUSSE)
+    _finir(fenetre, c, taches_modele.Etat.OK)
+    assert dites == ["À regarder : credits", "File terminée"]
+    devant[0] = True
+    _finir(
+        fenetre,
+        fenetre.file.mettre_en_file(("enrich", "Isha", "--fiches", "2"), "e"),
+        taches_modele.Etat.ERREUR,
+    )
+    assert len(dites) == 2 and n.montrer
+
+
+def test_clic_droit_et_chronologie(qtbot, fenetre):
+    from src.gui_qt.centre_taches import LIBELLES, CentreTaches
+    from src.gui_qt.chronologie import FenetreChronologie, lignes
+
+    fenetre.file.hote = _FauxHote()
+    fenetre.file.hote.demander = lambda action: action(fenetre.file.hote.sup)
+    fenetre.file.hote.sup.arret_apres = None
+    d = CentreTaches(fenetre.file)
+    qtbot.addWidget(d)
+    fini = fenetre.file.mettre_en_file(("credits", "Isha", "--fiches", "1"), "Crédits")
+    fenetre.file.stockage.changer_etat(
+        fini.id, taches_modele.Etat.PARTIEL, debut=datetime.now(), fin=datetime.now()
+    )
+    attente = fenetre.file.mettre_en_file(("streams", "Isha", "--fiches", "1"), "Streams")
+
+    def actions(tache_id):
+        return {a.text(): a for a in d.menu(tache_id).actions() if a.text()}
+
+    menu = actions(attente.id)
+    assert list(menu) == ["Mettre en tête", "Arrêter après celle-ci", "Annuler", "Ouvrir Isha"]
+    menu["Arrêter après celle-ci"].trigger()
+    assert fenetre.file.arret_apres == attente.id
+    assert "Ne plus arrêter après celle-ci" in actions(attente.id)
+    actions(fini.id)["Relancer ses échecs"].trigger()
+    assert ("credits", "Isha", "--echecs", "--artiste-entier") in [
+        t.args for t in fenetre.file.sections()["attente"]
+    ]
+    with qtbot.waitSignal(d.ouvrir_artiste) as signal:
+        actions(fini.id)["Ouvrir Isha"].trigger()
+    assert signal.args == ["Isha"]
+    vues = lignes(fenetre.file.taches, fenetre.file.passages(), datetime.now(), LIBELLES)
+    assert [v[3] for v in vues] == ["partiel", "à venir", "à venir"]
+    assert vues[1][0].endswith("?")  # aucune durée dans l'historique
+    f = FenetreChronologie(fenetre.file, LIBELLES)
+    qtbot.addWidget(f)
+    assert f.arbre.topLevelItemCount() == 3 and "durée inconnue" in f.fin.text()
+    fenetre.file.hote = None

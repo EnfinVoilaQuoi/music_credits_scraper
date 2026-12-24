@@ -146,3 +146,25 @@ class TestCertifsRevuesEnFin:
         pendants = [titre for geste, titre in dm.journal if geste == "pending"]
         assert pendants == ["a", "b", "b"]
         assert bilan.complete and bilan.lots == 2
+
+
+class TestArretPendantLaListe:
+    def test_rien_n_est_ecrit_et_l_etape_est_incomplete(self):
+        from src.api.genius_api import ListeInterrompue
+
+        dm = _DM([])
+        runtime = _runtime(dm, [])
+
+        def liste(*a, should_stop, **k):
+            assert should_stop()
+            raise ListeInterrompue("60 morceau(x) listé(s)")
+
+        runtime.genius_api.get_artist_songs = liste
+        bilan = disco.run(
+            runtime,
+            _artiste(),
+            disco.OptionsDisco(download_images=False),
+            Hooks(should_stop=lambda: True),
+        )
+        assert not bilan.complete and "arrêt demandé" in bilan.motif
+        assert _sauves(dm) == []

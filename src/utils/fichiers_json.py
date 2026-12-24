@@ -33,6 +33,21 @@ class MemoireIllisible(Exception):
     """Le fichier existe mais ne se relit pas : ne PAS le réécrire par-dessus."""
 
 
+def remplacer(temporaire, chemin, *, attente_s: float = 10.0) -> None:
+    """`os.replace` qui attend un lecteur : sous Windows, un fichier qu'un AUTRE
+    processus lit ne se remplace pas (`PermissionError`). Les MàJ de certifs
+    tournent pendant un run qui lit leur corpus (2026-12-22)."""
+    limite = time.monotonic() + attente_s
+    while True:
+        try:
+            os.replace(temporaire, chemin)
+            return
+        except PermissionError:
+            if time.monotonic() >= limite:
+                raise
+            time.sleep(0.1)
+
+
 def ecrire_atomique(path, donnees, *, indent: int | None = 2, fin: str = "") -> None:
     """Sérialise `donnees` dans `path` sans jamais laisser un fichier à moitié écrit."""
     ecrire_texte_atomique(path, json.dumps(donnees, ensure_ascii=False, indent=indent) + fin)
@@ -46,7 +61,7 @@ def ecrire_texte_atomique(path, texte: str) -> None:
     temporaire = chemin.with_name(f"{chemin.name}.{os.getpid()}.tmp")
     try:
         temporaire.write_text(texte, encoding="utf-8")
-        os.replace(temporaire, chemin)
+        remplacer(temporaire, chemin)
     finally:
         if temporaire.exists():
             temporaire.unlink()

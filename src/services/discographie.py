@@ -97,6 +97,8 @@ class BilanDisco(Bilan):
     #: Lots écrits au fil de l'eau, et les fiches qu'ils ont traitées.
     lots: int = 0
     traitees: list = field(default_factory=list, repr=False)
+    #: Fiches de l'artiste AVANT l'étape (les autres sont nées d'elle, `sorties`).
+    ids_avant: frozenset = field(default_factory=frozenset, repr=False)
 
 
 @dataclass
@@ -701,6 +703,7 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     )
     existants = list(artist.tracks or [])
     logger.info(f"📦 {len(existants)} morceaux déjà en base avant récupération")
+    bilan.ids_avant = frozenset(t.id for t in existants if t.id is not None)
 
     known_genius_ids = None
     roles_connus = None
@@ -720,17 +723,25 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     # La LISTE seule : le détail de chaque page (prefill) se lit ci-dessous, par
     # lots écrits au fil de l'eau — sinon tout le travail réseau précédait la
     # première écriture, et un run tué ne laissait rien (2026-12-06).
-    liste = runtime.genius_api.get_artist_songs(
-        artist,
-        max_songs=options.max_songs,
-        include_features=options.include_features,
-        prefill=False,
-        known_genius_ids=known_genius_ids,
-        include_secondary=options.include_secondary,
-        roles_connus=roles_connus,
-        include_prods=options.include_prods,
-        catalogue=pistes_du_catalogue(existants),
-    )
+    from src.api.genius_api import ListeInterrompue
+
+    try:
+        liste = runtime.genius_api.get_artist_songs(
+            artist,
+            max_songs=options.max_songs,
+            include_features=options.include_features,
+            prefill=False,
+            known_genius_ids=known_genius_ids,
+            include_secondary=options.include_secondary,
+            roles_connus=roles_connus,
+            include_prods=options.include_prods,
+            should_stop=hooks.should_stop,
+            catalogue=pistes_du_catalogue(existants),
+        )
+    except ListeInterrompue as arret:
+        bilan.interrompu("arrêt demandé pendant la liste Genius : rien d'écrit")
+        logger.info(f"⏹️ Arrêt demandé pendant la liste Genius — {arret}, rien d'écrit")
+        return bilan
     listees = {int(t.genius_id) for t in liste or () if t.genius_id}
     coupee = ""
     if isinstance(liste, MorceauxListes):

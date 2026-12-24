@@ -319,3 +319,7 @@ therapie_studio/
 !scripts/repair_spotify_checked_at.py
 !scripts/requalifier_renditions_editions.py
 !scripts/reverifier_lrc.py
+
+# Verrous entre processus (superviseur, ecrivain de la base)
+data/*.lock
+data/ecrivain.json

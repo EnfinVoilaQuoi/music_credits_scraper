@@ -10,7 +10,7 @@ plus RÉCENTS qui manquaient à l'utilisateur.
 
 import pytest
 
-from src.api.genius_api import GeniusAPI
+from src.api.genius_api import GeniusAPI, ListeInterrompue
 from src.models import Artist
 
 ARTIST_ID = 276476
@@ -95,6 +95,25 @@ def test_max_songs_none_est_illimite(api):
     )
     assert len(tracks) == sum(PAGE_SIZES)  # 329, aucun plafond
     assert fake.pages_seen == list(range(1, len(PAGE_SIZES) + 2))  # jusqu'à la page vide
+
+
+def test_l_arret_pendant_la_liste_ne_rend_jamais_une_liste_partielle(api):
+    """2026-12-22 : l'arrêt attendait la fin de la liste (plusieurs minutes de rôles
+    secondaires vérifiés). Coupée, elle lève : rendue, ses absentes passeraient
+    pour des pages supprimées."""
+    fake = _FakeGenius(PAGE_SIZES)
+    api.genius = fake
+    lus = []
+
+    def stop():
+        lus.append(1)
+        return len(lus) > 60
+
+    with pytest.raises(ListeInterrompue, match="60 morceau"):
+        api.get_artist_songs(
+            Artist(name="SCH", genius_id=ARTIST_ID), prefill=False, should_stop=stop
+        )
+    assert fake.pages_seen == [1, 2]
 
 
 def test_une_liste_coupee_le_dit(api):

@@ -2,6 +2,7 @@
 
 import re
 import time
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -61,6 +62,11 @@ _MOIS_ANGLAIS = (
     "january", "february", "march", "april", "may", "june",
     "july", "august", "september", "october", "november", "december",
 )  # fmt: skip
+
+
+class ListeInterrompue(Exception):
+    """Arrêt demandé pendant la liste d'un artiste. Une exception, jamais une liste
+    partielle : ses absentes passeraient pour des pages supprimées."""
 
 
 class QuotaGeniusAtteint(Exception):
@@ -283,6 +289,7 @@ class GeniusAPI:
         include_secondary: bool = False,
         roles_connus: dict | None = None,
         include_prods: bool = False,
+        should_stop: Callable[[], bool] = lambda: False,
         catalogue: frozenset[str] = frozenset(),
     ) -> list[Track]:
         """
@@ -307,6 +314,7 @@ class GeniusAPI:
                 secondaires (`include_secondary`) depuis le 2026-09-25. La même
                 lecture au détail décide des deux : l'option ne change que ce
                 qu'on garde, pas ce que ça coûte.
+            should_stop: lu entre deux morceaux ; vrai → `ListeInterrompue`.
             catalogue: titres de l'artiste qu'une plateforme distribue
                 (`pages_genius.pistes_du_catalogue`), jamais « non-musique ».
         """
@@ -330,6 +338,7 @@ class GeniusAPI:
                 include_secondary=include_secondary,
                 roles_connus=roles_connus,
                 include_prods=include_prods,
+                should_stop=should_stop,
                 catalogue=catalogue,
             )
             log_api("Genius", f"artist/{artist.genius_id}/songs", not tracks.coupee)
@@ -343,6 +352,8 @@ class GeniusAPI:
             logger.info(f"{len(tracks)} morceaux récupérés pour {artist.name}")
             return tracks
 
+        except ListeInterrompue:
+            raise
         except Exception:
             # Dernier ressort : les méthodes internes gèrent déjà leurs frontières
             # réseau/parse ; ce qui remonte ici est un bug d'orchestration → trace
@@ -473,6 +484,7 @@ class GeniusAPI:
         include_secondary: bool = False,
         roles_connus: dict | None = None,
         include_prods: bool = False,
+        should_stop: Callable[[], bool] = lambda: False,
         catalogue: frozenset[str] = frozenset(),
     ) -> list[Track]:
         """Méthode manuelle de récupération (fallback) — gère aussi les featurings.
@@ -502,6 +514,8 @@ class GeniusAPI:
                     break
 
                 for song in songs:
+                    if should_stop():
+                        raise ListeInterrompue(f"{len(tracks)} morceau(x) listé(s)")
                     # Traductions et livrets ne sont pas des morceaux (« A7
                     # [Livret] » portait l'ID Spotify et les streams d'« A7 »).
                     nature = page_non_morceau(song.get("title"), catalogue=catalogue)
@@ -683,6 +697,8 @@ class GeniusAPI:
                     break
                 page = next_page
 
+        except ListeInterrompue:
+            raise
         except Exception as e:
             # Dernier ressort : boucle mêlant réseau lyricsgenius, parse du payload
             # et construction de Track → trace complète, on rend le partiel accumulé

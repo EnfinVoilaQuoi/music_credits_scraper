@@ -15,6 +15,7 @@ Ctrl-C sort brutalement.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import signal
 import sqlite3
 import sys
@@ -29,6 +30,7 @@ if hasattr(sys.stdout, "reconfigure") and "pytest" not in sys.modules:
 
 from src.concurrency import lifecycle  # noqa: E402
 from src.observability import repository as usage_repository  # noqa: E402
+from src.persistence import ecrivain  # noqa: E402
 from src.services import (  # noqa: E402
     artiste,
     certifs,
@@ -40,6 +42,8 @@ from src.services import (  # noqa: E402
     streams,
 )
 from src.services.runtime import Hooks, Runtime, fermer  # noqa: E402
+from src.taches import client as taches_client  # noqa: E402
+from src.taches import lien_run  # noqa: E402
 from src.utils.archives_journaux import archiver_au_demarrage  # noqa: E402
 from src.utils.logger import configurer_journaux, get_logger  # noqa: E402
 
@@ -360,6 +364,14 @@ def build_parser() -> argparse.ArgumentParser:
     _artiste_args(rech)
     _certifs_sources_arg(rech)
     _artiste_args(ce_sub.add_parser("apply", help="rematch offline depuis les CSV clean"))
+    noms = ce_sub.add_parser(
+        "noms", help="recherche sous des noms LIBRES (corpus seulement, rien n'est écrit en base)"
+    )
+    noms.add_argument("noms", nargs="+", help="« membre » « groupe »…")
+    noms.add_argument(
+        "--artiste", help="nom en base dont ce sont TOUS les noms : noté au registre des runs"
+    )
+    _certifs_sources_arg(noms)
     upd = ce_sub.add_parser("update", help="MàJ GLOBALE des magasins (longue)")
     upd.add_argument("sources", nargs="*", help="parmi SNEP BRMA RIAA BPI (défaut : les 4)")
 
@@ -392,6 +404,34 @@ def build_parser() -> argparse.ArgumentParser:
     )
     au.add_argument(
         "--sans-revue", action="store_true", help="sans les cas du panneau « À trancher »"
+    )
+
+    taches_client.ajouter_parser(sub)
+
+    so = sub.add_parser(
+        "sorties",
+        help="nouveaux morceaux : relit leur date, met en file leurs runs ciblés (tâche planifiée)",
+    )
+    so.add_argument("nom", nargs="?")
+    so.add_argument("--fiches", help="ID de base séparés par des virgules")
+    so.add_argument("--passage", type=int, choices=(1, 2), default=1)
+    so.add_argument(
+        "--rattraper",
+        action="store_true",
+        help="toute la base : planifie les fiches à paraître qui ne le sont pas (à blanc)",
+    )
+    so.add_argument("--apply", action="store_true", help="avec --rattraper : met en file")
+
+    ve = sub.add_parser(
+        "veille",
+        help="regarde ce qui manque et le met en file (tâche planifiée) : rien n'est lancé ici",
+    )
+    ve.add_argument("quoi", choices=("certifs", "nouveautes", "audit"))
+    ve.add_argument("--a-blanc", action="store_true", help="dit ce qui irait en file")
+
+    sub.add_parser(
+        "fin-de-run",
+        help="export des décisions, sauvegarde du brut, copie hors disque (une fois par lot)",
     )
 
     cy = sub.add_parser("cycle", help="l'enchaînement complet")
@@ -560,7 +600,15 @@ def code_de(bilan) -> int:
 def _hooks() -> Hooks:
     # Progression par défaut (muette) : `Hooks` la raconte déjà en console,
     # espacée — imprimer chaque morceau ici la doublait (cf. `utils/logger`).
-    return Hooks(should_stop=lifecycle.stop_requested)
+    lien = lien_run.depuis_l_environnement()
+    if lien is None:
+        return Hooks(should_stop=lifecycle.stop_requested)
+    # Lancé par le superviseur du gestionnaire de tâches : progression publiée
+    # dans `taches.db`, arrêt demandé lu au même endroit (en plus du Ctrl-C).
+    return Hooks(
+        progress=lien.progress,
+        should_stop=lambda: lifecycle.stop_requested() or lien.arret_demande(),
+    )
 
 
 def _configurer_console(a: argparse.Namespace) -> None:
@@ -681,6 +729,164 @@ def executer(a: argparse.Namespace, runtime: Runtime) -> int:
     return code
 
 
+def _executer_sorties(a: argparse.Namespace, runtime: Runtime, hooks: Hooks) -> int:
+    """La tâche planifiée d'une sortie : dates RELUES, puis la file."""
+    from src.services import sorties as service
+    from src.taches import sorties
+    from src.taches.stockage import Stockage, chemin_par_defaut
+
+    lien = lien_run.depuis_l_environnement()
+    stockage = lien.stockage if lien else Stockage(chemin_par_defaut())
+    if a.rattraper:
+        return _rattraper_les_sorties(runtime, stockage, appliquer=a.apply)
+    if not a.nom or not a.fiches:
+        print("❌ sorties : donner un artiste et --fiches, ou --rattraper")
+        return ERREUR
+    art = _charger(runtime, a, creer=False)
+    voulues = {int(i) for i in _liste(a.fiches)}
+    ecartees = runtime.disabled.load_disabled_tracks(art.name)
+    # Fusionnée, supprimée ou désactivée depuis : elle n'attend plus rien.
+    tracks = [t for t in art.tracks if t.id in voulues and t.id not in ecartees]
+    dates = service.dates_de_sortie(runtime, tracks, relire=True, should_stop=hooks.should_stop)
+    if hooks.should_stop():
+        print("⏹️ Arrêt demandé : rien n'est mis en file")
+        return PARTIEL
+    plan = sorties.planifier(dates, datetime.now(), passage=a.passage)
+    _dire_les_sorties(art, tracks, plan)
+    sorties.mettre_en_file(stockage, art.name, plan)
+    return COMPLET
+
+
+def _rattraper_les_sorties(runtime: Runtime, stockage, *, appliquer: bool) -> int:
+    """Les fiches à paraître nées avant la règle : une tâche planifiée chacune (par
+    artiste et par jour). À blanc sans `--apply` ; une fiche déjà planifiée est sautée."""
+    from src.services import sorties as service
+    from src.taches import sorties
+
+    maintenant = datetime.now()
+    n = 0
+    for nom, fiches in service.fiches_a_paraitre(runtime, maintenant).items():
+        deja = sorties.deja_planifiees(stockage, nom)
+        fiches = [f for f in fiches if f.id not in deja]
+        if not fiches:
+            continue
+        titres = {f.id: f.title for f in fiches}
+        plan = sorties.planifier(service.dates_de_sortie(runtime, fiches), maintenant)
+        n += len(fiches)
+        for (jour, _), ids in sorted(plan.plus_tard.items()):
+            print(f"{jour:%d/%m/%Y}  {nom} — {', '.join(titres[i] for i in ids)}")
+        if plan.maintenant:
+            print(f"maintenant  {nom} — {', '.join(titres[i] for i in plan.maintenant)}")
+        if appliquer:
+            sorties.mettre_en_file(stockage, nom, plan)
+    fait = (
+        "planifiée(s)" if appliquer else "à planifier (à blanc : --apply pour les mettre en file)"
+    )
+    print(f"{n} fiche(s) {fait}")
+    return COMPLET
+
+
+def _planifier_les_sorties(runtime: Runtime, art, etapes: dict, hooks: Hooks) -> None:
+    """Après une discographie lancée par le gestionnaire de tâches : les morceaux
+    qu'elle a créés reçoivent leur run ciblé, tout de suite ou à leur sortie."""
+    from src.services import sorties as service
+    from src.taches import sorties
+
+    lien = lien_run.depuis_l_environnement()
+    disco = etapes.get("disco")
+    if lien is None or disco is None or art is None:
+        return
+    tracks = service.fiches_creees(
+        art, disco.ids_avant, runtime.disabled.load_disabled_tracks(art.name)
+    )
+    if not tracks:
+        return
+    if hooks.should_stop():
+        print(f"⏹️ Arrêt demandé : {len(tracks)} nouveau(x) morceau(x) sans run planifié")
+        return
+    plan = sorties.planifier(
+        service.dates_de_sortie(runtime, tracks),
+        datetime.now(),
+        deja_traites=all(e in etapes for e in sorties.ETAPES),
+    )
+    _dire_les_sorties(art, tracks, plan)
+    sorties.mettre_en_file(lien.stockage, art.name, plan)
+
+
+def _executer_veille(a: argparse.Namespace, runtime: Runtime, hooks: Hooks) -> int:
+    """`veille certifs|nouveautes|audit` : lit, puis met en file (`taches.veille`)."""
+    from src.services import veille as service
+    from src.taches import veille
+    from src.taches.stockage import Stockage, chemin_par_defaut
+
+    lien = lien_run.depuis_l_environnement()
+    maintenant = datetime.now()
+    code = COMPLET
+    if a.quoi == "certifs":
+        trouve = service.certifs_perimees()
+        lignes = [f"Base à mettre à jour : {s}" for s in trouve]
+    elif a.quoi == "nouveautes":
+        trouve, muets = service.titres_absents(
+            runtime, should_stop=hooks.should_stop, progress=hooks.progress
+        )
+        lignes = [f"{nom} : {len(pages)} titre(s) absent(s)" for nom, pages in trouve.items()]
+        if muets:
+            lignes.append(f"⚠ {muets} artiste(s) sans réponse de Genius")
+            code = PARTIEL
+    else:
+        trouve = service.fiches_a_rattraper(runtime.data_manager.db_path)
+        lignes = [f"{etape} {nom} : {len(ids)} fiche(s)" for (etape, nom), ids in trouve.items()]
+    _imprimer_bilan(f"Veille — {a.quoi}", "\n".join(lignes) or "rien à faire")
+    if a.a_blanc:
+        return code
+    if hooks.should_stop():
+        print("⏹️ Arrêt demandé : rien n'est mis en file")
+        return PARTIEL
+    stockage = lien.stockage if lien else Stockage(chemin_par_defaut())
+    if a.quoi == "certifs":
+        veille.certifs(stockage, trouve)
+    elif a.quoi == "nouveautes":
+        veille.nouveautes(stockage, trouve, maintenant)
+    else:
+        noms = runtime.data_manager.get_artist_names()
+        veille.rattrapages(stockage, trouve, maintenant, noms)
+    return code
+
+
+def _dire_les_certifs(hooks: Hooks):
+    """La progression d'un script de certifs : au journal du run et à la file."""
+
+    def dire(ligne: str) -> None:
+        _progres(ligne)
+        hooks.progress(0, 0, ligne, "Certifications")
+
+    return dire
+
+
+def _poser_en_file(runtime: Runtime, stockage, avant: set, sources: list[str]) -> None:
+    """La pose d'une MàJ lancée par le gestionnaire : une tâche par artiste crédité.
+    La MàJ ne fait que télécharger, elle n'écrit pas la base et peut donc tourner
+    pendant un run ; la pose attend son tour d'écrivain, contrôlée et auditée."""
+    from src.taches.client import mettre_en_file
+    from src.taches.modele import Origine
+
+    noms = certifs.artistes_a_reposer(runtime, avant, sources or None)
+    for nom in noms:
+        mettre_en_file(stockage, ["certifs", "apply", nom], origine=Origine.REGLE)
+    if noms:
+        _imprimer_bilan("Certifs — pose des nouvelles, en file", ", ".join(noms))
+
+
+def _dire_les_sorties(art, tracks, plan) -> None:
+    titres = {t.id: t.title for t in tracks}
+    lignes = [f"{len(tracks)} morceau(x), {len(plan.maintenant)} à traiter maintenant"]
+    if plan.a_dater:
+        lignes.append(
+            "À dater (aucun run planifié) : " + ", ".join(titres[i] for i in plan.a_dater)
+        )
+    _imprimer_bilan(f"Nouveaux morceaux — {art.name}", "\n".join(lignes))
+
+
 def _executer_commande(a: argparse.Namespace, runtime: Runtime) -> tuple[int, object]:
     """Rend (code, artiste à auditer ou None)."""
     hooks = _hooks()
@@ -691,6 +897,15 @@ def _executer_commande(a: argparse.Namespace, runtime: Runtime) -> tuple[int, ob
             f"python -m src.cli identite {a.nom} {' '.join(deplaces)}"
         )
         return ERREUR, None
+    if a.commande == "fin-de-run":
+        return COMPLET, None  # tout est dans le `finally` de `main`
+
+    if a.commande == "sorties":
+        return _executer_sorties(a, runtime, hooks), None
+
+    if a.commande == "veille":
+        return _executer_veille(a, runtime, hooks), None
+
     if a.commande == "artiste":
         art = _charger(runtime, a, creer=True)
         print(f"✅ {art.name} — ID Genius {art.genius_id} — {len(art.tracks)} morceau(x) en base")
@@ -698,14 +913,30 @@ def _executer_commande(a: argparse.Namespace, runtime: Runtime) -> tuple[int, ob
 
     if a.commande == "certifs" and a.action == "update":
         avant = certifs.cles_du_corpus()
+        dire = _dire_les_certifs(hooks)
         bilan = certifs.mettre_a_jour(
-            a.sources or None, should_stop=lifecycle.stop_requested, progres=print
+            [s.upper() for s in a.sources] or None, should_stop=hooks.should_stop, progres=dire
         )
         _imprimer_bilan("Certifs — mise à jour globale", "\n".join(bilan.lignes))
+        lien = lien_run.depuis_l_environnement()
+        if lien is not None:
+            _poser_en_file(runtime, lien.stockage, avant, a.sources)
+            return code_de(bilan), None
         # Une source aboutie suffit : ses certifs nouvelles se posent tout de suite.
         poses = certifs.reposer_apres_maj(runtime, avant, progres=print)
         if poses:
             _imprimer_bilan("Certifs — pose des nouvelles", "\n".join(poses))
+        return code_de(bilan), None
+
+    if a.commande == "certifs" and a.action == "noms":
+        bilan = certifs.rechercher_artiste(
+            a.noms,
+            sources=_liste(a.sources),
+            progres=_dire_les_certifs(hooks),
+            should_stop=hooks.should_stop,
+            artiste=a.artiste,
+        )
+        _imprimer_bilan("Certifs — recherche par noms", bilan.rapport)
         return code_de(bilan), None
 
     if a.commande == "certifs" and a.action == "apply":
@@ -737,6 +968,7 @@ def _executer_commande(a: argparse.Namespace, runtime: Runtime) -> tuple[int, ob
         for etape, b in bilan.etapes.items():
             _imprimer_bilan(etape, cycle.resume_etape(etape, b, options, art))
         _imprimer_bilan("Cycle", cycle.resume(bilan, options))
+        _planifier_les_sorties(runtime, art, bilan.etapes, hooks)
         ambigu = _deezer_ambigu(bilan.etapes.get("identite"))
         return (AMBIGU if ambigu else code_de(bilan)), art
 
@@ -746,6 +978,7 @@ def _executer_commande(a: argparse.Namespace, runtime: Runtime) -> tuple[int, ob
     art = _charger(runtime, a, creer=(etape == "disco"))
     b = cycle.executer_etape_seule(runtime, art, etape, options, hooks)
     _imprimer_bilan(etape, cycle.resume_etape(etape, b, options, art))
+    _planifier_les_sorties(runtime, art, {etape: b}, hooks)
     if etape == "identite" and _deezer_ambigu(b):
         return AMBIGU, art
     return code_de(b), art
@@ -974,12 +1207,20 @@ def _rejouer_kworb(a: argparse.Namespace, runtime: Runtime) -> int:
 def main(argv: list[str] | None = None) -> int:
     a = build_parser().parse_args(argv)
     _configurer_console(a)
+    if a.commande == "taches":
+        # Le gestionnaire de tâches ne parle qu'à `taches.db` : ni Runtime, ni
+        # base musicale (le superviseur lance les runs en sous-processus).
+        return taches_client.main(a)
     _installer_ctrl_c()
     runtime = Runtime.build()
     # Persistance de l'usage des sources (sans elle, les verdicts sont jetés).
     usage_repository.attach(runtime.data_manager.engine)
     try:
-        return executer(a, runtime)
+        with _tenir_la_base(a, runtime, argv if argv is not None else sys.argv[1:]):
+            return executer(a, runtime)
+    except ecrivain.BaseOccupee as e:
+        print(f"❌ {e} Rien n'est lancé.")
+        return ERREUR
     except deezer_ambigu() as amb:
         print(f"❓ Artiste Deezer {amb.nom!r} ambigu. Candidats :")
         for c in amb.candidats:
@@ -1006,10 +1247,35 @@ def main(argv: list[str] | None = None) -> int:
         logger.exception("Échec de la commande")
         return ERREUR
     finally:
-        _exporter_decisions(runtime)
+        # Sous le superviseur, la fin de run est DIFFÉRÉE : faite une fois par
+        # lot par la commande `fin-de-run` (plan du gestionnaire de tâches, P1).
+        complete = a.commande == "fin-de-run" or not lien_run.fin_de_run_differee()
+        if complete:
+            _exporter_decisions(runtime)
         _fermer(runtime)
-        _sauvegarder_brut()
-        _copier_sauvegardes_hors_disque()
+        if complete:
+            _sauvegarder_brut()
+            _copier_sauvegardes_hors_disque()
+
+
+def _tenir_la_base(a: argparse.Namespace, runtime: Runtime, argv: list[str]):
+    """Le verrou d'écrivain, pour une commande qui écrit (`persistence.ecrivain`).
+    L'audit n'en prend pas : il écrit puis annule, et ne garde rien en mémoire."""
+    from src.taches.modele import Tache, artiste_de
+    from src.taches.ressources import ECRITURE, ressources_de
+
+    args = tuple(x for x in argv if x not in ("-v", "--verbeux"))
+    ecrit = ECRITURE in ressources_de(args) and a.commande != "audit"
+    if args[:2] == ("certifs", "update") and lien_run.depuis_l_environnement() is None:
+        ecrit = True  # hors du gestionnaire, elle pose elle-même
+    if not ecrit:
+        return contextlib.nullcontext()
+    return ecrivain.tenir(
+        runtime.data_manager.db_path,
+        " ".join(args[:3]),
+        artiste_de(Tache(args, "")),
+        attente_s=ecrivain.ATTENTE_D_UN_GESTE_S,
+    )
 
 
 def _exporter_decisions(runtime: Runtime) -> None:

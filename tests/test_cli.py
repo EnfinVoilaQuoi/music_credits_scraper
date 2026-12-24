@@ -143,9 +143,11 @@ class TestCertifsUpdate:
 
 
 @pytest.fixture
-def sans_effets(monkeypatch):
+def sans_effets(monkeypatch, tmp_path):
     """Ni Runtime réel, ni fermeture, ni observabilité."""
-    rt = SimpleNamespace(data_manager=SimpleNamespace(engine=None), data_enricher=None)
+    rt = SimpleNamespace(
+        data_manager=SimpleNamespace(engine=None, db_path=tmp_path / "b.db"), data_enricher=None
+    )
     monkeypatch.setattr(cli.Runtime, "build", staticmethod(lambda: rt))
     monkeypatch.setattr(cli, "_fermer", lambda runtime: None)
     monkeypatch.setattr(cli, "_installer_ctrl_c", lambda: None)

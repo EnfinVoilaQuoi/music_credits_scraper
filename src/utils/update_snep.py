@@ -20,7 +20,7 @@ from src.observability import source_usage
 from src.observability.registry import Flow
 from src.utils import cert_store, snep_vues
 from src.utils.cert_recherche import Issue, Verdict, conclure
-from src.utils.fichiers_json import ecrire_texte_atomique
+from src.utils.fichiers_json import ecrire_texte_atomique, remplacer
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -162,7 +162,7 @@ def download_latest_snep_csv():
                         f.write(response.content)
                     if backup_path and backup_path.exists():
                         added = _merge_csv_history(backup_path, Path(tmp_name))
-                    os.replace(tmp_name, dest_path)
+                    remplacer(tmp_name, dest_path)  # un run peut être en train de le lire
                 except Exception:
                     try:
                         os.unlink(tmp_name)

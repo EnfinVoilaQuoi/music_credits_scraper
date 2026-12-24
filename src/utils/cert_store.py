@@ -34,7 +34,7 @@ import shutil
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from src.utils.fichiers_json import ecrire_atomique, lire_cache
+from src.utils.fichiers_json import ecrire_atomique, lire_cache, remplacer
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -139,7 +139,8 @@ def a_jour(derive: Path, *sources: Path) -> bool:
 
 def ecrire_csv(df, chemin: Path) -> None:
     """Écrit un CSV de certifs (brut ou clean) sans jamais le laisser à moitié
-    écrit : à côté, puis `os.replace`. Un processus tué par le délai d'un lot
+    écrit : à côté, puis mis en place, en attendant un lecteur (`fichiers_json.
+    remplacer` : une mise à jour tourne pendant un run qui lit ce corpus). Un processus tué par le délai d'un lot
     pendant `to_csv` tronquait le corpus (F7 de la revue du 2026-12-22) ; seul
     BRMA le faisait. → garde : `tests/test_cert_store.py` (crible)."""
     _poser(chemin, lambda tmp: df.to_csv(tmp, index=False, encoding="utf-8-sig"))
@@ -157,7 +158,7 @@ def _poser(chemin: Path, ecrire) -> None:
     tmp = chemin.with_name(f"{chemin.name}.{os.getpid()}.tmp")
     try:
         ecrire(tmp)
-        os.replace(tmp, chemin)
+        remplacer(tmp, chemin)
     finally:
         tmp.unlink(missing_ok=True)
 

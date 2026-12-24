@@ -2,11 +2,15 @@
 pied, et la fiche dans un panneau latéral qui suit la sélection.
 
 Ce qui n'a pas encore sa fenêtre d'options (maquettes en cours de retravail)
-lance l'ÉTAPE correspondante du cycle (`services.cycle`, mêmes défauts que la
-CLI) après une confirmation qui dit sa portée — jamais en silence.
+met en FILE l'étape correspondante (`src.cli`, mêmes défauts et même fin de run
+que la CLI ; `presentation.runs.args_flux`) après une confirmation qui dit sa
+portée — jamais en silence. La file (`taches.db`) est servie par le superviseur
+que l'app héberge (`gui_qt.file_taches`).
 """
 
 from __future__ import annotations
+
+from collections.abc import Sequence
 
 from PyQt6 import sip
 from PyQt6.QtCore import QSettings, Qt, QTimer, QUrl
@@ -21,9 +25,12 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import (
     QCompleter,
+    QDialog,
     QDockWidget,
+    QFrame,
     QGridLayout,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QMainWindow,
     QMenu,
@@ -38,13 +45,16 @@ from PyQt6.QtWidgets import (
 
 from src.gui_qt import icones
 from src.gui_qt.artistes import FenetreArtistes
-from src.gui_qt.centre_taches import CentreTaches, EnAttente
+from src.gui_qt.centre_taches import LIBELLES, CentreTaches, fin_du_journal
 from src.gui_qt.dialogues import DialogueAjout
+from src.gui_qt.ecriture import ecrire
 from src.gui_qt.fenetres_windows import colorer_barre_titre
 from src.gui_qt.fiche import FenetreFiche, VueFiche
+from src.gui_qt.file_taches import FileTaches
 from src.gui_qt.formations import FenetreFormations
 from src.gui_qt.modele import ModeleMorceaux, ProxyMorceaux
-from src.gui_qt.pont import Etat, Taches, en_fond
+from src.gui_qt.notifications import Notifications
+from src.gui_qt.pont import Taches, en_fond
 from src.gui_qt.theme import TOKENS
 from src.gui_qt.vue_albums import VueAlbums
 from src.gui_qt.vue_table import VueMorceaux, colonne_triee_par_defaut
@@ -58,10 +68,14 @@ from src.presentation.artistes import ResumeArtiste, suggestions
 from src.presentation.filtres import Filtre
 from src.presentation.pied import Portee
 from src.presentation.runs import PorteeFlux
-from src.services.cycle import CompteRendu
+from src.taches.gardes import bilans_du_run
+from src.taches.modele import A_REGARDER, Origine, artiste_de
+from src.taches.superviseur import Fermeture
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+_INFOBULLE_FILE = "Liste de tâches : runs en cours, planifiés, en attente"
 
 ROLE_NOM = Qt.ItemDataRole.UserRole + 10
 
@@ -137,8 +151,31 @@ def _bouton_icone(nom: str, infobulle: str, *, actif: bool = True) -> QToolButto
     return b
 
 
+class _AttenteFermeture(QDialog):
+    """La petite fenêtre qui attend la fin des runs. C'est la dernière ouverte : la
+    fermer quittait l'app et laissait le run seul (2026-12-22) ; elle se réduit."""
+
+    def __init__(self) -> None:
+        super().__init__(None)
+        self.prete = False
+        self.setWindowTitle("théRAPie — fermeture")
+        self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, True)
+
+    def closeEvent(self, event) -> None:
+        if self.prete:
+            event.accept()
+        else:
+            event.ignore()
+            self.showMinimized()
+
+    def reject(self) -> None:  # Échap
+        self.close()
+
+
 class FenetrePrincipale(QMainWindow):
-    def __init__(self, runtime, reglages: QSettings | None = None) -> None:
+    def __init__(
+        self, runtime, reglages: QSettings | None = None, file: FileTaches | None = None
+    ) -> None:
         super().__init__()
         self.runtime = runtime
         self.chargement: presentation_chargement.Chargement | None = None
@@ -147,13 +184,16 @@ class FenetrePrincipale(QMainWindow):
         # des secrets et réglages métier (`config.Settings`). Injectables : les
         # tests ne doivent jamais écrire dans le registre réel.
         self.reglages = reglages or QSettings("theRAPie", "GUI PyQt6")
+        #: Les traitements faits DANS l'app (recherche de certifs par noms libres).
         self.taches = Taches(self)
-        self.taches.changee.connect(self._sur_tache)
-        self.taches.terminee.connect(self._sur_fin_tache)
+        #: La file des runs (`taches.db`) : ils tournent en sous-processus.
+        self.file = file or FileTaches.ouvrir(parent=self)
+        self.file.changee.connect(self._sur_file)
+        self.file.terminee.connect(self._sur_fin_tache)
+        self.file.etape.connect(self._sur_etape_tache)
         self._centre: CentreTaches | None = None
-        #: Runs demandés pendant qu'un autre tournait : un seul écrivain à la
-        #: fois, ils partent l'un après l'autre (liste de tâches).
-        self.file_attente: list[EnAttente] = []
+        self._fermeture_prete = False
+        self._attente_fermeture: QDialog | None = None
         self._fenetres_fiche: list[FenetreFiche] = []
         self.verification = None  # nouveautés de l'artiste chargé
         self.setWindowTitle("théRAPie")
@@ -181,6 +221,7 @@ class FenetrePrincipale(QMainWindow):
         couche.addLayout(self._barre_artiste())
         couche.addWidget(self.cartouche)
         couche.addLayout(self._barre_flux())
+        couche.addWidget(self._bandeau_rattrapage())
         couche.addWidget(self.pile, 1)
         couche.addWidget(self.pied)
         self.setCentralWidget(central)
@@ -198,8 +239,15 @@ class FenetrePrincipale(QMainWindow):
         self._relier()
         self._restaurer()
         self._afficher_vide()
+        self._sur_file()  # pastille et boutons dès l'ouverture, sans attendre la relecture
         QTimer.singleShot(0, self._charger_liste_artistes)
         QTimer.singleShot(0, self._compter_certifs)
+        self.notifications = Notifications(
+            self.file,
+            icones.icone("list-check", TOKENS["texte"]),
+            self._ouvrir_centre,
+            parent=self,
+        )
 
     # ── construction ─────────────────────────────────────────────────────────
     def _barre_artiste(self) -> QHBoxLayout:
@@ -235,9 +283,7 @@ class FenetrePrincipale(QMainWindow):
         self.b_sante = BoutonPastille(
             "activity", "Santé des sources — la pastille dit qu'une source est cassée"
         )
-        self.b_file = BoutonPastille(
-            "list-check", "Liste de tâches : runs en cours, planifiés, en attente"
-        )
+        self.b_file = BoutonPastille("list-check", _INFOBULLE_FILE)
         self.b_menu = BoutonPastille("settings", "Menu")
         self.b_menu.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.b_menu.setMenu(self._menu_general())
@@ -804,9 +850,27 @@ class FenetrePrincipale(QMainWindow):
 
         artist = self.chargement.artist if self.chargement is not None else None
         d = FenetreCertifs(
-            self.runtime, self.taches, artist, lancer=self.demander_tache, parent=self
+            self.runtime, self.taches, artist, mettre_en_file=self.mettre_en_file, parent=self
         )
         d.a_jour.connect(lambda n: self.b_certifs.poser_pastille("!" if n else None))
+
+        def apres(tache) -> None:
+            # Une MàJ de certifs mise en file vient de finir : l'état se relit.
+            if tache.args[:1] == ("certifs",) and not sip.isdeleted(d):
+                d.relire()
+                if tache.args[:2] == ("certifs", "noms"):
+                    d.montrer_rapport(tache.titre, fin_du_journal(tache.journal))
+
+        self.file.terminee.connect(apres)
+        file = self.file
+
+        def oublier() -> None:
+            # À la fermeture de l'app, la file peut être détruite avant cette fenêtre :
+            # une exception ici tuait l'app (2026-12-22).
+            if not sip.isdeleted(file):
+                file.terminee.disconnect(apres)
+
+        d.destroyed.connect(oublier)
         d.show()
 
     # ── santé des sources ────────────────────────────────────────────────────
@@ -932,9 +996,18 @@ class FenetrePrincipale(QMainWindow):
         c = self.chargement
         if c is None:
             return
+        nom = c.artist.name
         memoire = self.runtime.disabled
         geste = memoire.desactiver_a_la_main if desactiver else memoire.reactiver_a_la_main
-        actuels = geste(c.artist.name, ids)
+        apres: list[set[int]] = []
+        if not ecrire(
+            self,
+            self.runtime.data_manager.db_path,
+            nom,
+            lambda: apres.append(geste(nom, ids)),
+        ):
+            return
+        actuels = apres[0]
         self.modele.remplacer(c.avec_desactives(actuels))
         self.cartouche.afficher(c.cartouche, getattr(c.artist, "image_path", None))
         self._rafraichir_pied()
@@ -942,10 +1015,10 @@ class FenetrePrincipale(QMainWindow):
     # ── runs ─────────────────────────────────────────────────────────────────
     def _etat_boutons(self) -> None:
         charge = self.chargement is not None
-        occupe = self.taches.occupe
-        # Occupé, un bouton reste actif : son run va dans la file d'attente.
+        # Tout run va dans la file : un bouton chargé reste actif ; en cours, il
+        # ouvre la liste de tâches.
         for b in self.boutons_flux.values():
-            b.setEnabled(charge or (occupe and b.en_cours))
+            b.setEnabled(charge or b.en_cours)
         self.b_formations.setEnabled(charge)
         self.b_decisions.setEnabled(charge)
 
@@ -967,12 +1040,12 @@ class FenetrePrincipale(QMainWindow):
             return
         portee = self.portees[cle]
         try:
-            options = runs.options_flux(cle, portee, self.modele.selection)
+            args = runs.args_flux(cle, portee, self.modele.selection, c.artist.name)
         except runs.RunImpossible as e:
             QMessageBox.information(self, libelle, str(e))
             return
         resume = runs.resume_portee(cle, portee, len(self.modele.selection))
-        self._demander(cle, libelle, options, f"« {libelle} » sur {c.artist.name}", resume)
+        self._demander(libelle, args, f"« {libelle} » sur {c.artist.name}", resume)
 
     def _sur_cycle(self) -> None:
         cle, libelle, _ = CYCLE
@@ -983,131 +1056,174 @@ class FenetrePrincipale(QMainWindow):
         if c is None:
             return
         try:
-            options = runs.options_complet(self.mode_complet)
+            args = runs.args_complet(self.mode_complet, c.artist.name)
         except runs.RunImpossible as e:
             QMessageBox.information(self, libelle, str(e))
             return
         mode = runs.LIBELLES_COMPLET[self.mode_complet]
         self._demander(
-            cle,
             libelle,
-            options,
+            args,
             f"toutes les étapes sur {c.artist.name}",
             "Discographie, identité, crédits, données tech., streams, certifications — "
             f"{mode.lower()}",
         )
 
-    def _demander(self, cle: str, libelle: str, options, quoi: str, portee: str) -> None:
-        """Lance le run, ou le met en ATTENTE si un autre tourne — toujours
-        après une confirmation qui dit sa portée."""
-        nom = self.chargement.artist.name
-        if self.taches.occupe:
-            if self._confirmer(
-                libelle,
-                f"Un run est en cours. Mettre en attente {quoi} ?\n\n{portee}.\n\n"
-                "Il partira à la fin des runs en cours (liste de tâches).",
-            ):
-                self.file_attente.append(
-                    EnAttente(cle, f"{libelle} — {nom}", self._corps(nom, options))
-                )
-                self._rafraichir_file()
-            return
-        if self._confirmer(libelle, f"Lancer {quoi} ?\n\n{portee}."):
-            self._lancer(cle, libelle, options, nom)
+    def _demander(self, libelle: str, args: tuple[str, ...], quoi: str, portee: str) -> None:
+        """Met le run en FILE — toujours après une confirmation qui dit sa
+        portée et quand il partira."""
+        self.mettre_en_file(args, f"{libelle} — {self.chargement.artist.name}", quoi, portee)
 
-    def demander_tache(self, cle: str, titre: str, corps) -> bool:
-        """Pour une autre fenêtre (certifs) : lance le traitement, ou le met
-        en ATTENTE après confirmation si un autre tourne. Vrai s'il est parti
-        ou en file ; faux si l'utilisateur a renoncé."""
-        if self.taches.occupe:
-            if not self._confirmer(
-                titre,
-                f"Un run est en cours. Mettre en attente « {titre} » ?\n\n"
-                "Il partira à la fin des runs en cours (liste de tâches).",
-            ):
-                return False
-            self.file_attente.append(EnAttente(cle, titre, corps))
-            self._rafraichir_file()
-            return True
-        self._lancer_tache(cle, titre, corps)
+    def mettre_en_file(
+        self,
+        args: tuple[str, ...],
+        titre: str,
+        quoi: str | None = None,
+        portee: str = "",
+        suite: Sequence[tuple[tuple[str, ...], str]] = (),
+    ) -> bool:
+        """Pour les boutons et les autres fenêtres (certifs) : confirmation,
+        puis mise en file. `suite` : d'autres (commande, titre) de la même demande,
+        sous la même confirmation. Vrai si la tâche est en file."""
+        quoi = quoi or f"« {titre} »"
+        demandes = [d for d in ((args, titre), *suite) if not self.file.deja_en_file(d[0])]
+        if not demandes:
+            QMessageBox.information(self, titre, f"{quoi} est déjà en file (liste de tâches).")
+            return False
+        detail = f"\n\n{portee}." if portee else ""
+        avant = min(self.file.genantes(a) for a, _ in demandes)
+        if avant:
+            texte = (
+                f"Mettre en file {quoi} ?{detail}\n\n"
+                f"Il partira après {avant} tâche{'s' if avant > 1 else ''} (liste de tâches)."
+            )
+        else:
+            texte = f"Lancer {quoi} ?{detail}"
+        if self.file.retenue:
+            texte += "\n\nLa file est retenue : il attendra « Reprendre la file »."
+        if not self.file.heberge:
+            texte += f"\n\n{self.file.externe or 'Aucun superviseur : il attendra.'}"
+        if not self._confirmer(titre, texte):
+            return False
+        if not [t for a, dit in demandes if (t := self.file.mettre_en_file(a, dit)) is not None]:
+            QMessageBox.warning(self, titre, f"{quoi} n'a pas été mis en file (voir le journal).")
+            return False
         return True
 
     def _rafraichir_file(self) -> None:
-        self.b_file.poser_pastille(len(self.taches.en_cours()) + len(self.file_attente) or None)
-        if self._centre is not None:
-            self._centre._rafraichir()
+        n = len(self.file.actives()) + len(self.file.sections()["attente"])
+        self.b_file.poser_pastille(("⏸" if self.file.retenue else "") + str(n) if n else None)
 
-    def _retirer_de_la_file(self, i: int) -> None:
-        if 0 <= i < len(self.file_attente):
-            del self.file_attente[i]
-        self._rafraichir_file()
+    # ── la file des runs ─────────────────────────────────────────────────────
+    def _cle_du_bouton(self, tache) -> str | None:
+        """Le bouton de flux d'une tâche de l'artiste CHARGÉ (sinon None)."""
+        if self.chargement is None or artiste_de(tache) != self.chargement.artist.name:
+            return None
+        if tache.args[:1] == ("cycle",):
+            return "cycle"
+        for cle, commande in runs.COMMANDES.items():
+            if tuple(tache.args[: len(commande)]) == commande and cle in self.boutons_flux:
+                return cle
+        return None
 
-    def _corps(self, nom: str, options):
-        def corps(hooks):
-            from src.services import artiste, cycle
-
-            bilan = cycle.run(self.runtime, nom, options, hooks)
-            return cycle.compte_rendu(bilan, options, artiste.charger(self.runtime, nom))
-
-        return corps
-
-    def _lancer(self, cle: str, libelle: str, options, nom: str) -> None:
-        self._lancer_tache(cle, f"{libelle} — {nom}", self._corps(nom, options))
-
-    def _lancer_tache(self, cle: str, titre: str, corps) -> None:
-        if self.taches.lancer(cle, titre, corps):
-            b = self.boutons_flux.get(cle)
-            if b is not None:
-                b.progression(0.0, "0 %")
-                b.setToolTip(f"{titre} — démarrage…")
-            self._etat_boutons()
-            self._rafraichir_file()
-
-    def _sur_tache(self, cle: str) -> None:
-        t = self.taches.tache(cle)
-        if t is None:
-            return
-        b = self.boutons_flux.get(cle)
-        if t.active and b is not None:
-            pct = t.pourcentage
-            b.progression((pct or 0) / 100, f"{pct} %" if pct is not None else "…")
-            b.setToolTip(" — ".join(x for x in (t.titre, t.etape, t.libelle) if x))
-        if self._centre is not None:
-            self._centre._rafraichir()
-
-    def _sur_fin_tache(self, cle: str) -> None:
-        t = self.taches.tache(cle)
-        b = self.boutons_flux.get(cle)
-        if b is not None:
-            b.au_repos()
-            if cle in self.portees:
-                self._infobulle_flux(cle)
-            else:
-                b.setToolTip("Lancer toutes les étapes. La flèche choisit ce qui est relu.")
+    def _sur_file(self) -> None:
+        en_cours: dict[str, object] = {}
+        for t in self.file.actives():
+            cle = self._cle_du_bouton(t)
+            if cle is not None:
+                en_cours.setdefault(cle, t)
+        for cle, b in self.boutons_flux.items():
+            t = en_cours.get(cle)
+            if t is not None:
+                pct = t.courant * 100 // t.total if t.total > 1 else None
+                b.progression((pct or 0) / 100, f"{min(pct, 100)} %" if pct is not None else "…")
+                b.setToolTip(" — ".join(x for x in (t.titre, t.etape, t.libelle) if x))
+            elif b.en_cours:
+                b.au_repos()
+                if cle in self.portees:
+                    self._infobulle_flux(cle)
+                else:
+                    b.setToolTip("Lancer toutes les étapes. La flèche choisit ce qui est relu.")
         self._etat_boutons()
-        if self.file_attente and not self.taches.occupe:
-            e = self.file_attente.pop(0)
-            self._lancer_tache(e.cle, e.titre, e.corps)
         self._rafraichir_file()
-        # Les écritures du run sont relues : la table se rafraîchit SANS perdre
-        # tri, filtre, sélection ni défilement.
+        self.b_file.setToolTip(self.file.annonce_de_fin() or _INFOBULLE_FILE)
+        self.bandeau.setVisible(not self.file.rattrapage.vide)
+
+    def _relire_l_artiste(self) -> None:
+        """Les écritures du run sont relues : la table se rafraîchit SANS perdre
+        tri, filtre, sélection ni défilement."""
         if self.chargement is not None:
-            nom = self.chargement.artist.name
-            en_fond(
-                lambda: presentation_chargement.charger(self.runtime, nom),
-                lambda c: self._sur_chargement(c, nom, garder=True),
-                nom="qt:recharger-artiste",
-            )
-            if cle in ("disco", "cycle"):
+            self._recharger(self.chargement.artist.name)
+
+    def _sur_etape_tache(self, tache) -> None:
+        # Une étape finie a écrit ses fiches : la table les montre pendant le run.
+        if self.chargement is not None and artiste_de(tache) == self.chargement.artist.name:
+            self._relire_l_artiste()
+
+    def _sur_fin_tache(self, tache) -> None:
+        if tache.args[:1] == ("fin-de-run",):
+            return
+        if tache.args[:2] == ("certifs", "noms") and tache.etat not in A_REGARDER:
+            return  # son rapport s'ouvre dans la fenêtre Certifications
+        if self.chargement is not None and artiste_de(tache) == self.chargement.artist.name:
+            self._relire_l_artiste()
+            if tache.args[:1] in (("disco",), ("cycle",)):
                 self._verifier_nouveautes(force=True)
-        icone = QMessageBox.Icon.Information if t.etat is Etat.COMPLET else QMessageBox.Icon.Warning
-        boite = QMessageBox(
-            icone, f"{t.titre} — {t.etat.value}", t.message or t.etat.value, parent=self
+        if tache.origine is Origine.REGLE and tache.etat not in A_REGARDER:
+            return  # lancée par une règle : la liste de tâches suffit
+        etat = LIBELLES.get(tache.etat, tache.etat.value)
+        icone = (
+            QMessageBox.Icon.Warning if tache.etat in A_REGARDER else QMessageBox.Icon.Information
         )
+        texte = f"{' '.join(tache.args)}\n\nCode de sortie : {tache.code}"
+        if tache.journal:
+            texte += f"\nJournal : {tache.journal}"
+        boite = QMessageBox(icone, f"{tache.titre} — {etat}", texte, parent=self)
         boite.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        if isinstance(t.resultat, CompteRendu) and t.resultat.details:
-            boite.setDetailedText(t.resultat.details)
+        if bilans := bilans_du_run(tache.journal):
+            boite.setDetailedText(bilans)
         boite.show()
+
+    def _bandeau_rattrapage(self) -> QFrame:
+        """Au lancement : la file restée en attente et les tâches interrompues
+        (app fermée, plantage, veille) attendent un « Lancer » (décision
+        utilisateur 2026-12-18) — rien ne repart seul."""
+        self.bandeau = QFrame()
+        self.bandeau.setObjectName("bandeau")
+        h = QHBoxLayout(self.bandeau)
+        h.setContentsMargins(8, 4, 8, 4)
+        r = self.file.rattrapage
+        morceaux = []
+        if r.en_attente:
+            morceaux.append(f"{r.en_attente} tâche{'s' if r.en_attente > 1 else ''} en file")
+        if r.planifiees:
+            n = len(r.planifiees)
+            morceaux.append(f"{n} planification{'s' if n > 1 else ''} échue{'s' if n > 1 else ''}")
+        if r.interrompues:
+            n = len(r.interrompues)
+            morceaux.append(
+                f"{n} interrompue{'s' if n > 1 else ''} (remise{'s' if n > 1 else ''} en tête)"
+            )
+        self.bandeau_texte = QLabel(
+            "À rattraper depuis la dernière fois : " + " · ".join(morceaux) if morceaux else ""
+        )
+        self.b_rattraper = QPushButton("Lancer")
+        self.b_rattraper.setObjectName("accent")
+        self.b_rattraper.clicked.connect(self._lancer_le_rattrapage)
+        b_voir = QPushButton("Voir")
+        b_voir.clicked.connect(self._ouvrir_centre)
+        b_plus_tard = QPushButton("Plus tard")
+        b_plus_tard.setToolTip("La file reste retenue : « Reprendre la file » dans la liste.")
+        b_plus_tard.clicked.connect(lambda: self.bandeau.setVisible(False))
+        h.addWidget(self.bandeau_texte, 1)
+        for b in (self.b_rattraper, b_voir, b_plus_tard):
+            h.addWidget(b)
+        self.bandeau.setVisible(not r.vide)
+        return self.bandeau
+
+    def _lancer_le_rattrapage(self) -> None:
+        self.file.lancer_le_rattrapage()
+        self.bandeau.setVisible(False)
 
     # ── nouveautés (pastille de Discographie) ────────────────────────────────
     def _verifier_nouveautes(self, *, force: bool = False) -> None:
@@ -1156,8 +1272,8 @@ class FenetrePrincipale(QMainWindow):
 
     def _ouvrir_centre(self) -> None:
         if self._centre is None:
-            self._centre = CentreTaches(self.taches, self, self.file_attente)
-            self._centre.retirer.connect(self._retirer_de_la_file)
+            self._centre = CentreTaches(self.file, self, self.reglages)
+            self._centre.ouvrir_artiste.connect(self.charger)
         self._centre.show()
         self._centre.raise_()
 
@@ -1182,7 +1298,10 @@ class FenetrePrincipale(QMainWindow):
         colorer_barre_titre(self, TOKENS["cadre"], TOKENS["texte_sur_accent"])
 
     def closeEvent(self, event) -> None:
-        if self.taches.occupe:
+        if not self._fermeture_prete and self._runs_a_finir():
+            event.ignore()
+            return
+        if self.taches.occupe and not self._fermeture_prete:
             r = QMessageBox.question(
                 self,
                 "Run en cours",
@@ -1192,9 +1311,91 @@ class FenetrePrincipale(QMainWindow):
             if r != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
+        if not self._fermeture_prete and self._file_a_fermer():
+            event.ignore()
+            return
         self.reglages.setValue("fenetre/geometrie", self.saveGeometry())
         self.reglages.setValue("fenetre/etat", self.saveState())
         self.vue.sauver(self.reglages)
         self.vue_albums.sauver(self.reglages)
         self.taches.fermer()
+        self.file.fermer_minuterie()
+        if self.file.hote is not None and not self.file.hote.fini.is_set():
+            self.file.hote.fermer(Fermeture.APRES_COURANTE)  # rien ne tourne : sort au tour
         event.accept()
+
+    def _runs_a_finir(self) -> bool:
+        """Le superviseur vit dans l'app : la fermer pendant un run demande quoi
+        faire (décision utilisateur 2026-12-18). Vrai = la fermeture attend."""
+        hote = self.file.hote
+        if hote is None or not self.file.actives():
+            return False
+        if self._attente_fermeture is not None:
+            return True
+        titres = ", ".join(f"« {t.titre} »" for t in self.file.actives())
+        boite = QMessageBox(
+            QMessageBox.Icon.Question,
+            "Runs en cours",
+            f"En cours : {titres}.\n\nFermer l'app arrête le superviseur de la file.",
+            parent=self,
+        )
+        b_apres = boite.addButton(
+            "Fermer après la tâche en cours", QMessageBox.ButtonRole.AcceptRole
+        )
+        b_maintenant = boite.addButton(
+            "Arrêter proprement maintenant", QMessageBox.ButtonRole.DestructiveRole
+        )
+        boite.addButton("Annuler", QMessageBox.ButtonRole.RejectRole)
+        boite.exec()
+        choix = boite.clickedButton()
+        if choix not in (b_apres, b_maintenant):
+            return True
+        mode = Fermeture.MAINTENANT if choix is b_maintenant else Fermeture.APRES_COURANTE
+        hote.fermer(mode)
+        self._attendre_la_fermeture(mode)
+        return True
+
+    def _file_a_fermer(self) -> bool:
+        """Aucun run, mais une session ouverte (code figé, contrôle des verdicts) :
+        la fermeture attend qu'elle soit rangée. Sans cela, l'app sortait au bout de
+        8 s en laissant le contrôle tourner et le code figé en place (2026-12-22)."""
+        hote = self.file.hote
+        if hote is None or hote.fini.is_set() or hote.sup.session is None:
+            return False
+        if self._attente_fermeture is None:
+            hote.fermer(Fermeture.APRES_COURANTE)
+            self._attendre_la_fermeture(None)
+        return True
+
+    def _attendre_la_fermeture(self, mode: Fermeture | None) -> None:
+        """Une petite fenêtre reste jusqu'à la fin des runs (et de la fin de run),
+        puis l'app se ferme. La fenêtre principale se cache."""
+        d = _AttenteFermeture()
+        couche = QVBoxLayout(d)
+        quoi = {
+            None: "La file se range (quelques secondes)…",
+            Fermeture.MAINTENANT: "Arrêt propre demandé (entre deux morceaux)…",
+            Fermeture.APRES_COURANTE: "La tâche en cours va au bout, puis la fin de run…",
+        }[mode]
+        texte = QLabel(f"{quoi}\nL'app se fermera ensuite. La croix réduit cette fenêtre.")
+        couche.addWidget(texte)
+        if mode is Fermeture.APRES_COURANTE:
+            b = QPushButton("Arrêter proprement maintenant")
+            b.clicked.connect(lambda: self.file.hote.fermer(Fermeture.MAINTENANT))
+            b.clicked.connect(lambda: b.setEnabled(False))
+            couche.addWidget(b)
+        self._attente_fermeture = d
+        d.show()
+        self.hide()
+        minuterie = QTimer(d)
+
+        def verifier() -> None:
+            if self.file.hote.fini.is_set():
+                minuterie.stop()
+                self._fermeture_prete = True
+                d.prete = True
+                d.close()
+                self.close()
+
+        minuterie.timeout.connect(verifier)
+        minuterie.start(500)

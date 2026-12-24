@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.services.panneau.correcteurs.commun import PREFIXE_REGLE, _contexte_action
+from src.services.panneau.correcteurs.commun import PREFIXE_REGLE, Retablissement, _contexte_action
 from src.services.panneau.modele import Cas
 
 
@@ -100,3 +100,22 @@ def _confirmer_formation(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
         f"« {nom} » confirmé" + (f" ({nature})" if nature else ""),
         {"type": "lien", "nom": nom, "kind": kind, "nature_posee": posee},
     )
+
+
+def _rendre_lien_propose(r: Retablissement) -> str:
+    dm, artiste, annulation = r.dm, r.artiste, r.annulation
+    if not dm.set_relation_status(
+        artiste.id,
+        annulation["nom"],
+        annulation["kind"],
+        "proposed",
+        effacer_nature=bool(annulation.get("nature_posee")),
+        # Écriture de règle : une nature choisie à la main entre-temps reste.
+        origine=f"{PREFIXE_REGLE}retablir",
+    ):
+        raise LookupError(f"lien « {annulation['nom']} » introuvable")
+    if "genius_id_avant" in annulation:
+        dm.poser_genius_id_formation(
+            artiste.id, annulation["nom"], annulation["kind"], annulation["genius_id_avant"]
+        )
+    return f"« {annulation['nom']} » rendu « proposé »"

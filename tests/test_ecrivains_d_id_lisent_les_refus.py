@@ -43,7 +43,9 @@ EXCEPTIONS = {
         "`_get_unique_spotify_id_async` (gate)"
     ),
     # Rétablir lève le refus d'abord (`oublier_id_refuse`).
-    ("src/services/panneau/correcteurs/annulation.py", "retablir"): "lève le refus qu'il rétablit",
+    ("src/services/panneau/correcteurs/spotify.py", "_retablir_spotify"): (
+        "lève le refus qu'il rétablit"
+    ),
     # Décision humaine : accepter un ID est le contraire d'un refus.
     ("scripts/accepter_id_spotify.py", "main"): "acceptation à la main",
     # One-shots ignorés par git (`scripts/ponctuels/`) : décisions humaines

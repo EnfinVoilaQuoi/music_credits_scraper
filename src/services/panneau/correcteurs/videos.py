@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.services.panneau.correcteurs.commun import PREFIXE_REGLE
+from src.services.panneau.correcteurs.commun import PREFIXE_REGLE, Retablissement
 from src.services.panneau.modele import Cas
 
 #: Libellé de l'édition que devient la coupe servie par les catalogues.
@@ -110,3 +110,55 @@ def _retirer_video_partagee(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict
         ],
         "principaux": principaux,
     }
+
+
+def _retablir_coupe(r: Retablissement) -> str:
+    r.dm.retirer_duree_manuelle(r.track.id)
+    r.dm.retirer_edition(r.track.id, r.annulation["label"])
+    return f"Coupe de catalogue rétablie sur « {r.track.title} »"
+
+
+def _retablir_video(r: Retablissement) -> str:
+    from src.utils.corrections_fiches import oublier_video_refusee
+
+    dm, annulation = r.dm, r.annulation
+    vid = annulation["video_id"]
+    fiches = {t.id: t for t in r.artiste.tracks or []}
+    for tid in annulation["track_ids"]:
+        if tid in fiches:
+            oublier_video_refusee(fiches[tid], vid)
+    if r.photo is not None:
+        dm.reposer_photo(r.photo)
+    else:
+        _rejouer_les_videos(dm, annulation)
+    return f"vidéo {vid} rétablie sur {len(annulation['track_ids'])} fiche(s)"
+
+
+def _rejouer_les_videos(dm, annulation: dict) -> None:
+    """Une annulation d'avant la photo : liens, mesures, vidéos principales."""
+    from src.models.track import TrackVideo
+    from src.utils.track_mapper import recherche_de_ligne
+
+    for lien in annulation.get("liens") or []:
+        dm.record_track_videos(
+            lien["track_id"],
+            [
+                TrackVideo(
+                    video_id=lien["video_id"],
+                    url=lien["url"],
+                    kind=lien["kind"],
+                    source=lien["source"],
+                    views=lien["views"],
+                    title=lien["title"],
+                    recherche=recherche_de_ligne(lien["recherche"]),
+                    # Absente des annulations d'avant e62.
+                    duration=lien.get("duration"),
+                    # Absentes des annulations d'avant e63.
+                    channel=lien.get("channel"),
+                    channel_id=lien.get("channel_id"),
+                )
+            ],
+        )
+    dm.restaurer_observations(annulation.get("observations") or [])
+    for p in annulation.get("principaux") or []:
+        dm.update_track_youtube_url(p["track_id"], p["url"], p["source"])

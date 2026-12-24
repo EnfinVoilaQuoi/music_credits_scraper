@@ -2539,3 +2539,54 @@ def test_une_page_embed_ne_se_lit_qu_une_fois_par_run():
     assert lire_une_fois("a") == {"name": "a"} == lire_une_fois("a")
     assert lire_une_fois("panne") is None is lire_une_fois("panne")
     assert appels == ["a", "panne", "panne"]
+
+
+class TestDeciderNEcritRien:
+    """Le comptage sépare lire, décider, écrire (remaniement du 2026-12-24)."""
+
+    ENTREES = [
+        _entry("Alpha", 1000, spotify_id="A"),
+        _entry("Alpha - Live", 300, spotify_id="B"),
+        _entry("Inconnu au bataillon", 50, spotify_id="C"),
+    ]
+
+    def _dm(self):
+        return _DataManager([_track(1, "Alpha", spotify_id="A")])
+
+    def test_la_decision_est_prete_avant_la_premiere_ecriture(self):
+        dm, result = self._dm(), uk._bilan_vide()
+        lu = uk._lire_pour_compter(_Artist(), dm, _page(self.ENTREES), lambda _s: None, None)
+        decision = uk._decider_comptage(lu, result)
+        assert decision.compteurs == {1: {"streams": 1000, "daily": 10}}
+        assert [r.entry["title"] for r in decision.au_fil] == ["Alpha - Live"]
+        assert not (dm.streams_writes or dm.variant_writes or dm.oublis or dm.totals)
+
+    def test_aucune_decision_ne_recoit_le_data_manager(self):
+        """Une décision qui le prendrait en argument pourrait écrire."""
+        import ast
+        import inspect
+
+        arbre = ast.parse(inspect.getsource(uk))
+        decisions = [
+            f
+            for f in arbre.body
+            if isinstance(f, ast.FunctionDef)
+            and f.name.startswith(("_decider_", "_par_", "observations_a_retirer", "rapprocher"))
+        ]
+        assert len(decisions) >= 12
+        fautives = [
+            f.name
+            for f in decisions
+            if any(
+                isinstance(n, ast.Name | ast.arg) and "data_manager" in ast.dump(n)
+                for n in ast.walk(f)
+            )
+        ]
+        assert fautives == []
+
+    def test_une_rendition_non_ecrite_est_une_ligne_sans_fiche(self):
+        dm = self._dm()
+        dm.record_variant_streams = lambda *a, **k: False
+        res = update_kworb_streams(_Artist(), dm, scraper=_Scraper(songs=_page(self.ENTREES)))
+        assert res["renditions_rattachees"] == []
+        assert res["unmatched_titles"] == ["Alpha - Live", "Inconnu au bataillon"]

@@ -8,11 +8,11 @@ le recouvrement de mots avec les paroles Genius ; il DÉMENT, il ne choisit pas.
 from sqlalchemy import text
 
 from src.enrichment.observation import Observation
-from src.enrichment.reconcile import reconcile
 from src.models import Artist, Track
 from src.utils import concordance_paroles as cp
 from src.utils.synced_lyrics_resolver import resolve_track_synced_lyrics
 from src.utils.version_descriptors import meme_socle
+from tests.lrc_verdict import verdict_lrc
 
 G5 = (
     "[Couplet]\nMassif, âme de destruction massive\nMachine, c'est plus dur que tu "
@@ -99,9 +99,9 @@ class TestLrcDUnEnregistrementPlusLong:
         assert not cp.lrc_dementi(INTRO_GRADUATION, LRC_GRADUATION_DAY)
         assert cp.part_du_lrc_dans_les_paroles(INTRO_GRADUATION, LRC_GRADUATION_DAY) < 0.4
         assert cp.lrc_dementi(INTRO_GRADUATION, LRC_GRADUATION_DAY, 19)
-        r = reconcile(
+        r = verdict_lrc(
             [_obs("ytmusic", LRC_GRADUATION_DAY)], paroles=INTRO_GRADUATION, track_duration=19
-        )["lyrics_synced"]
+        )
         assert r.value is None
 
     def test_sans_debordement_ou_avec_des_mots_communs_rien(self):
@@ -164,18 +164,16 @@ class TestReference:
 class TestArbitrage:
     def test_la_source_dementie_est_ecartee(self):
         """*Intro (A2)* : YTM portait G5, LRCLIB le bon — LRCLIB gagne."""
-        r = reconcile([_obs("ytmusic", LRC_G5), _obs("lrclib", LRC_AUTRE)], paroles=AUTRE)[
-            "lyrics_synced"
-        ]
+        r = verdict_lrc([_obs("ytmusic", LRC_G5), _obs("lrclib", LRC_AUTRE)], paroles=AUTRE)
         assert r.value == LRC_AUTRE and r.source == "LRCLIB"
 
     def test_toutes_dementies_rend_un_verdict_vide(self):
         """Sans verdict explicite, la colonne garderait le LRC faux."""
-        r = reconcile([_obs("ytmusic", LRC_G5)], paroles=AUTRE)["lyrics_synced"]
+        r = verdict_lrc([_obs("ytmusic", LRC_G5)], paroles=AUTRE)
         assert r.value is None
 
     def test_sans_paroles_rien_n_est_ecarte(self):
-        r = reconcile([_obs("ytmusic", LRC_G5)], paroles=None)["lyrics_synced"]
+        r = verdict_lrc([_obs("ytmusic", LRC_G5)], paroles=None)
         assert r.value == LRC_G5
 
 

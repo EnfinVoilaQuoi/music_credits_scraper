@@ -14,8 +14,9 @@ Stratégies par champ :
     confiance puis fiabilité de source. Sans aucune source complète, repli par
     champ indépendamment (donnée partielle, mieux que rien).
   - **défaut (tout autre champ)** : « meilleure confiance » (puis fiabilité de
-    source à égalité). `compare_synced` de `lyrics_sync` rejoindra ce moteur à
-    l'étage 2 (phase E7) comme stratégie du champ `lyrics_synced`.
+    source à égalité).
+  - **LRC** : `_reconcile_lyrics_synced`, appelée par le dépôt seul
+    (`utils/depot`), qui lit les textes ; `reconcile` ne rend aucun LRC.
 """
 
 from dataclasses import dataclass
@@ -859,15 +860,6 @@ def apply_resolutions(track, resolutions: dict[str, Resolution]) -> None:
         except (ValueError, TypeError, KeyError, IndexError) as e:
             logger.warning(f"⚠️ apply_resolutions musical_key: {e}")
 
-    lyrics = resolutions.get(LYRICS_SYNCED_FIELD)
-    if lyrics is not None:
-        track.lyrics.synced = lyrics.value
-        track.lyrics.synced_source = lyrics.source
-        # lyrics_synced_confidence est INTEGER en legacy (le moteur rend 1.0/2.0).
-        track.lyrics.synced_confidence = (
-            int(lyrics.confidence) if lyrics.confidence is not None else None
-        )
-
     # time_signature (E7-D2) : champ mono-source préservé via observation. Piloté
     # ici pour survivre au drop de la colonne (valeur telle quelle, ex. "4/4").
     time_signature = resolutions.get("time_signature")
@@ -912,7 +904,6 @@ def reconcile(
     track_duration=None,
     streams_master: str = "kworb",
     paroles: str | None = None,
-    instrumental: bool = False,
     titre: str | None = None,
     rythme_streams: int | None = None,
 ) -> dict[str, Resolution]:
@@ -922,12 +913,10 @@ def reconcile(
     absent du dict — le moteur ne fabrique jamais de valeur). Un vote BPM sans
     candidat valide n'émet aucune résolution `bpm`.
 
-    `track_duration` (secondes) alimente la stratégie `lyrics_synced` (départage
-    par la durée réelle dans `compare_synced`) ; il entre par PARAMÈTRE pour que
-    le moteur reste pur (aucune lecture de `Track`). Les deux appelants passent
-    `track.duration`. `paroles` (le texte Genius) écarte les LRC qu'il dément ;
-    `instrumental` (constat) n'en retient aucun. `titre` juge les durées
-    d'extraits (`resoudre_duree`). `rythme_streams` : les streams quotidiens que
+    `track_duration` (secondes) est la durée écrite, à laquelle `resoudre_duree`
+    s'en remet ; elle entre par PARAMÈTRE pour que le moteur reste pur (aucune
+    lecture de `Track`). `paroles` (le texte Genius) et `titre` jugent les durées
+    d'extraits. Un LRC n'a pas de verdict ici : le dépôt le rend à l'écriture. `rythme_streams` : les streams quotidiens que
     donne Kworb (`reconcile_spotify_streams`).
     """
     by_field: dict[str, list] = {}
@@ -946,21 +935,6 @@ def reconcile(
     mode_obs = by_field.get("mode", [])
     if key_obs or mode_obs:
         resolutions.update(_reconcile_key_mode(key_obs, mode_obs))
-
-    lyrics_obs = by_field.get(LYRICS_SYNCED_FIELD, [])
-    if lyrics_obs:
-        from src.utils.lrc_garde import CHAMP_DUREE_AUDIO, audios_des_lrc
-
-        lyrics_res = _reconcile_lyrics_synced(
-            lyrics_obs,
-            track_duration,
-            paroles,
-            instrumental,
-            audios=audios_des_lrc(lyrics_obs + by_field.get(CHAMP_DUREE_AUDIO, [])),
-            catalogues={o.source: o.value for o in by_field.get("duration", [])},
-        )
-        if lyrics_res is not None:
-            resolutions[LYRICS_SYNCED_FIELD] = lyrics_res
 
     streams_obs = by_field.get(SPOTIFY_STREAMS_FIELD, [])
     if streams_obs:

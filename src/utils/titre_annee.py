@@ -83,7 +83,6 @@ ORDRE_DES_TEMOINS: tuple[str, ...] = (
 EXCLUES_SONGBPM = frozenset({"songbpm"})
 EXCLUES_YOUTUBE = frozenset({"youtube", "youtube_officiel", "youtube_video", "ytmusic"})
 EXCLUES_LRC = frozenset({"ytmusic"})
-EXCLUES_KWORB = frozenset({"spotify_web", "reccobeats"})
 
 #: Écart (s) sous lequel deux durées désignent le même enregistrement.
 TOLERANCE = 2

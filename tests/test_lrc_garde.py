@@ -8,13 +8,13 @@ des paroles et un LRC.
 import pytest
 
 from src.enrichment.observation import Observation
-from src.enrichment.reconcile import reconcile
 from src.models.artist import Artist
 from src.models.track import Track
 from src.services.versions import constater_instrumentaux
 from src.utils.lrc_garde import GardeLrc, sans_lrc
 from src.utils.synced_lyrics_resolver import resolve_track_synced_lyrics
 from src.utils.version_heritage import est_instrumental
+from tests.lrc_verdict import verdict_lrc
 
 _TEXTE = (
     "le temps passe et rien ne change jamais vraiment dans la ville "
@@ -80,9 +80,9 @@ class TestInstrumental:
 
     def test_l_arbitrage_ne_retient_aucun_lrc_pour_un_instrumental_constate(self):
         obs = [Observation("lyrics_synced", _LRC, "lrclib")]
-        verdict = reconcile(obs, instrumental=True)["lyrics_synced"]
+        verdict = verdict_lrc(obs, instrumental=True)
         assert verdict.value is None
-        assert reconcile(obs)["lyrics_synced"].value == _LRC
+        assert verdict_lrc(obs).value == _LRC
 
     def test_constat_par_le_titre_vide_paroles_et_lrc(self):
         class _DM:
@@ -435,13 +435,13 @@ class TestCaleSurUnAutreAudio:
         assert not cale("ytmusic", {"lrclib": 134, "ytmusic": 207}, None)
 
     def test_le_lrc_de_l_autre_audio_perd_le_verdict(self):
-        res = reconcile(self._obs(134, 207), track_duration=135)
-        assert res["lyrics_synced"].value == self._LRCLIB
-        assert res["lyrics_synced"].source == "LRCLIB"
+        res = verdict_lrc(self._obs(134, 207), track_duration=135)
+        assert res.value == self._LRCLIB
+        assert res.source == "LRCLIB"
 
     def test_la_fiche_du_remix_garde_son_lrc(self):
-        res = reconcile(self._obs(207, 207)[2:], track_duration=206)
-        assert res["lyrics_synced"].value == self._YTM
+        res = verdict_lrc(self._obs(207, 207)[2:], track_duration=206)
+        assert res.value == self._YTM
 
     def test_en_colonne(self, data_manager):
         a = Artist(name="JID")
@@ -489,12 +489,11 @@ class TestAudioDementiParLesCatalogues:
         ]
 
     def test_verdict_de_lecture(self):
-        from src.enrichment.reconcile import reconcile
 
-        res = reconcile(self._obs(234, deezer=252, spotify_web=251), track_duration=252)
-        assert res["lyrics_synced"].value is None
-        res = reconcile(self._obs(250, deezer=252, spotify_web=251), track_duration=252)
-        assert res["lyrics_synced"].value == self._LRC
+        res = verdict_lrc(self._obs(234, deezer=252, spotify_web=251), track_duration=252)
+        assert res.value is None
+        res = verdict_lrc(self._obs(250, deezer=252, spotify_web=251), track_duration=252)
+        assert res.value == self._LRC
 
     _LRC_FIL = "[00:00.00] ♪\n[02:36.00] fin"
 
@@ -519,23 +518,18 @@ class TestAudioDementiParLesCatalogues:
         """Étendu au LRC YouTube Music le 2026-11-11 (décision utilisateur) :
         « Le fil » de Lord Esperanza, 185 s chez les catalogues, portait le LRC
         de sa « Version originale », calé sur 172 s."""
-        from src.enrichment.reconcile import reconcile
         from src.utils.lrc_garde import audio_dementi_par_les_catalogues as dementi
 
-        assert reconcile(self._obs_ytm(172), track_duration=185)["lyrics_synced"].value is None
-        assert (
-            reconcile(self._obs_ytm(184), track_duration=185)["lyrics_synced"].value
-            == self._LRC_FIL
-        )
+        assert verdict_lrc(self._obs_ytm(172), track_duration=185).value is None
+        assert verdict_lrc(self._obs_ytm(184), track_duration=185).value == self._LRC_FIL
         assert dementi(172, {"deezer": 185, "spotify_web": 184}, "ytmusic").startswith(
             "audio YouTube Music 172 s"
         )
 
     def test_le_lrc_lrclib_juste_reste_quand_celui_de_youtube_music_part(self):
-        from src.enrichment.reconcile import reconcile
 
-        res = reconcile(self._obs_ytm(172, lrclib_audio=185), track_duration=185)
-        assert res["lyrics_synced"].source == "LRCLIB"
+        res = verdict_lrc(self._obs_ytm(172, lrclib_audio=185), track_duration=185)
+        assert res.source == "LRCLIB"
 
     def test_en_colonne(self, data_manager):
         a = Artist(name="Kanye West")

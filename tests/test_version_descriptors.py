@@ -11,7 +11,6 @@ from src.utils.title_matching import normalize_title, strip_featuring
 from src.utils.version_descriptors import (
     Kind,
     doublons_evidents,
-    indice_meme_morceau,
     meme_famille,
     meme_prise,
     meme_socle,
@@ -296,20 +295,6 @@ class TestMemeFamille:
         )
         assert not meme_famille(parse_variant("X - Live"), parse_variant("X - Instrumental"))
         assert not meme_famille(parse_variant("X (Demo)"), parse_variant("X - Live"))
-
-
-class TestIndice:
-    def test_version_differente(self):
-        assert indice_meme_morceau("Le cœur des filles - Unplugged", "Le cœur des filles") == (
-            "⚠️ version différente probable",
-            False,
-        )
-
-    def test_meme_morceau(self):
-        assert indice_meme_morceau("Matrix", "Matrix (Intro)") == ("✓ même morceau probable", True)
-
-    def test_a_verifier(self):
-        assert indice_meme_morceau("Yatch Music", "Yacht Music") == ("à vérifier", False)
 
 
 def test_strip_featuring_garde_la_graphie():

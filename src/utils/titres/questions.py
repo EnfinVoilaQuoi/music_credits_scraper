@@ -16,7 +16,7 @@ from src.utils.titres.versions import (
     meme_prise,
     nature_d_edition,
 )
-from src.utils.titres.vocabulaire import _GROUPE, MOTS_DE_MEME_MORCEAU
+from src.utils.titres.vocabulaire import _GROUPE
 
 # ── Questions des GATES (chantier D, délégation, 2026-10-29) ───────────────────
 #
@@ -459,12 +459,6 @@ def socle_du_titre(titre: str | None) -> str:
     return cle_titre(titre).variant.socle
 
 
-def descripteur_du_titre(titre: str | None) -> str | None:
-    """PUR. Le descripteur de version tel qu'écrit (« Snight B Remix »), None
-    sans version."""
-    return cle_titre(titre).variant.descriptor
-
-
 def _dit_instrumental(v: Variant) -> bool:
     return any(t.startswith("instrumental") for t in _tokens(v.descriptor or ""))
 
@@ -631,22 +625,6 @@ def medley_evident(titre_video: str | None, titres) -> bool:
 
     video = _mots(titre_video)
     return all(contains_as_words(_mots(parse_variant(t).socle), video) for t in titres)
-
-
-def indice_meme_morceau(titre_kworb: str, titre_base: str) -> tuple[str, bool]:
-    """Indice du dialogue Kworb pour une suggestion FLOUE : (libellé, coché ?).
-
-    Un descripteur de version d'un côté ou de l'autre ⇒ « version différente
-    probable » (décoché) ; un mot de même morceau (« Matrix (Intro) ») ⇒ « même
-    morceau probable » (coché) ; sinon « à vérifier ». C'est l'ancien
-    `_SAME_HINTS/_DIFF_HINTS` du dialogue, ramené au vocabulaire unique.
-    """
-    if parse_variant(titre_kworb).kind != Kind.NONE or parse_variant(titre_base).kind != Kind.NONE:
-        return "⚠️ version différente probable", False
-    mots = set(_tokens(titre_kworb)) | set(_tokens(titre_base))
-    if mots & MOTS_DE_MEME_MORCEAU:
-        return "✓ même morceau probable", True
-    return "à vérifier", False
 
 
 def mots_de_titre(titre: str | None) -> list[str]:

@@ -80,10 +80,10 @@ def test_kworb_et_spotify_web_coexistent(data_manager):
     }
 
 
-def test_purge_au_dela_de_180_jours(data_manager):
+def test_purge_au_dela_de_trois_ans(data_manager):
     t = _fiche(data_manager)
-    vieux = datetime.now() - timedelta(days=200)
-    recent = datetime.now() - timedelta(days=170)
+    vieux = datetime.now() - timedelta(days=3 * 365 + 20)
+    recent = datetime.now() - timedelta(days=3 * 365 - 10)
     data_manager.record_spotify_streams(t.id, 10, "kworb", vieux)
     # La lecture ancienne est purgée dès son écriture (elle est hors fenêtre).
     assert _lignes(data_manager) == []
@@ -94,7 +94,7 @@ def test_purge_au_dela_de_180_jours(data_manager):
                 "INSERT INTO lectures_compteurs (spotify_id, source, valeur, lu_le, jour) "
                 "VALUES (:s, 'spotify_web', 5, :lu, :j)"
             ),
-            {"s": _SID, "lu": "2026-01-01 00:00:00", "j": "2026-01-01"},
+            {"s": _SID, "lu": "2020-01-01 00:00:00", "j": "2020-01-01"},
         )
     data_manager.record_spotify_streams(t.id, 30, "kworb", datetime.now())
     assert sorted(r[2] for r in _lignes(data_manager)) == [20, 30]

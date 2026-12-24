@@ -146,8 +146,10 @@ class DepotStreams:
             logger.error(f"Erreur record_spotify_streams (track_id={track_id}): {e}")
             return False
 
-    #: Au-delà, une lecture d'historique est purgée (au passage d'une nouvelle).
-    LECTURES_COMPTEURS_JOURS = 180
+    #: Au-delà, une lecture d'historique est purgée (au passage d'une nouvelle). Trois
+    #: ans (décision utilisateur 2026-12-24, 180 jours avant) : une lecture perdue ne se
+    #: rattrape pas, et les courbes d'évolution des streams en auront besoin.
+    LECTURES_COMPTEURS_JOURS = 3 * 365
 
     @staticmethod
     def _noter_lecture_compteur(

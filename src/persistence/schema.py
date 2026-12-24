@@ -853,7 +853,8 @@ Index("ix_acceptations_genius_nature", acceptations.c.genius_id, acceptations.c.
 # une lecture par JOUR et par source (la dernière du jour gagne), clé = l'ID
 # Spotify lu (jamais la fiche : une fusion ou une suppression n'a rien à purger).
 # `quotidien` : le rythme du jour, que Kworb seul donne. Écrit par
-# `TrackRepository` (`_noter_lecture_compteur`), purgé au-delà de 180 jours.
+# `TrackRepository` (`_noter_lecture_compteur`), purgé au-delà de
+# trois ans (`LECTURES_COMPTEURS_JOURS`).
 lectures_compteurs = Table(
     "lectures_compteurs",
     metadata,

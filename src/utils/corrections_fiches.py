@@ -571,17 +571,12 @@ def credits_refuses(track) -> set[tuple[str, str]]:
     return {tuple(json.loads(r["valeur"])) for r in _lignes(track, "credit")}
 
 
-def credits_refuses_par_personne(track) -> set[tuple[str, str]]:
-    """{(clé « même personne », rôle)} des crédits refusés : la clé est
+def _cles_de_credits_refuses(lignes) -> set[tuple[str, str]]:
+    """PUR. {(clé « même personne », rôle)} de lignes de refus : la clé est
     `credit_normalize.cle_de_doublon` du nom d'ORIGINE (`detail`), le juge des
     graphies d'une même personne sur un morceau. Comparer des noms normalisés
     laissait une autre source reposer la personne sous une autre graphie
     (« Lucci » refusé, « Lucci’ (FRA) » écrit ; CORRECTIFS 2026-11-25)."""
-    return _cles_de_credits_refuses(_lignes(track, "credit"))
-
-
-def _cles_de_credits_refuses(lignes) -> set[tuple[str, str]]:
-    """PUR. Les clés de `credits_refuses_par_personne` de lignes de refus."""
     from src.utils.credit_normalize import cle_de_doublon
 
     cles = set()
@@ -1339,7 +1334,7 @@ def videos_refusees_des_lignes(conn, track_ids: list[int]) -> dict[int, set[str]
 
 
 def credits_refuses_des_lignes(conn, track_ids: list[int]) -> dict[int, set[tuple[str, str]]]:
-    """`{track_id: clés de crédits_refuses_par_personne}` lus DANS la transaction
+    """`{track_id: clés de `_cles_de_credits_refuses`}` lus DANS la transaction
     de l'appelant (`track_soeurs._unir_credits`)."""
     refus = _refus_des_lignes(conn, track_ids, "credit")
     return {tid: _cles_de_credits_refuses(lignes) for tid, lignes in refus.items()}

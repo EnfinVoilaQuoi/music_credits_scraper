@@ -496,7 +496,7 @@ class TestArtistes:
         assert artistes.correspondance_exacte("Ish", self.BASE) is None
 
     def test_detail_et_resume(self):
-        assert self.BASE[0].detail == "166 titres • dernier run 03/09/2026"
+        assert self.BASE[0].detail == "166 titres • modifié le 03/09/2026"
         r = artistes.ResumeArtiste.depuis_resume(
             {"name": "A2H", "tracks_count": 1, "last_update": None}
         )

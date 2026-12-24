@@ -18,7 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from src.models import Track
 from src.persistence.schema import artists, tracks
-from src.utils.corrections_fiches import comptes_ailleurs, credits_refuses_par_personne
+from src.utils.corrections_fiches import comptes_ailleurs, credits_refuses_des_lignes
 from src.utils.credit_normalize import cle_de_doublon
 from src.utils.credit_sources import fondre_graphies, retirer_source, retirer_source_en_base
 from src.utils.credits_genius_api import sans_provisoires_couverts
@@ -74,6 +74,78 @@ __all__ = [
 ]
 
 logger = get_logger(__name__)
+
+
+#: Ce que `save_track` écrit sur une fiche EXISTANTE, colonne par colonne.
+#: NON DESTRUCTIF : COALESCE garde la valeur en base quand l'objet n'a pas la
+#: donnée (None) — un re-fetch de discographie aux champs vides n'efface ni les
+#: paroles ni le reste. Les colonnes AUDIO n'y sont pas (E7-D1) : les
+#: observations les pilotent.
+_GARDE_SI_ABSENT = (
+    "album",
+    "track_number",
+    "release_date",
+    # Horloges de recherche : un run qui ne cherche pas n'efface pas le constat.
+    "spotify_id_checked_at",
+    "deezer_checked_at",
+    "apple_music_checked_at",
+    "genius_detail_checked_at",
+    "deezer_url",
+    # NULL veut dire « jamais mesuré ».
+    "explicit_lyrics",
+    "duration",
+    "genre",
+    "genius_url",
+    "spotify_url",
+    "youtube_url",
+    "youtube_url_source",
+    # Tri-état (2026-09-25) : seul « non renseigné » garde la base. Une transition
+    # voulue sans reconstruire l'objet : `record_relation_artiste`.
+    "is_featuring",
+    "primary_artist_name",
+    "secondary_role",
+    "lyrics",
+    "lyrics_scraped_at",
+    "lyrics_source",
+    "lyrics_synced",
+    "lyrics_synced_source",
+    "lyrics_synced_confidence",
+    "instrumental",
+    "unreleased",
+    "anecdotes",
+    "spotify_page_title",
+    "cover_path",
+    "yt_thumbnail_path",
+    "last_scraped",
+)
+
+#: IDENTITÉ : « le premier renseigne, personne ne remplace » (2026-09-08). Un
+#: COALESCE rendait la valeur ENTRANTE dès qu'elle était non nulle : un
+#: identifiant entrant écrasait en silence celui de la base. Un second ID Spotify
+#: est presque toujours une autre ÉDITION, gardée par `track_spotify_ids` ;
+#: changer le principal est un geste explicite (`clear_track_spotify_id`).
+_VALEURS_DE_LA_FICHE = {
+    **{c: f"COALESCE(:{c}, {c})" for c in _GARDE_SI_ABSENT},
+    **{
+        c: f"CASE WHEN {c} IS NULL THEN :{c} ELSE {c} END"
+        for c in ("genius_id", "discogs_id", "deezer_id", "apple_music_id")
+    },
+    **{
+        c: f"CASE WHEN {c} IS NULL OR {c} = '' THEN :{c} ELSE {c} END"
+        for c in ("spotify_id", "isrc")
+    },
+    "has_lyrics": "CASE WHEN :lyrics IS NOT NULL THEN 1 ELSE has_lyrics END",
+}
+
+#: Aucune ligne n'est touchée quand rien ne change, et `updated_at` garde sa date
+#: (A12 de la revue du 2026-12-22 : 100 % des fiches avaient moins de 16 jours).
+#: → garde : `tests/test_save_track_sans_changement.py`
+_MAJ_FICHE = (
+    f"UPDATE tracks SET {', '.join(f'{c} = {v}' for c, v in _VALEURS_DE_LA_FICHE.items())}, "
+    "updated_at = :now WHERE id = :id AND ("
+    + " OR ".join(f"{c} IS NOT ({v})" for c, v in _VALEURS_DE_LA_FICHE.items())
+    + ")"
+)
 
 
 class TrackRepository(
@@ -326,98 +398,8 @@ class TrackRepository(
 
             if existing_track:
                 params["id"] = track.id
-                # UPDATE NON-DESTRUCTIF : COALESCE préserve la valeur existante
-                # quand le track entrant n'a pas la donnée (None). Évite qu'un
-                # re-fetch de discographie (API Genius, champs vides) écrase
-                # les données enrichies (lyrics, BPM, key, spotify_id...).
-                #
-                # is_featuring : COALESCE depuis le 2026-09-25 (tri-état). Un
-                # True/False EXPLICITE écrase toujours ; seul « non renseigné »
-                # (None, un `Track` neuf) préserve la base. Une transition
-                # voulue sans reconstruire l'objet : `record_relation_artiste`.
-                conn.execute(
-                    text("""
-                    UPDATE tracks
-                    SET album = COALESCE(:album, album),
-                        track_number = COALESCE(:track_number, track_number),
-                        release_date = COALESCE(:release_date, release_date),
-                        -- IDENTITÉ : « le premier renseigne, personne ne
-                        -- remplace » (2026-09-08). Le COALESCE d'avant rendait
-                        -- la valeur ENTRANTE dès qu'elle était non nulle — et
-                        -- ATTENTION, pas de « deux-points » dans un commentaire
-                        -- de `text()` : SQLAlchemy y verrait un paramètre lié.
-                        -- Le commentaire d'origine disait
-                        -- « non destructif », ce qui n'est vrai que face à un
-                        -- NULL : un identifiant entrant écrasait en silence celui
-                        -- qui était en base, et « la dernière écriture gagne »
-                        -- n'est pas une règle, c'est un effet de bord de l'ordre
-                        -- d'exécution. Rien n'est perdu pour autant : un second
-                        -- ID Spotify est presque toujours une autre ÉDITION du
-                        -- même enregistrement, et `track_spotify_ids` (e23) la
-                        -- garde. Changer le principal redevient un geste
-                        -- EXPLICITE (`clear_track_spotify_id` puis réécriture).
-                        genius_id = CASE WHEN genius_id IS NULL
-                                         THEN :genius_id ELSE genius_id END,
-                        spotify_id = CASE WHEN spotify_id IS NULL OR spotify_id = ''
-                                          THEN :spotify_id ELSE spotify_id END,
-                        discogs_id = CASE WHEN discogs_id IS NULL
-                                          THEN :discogs_id ELSE discogs_id END,
-                        isrc = CASE WHEN isrc IS NULL OR isrc = ''
-                                    THEN :isrc ELSE isrc END,
-                        spotify_id_checked_at = COALESCE(
-                            :spotify_id_checked_at, spotify_id_checked_at),
-                        deezer_id = CASE WHEN deezer_id IS NULL
-                                         THEN :deezer_id ELSE deezer_id END,
-                        deezer_checked_at = COALESCE(:deezer_checked_at, deezer_checked_at),
-                        deezer_url = COALESCE(:deezer_url, deezer_url),
-                        apple_music_id = CASE WHEN apple_music_id IS NULL
-                                              THEN :apple_music_id ELSE apple_music_id END,
-                        apple_music_checked_at = COALESCE(
-                            :apple_music_checked_at, apple_music_checked_at),
-                        genius_detail_checked_at = COALESCE(
-                            :genius_detail_checked_at, genius_detail_checked_at),
-                        -- COALESCE aussi : un run sans passage Deezer laisse
-                        -- NULL, et NULL veut dire « jamais mesuré » — il ne
-                        -- doit pas effacer un constat précédent.
-                        explicit_lyrics = COALESCE(:explicit_lyrics, explicit_lyrics),
-                        -- E7-D1 : colonnes audio (bpm, bpm_alt, bpm_source,
-                        -- bpm_confidence, key, mode, key_mode_source, musical_key,
-                        -- time_signature, reccobeats_resolution) NON écrites — la
-                        -- réconciliation des observations les pilote (mapper E6).
-                        -- Gelées jusqu'au drop E7-D2 ; lues en fallback si aucune obs.
-                        duration = COALESCE(:duration, duration),
-                        genre = COALESCE(:genre, genre),
-                        genius_url = COALESCE(:genius_url, genius_url),
-                        spotify_url = COALESCE(:spotify_url, spotify_url),
-                        youtube_url = COALESCE(:youtube_url, youtube_url),
-                        youtube_url_source = COALESCE(:youtube_url_source, youtube_url_source),
-                        is_featuring = COALESCE(:is_featuring, is_featuring),
-                        primary_artist_name = COALESCE(:primary_artist_name, primary_artist_name),
-                        secondary_role = COALESCE(:secondary_role, secondary_role),
-                        lyrics = COALESCE(:lyrics, lyrics),
-                        lyrics_scraped_at = COALESCE(:lyrics_scraped_at, lyrics_scraped_at),
-                        lyrics_source = COALESCE(:lyrics_source, lyrics_source),
-                        lyrics_synced = COALESCE(:lyrics_synced, lyrics_synced),
-                        lyrics_synced_source = COALESCE(:lyrics_synced_source, lyrics_synced_source),
-                        lyrics_synced_confidence = COALESCE(:lyrics_synced_confidence, lyrics_synced_confidence),
-                        has_lyrics = CASE WHEN :lyrics IS NOT NULL THEN 1 ELSE has_lyrics END,
-                        instrumental = COALESCE(:instrumental, instrumental),
-                        unreleased = COALESCE(:unreleased, unreleased),
-                        anecdotes = COALESCE(:anecdotes, anecdotes),
-                        -- Absente de cet UPDATE jusqu'au 2026-09-08, alors
-                        -- qu'à l'enrichissement la ligne existe DÉJÀ : le
-                        -- scraper la récupérait, les providers la posaient, la
-                        -- GUI l'affichait en infobulle « pour vérification »…
-                        -- et elle valait NULL sur 2 116 morceaux sur 2 116.
-                        spotify_page_title = COALESCE(:spotify_page_title, spotify_page_title),
-                        cover_path = COALESCE(:cover_path, cover_path),
-                        yt_thumbnail_path = COALESCE(:yt_thumbnail_path, yt_thumbnail_path),
-                        updated_at = :now,
-                        last_scraped = COALESCE(:last_scraped, last_scraped)
-                    WHERE id = :id
-                """),
-                    params,
-                )
+                # `rowcount` : 0 quand la fiche est déjà ainsi (`_MAJ_FICHE`).
+                change = conn.execute(text(_MAJ_FICHE), params).rowcount > 0
             else:
                 if track.is_featuring is None:
                     track.is_featuring = False  # une création sans affirmation : principal
@@ -458,18 +440,13 @@ class TrackRepository(
                     params,
                 )
                 track.id = result.lastrowid
+                change = True
 
-            # Supprimer les anciens crédits avant d'ajouter les nouveaux
             if track.id:
-                conn.execute(
-                    text("DELETE FROM credits WHERE track_id = :track_id"),
-                    {"track_id": track.id},
-                )
-
                 # Sauvegarder les nouveaux crédits — sauf ceux retirés À LA MAIN
                 # (data/corrections/fiches.json) : la source les ressert à chaque
                 # run (« Matthieu Cabaret — Composer », compositing du clip).
-                refuses = credits_refuses_par_personne(track)
+                refuses = credits_refuses_des_lignes(conn, [track.id]).get(track.id, frozenset())
                 # Héritage couvert par une source directe : effacé (famille par
                 # famille, cf. `version_heritage.sans_heritage_couvert`).
                 track.credits = sans_heritage_couvert(track.credits)
@@ -479,6 +456,7 @@ class TrackRepository(
                 # (e71).
                 artiste = track.artist.name if track.artist else None
                 track.credits = fondre_graphies(track.credits, artiste)
+                gardes = []
                 for credit in track.credits:
                     role = credit.role.value
                     cles = {
@@ -487,7 +465,12 @@ class TrackRepository(
                     }
                     if any((cle, role) in refuses for cle in cles):
                         continue
-                    self._save_credit(conn, track.id, credit)
+                    gardes.append(credit)
+                if self._remplacer_credits_de_la_fiche(conn, track.id, gardes) and not change:
+                    conn.execute(
+                        text("UPDATE tracks SET updated_at = :now WHERE id = :id"),
+                        {"now": params["now"], "id": track.id},
+                    )
 
             # Sauvegarder les erreurs
             for error in track.scraping_errors:

@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 from src.models import Artist, Track
+from src.models.track import TrackSpotifyId
 from src.services import politiques_revue as pol
 from src.services import revue, revue_auto
 from src.utils.compteurs_partages import compteurs_separes
@@ -142,3 +143,49 @@ class TestRelectureAvantDEcarter:
     def test_spotify_muet_l_ancienne_lecture_vaut(self):
         res, _dm, demandes = self._lancer(datetime.now() - timedelta(days=39), None)
         assert demandes == ["PROPRE"] and len(res["lignes_ecartees"]) == 1
+
+
+class TestRelectureAvantDEcarterUneAutreParution:
+    """Kworb ne suit qu'une autre parution de la fiche, rapprochée par son ID
+    d'édition : même relecture avant de retirer son compteur (2026-12-24)."""
+
+    def _lancer(self, jours, compteur):
+        fiche = _track(1, "Wanna Move", spotify_id="PROPRE")
+        fiche.spotify_id_entries = [TrackSpotifyId(spotify_id="EDITION", source="manual")]
+        dm = _DataManager([fiche])
+        dm.lus = {"spotify_web": {1: 967_793}, "kworb": {1: 228_781}}
+        vu_le = datetime.now() - timedelta(days=jours)
+        dm.get_stream_observation_dates = lambda _s: {1: vu_le.isoformat()}
+        demandes = []
+
+        def relire(sid):
+            demandes.append(sid)
+            return compteur
+
+        update_kworb_streams(
+            _Artist(),
+            dm,
+            scraper=_Scraper(songs=_page([_entry("Wanna Move", 232_124, 28, "EDITION")])),
+            lire_identite=lambda _s: None,
+            relire_compteur=relire,
+        )
+        return [w[1] for w in dm.streams_writes], (1, "kworb") in dm.oublis, demandes
+
+    def test_lecture_perimee_refaite_le_compteur_reste(self):
+        """Spotify a séparé les deux parutions depuis la lecture."""
+        assert self._lancer(39, 233_000) == ([233_000, 232_124], False, ["PROPRE"])
+
+    def test_lecture_perimee_confirmee_le_compteur_part(self):
+        assert self._lancer(39, 990_000) == ([990_000], True, ["PROPRE"])
+
+    def test_lecture_fraiche_rien_n_est_relu(self):
+        assert self._lancer(2, 233_000) == ([], True, [])
+
+    def test_spotify_muet_l_ancienne_lecture_vaut(self):
+        assert self._lancer(39, None) == ([], True, ["PROPRE"])
+
+    def test_un_lien_tranche_a_la_main_ne_coute_pas_de_relecture(self, monkeypatch):
+        import src.utils.update_kworb as uk
+
+        monkeypatch.setattr(uk, "lien_tranche", lambda *_a: True)
+        assert self._lancer(39, 990_000) == ([232_124], False, [])

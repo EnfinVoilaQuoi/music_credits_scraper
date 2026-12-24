@@ -1927,6 +1927,19 @@ def _autre_upload(track, sid, streams, lu: Lecture, decision: Decision) -> bool:
     )
 
 
+def _autre_parution_seule(
+    track, lignes: list[dict], total: int, lu: Lecture, decision: Decision
+) -> bool:
+    """`editions_seules_sur_la_page`, sur un compteur à jour ; jamais pour un lien
+    tranché à la main."""
+    if any(lien_tranche({"title": x["title"]}, track, lu.decisions) for x in lignes):
+        return False
+    args = (track, lignes, total, lu.ids_page, lu.lus_web, lu.entries)
+    return editions_seules_sur_la_page(*args) and not (
+        _relire_si_perimee(track, lu, decision) and not editions_seules_sur_la_page(*args)
+    )
+
+
 def _ecarter_ligne(ligne, track, decision: Decision, result: dict) -> None:
     """La ligne est un autre enregistrement que `track` : sans fiche, et signalée."""
     titre, streams = ligne["title"], ligne["streams"]
@@ -2132,9 +2145,7 @@ def _decider_compteur(
             f"enregistrement que « {track.title} » (durée)"
         )
     somme = sommer_editions(retenues)
-    if editions_seules_sur_la_page(
-        track, retenues, somme["streams"], lu.ids_page, lu.lus_web, lu.entries
-    ) and not any(lien_tranche({"title": x["title"]}, track, lu.decisions) for x in retenues):
+    if _autre_parution_seule(track, retenues, somme["streams"], lu, decision):
         decision.refusees.add(track.id)
         logger.info(
             f"Kworb ne suit qu'une autre parution de « {track.title} » "

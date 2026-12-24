@@ -21,6 +21,7 @@ from src.services import audit as au
 from src.services import heritage_perime
 from src.services.versions import heriter_versions
 from src.utils.version_heritage import ABSENT_DE_L_ORIGINAL, credits_herites_perimes
+from tests.aide_fiches import artiste_en_base as _artiste
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "recalculer_heritage.py"
 
@@ -30,12 +31,6 @@ def _script():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def _artiste(dm, nom) -> Artist:
-    a = Artist(name=nom)
-    a.id = dm.save_artist(a)
-    return a
 
 
 def _credits(dm, track_id) -> set[tuple[str, str, str]]:

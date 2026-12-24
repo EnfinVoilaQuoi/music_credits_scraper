@@ -8,15 +8,13 @@ de la cover de Skylar Grey et les streams du morceau de Travis Scott.
 
 import sqlite3
 from contextlib import closing
-from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
-from alembic import command
 from src.models import Artist, Track
-from src.persistence.bootstrap import make_alembic_config
 from src.utils.track_repository import FicheAmbigue
+from tests.aide_fiches import migrer as _upgrade
 
 
 @pytest.fixture
@@ -100,16 +98,6 @@ class TestRattachement:
 
 _AVANT = "e35_relations_suffixe_nature"
 _APRES = "e36_tracks_identite_genius"
-
-
-def _upgrade(db_path: Path, revision: str) -> None:
-    engine = create_engine(f"sqlite:///{db_path.as_posix()}")
-    try:
-        with engine.connect() as conn:
-            command.upgrade(make_alembic_config(conn), revision)
-            conn.commit()
-    finally:
-        engine.dispose()
 
 
 def test_migration_leve_les_doublons_puis_autorise_les_homonymes(tmp_path):

@@ -10,6 +10,7 @@ from src.enrichment.context import EnrichmentContext
 from src.enrichment.providers.getsongbpm import GetSongBpmProvider
 from src.models.artist import Artist
 from src.models.track import Track
+from tests.aide_fiches import enrichir as _enrich
 
 
 @dataclass
@@ -32,11 +33,6 @@ class _FakeFetcher:
     ):
         self.calls.append((artist, title))
         return self._song_data
-
-
-def _enrich(provider, track, ctx):
-    """La voie de production (async) — la voie sync est retirée (2026-10-13)."""
-    return asyncio.run(provider.enrich_async(track, ctx))
 
 
 def _track():

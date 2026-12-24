@@ -11,7 +11,6 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
-from sqlalchemy import text
 
 from src.models import Artist, Track
 from src.services import audit as au
@@ -21,6 +20,7 @@ from src.utils.cert_matcher import CertMatcher
 from src.utils.cert_normalize import normalize_text as N
 from src.utils.certification_enricher import interpretes_en_tete
 from src.utils.corrections_fiches import memoriser_certif_refusee
+from tests.aide_fiches import executer_sql as _sql
 
 
 def _magasin(*certs) -> CertMatcher:
@@ -55,11 +55,6 @@ def _certif(corps, artiste, titre, cat="single", palier="Or", date="2020-01-01")
 def _entree(certif) -> dict:
     """La certif telle que la pose l'écrit sur la fiche (dict du matcher)."""
     return _magasin(certif).get_artist_certifications(certif[1])[0]
-
-
-def _sql(dm, requete, **params):
-    with dm.engine.begin() as conn:
-        conn.execute(text(requete), params)
 
 
 def _relation(dm, artiste, nom, kind, formation=None, detail="Artist name", source="musicbrainz"):

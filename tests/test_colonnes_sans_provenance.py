@@ -9,8 +9,10 @@ from sqlalchemy import text
 import scripts.rattraper_colonnes_sans_provenance as script
 from scripts.rattraper_colonnes_sans_provenance import FAUX, INCONNU, SOUTENU, Piste, juger_isrc
 from src.enrichment.observation import Observation
-from src.models import Artist, Track
+from src.models import Track
 from src.utils.corrections_fiches import fiches_par_id, isrcs_refuses
+from tests.aide_fiches import artiste_en_base as _artiste
+from tests.aide_fiches import colonne as _colonne
 
 
 def _fiche(**champs):
@@ -78,12 +80,6 @@ class TestJuge:
         assert juger_isrc(_fiche(), None, {})[0] == INCONNU
 
 
-def _artiste(dm, nom):
-    a = Artist(name=nom)
-    a.id = dm.save_artist(a)
-    return a
-
-
 def _ligne(dm, artiste, titre="Intro", genius_id=1866083, **champs):
     t = Track(title=titre, artist=artiste)
     t.genius_id = genius_id
@@ -93,11 +89,6 @@ def _ligne(dm, artiste, titre="Intro", genius_id=1866083, **champs):
             sets = ", ".join(f"{c} = :{c}" for c in champs)
             conn.execute(text(f"UPDATE tracks SET {sets} WHERE id = :t"), {"t": t.id, **champs})
     return t
-
-
-def _colonne(dm, tid, col):
-    with dm.engine.connect() as conn:
-        return conn.execute(text(f"SELECT {col} FROM tracks WHERE id = :t"), {"t": tid}).scalar()
 
 
 def _champs(dm, tid):

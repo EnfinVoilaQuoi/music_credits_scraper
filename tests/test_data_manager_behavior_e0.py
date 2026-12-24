@@ -30,13 +30,11 @@ def _artiste(data_manager, name="Artiste Test", **kwargs) -> Artist:
     return artist
 
 
-def _sauve_track(data_manager, artist, title, credits=None, errors=None, **kwargs) -> int:
-    """Sauve un morceau (crédits/erreurs de scraping optionnels) et renvoie son id."""
+def _sauve_track(data_manager, artist, title, credits=None, **kwargs) -> int:
+    """Sauve un morceau (crédits optionnels) et renvoie son id."""
     track = Track(title=title, artist=artist, **kwargs)
     if credits:
         track.credits = credits
-    if errors:
-        track.scraping_errors = errors
     return data_manager.save_track(track)
 
 
@@ -125,22 +123,6 @@ class TestMergeTracks:
         assert _count(data_manager, "SELECT COUNT(*) FROM tracks WHERE id = ?", (drop,)) == 0
         assert _count(data_manager, "SELECT COUNT(*) FROM tracks WHERE id = ?", (keep,)) == 1
 
-    def test_transfere_les_erreurs_de_scraping(self, data_manager):
-        artist = _artiste(data_manager)
-        keep = _sauve_track(data_manager, artist, "Garde")
-        drop = _sauve_track(data_manager, artist, "Doublon", errors=["boom1", "boom2"])
-
-        data_manager.merge_tracks(keep, drop)
-
-        assert (
-            _count(data_manager, "SELECT COUNT(*) FROM scraping_errors WHERE track_id = ?", (keep,))
-            == 2
-        )
-        assert (
-            _count(data_manager, "SELECT COUNT(*) FROM scraping_errors WHERE track_id = ?", (drop,))
-            == 0
-        )
-
     def test_reassigne_et_dedup_les_observations(self, data_manager):
         # La clé unique (field, source) départage : le keep gagne, le reste est
         # réaffecté, le doublon n'a plus d'observation (E4, pas de cascade FK).
@@ -181,26 +163,19 @@ class TestDeleteTrack:
     def test_track_inexistant_retourne_false(self, data_manager):
         assert data_manager.delete_track(999999) is False
 
-    def test_supprime_credits_et_erreurs_associes(self, data_manager):
+    def test_supprime_les_credits_associes(self, data_manager):
         artist = _artiste(data_manager)
         track_id = _sauve_track(
             data_manager,
             artist,
             "À supprimer",
             credits=[Credit("A", CreditRole.PRODUCER)],
-            errors=["boom"],
         )
 
         data_manager.delete_track(track_id)
 
         assert (
             _count(data_manager, "SELECT COUNT(*) FROM credits WHERE track_id = ?", (track_id,))
-            == 0
-        )
-        assert (
-            _count(
-                data_manager, "SELECT COUNT(*) FROM scraping_errors WHERE track_id = ?", (track_id,)
-            )
             == 0
         )
 
@@ -234,7 +209,7 @@ class TestDeleteArtist:
     def test_supprime_tracks_et_credits(self, data_manager):
         artist = _artiste(data_manager, name="À supprimer")
         _sauve_track(data_manager, artist, "T1", credits=[Credit("A", CreditRole.PRODUCER)])
-        _sauve_track(data_manager, artist, "T2", errors=["boom"])
+        _sauve_track(data_manager, artist, "T2")
 
         data_manager.delete_artist("À supprimer")
 
@@ -637,36 +612,12 @@ class TestGetStatistics:
         )
         assert data_manager.get_statistics()["total_credits"] == 2
 
-    def test_tracks_with_complete_credits_compte_un_morceau_complet(self, data_manager):
-        # Comportement ACTUEL (photographié) : le GROUP BY + fetchone renvoie le
-        # décompte du 1er groupe → 1 dès qu'au moins un morceau est complet.
-        artist = _artiste(data_manager)
-        _sauve_track(
-            data_manager,
-            artist,
-            "Complet",
-            credits=[Credit("A", CreditRole.PRODUCER), Credit("B", CreditRole.WRITER)],
-        )
-        assert data_manager.get_statistics()["tracks_with_complete_credits"] == 1
-
-    def test_morceau_incomplet_non_compte(self, data_manager):
-        artist = _artiste(data_manager)
-        _sauve_track(data_manager, artist, "Incomplet", credits=[Credit("A", CreditRole.PRODUCER)])
-        assert data_manager.get_statistics()["tracks_with_complete_credits"] == 0
-
-    def test_recent_errors(self, data_manager):
-        artist = _artiste(data_manager)
-        _sauve_track(data_manager, artist, "T1", errors=["boom"])
-        assert data_manager.get_statistics()["recent_errors"] == 1
-
     def test_base_vide(self, data_manager):
         stats = data_manager.get_statistics()
         assert stats == {
             "total_artists": 0,
             "total_tracks": 0,
             "total_credits": 0,
-            "tracks_with_complete_credits": 0,
-            "recent_errors": 0,
         }
 
 

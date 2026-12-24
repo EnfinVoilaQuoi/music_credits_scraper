@@ -160,30 +160,10 @@ class DataManager(ArtistRepository, TrackRepository, RevueRepository):
         """Retourne des statistiques sur la base de données"""
         try:
             stats = {}
-            # Agrégats globaux en `text()` verbatim via le moteur Core. La requête
-            # « crédits complets » garde son GROUP BY + HAVING et son `.first()`
-            # (= 1 dès qu'un morceau est complet — nuance figée E0, cf. REFONTE.md).
             with self.engine.connect() as conn:
                 stats["total_artists"] = conn.execute(text("SELECT COUNT(*) FROM artists")).scalar()
                 stats["total_tracks"] = conn.execute(text("SELECT COUNT(*) FROM tracks")).scalar()
                 stats["total_credits"] = conn.execute(text("SELECT COUNT(*) FROM credits")).scalar()
-
-                result = conn.execute(
-                    text(
-                        "SELECT COUNT(DISTINCT t.id) FROM tracks t "
-                        "JOIN credits c ON t.id = c.track_id "
-                        "WHERE c.role IN ('Producer', 'Writer') "
-                        "GROUP BY t.id HAVING COUNT(DISTINCT c.role) = 2"
-                    )
-                ).first()
-                stats["tracks_with_complete_credits"] = result[0] if result else 0
-
-                stats["recent_errors"] = conn.execute(
-                    text(
-                        "SELECT COUNT(*) FROM scraping_errors "
-                        "WHERE error_time > datetime('now', '-1 day')"
-                    )
-                ).scalar()
 
             return stats
 
@@ -193,6 +173,4 @@ class DataManager(ArtistRepository, TrackRepository, RevueRepository):
                 "total_artists": 0,
                 "total_tracks": 0,
                 "total_credits": 0,
-                "tracks_with_complete_credits": 0,
-                "recent_errors": 0,
             }

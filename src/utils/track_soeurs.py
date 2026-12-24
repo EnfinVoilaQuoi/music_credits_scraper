@@ -53,7 +53,6 @@ COLONNES_PARTAGEES = (
     "genius_detail_checked_at",
     "explicit_lyrics",
     "genius_url",
-    "spotify_url",
     "youtube_url",
     "youtube_url_source",
     "yt_thumbnail_path",
@@ -653,9 +652,15 @@ def unir_observations(conn, ids: list[int]) -> int:
         if cle not in par_cle or rang > par_cle[cle][0]:
             par_cle[cle] = (rang, obs)
     meilleures = [{**obs, "value": _date_d_edition(lignes, obs)} for _, obs in par_cle.values()]
+    # Ce que chaque ligne porte déjà : une valeur identique n'a rien à écrire
+    # (deux requêtes par observation ET par ligne, pour rien : A12, 2026-12-24).
+    portees = {(o["track_id"], o["field"], o["source"]): o["value"] for o in lignes}
     ecrites = 0
     for obs in meilleures:
         for track_id in ids:
+            cle = (track_id, obs["field"], obs["source"])
+            if cle in portees and portees[cle] == obs["value"]:
+                continue
             params_obs = {
                 "tid": track_id,
                 "field": obs["field"],
@@ -664,16 +669,16 @@ def unir_observations(conn, ids: list[int]) -> int:
                 "conf": obs["confidence"],
                 "seen": obs["seen_at"],
             }
-            ecrites += conn.execute(
-                text(
-                    "INSERT INTO observations "
-                    "(track_id, field, value, source, confidence, seen_at) "
-                    "SELECT :tid, :field, :value, :source, :conf, :seen "
-                    "WHERE NOT EXISTS (SELECT 1 FROM observations o "
-                    "  WHERE o.track_id = :tid AND o.field = :field AND o.source = :source)"
-                ),
-                params_obs,
-            ).rowcount
+            if cle not in portees:
+                ecrites += conn.execute(
+                    text(
+                        "INSERT INTO observations "
+                        "(track_id, field, value, source, confidence, seen_at) "
+                        "VALUES (:tid, :field, :value, :source, :conf, :seen)"
+                    ),
+                    params_obs,
+                ).rowcount
+                continue
             # Une sœur qui a DÉJÀ une observation de cette source, plus ancienne
             # et différente, reçoit la plus fraîche : la même source a remesuré
             # le même enregistrement. Sans ce geste, les deux lignes gardaient

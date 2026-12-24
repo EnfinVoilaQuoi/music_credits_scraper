@@ -1,9 +1,9 @@
 """Le contenu de la fiche d'un morceau, onglet par onglet — sans widget.
 
 La fiche PyQt6 (panneau latéral et fenêtre détachée) ne fait que poser ces
-entrées à l'écran. Lecture seule : les gestes de correction (✖️ « ce n'est pas
-ça », ✏️ saisie) sont en réflexion côté présentation ; quand ils viendront, ils
-appelleront `services/revue_actions`, jamais une règle propre.
+entrées à l'écran. Une entrée qui se tranche porte son `Geste` (✓ / ✖, convention
+de la fenêtre Alias • Formations) : la fiche montre le carré, la fenêtre appelle
+`services/gestes_fiche`, et aucune règle ne vit ici.
 """
 
 from __future__ import annotations
@@ -12,7 +12,29 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from src.presentation import format as fmt
+from src.presentation.formations import Decision
+from src.services.gestes_fiche import (
+    CERTIF,
+    DEEZER,
+    LRC,
+    RIEN_DE_TRANCHE,
+    SPOTIFY,
+    VIDEO,
+    Decisions,
+)
 from src.utils.track_validation import Constat, Manque, Verdict
+
+
+@dataclass(frozen=True)
+class Geste:
+    """Ce qu'un clic sur ✓ ou ✖ trancherait (`gestes_fiche`)."""
+
+    nature: str
+    #: L'ID, la vidéo, la certification ; pour un refus déjà pris, sa clé en base.
+    valeur: object = None
+    etat: Decision = Decision.A_DECIDER
+    #: Le ✓ a une mémoire (ID Spotify accepté, vidéo choisie). Sinon, seul ✖.
+    confirmable: bool = False
 
 
 @dataclass(frozen=True)
@@ -26,6 +48,7 @@ class Entree:
     url: str | None = None
     #: Ligne secondaire (détail, explication) : affichée en retrait et en gris.
     discret: bool = False
+    geste: Geste | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +77,41 @@ class Fiche:
     liens: tuple[Entree, ...]
     onglets: tuple[Onglet, ...]
     pied: str
+
+
+# ── Ce qui est déjà tranché ──────────────────────────────────────────────────
+
+
+def _refusees(decisions: Decisions, nature: str, libelle: str = "") -> list[Entree]:
+    """Les refus de la fiche, montrés avec leur seul carré ✖ : un clic les lève."""
+    return [
+        Entree(
+            libelle or r.libelle,
+            f"{r.libelle} — refusé" if libelle else "",
+            "à la main" if r.a_la_main else "règle",
+            discret=True,
+            geste=Geste(nature, r.valeur, Decision.REFUSE),
+        )
+        for r in decisions.refus
+        if r.nature == nature
+    ]
+
+
+def _geste_spotify(spotify_id: str, decisions: Decisions) -> Geste:
+    accepte = spotify_id in decisions.ids_acceptes
+    return Geste(
+        SPOTIFY, spotify_id, Decision.CONFIRME if accepte else Decision.A_DECIDER, confirmable=True
+    )
+
+
+def _geste_video(video) -> Geste:
+    choisie = video.source == "manual"
+    return Geste(
+        VIDEO,
+        video.video_id,
+        Decision.CONFIRME if choisie else Decision.A_DECIDER,
+        confirmable=True,
+    )
 
 
 # ── En-tête et pied ──────────────────────────────────────────────────────────
@@ -95,9 +153,7 @@ def entete(track) -> tuple[Entree, ...]:
 def liens(track) -> tuple[Entree, ...]:
     artiste = track.artist.name if track.artist else ""
     libelle = f"{artiste} - {track.title}" if artiste else track.title
-    spotify = track.spotify_url or (
-        f"https://open.spotify.com/track/{track.spotify_id}" if track.spotify_id else None
-    )
+    spotify = f"https://open.spotify.com/track/{track.spotify_id}" if track.spotify_id else None
     sortie = []
     if track.genius_url:
         sortie.append(Entree("genius", libelle, url=track.genius_url))
@@ -191,7 +247,7 @@ def texte_paroles(track) -> str:
     return texte
 
 
-def onglet_paroles(track) -> Onglet:
+def onglet_paroles(track, decisions: Decisions = RIEN_DE_TRANCHE) -> Onglet:
     lyr = track.lyrics
     sections = []
     if (track.anecdotes or "").strip():
@@ -207,10 +263,13 @@ def onglet_paroles(track) -> Onglet:
         synchro = f"Synchronisées — {lyr.synced_source or 'source inconnue'}"
         if lyr.synced_confidence is not None:
             synchro += f", confiance {lyr.synced_confidence}"
-    entrees = tuple(Entree(t, discret=True) for t in (etat, synchro) if t)
+    entrees = [Entree(etat, discret=True)] if etat else []
+    if synchro:
+        entrees.append(Entree(synchro, discret=True, geste=Geste(LRC)))
+    entrees += _refusees(decisions, LRC)
     titre = "Paroles structurées et synchronisées" if lyr.synced else "Paroles structurées"
     sections.append(
-        Section(titre, "pencil", entrees, texte=texte_paroles(track), vide="Pas de paroles.")
+        Section(titre, "pencil", tuple(entrees), texte=texte_paroles(track), vide="Pas de paroles.")
     )
     morceaux = []
     if (track.anecdotes or "").strip():
@@ -294,7 +353,7 @@ def _delai(sortie, obtention) -> str:
     return f"{d} jours" + (f" • {' et '.join(morceaux)}" if morceaux else "")
 
 
-def _entrees_certifs(certs, track) -> list[Section]:
+def _entrees_certifs(certs, track, *, gestes: bool = False) -> list[Section]:
     par_corps: dict[str, list] = defaultdict(list)
     for c in certs:
         par_corps[c.get("body") or "?"].append(c)
@@ -303,7 +362,12 @@ def _entrees_certifs(certs, track) -> list[Section]:
         entrees = []
         for c in liste:
             niveau = c.get("certification", "")
-            entrees.append(Entree(f"{niveau} • {c.get('title') or track.title}"))
+            entrees.append(
+                Entree(
+                    f"{niveau} • {c.get('title') or track.title}",
+                    geste=Geste(CERTIF, c) if gestes else None,
+                )
+            )
             sortie = c.get("release_date") or track.release_date
             obtention = c.get("certification_date")
             if obtention:
@@ -322,10 +386,10 @@ def _entrees_certifs(certs, track) -> list[Section]:
     return sections
 
 
-def onglet_certifs(track) -> Onglet:
+def onglet_certifs(track, decisions: Decisions = RIEN_DE_TRANCHE) -> Onglet:
     reelles, echos = track.certs.reelles, track.certs.echos
     album = track.certs.album_entries or []
-    sections = _entrees_certifs(reelles, track)
+    sections = _entrees_certifs(reelles, track, gestes=True)
     if echos:
         sections += [
             Section(f"↩ {s.titre} — échos de versions", s.icone, s.entrees)
@@ -336,6 +400,8 @@ def onglet_certifs(track) -> Onglet:
             Section(f"{s.titre} — album « {track.album} »", s.icone, s.entrees)
             for s in _entrees_certifs(album, track)
         ]
+    if refusees := _refusees(decisions, CERTIF):
+        sections.append(Section("Refusées pour cette fiche", "medal", tuple(refusees)))
     bandeau = [f"{len(reelles)} certification{'s' if len(reelles) > 1 else ''}"]
     if echos:
         bandeau.append(f"{len(echos)} écho{'s' if len(echos) > 1 else ''}")
@@ -421,7 +487,7 @@ def _date(valeur) -> str:
     return fmt.format_date(valeur, vide="") if valeur else ""
 
 
-def onglet_technique(track) -> Onglet:
+def onglet_technique(track, decisions: Decisions = RIEN_DE_TRANCHE) -> Onglet:
     a, lyr = track.audio, track.lyrics
     ids = [
         Entree("Genius ID", str(track.genius_id or ""), "Genius", url=track.genius_url),
@@ -437,16 +503,35 @@ def onglet_technique(track) -> Onglet:
                     f"{e.spotify_id}{principal} — {nature}",
                     e.source or "",
                     _date(e.seen_at),
+                    geste=_geste_spotify(e.spotify_id, decisions),
                 )
             )
     elif track.spotify_id:
-        ids.append(Entree("Spotify ID", track.spotify_id, "", _date(track.spotify_id_checked_at)))
+        ids.append(
+            Entree(
+                "Spotify ID",
+                track.spotify_id,
+                "",
+                _date(track.spotify_id_checked_at),
+                geste=_geste_spotify(track.spotify_id, decisions),
+            )
+        )
     elif track.spotify_id_checked_at:
         ids.append(
             Entree("Spotify ID", "pas sur Spotify", "vérifié", _date(track.spotify_id_checked_at))
         )
+    ids += _refusees(decisions, SPOTIFY, "Spotify ID")
+    ids.append(
+        Entree(
+            "Deezer ID",
+            str(track.deezer_id or ""),
+            "Deezer",
+            _date(track.deezer_checked_at),
+            geste=Geste(DEEZER, track.deezer_id) if track.deezer_id else None,
+        )
+    )
+    ids += _refusees(decisions, DEEZER, "Deezer ID")
     ids += [
-        Entree("Deezer ID", str(track.deezer_id or ""), "Deezer", _date(track.deezer_checked_at)),
         Entree(
             "Apple Music ID",
             str(track.apple_music_id or ""),
@@ -467,7 +552,17 @@ def onglet_technique(track) -> Onglet:
         disco.append(Entree("Durées observées", durees, discret=True))
     disco.append(Entree("Date de sortie", _date(track.release_date)))
     for v in track.videos:
-        disco.append(Entree("Lien YouTube", v.video_id, v.source or "", _date(v.views_updated)))
+        disco.append(
+            Entree(
+                "Lien YouTube",
+                v.video_id,
+                v.source or "",
+                _date(v.views_updated),
+                url=v.url or f"https://www.youtube.com/watch?v={v.video_id}",
+                geste=_geste_video(v),
+            )
+        )
+    disco += _refusees(decisions, VIDEO, "Lien YouTube")
 
     def present(oui) -> str:
         return "Présent" if oui else "—"
@@ -630,19 +725,26 @@ def onglet_versions(track, editions=(), fiches=()) -> Onglet:
 # ── Assemblage ───────────────────────────────────────────────────────────────
 
 
-def construire(track, constat: Constat, contenu_dans=(), editions=(), fiches=()) -> Fiche:
+def construire(
+    track,
+    constat: Constat,
+    contenu_dans=(),
+    editions=(),
+    fiches=(),
+    decisions: Decisions = RIEN_DE_TRANCHE,
+) -> Fiche:
     return Fiche(
         titre=track.title or "",
         entete=entete(track),
         liens=liens(track),
         onglets=(
             onglet_credits(track),
-            onglet_paroles(track),
+            onglet_paroles(track, decisions),
             onglet_samples(track, contenu_dans),
             onglet_versions(track, editions, fiches),
-            onglet_certifs(track),
+            onglet_certifs(track, decisions),
             onglet_streams(track),
-            onglet_technique(track),
+            onglet_technique(track, decisions),
         ),
         pied=pied(constat),
     )

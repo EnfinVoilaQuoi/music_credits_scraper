@@ -13,15 +13,10 @@ import pytest
 from sqlalchemy import create_engine
 
 from alembic import command
-from src.models import Artist, ArtistRelation
+from src.models import ArtistRelation
 from src.persistence.bootstrap import make_alembic_config
 from tests.aide_disques import poser_disque
-
-
-def _artiste(dm, nom):
-    a = Artist(name=nom)
-    a.id = dm.save_artist(a)
-    return a
+from tests.aide_fiches import artiste_en_base as _artiste
 
 
 def _rel(nom, kind="alias", **kw):

@@ -31,12 +31,14 @@ LECTURES = {
     "get_artist_relations",
     "get_projets_for_artist",
     "get_track_editions",
+    "get_track_releases",
     "resume_des_artistes",
     # Fonctions qui reçoivent le DataManager ou le Runtime, et ne font que lire :
     "analyser",
     "artiste_interroge",
     "charger",
     "chercher_formations",
+    "noms_d_audit_pour",
     "noms_de_recherche_pour",
     "resoudre",
     "verifier",  # nouveautés : n'écrit que son cache

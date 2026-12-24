@@ -22,7 +22,8 @@ if sys.platform == "win32" and "pytest" not in sys.modules:
 from src.observability import repository as usage_repository
 from src.observability.registry import Flow
 from src.scrapers.riaa_scraper_v2 import RIAAScraperV2 as RIAAScraper
-from src.utils import cert_clean_report, cert_store
+from src.utils import cert_clean_report, cert_depot, cert_store
+from src.utils.cert_depot import Depot
 from src.utils.cert_normalize import (
     FORMAT_JOUR_CLI,
     PALIER_LATIN_DU_US,
@@ -371,11 +372,7 @@ def _align_columns(df: pd.DataFrame) -> pd.DataFrame:
     les labels par milliers. Les écraser aurait fait de chaque ligne re-scrapée
     le doublon de celle en base — 2 696 lignes réécrites contre 9.
     """
-    df = df[[c for c in df.columns if c in CERTIF_COLUMNS]].copy()
-    for c in CERTIF_COLUMNS:
-        if c not in df.columns:
-            df[c] = ""
-    df = df[CERTIF_COLUMNS]
+    df = cert_depot.aligner_colonnes(df, CERTIF_COLUMNS)
     for colonne in ("Artist", "Title", "Label"):
         df[colonne] = df[colonne].map(lambda s: _SAUT_DE_LIGNE.sub(" ", str(s)).strip())
     # « Genre: None » de la timeline : écrit tel quel, relu VIDE par pandas, il
@@ -384,32 +381,6 @@ def _align_columns(df: pd.DataFrame) -> pd.DataFrame:
     # quatre fois le 2026-12-22) : du neuf annoncé où il n'y en avait pas.
     df["Genre"] = df["Genre"].replace({"None": ""})
     return df
-
-
-def _load_riaa_raw() -> pd.DataFrame:
-    """Charge le brut riaa_raw.csv (union permanente). Seedé depuis le clean
-    existant au premier appel (meilleur historique dispo)."""
-    if RIAA_RAW.exists():
-        # `keep_default_na=False` : un titre « NULL » ou « NA » n'est pas un vide.
-        return _align_columns(
-            pd.read_csv(RIAA_RAW, encoding="utf-8-sig", dtype=str, keep_default_na=False).fillna("")
-        )
-    if CERTIF_CSV.exists():
-        return _align_columns(pd.read_csv(CERTIF_CSV, encoding="utf-8-sig", dtype=str).fillna(""))
-    return pd.DataFrame(columns=CERTIF_COLUMNS)
-
-
-def _write_riaa_raw(df: pd.DataFrame, backup: bool = True) -> None:
-    """Écrit le brut (backup horodaté avant écriture).
-
-    `backup=False` sert au balayage par tranches : l'unité de travail qu'on
-    protège est le RUN, pas la tranche. Sauvegarder à chaque fusion ferait
-    trente copies de 5 Mo pour un seul balayage — le bruit finirait par cacher
-    la sauvegarde qui compte.
-    """
-    if backup:
-        cert_store.sauvegarder(RIAA_RAW)
-    cert_store.ecrire_csv(df, RIAA_RAW)
 
 
 def _cle_du_titre(titre: str) -> str:
@@ -438,9 +409,13 @@ def _clean_from_raw(raw_df: pd.DataFrame, report: dict | None = None) -> pd.Data
     df = df[(df["Artist"].str.strip() != "") & (df["Title"].str.strip() != "")]
 
     if report is not None:
-        report["format_changes"] = _compter_changements(df["Format_Type"], _norm_format)
+        report["format_changes"] = cert_clean_report.compter_changements(
+            df["Format_Type"], _norm_format
+        )
         report["formats_normalises"] = sum(report["format_changes"].values())
-        report["level_changes"] = _compter_changements(df["Certification_Type"], _riaa_level)
+        report["level_changes"] = cert_clean_report.compter_changements(
+            df["Certification_Type"], _riaa_level
+        )
         report["niveaux_normalises"] = sum(report["level_changes"].values())
 
     df = df.copy()
@@ -663,91 +638,23 @@ def _combiner_representations(df: pd.DataFrame) -> pd.DataFrame:
     return combine.sort_values("_rang", kind="stable").drop(columns="_rang")[df.columns]
 
 
-def _compter_changements(colonne, canoniser) -> dict[str, int]:
-    """{« brut → canonique »: n} pour les valeurs que `canoniser` modifierait."""
-    change: dict[str, int] = {}
-    for brut in colonne:
-        canon = canoniser(brut)
-        if canon != brut:
-            cle = f"{brut} → {canon}"
-            change[cle] = change.get(cle, 0) + 1
-    return change
-
-
-def _write_riaa_meta(
-    source: str = "GLOBAL", count: int | None = None, *, partial: str = ""
-) -> None:
-    """Sidecar de fraîcheur — la FORME est portée par `cert_store`.
-
-    Ne reste ici que ce qui est propre à RIAA : le chemin, et le recompte depuis
-    le clean quand l'appelant ne donne pas de total.
-    """
-    if count is None and CERTIF_CSV.exists():
-        try:
-            count = len(pd.read_csv(CERTIF_CSV, encoding="utf-8-sig", dtype=str))
-        except (OSError, ValueError):
-            count = None
-    cert_store.ecrire_fraicheur(RIAA_META, source, count=count, partial=partial)
-
-
-def _compter_clean() -> int:
-    """Nombre de lignes du clean sur disque (0 s'il n'existe pas encore)."""
-    if not CERTIF_CSV.exists():
-        return 0
-    try:
-        return len(pd.read_csv(CERTIF_CSV, encoding="utf-8-sig", dtype=str))
-    except (OSError, ValueError):
-        return 0
+def _depot() -> Depot:
+    """Le magasin RIAA, relu des chemins du module à chaque appel (tests). La
+    dédup du brut porte sur TOUTES les colonnes : pas de date de collecte ici."""
+    return Depot(
+        nom="RIAA",
+        brut=RIAA_RAW,
+        clean=CERTIF_CSV,
+        meta=RIAA_META,
+        aligner=_align_columns,
+        deriver=_clean_from_raw,
+    )
 
 
 def _merge_certif_csv(
     new_rows: list[dict], backup: bool = True, *, partial: str = "", source: str = "GLOBAL"
-) -> tuple:
-    """Accumule les lignes scrapées dans le BRUT (riaa_raw.csv, dédup EXACTE) puis
-    dérive le CLEAN certif_riaa.csv. Retourne (total_clean, ajoutées_au_brut).
-
-    `backup=False` : voir `_write_riaa_raw`. Le balayage par tranches sauvegarde
-    à sa PREMIÈRE fusion et pas aux suivantes. `source` : la clé de fraîcheur ;
-    une recherche par artiste passe « ARTIST », sinon elle rajeunit la mise à
-    jour globale et efface son motif d'incomplétude. « ARTIST » sans ligne
-    nouvelle n'écrit que la fraîcheur (`cert_store.a_jour`).
-    """
-    if not new_rows:
-        return (0, 0)
-    new_df = _align_columns(pd.DataFrame(new_rows))
-
-    raw = _load_riaa_raw()
-    # Compté contre le brut DÉDOUBLONNÉ : `combined` l'est, et des doublons
-    # exacts déjà présents au brut (rendus identiques par l'alignement) faisaient
-    # annoncer « -21 nouvelle(s) au brut » sur un run qui n'avait rien perdu
-    # (2026-10-10, KIDS SEE GHOSTS).
-    before = len(raw.drop_duplicates()) if not raw.empty else 0
-    combined = (
-        pd.concat([raw, new_df], ignore_index=True) if not raw.empty else new_df
-    ).drop_duplicates(ignore_index=True)
-    if source == "ARTIST" and len(combined) == before and cert_store.a_jour(CERTIF_CSV, RIAA_RAW):
-        total = _compter_clean()
-        _write_riaa_meta(source=source, count=total, partial=partial)
-        return (total, 0)
-    _write_riaa_raw(combined, backup=backup)
-
-    clean = _clean_from_raw(combined)
-    if backup:
-        cert_store.sauvegarder(CERTIF_CSV)
-    cert_store.ecrire_csv(clean, CERTIF_CSV)
-    _write_riaa_meta(source=source, count=len(clean), partial=partial)
-
-    # Le magasin a changé sur disque : le matcher, s'il est vivant dans CE
-    # processus, sert encore l'état d'avant. SNEP et BPI le rafraîchissaient
-    # depuis leur fusion, BRMA et RIAA non — trois sources sur quatre écrivant
-    # le même genre de fichier, deux comportements. C'est l'ÉCRIVAIN qui sait
-    # que le fichier a changé ; le consommateur, lui, ne peut que le supposer.
-    # (En sous-processus — le cas de la GUI — c'est un no-op : le matcher n'y a
-    # jamais été instancié.)
-    from src.utils.cert_matcher import reset_cert_matcher
-
-    reset_cert_matcher()
-    return (len(clean), len(combined) - before)
+) -> tuple[int, int]:
+    return _depot().fusionner(new_rows, source=source, backup=backup, partial=partial)
 
 
 def fetch_artist(artist: str) -> Verdict:
@@ -889,7 +796,7 @@ def fetch_periode(
     # d'award ou date ISO) et les CERTIFICATIONS nouvelles dans le clean. Le
     # balayage 2000-2026 du 2026-09-15 annonçait « 11 504 ajoutées » : c'était
     # le brut ; le clean n'en comptait que 2 779, et rien ne le disait.
-    clean_depart = total_clean = _compter_clean()
+    clean_depart = total_clean = _depot().compter() or 0
     irreductibles: list[date] = []
     non_lues: list[tuple[date, date]] = []
     essais = 0
@@ -986,12 +893,7 @@ def fetch_periode(
     # EFFACE le « en cours » quand tout est passé, le REMPLACE sinon. Les deux
     # moitiés comptent : sans l'effacement, le drapeau du dernier balayage
     # collerait au suivant et le panneau crierait pour toujours.
-    _write_riaa_meta(source="GLOBAL", partial=" ; ".join(motifs))
-    # Une période incomplète ne bouge pas le repère : la prochaine MàJ automatique
-    # la relira en entier.
-    if not motifs:
-        cert_store.avancer_couverture(RIAA_META, d0, d1, amorce=amorce)
-    return not motifs
+    return _depot().clore_lecture("GLOBAL", " ; ".join(motifs), periode=(d0, d1), amorce=amorce)
 
 
 def clean_certif_csv(apply: bool = True) -> dict:
@@ -1001,9 +903,9 @@ def clean_certif_csv(apply: bool = True) -> dict:
     `apply=False` = DRY-RUN : compte sans rien réécrire, comme le nettoyeur
     SNEP. Retourne un rapport détaillé (cf. `cert_clean_report`).
     """
-    report = cert_clean_report.rapport_vierge(CERTIF_CSV)
-    report.update(
-        {
+    return _depot().nettoyer(
+        apply=apply,
+        compteurs={
             "empty_removed": 0,
             "duplicates_removed": 0,
             "paliers_mal_dates": 0,
@@ -1015,27 +917,8 @@ def clean_certif_csv(apply: bool = True) -> dict:
             "empty_examples": [],
             "format_changes": {},
             "level_changes": {},
-        }
+        },
     )
-    raw = _load_riaa_raw()
-    if raw.empty:
-        report["error"] = "Brut RIAA vide, rien à nettoyer"
-        return report
-
-    report["rows_in"] = len(raw)
-    clean = _clean_from_raw(raw, report)
-    report["rows_out"] = len(clean)
-    report["deja_propre"], report["lignes_modifiees"] = cert_clean_report.comparer_au_fichier(
-        clean, CERTIF_CSV
-    )
-
-    if apply:
-        if (backup := cert_store.sauvegarder(CERTIF_CSV)) is not None:
-            report["backup"] = str(backup)
-        cert_store.ecrire_csv(clean, CERTIF_CSV)
-        _write_riaa_meta(source="CLEAN", count=len(clean))
-        report["applied"] = True
-    return report
 
 
 def format_clean_report(report: dict) -> str:
@@ -1046,6 +929,7 @@ def format_clean_report(report: dict) -> str:
         counters=[
             ("Lignes sans artiste/titre retirées", report.get("empty_removed", 0)),
             ("Doublons retirés", report.get("duplicates_removed", 0)),
+            ("Doublons exacts purgés du brut", report.get("brut_purge", 0)),
             ("Formats normalisés", report.get("formats_normalises", 0)),
             ("Niveaux normalisés", report.get("niveaux_normalises", 0)),
             ("Paliers mal datés écartés (balayage)", report.get("paliers_mal_dates", 0)),
@@ -1123,18 +1007,14 @@ def main():
             pass
 
     if args.clean:
-        rapport = clean_certif_csv(apply=not args.dry_run)
-        print(format_clean_report(rapport))
-        # Un rapport porteur d'`error` (« brut vide, rien à nettoyer ») sortait
-        # en 0 : la GUI concluait au succès et proposait « Appliquer » pour une
-        # opération qui ne pouvait rien faire.
-        sys.exit(1 if rapport.get("error") else 0)
+        sys.exit(
+            cert_depot.code_nettoyage(
+                clean_certif_csv, format_clean_report, a_blanc=args.dry_run, dire=print
+            )
+        )
 
     if args.debut or args.fin:
-        if not (args.debut and args.fin):
-            print("❌ --from et --to vont ensemble")
-            sys.exit(2)
-        sys.exit(0 if fetch_periode(args.debut, args.fin) else 1)
+        sys.exit(cert_depot.code_periode(fetch_periode, args.debut, args.fin, dire=print))
 
     # Récup par artiste : CSV-centré, pas besoin de la base sqlite
     if args.artist:

@@ -3,26 +3,12 @@ l'artiste est relu (par nom, par id via les morceaux)."""
 
 import sqlite3
 from contextlib import closing
-from pathlib import Path
 
-from sqlalchemy import create_engine
-
-from alembic import command
 from src.models import Artist, Track
-from src.persistence.bootstrap import make_alembic_config
+from tests.aide_fiches import migrer as _upgrade
 
 _AVANT = "e29_variant_track_id"
 _APRES = "e30_artist_deezer_id"
-
-
-def _upgrade(db_path: Path, revision: str) -> None:
-    engine = create_engine(f"sqlite:///{db_path.as_posix()}")
-    try:
-        with engine.connect() as conn:
-            command.upgrade(make_alembic_config(conn), revision)
-            conn.commit()
-    finally:
-        engine.dispose()
 
 
 def test_la_colonne_arrive_vide(tmp_path):

@@ -221,18 +221,28 @@ _SEPARATEURS_DU_CREDIT = re.compile(
     r"\s*(?:,|&|/|\+)\s*|\s+(?:x|et|and|with|feat\.?|ft\.?|featuring)\s+", re.I
 )
 
-#: Qui signe les disques d'une fiche : le crédit de ses parutions (catalogues) et
-#: l'artiste de son album Genius (`album_artist`). Sans « : » ni commentaire : passé
-#: tel quel à `text()` comme à sqlite3. `artiste` à NULL : toute la base.
-SQL_SIGNATURES_DE_DISQUES = (
-    "SELECT t.id AS track_id, rel.title AS titre, rel.credited_artist_name AS credit "
-    "FROM release_tracks rt JOIN releases rel ON rel.id = rt.release_id "
-    "JOIN tracks t ON t.id = rt.track_id "
-    "WHERE rel.credited_artist_name IS NOT NULL AND (:artiste IS NULL OR t.artist_id = :artiste) "
-    "UNION ALL "
-    "SELECT t.id, t.album, o.value FROM observations o JOIN tracks t ON t.id = o.track_id "
-    "WHERE o.field = 'album_artist' AND (:artiste IS NULL OR t.artist_id = :artiste)"
-)
+
+def _sql_signatures(filtre: str) -> str:
+    """Qui signe les disques d'une fiche : le crédit de ses parutions (catalogues) et
+    l'artiste de son album Genius (`album_artist`). Sans « : » ni commentaire hors du
+    paramètre : passé tel quel à `text()` comme à sqlite3."""
+    return (
+        "SELECT t.id AS track_id, rel.title AS titre, rel.credited_artist_name AS credit "
+        "FROM tracks t JOIN release_tracks rt ON rt.track_id = t.id "
+        "JOIN releases rel ON rel.id = rt.release_id "
+        f"WHERE rel.credited_artist_name IS NOT NULL{filtre} "
+        "UNION ALL "
+        "SELECT t.id, t.album, o.value FROM tracks t JOIN observations o ON o.track_id = t.id "
+        f"WHERE o.field = 'album_artist'{filtre}"
+    )
+
+
+#: Deux requêtes, pas un paramètre facultatif : « paramètre NULL ou égal » interdit
+#: tout index, et chaque chargement d'artiste parcourait les parutions et les
+#: observations de TOUTE la base (plus de 12 s, 0,05 s par l'index ; 2026-12-24).
+#: → garde : `test_les_signatures_d_un_artiste_passent_par_l_index`
+SQL_SIGNATURES_DE_LA_BASE = _sql_signatures("")
+SQL_SIGNATURES_D_UN_ARTISTE = _sql_signatures(" AND t.artist_id = :artiste")
 
 
 def _compilation_presentee(titre, noms) -> bool:

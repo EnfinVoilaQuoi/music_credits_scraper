@@ -156,21 +156,6 @@ class TestDedupDatabase:
         assert sorted(clean["artist"]) == [sain, sain]
 
 
-class TestEcritureAtomique:
-    def test_echec_d_ecriture_nettoie_le_temporaire_et_releve(self, updater, monkeypatch):
-        def casse(self, path, *a, **k):
-            open(path, "w").close()  # le tmp existe au moment de l'échec
-            raise OSError("disque plein")
-
-        monkeypatch.setattr(pd.DataFrame, "to_csv", casse)
-        with pytest.raises(OSError):
-            updater._write_raw(pd.DataFrame([{"a": 1}]))
-        assert not updater.raw_path.with_suffix(".rawtmp").exists()
-        with pytest.raises(OSError):
-            updater._write_clean(pd.DataFrame([{"a": 1}]))
-        assert not updater.database_path.with_suffix(".tmp").exists()
-
-
 class TestAnneesRecentes:
     """F10 de la revue du 2026-12-22 : les pages récentes étaient lues deux fois."""
 

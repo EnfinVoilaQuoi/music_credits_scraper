@@ -19,7 +19,7 @@ from pathlib import Path
 import pandas as pd
 
 from src.models.certification import CertificationCategory, CertificationLevel
-from src.utils import cert_store, snep_vues
+from src.utils import cert_depot, cert_store, snep_vues
 from src.utils.cert_fixes_io import FICHIER as FICHIER_FIXES
 from src.utils.cert_fixes_io import charger_fixes_de
 from src.utils.cert_normalize import (
@@ -609,14 +609,13 @@ def rebuild(
     # et plus seulement lorsqu'une purge de fantômes retire quelque chose. La
     # rétention de `cert_store` (les 10 plus récentes) répond au motif qui avait
     # fait choisir l'inverse — sauvegarder à chaque fois n'enterre plus rien.
-    backup = cert_store.sauvegarder(csv_path)
+    backup = cert_depot.poser_clean(pd.DataFrame(merged, columns=CANONICAL_COLUMNS), csv_path)
     if fantomes:
         nom = backup.name if backup else "aucune (fichier neuf)"
         logger.info(
             f"🧹 {len(fantomes)} ligne(s) fantôme(s) retirée(s) — libellé cassé dont la "
             f"version saine est déjà présente. Sauvegarde : {nom}"
         )
-    write_canonical_csv(merged, csv_path)
     write_meta(meta_path, source, len(merged), partial=partial)
     logger.info(f"📄 certif_snep.csv : {len(merged)} lignes ({d['depuis_brut']} depuis le brut)")
     return len(merged)

@@ -26,17 +26,13 @@ from src.utils.corrections_fiches import (
 )
 from src.utils.discogs_durees import Fiche, Verdict, pistes_a_retirer
 from tests import test_discogs_api as _tda
+from tests.aide_fiches import colonne as _colonne
 from tests.aides_parutions import parution_sans_piste
 
 _DISQUE = 13319609
 _GENIUS = 4242
 
 client = _tda.client  # fixture du module voisin, réexposée sous son nom
-
-
-def _colonne(dm, tid, col):
-    with dm.engine.connect() as conn:
-        return conn.execute(text(f"SELECT {col} FROM tracks WHERE id = :t"), {"t": tid}).scalar()
 
 
 def _credits(dm, tid, source="discogs"):

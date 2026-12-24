@@ -32,7 +32,7 @@ class ResumeArtiste:
     def detail(self) -> str:
         morceaux = [f"{fmt.nombre(self.titres)} titre{'s' if self.titres > 1 else ''}"]
         if self.derniere_maj:
-            morceaux.append(f"dernier run {fmt.format_date(self.derniere_maj, vide='')}")
+            morceaux.append(f"modifié le {fmt.format_date(self.derniere_maj, vide='')}")
         return " • ".join(morceaux)
 
     @classmethod

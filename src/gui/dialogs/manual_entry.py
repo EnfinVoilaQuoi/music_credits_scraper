@@ -1,12 +1,11 @@
 """Dialogues de saisie manuelle par morceau (BPM/key, lien YouTube, renommage)"""
 
-from datetime import datetime
 from tkinter import messagebox
 
 import customtkinter as ctk
 
-from src.enrichment.observation import Observation
 from src.gui import helpers
+from src.services import gestes_fiche
 from src.utils.logger import get_logger
 from src.utils.youtube_integration import (
     clear_youtube_link,
@@ -78,100 +77,15 @@ def manual_audio_entry(app, index: int):
     if not _result["ok"]:
         return
 
-    bpm_str, key_str, duration_str = _result["bpm"], _result["key"], _result["dur"]
-    changed = []
-    # UN horodatage pour toute la saisie, lié quelle que soit la branche
-    # empruntée : il ne l'était que dans celle de la tonalité, si bien qu'une
-    # observation émise ailleurs aurait planté sur un nom non défini.
-    _now = datetime.now()
-    bpm_str = (bpm_str or "").strip()
-    if bpm_str:
-        try:
-            track.audio.bpm = int(round(float(bpm_str.replace(",", "."))))
-            track.audio.bpm_source = "manual"
-            # Observation `manual` : court-circuite le vote à la relecture (E7a),
-            # sinon la réconciliation E6 réécraserait la valeur saisie.
-            track.observations.append(
-                Observation(field="bpm", value=track.audio.bpm, source="manual", seen_at=_now)
-            )
-            changed.append(f"BPM = {track.audio.bpm}")
-        except ValueError:
-            messagebox.showerror("BPM manuel", f"BPM invalide : {bpm_str!r}")
-            return
-
-    key_str = (key_str or "").strip()
-    if key_str:
-        from src.utils.music_theory import (
-            normalize_musical_key,
-            note_to_pitch_class,
-            parse_mode,
-        )
-
-        canonical = normalize_musical_key(key_str)
-        if not canonical:
-            messagebox.showerror(
-                "Tonalité manuelle",
-                f"Tonalité non comprise : {key_str!r}\n"
-                'Format attendu : note + mode (ex. "G# minor", "Sol# mineur").',
-            )
-            return
-        tokens = key_str.split()
-        track.audio.key = note_to_pitch_class(" ".join(tokens[:-1]))
-        track.audio.mode = parse_mode(tokens[-1])
-        track.audio.musical_key = canonical
-        track.audio.key_mode_source = "manual"
-        # Paire key/mode `manual` : court-circuite l'appariement à la relecture (E7a).
-        if track.audio.key is not None:
-            track.observations.append(
-                Observation(field="key", value=track.audio.key, source="manual", seen_at=_now)
-            )
-        if track.audio.mode is not None:
-            track.observations.append(
-                Observation(field="mode", value=track.audio.mode, source="manual", seen_at=_now)
-            )
-        changed.append(f"Tonalité = {canonical}")
-
-    duration_str = (duration_str or "").strip()
-    if duration_str:
-        seconds = None
-        if ":" in duration_str:
-            parts = duration_str.split(":")
-            try:
-                if len(parts) == 2:
-                    seconds = int(parts[0]) * 60 + int(parts[1])
-                elif len(parts) == 3:
-                    seconds = int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
-            except ValueError:
-                seconds = None
-        else:
-            try:
-                seconds = int(round(float(duration_str.replace(",", "."))))
-            except ValueError:
-                seconds = None
-        if seconds is None or seconds <= 0:
-            messagebox.showerror(
-                "Durée manuelle",
-                f"Durée invalide : {duration_str!r}\n"
-                'Format attendu : "3:24" ou secondes ("204").',
-            )
-            return
-        track.duration = seconds
-        # Observation `manual` INDISPENSABLE depuis que la durée est un champ
-        # arbitré (lot B) : sans elle, la saisie ne vit que dans la colonne, et
-        # la réconciliation la remplace à la relecture par l'observation
-        # `legacy` restée à l'ancienne valeur. C'est très exactement le bug de
-        # tête de phase E7 — « une saisie manuelle disparaissait au rechargement
-        # de l'artiste » — que `manual` court-circuite le vote pour éviter.
-        track.observations.append(
-            Observation(field="duration", value=seconds, source="manual", seen_at=_now)
-        )
-        changed.append(f"Durée = {seconds // 60}:{seconds % 60:02d}")
-
-    if not changed:
+    try:
+        mesures = gestes_fiche.lire_mesures(_result["bpm"], _result["key"], _result["dur"])
+    except gestes_fiche.SaisieInvalide as e:
+        messagebox.showerror("Saisie manuelle", str(e))
+        return
+    if not mesures:
         return
     try:
-        app.data_manager.save_track(track)
-        logger.info(f"✏️ Saisie manuelle '{track.title}': {', '.join(changed)}")
+        gestes_fiche.saisir_mesures(app.data_manager, track, mesures)
         app._populate_tracks_table()
     except Exception as e:
         logger.error(f"Saisie manuelle échouée: {e}")

@@ -11,15 +11,11 @@ from contextlib import closing
 from sqlalchemy import text
 
 from src.enrichment.observation import Observation
-from src.models import Artist, Track
+from src.models import Track
 from src.services import audit as au
 from src.utils.lrc_garde import audios_des_lrc
-
-
-def _artiste(dm, nom):
-    a = Artist(name=nom)
-    a.id = dm.save_artist(a)
-    return a
+from tests.aide_fiches import artiste_en_base as _artiste
+from tests.aide_fiches import colonne as _colonne
 
 
 def _fiche(dm, artiste, titre="The Storm", genius_id=4128285, duree=None):
@@ -28,13 +24,6 @@ def _fiche(dm, artiste, titre="The Storm", genius_id=4128285, duree=None):
     t.duration = duree
     dm.save_track(t)
     return t
-
-
-def _colonne(dm, track_id, colonne):
-    with dm.engine.connect() as conn:
-        return conn.execute(
-            text(f"SELECT {colonne} FROM tracks WHERE id = :t"), {"t": track_id}
-        ).scalar()
 
 
 def _audios(dm, track_id):

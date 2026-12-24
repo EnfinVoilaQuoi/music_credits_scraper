@@ -8,21 +8,9 @@ le total YTM de l'ancien partage (invariant `colonne_verdict`).
 
 from sqlalchemy import text
 
-from src.models import Artist, Track, TrackVideo
-
-
-def _artiste(dm, nom):
-    a = Artist(name=nom)
-    a.id = dm.save_artist(a)
-    return a
-
-
-def _fiche(dm, artiste, titre, **kw):
-    t = Track(title=titre, artist=artiste)
-    for k, v in kw.items():
-        setattr(t, k, v)
-    t.id = dm.save_track(t)
-    return t
+from src.models import TrackVideo
+from tests.aide_fiches import artiste_en_base as _artiste
+from tests.aide_fiches import fiche_en_base as _fiche
 
 
 def _ytm(dm, tid):

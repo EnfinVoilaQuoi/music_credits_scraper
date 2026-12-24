@@ -14,6 +14,7 @@ from src.models import Artist, Track
 from src.services import audit as au
 from src.services.revue import INFORMATION, RUN
 from src.utils.duree_youtube import court_par_nature
+from tests.aide_fiches import executer_sql as _sql
 
 
 def _artiste(dm, nom="Eminem"):
@@ -30,11 +31,6 @@ def _fiche(dm, artiste, titre="Still D.R.E.", **champs):
         sets = ", ".join(f"{c} = :{c}" for c in champs)
         _sql(dm, f"UPDATE tracks SET {sets} WHERE id = :t", t=t.id, **champs)
     return t
-
-
-def _sql(dm, requete, **params):
-    with dm.engine.begin() as conn:
-        conn.execute(text(requete), params)
 
 
 def _cas(dm, juge):

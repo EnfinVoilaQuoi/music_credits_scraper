@@ -13,7 +13,7 @@ qui part — ou pourquoi rien ne part.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
@@ -217,6 +217,95 @@ def args_complet(mode: ModeComplet, nom: str) -> tuple[str, ...]:
         ModeComplet.IGNORER_DELAIS: ("--sans-delais",),
     }.get(mode, ())
     return ("cycle", nom, *drapeau)
+
+
+@dataclass(frozen=True)
+class CaseDisco:
+    """Une case du menu Discographie. La commande ne porte que ce qui s'écarte du
+    défaut de la CLI : cases au défaut = le run d'avant ce menu."""
+
+    cle: str
+    libelle: str
+    infobulle: str
+    defaut: bool
+    #: Le drapeau de `src.cli disco` quand la case n'est PAS à son défaut.
+    drapeau: str
+    #: Ce que la confirmation en dit.
+    dit: str
+
+
+CASES_DISCO = (
+    CaseDisco(
+        "maj",
+        "Mise à jour rapide",
+        "Lire le détail des seuls nouveaux titres et des pages dont la lecture date.",
+        False,
+        "--maj",
+        "mise à jour rapide",
+    ),
+    CaseDisco(
+        "features",
+        "Invités",
+        "Les titres où l'artiste est invité.",
+        True,
+        "--no-features",
+        "sans les invités",
+    ),
+    CaseDisco(
+        "prods",
+        "Productions",
+        "Les titres que l'artiste a produits pour d'autres.",
+        True,
+        "--no-prods",
+        "sans les productions",
+    ),
+    CaseDisco(
+        "secondaires",
+        "Autres rôles secondaires",
+        "Écriture, composition, chœurs…",
+        True,
+        "--no-secondaires",
+        "sans les autres rôles secondaires",
+    ),
+    CaseDisco(
+        "tracklists",
+        "Compléter les albums",
+        "Ajouter les titres de ses albums que sa liste Genius omet.",
+        True,
+        "--no-tracklists",
+        "sans compléter les albums",
+    ),
+    CaseDisco(
+        "respecter_supprimes",
+        "Laisser les titres supprimés",
+        "Décochée, un titre supprimé à la main peut revenir.",
+        True,
+        "--no-respecter-supprimes",
+        "titres supprimés compris",
+    ),
+    CaseDisco(
+        "images",
+        "Télécharger les images",
+        "Photos, pochettes, vignettes.",
+        True,
+        "--no-images",
+        "sans les images",
+    ),
+)
+
+
+def _ecarts_disco(cases: Mapping[str, bool]) -> list[CaseDisco]:
+    return [c for c in CASES_DISCO if cases.get(c.cle, c.defaut) != c.defaut]
+
+
+def args_disco(cases: Mapping[str, bool], nom: str) -> tuple[str, ...]:
+    """La commande `src.cli disco` du menu Discographie."""
+    return ("disco", nom, *(c.drapeau for c in _ecarts_disco(cases)))
+
+
+def resume_disco(cases: Mapping[str, bool]) -> str:
+    """Une ligne qui dit ce qui va partir (infobulle et confirmation)."""
+    return ", ".join(["toute la discographie", *(c.dit for c in _ecarts_disco(cases))])
 
 
 def resume_portee(etape: str, portee: PorteeFlux, n_coches: int) -> str:

@@ -9,6 +9,7 @@ import pytest
 
 from src.models import Artist, Track
 from src.models.track import Credit, CreditRole
+from src.observability.repository import ABSENCE_LISTE_GENIUS
 from src.scrapers import genius_scraper_v3
 from src.scrapers.genius_scraper_v3 import GeniusScraperV3, page_introuvable
 from src.services import credits, pages_supprimees
@@ -58,6 +59,8 @@ class _Constats:
 
     def __init__(self, monkeypatch):
         self.poses: dict[int, datetime] = {}
+        #: Pages vivantes hors de la liste de l'artiste (D13).
+        self.hors_liste: dict[int, datetime] = {}
         self.appels: list = []
         monkeypatch.setattr(module_runtime, "constater_absences", self._constater)
         monkeypatch.setattr(module_runtime, "absences_recentes", self._recentes)
@@ -65,14 +68,19 @@ class _Constats:
     def _constater(self, rt, cle, poser, retirer=()):
         poser, retirer = list(poser), list(retirer)
         self.appels.append((cle, poser, retirer))
-        if cle != module_runtime.ABSENCE_PAGE_GENIUS:
+        magasin = {
+            module_runtime.ABSENCE_PAGE_GENIUS: self.poses,
+            ABSENCE_LISTE_GENIUS: self.hors_liste,
+        }.get(cle)
+        if magasin is None:
             return
-        for tid, at in poser:
-            self.poses[tid] = at
+        magasin.update(poser)
         for tid in retirer:
-            self.poses.pop(tid, None)
+            magasin.pop(tid, None)
 
     def _recentes(self, rt, sources):
+        if ABSENCE_LISTE_GENIUS in sources:
+            return {tid: {ABSENCE_LISTE_GENIUS} for tid in self.hors_liste}
         if module_runtime.ABSENCE_PAGE_GENIUS not in sources:
             return {}
         return {tid: {module_runtime.ABSENCE_PAGE_GENIUS} for tid in self.poses}
@@ -656,6 +664,25 @@ class TestRemplacante:
         fiches = [_fiche(1), _fiche(2), _fiche(3)]
         mortes = pages_supprimees.constater_les_absentes(rt, _A, fiches, {1003}, lambda: False)
         assert mortes == [1] and set(constats.poses) == {1}
+
+    def test_une_page_vivante_hors_liste_n_est_pas_relue_a_chaque_run(self, manager, constats):
+        """D13 : 92 s par run chez Kanye, pour jeter chaque réponse."""
+
+        def passe(listees, repondent):
+            api = _ApiRecherche({}, repondent=repondent)
+            demandees = []
+            vraie = api.page_repond
+            api.page_repond = lambda gid, tid=None: demandees.append(gid) or vraie(gid, tid)
+            rt = type("Rt", (), {"disabled": manager, "data_manager": None, "genius_api": api})()
+            fiches = [_fiche(1), _fiche(2)]
+            mortes = pages_supprimees.constater_les_absentes(rt, _A, fiches, listees, lambda: False)
+            return demandees, mortes
+
+        assert passe({1002}, {1001}) == ([1001], [])
+        assert passe({1002}, {1001}) == ([], []), "constatée vivante"
+        # Revenue dans la liste, puis repartie : testée tout de suite.
+        assert passe({1001, 1002}, {1001}) == ([], [])
+        assert passe({1002}, set()) == ([1001], [1])
 
 
 def test_la_base_garde_les_pages_candidates(data_manager):

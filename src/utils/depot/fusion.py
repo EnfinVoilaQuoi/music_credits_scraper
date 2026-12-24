@@ -4,12 +4,11 @@ import json
 import sqlite3
 from datetime import datetime
 
-from sqlalchemy import bindparam, text, update
+from sqlalchemy import bindparam, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.enrichment.observation import Observation
-from src.persistence.schema import tracks
-from src.utils.corrections_fiches import refus_videos_a_la_fusion
+from src.utils.corrections_fiches import consigner_fusion, refus_videos_a_la_fusion
 from src.utils.credit_sources import fondre_graphies_en_base, unir_confirmations_en_base
 from src.utils.credits_genius_api import purger_provisoires_couverts
 from src.utils.dates import SOURCES_DATEES_PAR_EDITION, la_plus_ancienne
@@ -28,6 +27,10 @@ from src.utils.track_soeurs import (
 )
 
 logger = get_logger(__name__)
+
+
+class FusionRefusee(Exception):
+    """La fusion perdrait une donnée ou n'a pas ses deux fiches : tout est annulé."""
 
 
 class DepotFusion:
@@ -207,7 +210,7 @@ class DepotFusion:
         """La fiche absorbée a une page Genius que la gardée n'a pas, et
         qu'aucune édition de la gardée ne note : la fusion perdrait la page
         (ID, adresse, paroles, relations, anecdotes ne sont pas recopiés).
-        `editions.absorber` note la page de l'édition AVANT de fusionner."""
+        Une fusion avec `edition` note la page juste avant ce contrôle."""
         pages = dict(
             conn.execute(
                 text("SELECT id, genius_id FROM tracks WHERE id IN (:k, :d)"),
@@ -413,8 +416,8 @@ class DepotFusion:
                     {"k": k, "d": d},
                 )
 
-    def _refus_de_fusion(self, conn, keep_id: int, delete_id: int) -> str | None:
-        """Pourquoi la fusion ne se fait pas, ou None. Lecture seule."""
+    @staticmethod
+    def _exiger_les_deux_fiches(conn, keep_id: int, delete_id: int) -> None:
         presentes = {
             r[0]
             for r in conn.execute(
@@ -422,15 +425,27 @@ class DepotFusion:
                 {"garde": keep_id, "absorbee": delete_id},
             )
         }
-        absentes = {keep_id, delete_id} - presentes
-        if absentes:
-            return f"fiche(s) absente(s) de la base {sorted(absentes)}"
-        if self._page_genius_perdue(conn, keep_id, delete_id):
-            return (
-                f"{delete_id} a une page Genius que {keep_id} n'a pas "
-                "(garder la page, ou la noter en édition d'abord)"
-            )
-        return None
+        if absentes := {keep_id, delete_id} - presentes:
+            raise FusionRefusee(f"fiche(s) absente(s) de la base {sorted(absentes)}")
+
+    #: Observations qui décrivent l'ÉDITION et non l'enregistrement : la durée
+    #: d'un radio edit, son ISRC, sa date, le minutage de ses paroles. Gardées
+    #: dans la ligne d'édition, JAMAIS versées sur l'original (elles y
+    #: gagneraient l'arbitrage quand l'original n'a pas la même source).
+    _CHAMPS_D_EDITION = ("duration", "isrc", "release_date", "lyrics_synced")
+
+    def _absorber_en_edition(self, conn, keep_id: int, delete_id: int, edition: dict) -> None:
+        """L'absorbée devient l'édition `edition` (libellé et colonnes de
+        `track_editions`) de la gardée ; ses observations d'édition s'en vont
+        avec sa ligne. Ses sœurs, qui restent des fiches, gardent les leurs."""
+        champs = dict(edition)
+        self._noter_edition(conn, keep_id, champs.pop("label"), champs)
+        conn.execute(
+            text("DELETE FROM observations WHERE track_id = :d AND field IN :champs").bindparams(
+                bindparam("champs", expanding=True)
+            ),
+            {"d": delete_id, "champs": list(self._CHAMPS_D_EDITION)},
+        )
 
     def _toucher_les_porteurs(self, conn, delete_id: int) -> None:
         """Les fiches dont un total change parce que l'absorbée disparaît."""
@@ -706,22 +721,6 @@ class DepotFusion:
         for artiste in self._artistes_des_parutions(conn, keep_id):
             regrouper_en_base(conn, artiste)
 
-    def _rearbitrer_la_gardee(self, conn, keep_id: int, delete_id: int) -> None:
-        """Colonnes dérivées et vidéo principale, tout étant réuni."""
-        # Les colonnes ARBITRÉES doivent suivre les observations qu'on
-        # vient de déplacer. Sans ça, le morceau conservé porte les
-        # observations du doublon et une colonne restée VIDE — constaté
-        # le 2026-09-05 sur « My Love (Acoustic) », qui avait ses deux
-        # observations (Kworb et Spotify) et aucun stream affiché.
-        valeurs = self._arbitrer_streams(conn, keep_id)
-        if valeurs:
-            conn.execute(update(tracks).where(tracks.c.id == keep_id).values(**valeurs))
-        # Même chose pour la durée et la date (2026-10-10 : Flynt « Un
-        # pour la plume (Version équipe) » gardait une durée VIDE avec
-        # cinq observations à 256-257 s).
-        self._rearbitrer_duree_et_date(conn, keep_id)
-        self._ytm_apres_fusion(conn, keep_id, delete_id)
-
     def _fusionner_constats(self, conn, keep_id: int, delete_id: int) -> None:
         """Les constats `instrumental` et `unreleased`."""
         # `instrumental` (e27) n'est PAS symétrique comme `unreleased` :
@@ -780,7 +779,14 @@ class DepotFusion:
         ):
             conn.execute(text(sql), {"keep_id": keep_id, "delete_id": delete_id})
 
-    def merge_tracks(self, keep_id: int, delete_id: int) -> bool:
+    def merge_tracks(
+        self,
+        keep_id: int,
+        delete_id: int,
+        *,
+        edition: dict | None = None,
+        consigne: tuple[str, dict, dict] | None = None,
+    ) -> bool:
         """Fusionne delete_id dans keep_id : transfère les crédits (en écartant
         ceux déjà présents à l'identique sur le morceau conservé) et les erreurs
         de scraping, puis supprime la ligne en doublon. Même mécanique que
@@ -791,14 +797,21 @@ class DepotFusion:
         si l'une des fiches n'existe pas : la première forme effaçait la fiche
         avec ses crédits, la seconde supprimait l'absorbée en laissant ses
         lignes orphelines (revue du 2026-12-22, A6 — des fusions en chaîne,
-        A→B puis B→C, y mènent).
+        A→B puis B→C, y mènent), ou si une page Genius se perdrait.
+
+        `edition` : l'absorbée est une édition de la gardée
+        (`_absorber_en_edition`). `consigne` : `(artiste, désignation de
+        l'absorbée, désignation de la gardée)`, la décision à consigner. Les deux
+        s'écrivent dans la transaction de la fusion, donc dans son journal :
+        elles s'annulent et se défont avec elle (2026-12-24 : l'édition et les
+        retraits, écrits avant, survivaient à une fusion en échec ou défaite).
 
         L'ORDRE des étapes compte : `refuses` se lit avant toute copie ; les
         identifiants se comblent avant les ID Spotify (`is_primary` recopie la
         colonne) et le contenu avant les constats (`instrumental` dépend des
         paroles) ; l'édition Deezer se note avant la réunion des éditions ; les
-        verdicts se recalculent une fois observations, vidéos et parutions
-        réunies ; les sœurs se synchronisent en dernier."""
+        sœurs se synchronisent en dernier. Les colonnes dérivées (streams, durée,
+        date) suivent au commit (`_rematerialiser_fiche`)."""
         if keep_id == delete_id:
             logger.warning(f"Fusion refusée : {keep_id} ne se fusionne pas avec elle-même")
             return False
@@ -811,12 +824,17 @@ class DepotFusion:
             # sœurs sont rematérialisées au commit. `_ytm_apres_fusion` ne
             # décide plus que pour une fiche sans aucune vidéo mesurée.
             with self._ecrire(journal) as conn:
-                if refus := self._refus_de_fusion(conn, keep_id, delete_id):
-                    logger.warning(f"Fusion refusée ({delete_id} dans {keep_id}) : {refus}")
-                    return False
+                self._exiger_les_deux_fiches(conn, keep_id, delete_id)
                 self._toucher(conn, keep_id)
                 self._toucher_les_porteurs(conn, delete_id)
                 journal.ouvrir(conn.connection.driver_connection)
+                if edition is not None:
+                    self._absorber_en_edition(conn, keep_id, delete_id, edition)
+                if self._page_genius_perdue(conn, keep_id, delete_id):
+                    raise FusionRefusee(
+                        "l'absorbée a une page Genius que la gardée n'a pas "
+                        "(garder la page, ou la noter en édition)"
+                    )
                 refuses = self._identites_refusees_a_la_fusion(conn, keep_id, delete_id)
                 self._fusionner_identite(conn, keep_id, delete_id, refuses)
                 transferred = self._fusionner_credits(conn, keep_id, delete_id)
@@ -826,7 +844,7 @@ class DepotFusion:
                 self._fusionner_editions(conn, keep_id, delete_id)
                 self._fusionner_ids_spotify(conn, keep_id, delete_id)
                 self._fusionner_parutions(conn, keep_id, delete_id)
-                self._rearbitrer_la_gardee(conn, keep_id, delete_id)
+                self._ytm_apres_fusion(conn, keep_id, delete_id)
                 self._fusionner_constats(conn, keep_id, delete_id)
                 self._repointer_les_decisions(conn, keep_id, delete_id)
                 conn.execute(
@@ -838,11 +856,16 @@ class DepotFusion:
                 # Dicidens, la sœur chez Nessbeal sans l'ID de l'absorbée).
                 rapport = synchroniser_soeurs(conn, keep_id)
                 self._toucher(conn, *rapport["jumelles"])
+                if consigne is not None:
+                    consigner_fusion(conn, *consigne)
                 logger.info(
                     f"🔀 Track {delete_id} fusionné dans {keep_id} "
                     f"({transferred} crédit(s) transféré(s))"
                 )
                 return True
+        except FusionRefusee as e:
+            logger.warning(f"Fusion refusée ({delete_id} dans {keep_id}) : {e}")
+            return False
         except (SQLAlchemyError, sqlite3.Error, OSError) as e:
             journal.annuler()
             logger.error(f"Erreur fusion track {delete_id} → {keep_id}: {e}")

@@ -5,8 +5,8 @@ une fusion n'est ni exportée (`notes/scraper/decisions/corrections.json`) ni lu
 par les juges des fusions (`genius_ids_absorbes`, `titres_absorbes`).
 `editions.absorber` ne la consignait pas : 130 fusions d'édition sans ligne
 `fusionner_dans` le 2026-11-22. Une fonction de `src/` ou de `scripts/` qui appelle
-`merge_tracks` appelle aussi `memoriser_fusion`, sauf la liste FERMÉE
-ci-dessous. Trois scripts maintenus fusionnaient sans consigner, hors du
+`merge_tracks` lui passe la `consigne` ou appelle aussi `memoriser_fusion`, sauf la
+liste FERMÉE ci-dessous. Trois scripts maintenus fusionnaient sans consigner, hors du
 crible (H9 de la revue du 2026-12-22) : ils passent par
 `fusionner_et_consigner`.
 """
@@ -38,7 +38,14 @@ def _fusions_sans_consignation():
                 for c in ast.walk(fonction)
                 if isinstance(c, ast.Call)
             }
-            if "merge_tracks" in appels and "memoriser_fusion" not in appels:
+            # Ou la consigne passée à la fusion, qui l'écrit dans sa transaction.
+            passee = any(
+                k.arg == "consigne"
+                for c in ast.walk(fonction)
+                if isinstance(c, ast.Call)
+                for k in c.keywords
+            )
+            if "merge_tracks" in appels and "memoriser_fusion" not in appels and not passee:
                 trouves.add((relatif, fonction.name))
     return trouves
 

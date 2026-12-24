@@ -700,17 +700,8 @@ def memoriser_fusion(artiste: str, absorbee: dict, gardee: dict) -> None:
     base quand elle est ouverte ; sinon dans le fichier, d'où la prochaine
     migration la versera."""
     if moteur is not None:
-        from datetime import datetime
-
         with moteur.begin() as conn:
-            _inserer_correction(
-                conn,
-                artiste,
-                absorbee,
-                "fusionner_dans",
-                gardee,
-                datetime.now().isoformat(timespec="seconds"),
-            )
+            consigner_fusion(conn, artiste, absorbee, gardee)
         return
     donnees = _relire_pour_ecrire()
     if donnees is None:
@@ -722,23 +713,36 @@ def memoriser_fusion(artiste: str, absorbee: dict, gardee: dict) -> None:
     ecrire_atomique(FICHIER, donnees, fin="\n")
 
 
-def fusionner_et_consigner(dm, gardee, absorbee) -> bool:
-    """`merge_tracks`, puis la consigne de la fusion : la porte des scripts de
-    réparation (`tests/test_fusions_consignees.py`). Rend False si la fusion est
-    refusée ou en échec.
+def consigner_fusion(conn, artiste: str, absorbee: dict, gardee: dict) -> None:
+    """La consigne d'une fusion, dans la transaction de l'appelant."""
+    from datetime import datetime
+
+    _inserer_correction(
+        conn,
+        artiste,
+        absorbee,
+        "fusionner_dans",
+        gardee,
+        datetime.now().isoformat(timespec="seconds"),
+    )
+
+
+def fusionner_et_consigner(dm, gardee, absorbee, *, edition: dict | None = None) -> bool:
+    """`merge_tracks` et la consigne de la fusion, en une transaction : la porte
+    des scripts de réparation et de `editions.absorber`
+    (`tests/test_fusions_consignees.py`). Rend False si la fusion est refusée ou
+    en échec. `edition` : voir `merge_tracks`.
 
     La consigne porte l'artiste de la fiche GARDÉE, où `titres_absorbes` et
     `est_cible_de_fusion` la cherchent (une copie du membre rejoint la fiche de
     son groupe). Deux fiches désignées de la même façon (même page Genius, même
     titre et même album) ne laissent pas de consigne : elle se désignerait
     elle-même."""
-    # Lues AVANT : la fusion peut donner à la gardée la page de l'absorbée.
     de, vers = designation_de(absorbee), designation_de(gardee)
-    if not dm.merge_tracks(gardee.id, absorbee.id):
-        return False
+    consigne = None
     if gardee.artist is not None and gardee.artist.name and de != vers:
-        memoriser_fusion(gardee.artist.name, de, vers)
-    return True
+        consigne = (gardee.artist.name, de, vers)
+    return dm.merge_tracks(gardee.id, absorbee.id, edition=edition, consigne=consigne)
 
 
 def oublier_fusion(conn, genius_id, titre: str | None, album: str | None) -> int:

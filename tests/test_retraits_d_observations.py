@@ -19,6 +19,7 @@ EXCEPTIONS = {
     # La ligne disparaît : ses sœurs gardent ce qu'elles ont.
     "delete_track": "ligne supprimée",
     "_fusionner_observations": "ligne absorbée par une autre",
+    "_absorber_en_edition": "ligne absorbée : ses sœurs restent des fiches",
     # La ligne CHANGE de page Genius, donc de famille : ses anciennes sœurs
     # gardent la page.
     "rattacher_page_genius": "la ligne quitte sa famille",

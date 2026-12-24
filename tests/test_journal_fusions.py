@@ -7,8 +7,9 @@ import pytest
 from sqlalchemy import text
 
 from scripts import defaire_fusion
+from src.enrichment.observation import Observation
 from src.models import Artist, Track
-from src.utils import corrections_fiches
+from src.utils import corrections_fiches, editions
 from src.utils import journal_fusions as jf
 
 
@@ -122,6 +123,62 @@ def test_une_fusion_refusee_ne_laisse_pas_de_journal(fiches):
     dm, gardee, absorbee = fiches
     assert dm.merge_tracks(absorbee, gardee) is False  # perdrait la page Genius
     assert not jf.dossier_du_journal(dm.db_path).exists()
+
+
+@pytest.fixture
+def edition(data_manager):
+    """« Stan » et sa page « Stan (Clean) », que Dido porte aussi."""
+    dm, fiches = data_manager, []
+    for nom, titre, gid, duree in (
+        ("Eminem", "Stan", 1, 400),
+        ("Eminem", "Stan (Clean)", 2, 390),
+        ("Dido", "Stan (Clean)", 2, 390),
+    ):
+        a = Artist(name=nom)
+        a.id = dm.save_artist(a)
+        t = Track(title=titre, artist=a, duration=duree)
+        t.genius_id = gid
+        t.id = dm.save_track(t)
+        dm.upsert_observations(t.id, [Observation("duration", duree, "deezer")])
+        fiches.append(t)
+    return dm, *fiches
+
+
+def test_une_edition_absorbee_se_defait_entierement(edition):
+    """2026-12-24 : la ligne d'édition restait, les observations de la durée, de
+    la date, de l'ISRC et du LRC étaient perdues (écrites hors du journal)."""
+    dm, socle, clean, _ = edition
+    avant = _contenu(dm.db_path)
+    assert editions.absorber(dm, socle, clean)
+    assert corrections_fiches.genius_ids_absorbes("Eminem") == {2}
+    assert defaire_fusion.defaire(dm, _journal(dm), apply=True, malgre_ecarts=False) == 0
+    assert _contenu(dm.db_path) == avant
+
+
+def test_une_edition_dont_la_fusion_echoue_ne_change_rien(edition, monkeypatch):
+    dm, socle, clean, _ = edition
+    avant = _contenu(dm.db_path)
+
+    def _plein(*a, **k):
+        raise OSError("disque plein")
+
+    monkeypatch.setattr(jf.gzip, "open", _plein)
+    assert editions.absorber(dm, socle, clean) is False
+    assert _contenu(dm.db_path) == avant
+
+
+def test_la_soeur_de_l_edition_garde_ses_observations(edition):
+    """Seule la ligne de l'artiste est absorbée : Dido garde la sienne."""
+    dm, socle, clean, chez_dido = edition
+    assert editions.absorber(dm, socle, clean)
+    assert [o.value for o in dm.get_observations(chez_dido.id) if o.field == "duration"] == ["390"]
+
+
+def test_une_fusion_refusee_n_ecrit_rien(fiches):
+    dm, gardee, absorbee = fiches
+    avant = _contenu(dm.db_path)
+    assert dm.merge_tracks(absorbee, gardee) is False  # perdrait la page Genius
+    assert _contenu(dm.db_path) == avant
 
 
 def test_un_upsert_et_un_replace_repetes_se_journalisent(tmp_path):

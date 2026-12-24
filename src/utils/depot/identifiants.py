@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.enrichment.observation import Observation
+from src.utils.certifs_projets import retirer_celles_du_disque_quitte
 from src.utils.credit_sources import retirer_source_en_base
 from src.utils.dates import meme_jour
 from src.utils.depot.commun import _est_album_repere
@@ -356,6 +357,7 @@ class DepotIdentifiants:
                 rapport["parution_reperee"] = lien["title"]
                 continue
             conn.execute(text("DELETE FROM release_tracks WHERE id = :rt"), {"rt": lien["rt_id"]})
+            retirer_celles_du_disque_quitte(conn, track_id, lien["release_id"])
             rapport["liens_parution_retires"] += 1
         return rapport
 
@@ -491,7 +493,8 @@ class DepotIdentifiants:
         liens = (
             conn.execute(
                 text(
-                    "SELECT rt.id AS rt_id, rt.position_source, r.title FROM release_tracks rt "
+                    "SELECT rt.id AS rt_id, rt.release_id, rt.position_source, r.title "
+                    "FROM release_tracks rt "
                     "JOIN releases r ON r.id = rt.release_id WHERE rt.track_id = :tid AND ("
                     "rt.position_source = 'discogs' OR EXISTS (SELECT 1 FROM "
                     "release_track_sources s WHERE s.release_track_id = rt.id "
@@ -518,6 +521,7 @@ class DepotIdentifiants:
                 conn.execute(
                     text("DELETE FROM release_tracks WHERE id = :rt"), {"rt": lien["rt_id"]}
                 )
+                retirer_celles_du_disque_quitte(conn, track_id, lien["release_id"])
                 rapport["liens_parution_retires"] += 1
                 continue
             if not reste:

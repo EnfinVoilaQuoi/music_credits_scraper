@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.models import ReleaseObservation
+from src.utils.certifs_projets import retirer_celles_du_disque_quitte
 from src.utils.codes_barres import cle_upc
 from src.utils.corrections_fiches import cle_album_apple, parutions_refusees_de
 from src.utils.dates import completer, la_plus_ancienne, meme_jour
@@ -927,6 +928,7 @@ class DepotParutions:
         confirmer explicitement un remplacement : ne jamais laisser une simple
         suppression de compilation réécrire silencieusement `tracks.album`.
         Par `_ecrire` : l'album repère entre dans le total YTM (`_videos_exclues`).
+        Les certifs d'album du disque quitté partent avec le lien.
         """
         try:
             with self._ecrire() as conn:
@@ -993,6 +995,7 @@ class DepotParutions:
                     ),
                     {"release_id": release_id, "track_id": track_id},
                 )
+                retirer_celles_du_disque_quitte(conn, track_id, release_id)
             return "removed"
         except SQLAlchemyError as e:
             logger.error(f"Erreur unlink_track_from_release({release_id}, {track_id}): {e}")

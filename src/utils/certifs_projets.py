@@ -447,6 +447,64 @@ def certifs_du_projet(conn, projet_ids) -> dict[int, list[dict[str, Any]]]:
     return dict(rendu)
 
 
+def retirer_celles_du_disque_quitte(conn, track_id: int, release_id: int) -> int:
+    """La fiche vient de quitter la parution `release_id` : elle rend les certifs
+    d'album de son projet qu'aucun de ses projets restants ne porte. Rend
+    le nombre retiré. Dans la transaction de l'appelant, sans magasin : tout se lit
+    dans `projet_certifications`.
+
+    La colonne n'est qu'une copie, refaite au seul passage `certifs` : l'Or de
+    *Eat at Whitey's* restait sur le titre de Santana sorti du disque (Everlast,
+    2026-12-24)."""
+    projet_id = conn.execute(
+        text("SELECT projet_id FROM releases WHERE id = :r"), {"r": release_id}
+    ).scalar()
+    if projet_id is None:
+        return 0
+    restants = {
+        p
+        for (p,) in conn.execute(
+            text(
+                "SELECT r.projet_id FROM release_tracks rt JOIN releases r ON r.id = rt.release_id "
+                "WHERE rt.track_id = :t AND r.projet_id IS NOT NULL"
+            ),
+            {"t": track_id},
+        )
+    }
+    quittees: set[tuple] = set()
+    gardees: set[tuple] = set()
+    for p in restants | {projet_id}:
+        cles = {
+            (body or "", titre or "", niveau or "", str(jour or "")[:10])
+            for body, titre, niveau, jour in conn.execute(
+                text(
+                    "SELECT body, title, certification, certification_date "
+                    "FROM projet_certifications WHERE projet_id = :p"
+                ),
+                {"p": p},
+            )
+        }
+        (gardees if p in restants else quittees).update(cles)
+    a_retirer = quittees - gardees
+    if not a_retirer:
+        return 0
+    brut = conn.execute(
+        text("SELECT album_certifications FROM tracks WHERE id = :t"), {"t": track_id}
+    ).scalar()
+    try:
+        entrees = json.loads(brut) if brut else []
+    except ValueError:
+        return 0
+    reste = [e for e in entrees if cle(e) not in a_retirer]
+    if len(reste) == len(entrees):
+        return 0
+    conn.execute(
+        text("UPDATE tracks SET album_certifications = :c WHERE id = :t"),
+        {"c": json.dumps(reste, ensure_ascii=False), "t": track_id},
+    )
+    return len(entrees) - len(reste)
+
+
 # ---------------------------------------------------------------- pose
 
 

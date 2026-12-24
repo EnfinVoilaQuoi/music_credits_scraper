@@ -39,19 +39,17 @@ svgwrite>=1.4.3
 ytmusicapi==1.12.4
 google-api-python-client>=2.100.0
 
-# Logging (optionnel, mais utile)
-python-dateutil==2.9.0.post0
+# Processus des lots (`scripts/lot_runs.py`) et images (pochettes, photos). Venaient
+# en transitif de crawl4ai, jamais importé et retiré le 2026-12-24.
+psutil>=7.2
+pillow>=12.2
 
-# Crawl4AI (navigateur des scrapers Genius / RIAA). Ollama et ses replis LLM
-# sont retirés (décision utilisateur 2026-10-12 : mesurés inutiles ou nuisibles).
-crawl4ai>=0.9.6
 # Navigateur des crawls : son Chromium est figé avec la version de la bibliothèque
 # (`patchright install chromium`). Resté en 148 de juin à décembre 2026, il a fait
 # bloquer le crawl Genius par Cloudflare (2026-12-02) : à tenir à jour.
 patchright>=1.64.4
 
 # Concurrence async (phase F) — client HTTP des providers async (boucle unique).
-# Déjà présent en transitif (crawl4ai) ; dépendance directe désormais.
 httpx>=0.28.1
 
 # Spotify sans navigateur (2026-11-20) : transport et découverte des requêtes

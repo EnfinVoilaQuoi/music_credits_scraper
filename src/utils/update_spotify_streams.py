@@ -48,6 +48,7 @@ from src.scrapers.spotify_pathfinder_scraper import (
     scraper_des_streams,
     trouve_l_album_par_piste,
 )
+from src.utils.compteurs_partages import jumeaux
 from src.utils.logger import get_logger
 from src.utils.title_matching import base_album_key, normalize_title
 
@@ -139,6 +140,57 @@ def _identity_ok(page_name: str | None, artist_name: str) -> bool:
     return _names_match(page_name, artist_name)
 
 
+class _Jumeaux:
+    """Les compteurs que Spotify semble partager se lisent ENSEMBLE : dès que
+    l'un est lu, l'autre l'est juste après, même frais
+    (`compteurs_partages.jumeaux`, 2026-12-24). Une lecture par jumeau et par
+    run, sous le plafond du run."""
+
+    def __init__(
+        self, sess, scraper, artist, data_manager, id_map, releves, stop, result, constats
+    ):
+        fiches = data_manager.get_artist_tracks(artist.id)
+        self._liens = jumeaux(
+            fiches, data_manager.lectures_web_par_id([t.spotify_id for t in fiches])
+        )
+        self._sess, self._scraper = sess, scraper
+        self._artist, self._dm, self._id_map = artist, data_manager, id_map
+        self._releves, self._stop, self._result = releves, stop, result
+        self._constats = constats
+        self._tentes: set[str] = set()
+
+    async def suivre(self, lus) -> int:
+        """Lit les jumeaux des ID `lus` que ce run n'a pas encore lus. Rend le
+        nombre de lectures faites (elles comptent au budget de l'appelant)."""
+        file = [j for sid in list(lus) for j in sorted(self._liens.get(sid, ()))]
+        faites = 0
+        for sid in dict.fromkeys(file):
+            if sid in self._releves or sid in self._tentes:
+                continue
+            if self._result["pages"] >= plafonds(self._scraper).par_run:
+                break
+            if self._stop and self._stop():
+                break
+            self._tentes.add(sid)
+            data = await self._scraper.afetch_track(self._sess, sid)
+            faites += 1
+            self._result["pages"] += 1
+            self._result["jumeaux"] += 1
+            if not data:
+                continue
+            self._constats.noter(sid, data, self._id_map)
+            _record(
+                data["playcounts"],
+                self._artist,
+                self._dm,
+                self._id_map,
+                self._releves,
+                self._result,
+            )
+            _declarer_durees(data.get("durations"), self._dm, self._id_map, self._result)
+        return faites
+
+
 def resultat_vide() -> dict:
     """Le résumé d'une passe, avant toute lecture."""
     return {
@@ -149,6 +201,7 @@ def resultat_vide() -> dict:
         "durees": 0,  # durées déclarées `spotify_web` (lot 4), par ID
         "ids_resolus": 0,  # fiches sans ID retrouvées sur une page album (6B)
         "sans_stream": 0,  # pages titre des morceaux à ID sans stream (6C)
+        "jumeaux": 0,  # lectures d'un compteur partagé, avec celui de sa paire
         "pages": 0,
         # Ce que le PLAFOND a laissé (2026-12-22) : l'étape n'est pas complète.
         "non_lus": 0,  # morceaux
@@ -281,6 +334,17 @@ async def _crawl(
     constats = _ConstatsSansCompteur(data_manager, now)
 
     async with scraper.session() as sess:
+        paires = _Jumeaux(
+            sess,
+            scraper,
+            artist,
+            data_manager,
+            id_map,
+            releves,
+            stop_requested,
+            result,
+            constats,
+        )
         if not spotify_artist_id:
             # Sans profil : les fiches nommées, sinon celles à ID sans stream.
             if fiches is not None:
@@ -295,6 +359,7 @@ async def _crawl(
                     stop_requested,
                     result,
                     constats,
+                    paires,
                 )
             else:
                 await _visiter_sans_stream(
@@ -309,6 +374,7 @@ async def _crawl(
                     stop_requested,
                     result,
                     constats,
+                    paires,
                 )
             return result
 
@@ -335,6 +401,7 @@ async def _crawl(
             result["monthly_listeners"] = page["monthly_listeners"]
 
         _record(page["playcounts"], artist, data_manager, id_map, releves, result)
+        await paires.suivre(releves)
 
         if fiches is not None:
             # Des fiches NOMMÉES (2026-11-10) : leurs pages, rien d'autre. Sans
@@ -351,6 +418,7 @@ async def _crawl(
                 stop_requested,
                 result,
                 constats,
+                paires,
             )
             return result
 
@@ -371,6 +439,7 @@ async def _crawl(
                 stop_requested,
                 result,
                 constats,
+                paires,
             )
             # Mode léger : la page artiste seule. Elle rend déjà les auditeurs
             # mensuels — que Kworb ne donne pas du tout — et le top 10, soit
@@ -405,6 +474,7 @@ async def _crawl(
             constats.noter(spotify_id, data, id_map)
             _record(data["playcounts"], artist, data_manager, id_map, releves, result)
             _declarer_durees(data.get("durations"), data_manager, id_map, result)
+            budget -= await paires.suivre([spotify_id, *data["playcounts"]])
 
         # ── Passe C : les totaux d'album ────────────────────────────────
         budget = await _totaliser_albums(
@@ -419,6 +489,7 @@ async def _crawl(
             result,
             id_map=id_map,
         )
+        await paires.suivre(releves)
 
     return result
 
@@ -467,6 +538,7 @@ async def _visiter_sans_stream(
     stop_requested,
     result,
     constats=None,
+    paires=None,
 ) -> None:
     tait = constats.tait if constats else None
     entiere = file_sans_stream(
@@ -490,6 +562,8 @@ async def _visiter_sans_stream(
             constats.noter(spotify_id, data, id_map)
         _record(data["playcounts"], artist, data_manager, id_map, releves, result)
         _declarer_durees(data.get("durations"), data_manager, id_map, result)
+        if paires:
+            await paires.suivre([spotify_id, *data["playcounts"]])
     _noter_non_lus(result, artist, entiere[maximum:], releves)
 
 
@@ -504,6 +578,7 @@ async def _visiter_fiches(
     stop_requested,
     result,
     constats=None,
+    paires=None,
 ) -> None:
     """La page titre de chaque fiche nommée, par son ID PRINCIPAL. Pas de
     filtre de fraîcheur : qui nomme une fiche veut la relire. La page est
@@ -537,6 +612,8 @@ async def _visiter_fiches(
             constats.noter(spotify_id, data, id_map)
         _record(data["playcounts"], artist, data_manager, id_map, releves, result)
         _declarer_durees(data.get("durations"), data_manager, id_map, result)
+        if paires:
+            budget -= await paires.suivre([spotify_id, *data["playcounts"]])
 
 
 def _build_queue(

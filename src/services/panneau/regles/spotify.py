@@ -419,7 +419,10 @@ def politique_compteur_partage(lire_spotify: Callable) -> Callable:
     que Kworb a rattachée, sinon l'original (`page_du_compteur`). Sinon, ce que
     Spotify sert pour chaque ID (`catalogue_designe`) : le titre de l'AUTRE
     fiche, aux paroles différentes, désigne un ID faux (retiré) ; chacun son
-    titre, ce sont deux ID justes au compteur partagé. Le reste : l'humain."""
+    titre, ce sont deux ID justes au compteur partagé. À défaut, un compteur égal
+    à l'unité suffit (décision utilisateur 2026-12-24), une fois lu ce que sert
+    Spotify quand les paroles diffèrent. Titres sans rapport, et le reste :
+    l'humain."""
     from src.utils.catalogue_designe import page_designee, servi_spotify
     from src.utils.compteurs_partages import PAROLES_DIFFERENTES
 
@@ -433,6 +436,8 @@ def politique_compteur_partage(lire_spotify: Callable) -> Callable:
             or track.spotify_id != preuves.get("spotify_id")
             or autre.spotify_id != preuves.get("autre_spotify_id")
         ):
+            return None
+        if preuves.get("titres_sans_rapport"):
             return None
         if preuves.get("version_proche"):
             return _garde_du_compteur(track, autre, ctx, preuves["version_proche"])
@@ -479,6 +484,9 @@ def politique_compteur_partage(lire_spotify: Callable) -> Callable:
             )
         if page_t is track and page_a is autre:
             return _garde_du_compteur(track, autre, ctx, "Spotify sert le titre de chaque fiche")
+        exact = preuves.get("compteur_exact")
+        if exact and not (differentes and (servi_t is None or servi_a is None)):
+            return _garde_du_compteur(track, autre, ctx, f"compteur égal à l'unité ({exact:,})")
         return None
 
     return juger

@@ -7,11 +7,14 @@ from __future__ import annotations
 from src.services.panneau.detecteurs.doublons import doublon_de_titre
 from src.utils.catalogue_designe import meme_enregistrement_prouve
 from src.utils.compteurs_partages import (
+    FENETRE_COMPTEUR,
     PLANCHER,
     compteurs_separes,
     lectures,
     meme_compteur,
+    paires_au_compteur_exact,
     titres_parents,
+    titres_sans_rapport,
     version_proche,
 )
 from src.utils.concordance_paroles import paroles_de_reference, recouvrement_bigrammes
@@ -255,25 +258,45 @@ def identite_derivee(track, ctx):
     return None
 
 
-#: Fenêtre de recherche des paires : deux compteurs lus à quelques semaines
-#: d'écart restent à 5 % l'un de l'autre ; `meme_compteur` juge ensuite.
-_FENETRE_COMPTEUR = 1.05
-
-
 def _paires_de_compteur(ctx) -> dict:
-    """`{track_id: [(autre fiche, recouvrement des paroles)]}` : deux fiches
-    (pages Genius et ID Spotify différents, titres parents) dont les compteurs
-    Spotify suivent UNE courbe (`compteurs_partages.meme_compteur`)."""
+    """`{track_id: [(autre fiche, recouvrement des paroles, compteur exact)]}` :
+    deux fiches (pages Genius et ID Spotify différents) dont les compteurs
+    Spotify sont égaux à l'unité (`paires_au_compteur_exact`), ou, titres
+    parents, suivent UNE courbe (`compteurs_partages.meme_compteur`)."""
     fiches = sorted(
         (t for t in ctx.disco if t.spotify_id and (t.streams.spotify_streams or 0) >= PLANCHER),
         key=lambda t: t.streams.spotify_streams,
     )
+    exacts = paires_au_compteur_exact(
+        {t.spotify_id: ctx.lectures_web.get(t.spotify_id, ()) for t in fiches}
+    )
     paires: dict = {}
+
+    def noter(a, b, exact):
+        ra = paroles_de_reference(a.lyrics.text, a.lyrics.source)
+        rb = paroles_de_reference(b.lyrics.text, b.lyrics.source)
+        rec = recouvrement_bigrammes(ra, rb) if ra and rb else None
+        paires.setdefault(a.id, []).append((b, rec, exact))
+        paires.setdefault(b.id, []).append((a, rec, exact))
+
+    par_id: dict = {}
+    for t in fiches:
+        par_id.setdefault(t.spotify_id, []).append(t)
+    for ids, compteur in exacts.items():
+        sa, sb = sorted(ids)
+        for a in par_id[sa]:
+            for b in par_id[sb]:
+                bas, haut = sorted((a.streams.spotify_streams, b.streams.spotify_streams))
+                if haut > bas * FENETRE_COMPTEUR or (a.genius_id and a.genius_id == b.genius_id):
+                    continue
+                noter(a, b, compteur)
     for i, a in enumerate(fiches):
         for b in fiches[i + 1 :]:
-            if b.streams.spotify_streams > a.streams.spotify_streams * _FENETRE_COMPTEUR:
+            if b.streams.spotify_streams > a.streams.spotify_streams * FENETRE_COMPTEUR:
                 break
             if a.spotify_id == b.spotify_id or (a.genius_id and a.genius_id == b.genius_id):
+                continue
+            if frozenset((a.spotify_id, b.spotify_id)) in exacts:
                 continue
             if not titres_parents(a.title, b.title):
                 continue
@@ -282,11 +305,7 @@ def _paires_de_compteur(ctx) -> dict:
                 lectures(ctx.obs.get(a.id)), lectures(ctx.obs.get(b.id)), rythme or None
             ):
                 continue
-            ra = paroles_de_reference(a.lyrics.text, a.lyrics.source)
-            rb = paroles_de_reference(b.lyrics.text, b.lyrics.source)
-            rec = recouvrement_bigrammes(ra, rb) if ra and rb else None
-            paires.setdefault(a.id, []).append((b, rec))
-            paires.setdefault(b.id, []).append((a, rec))
+            noter(a, b, None)
     return paires
 
 
@@ -295,21 +314,30 @@ def compteur_partage(track, ctx):
     entre deux fois dans les totaux. Version proche (même ISRC, instrumental,
     paroles communes) : le compteur ne compte que sur une fiche ; sinon un des
     deux ID est souvent celui de l'autre morceau — ce que sert Spotify le dit
-    (`politiques_revue.politique_compteur_partage`). UN cas par fiche."""
+    (`politiques_revue.politique_compteur_partage`). Un compteur égal à l'unité
+    est une preuve à lui seul, sauf titres sans rapport. UN cas par fiche."""
     paires = ctx.memo("paires_de_compteur", lambda: _paires_de_compteur(ctx))
-    for autre, rec in paires.get(track.id, ()):
+    for autre, rec, exact in paires.get(track.id, ()):
         preuve = version_proche(track, autre, rec)
+        preuves = {
+            "spotify_id": track.spotify_id,
+            "autre": autre.id,
+            "autre_titre": autre.title,
+            "autre_spotify_id": autre.spotify_id,
+            "version_proche": preuve,
+            "paroles": None if rec is None else round(rec, 2),
+        }
+        suite = preuve or "paroles différentes : un des ID est-il faux ?"
+        if exact:
+            preuves["compteur_exact"] = exact
+            suite = preuve or f"{exact:,} lus sur les deux"
+            if titres_sans_rapport(track.title, autre.title):
+                preuves["titres_sans_rapport"] = True
+                suite = f"{exact:,} lus sur les deux, titres sans rapport : un des ID est-il faux ?"
         return (
-            f"même compteur Spotify que « {autre.title} » ({autre.streams.spotify_streams:,})"
-            + (f" — {preuve}" if preuve else " — paroles différentes : un des ID est-il faux ?"),
-            {
-                "spotify_id": track.spotify_id,
-                "autre": autre.id,
-                "autre_titre": autre.title,
-                "autre_spotify_id": autre.spotify_id,
-                "version_proche": preuve,
-                "paroles": None if rec is None else round(rec, 2),
-            },
+            f"même compteur Spotify que « {autre.title} » "
+            f"({autre.streams.spotify_streams:,}) — {suite}",
+            preuves,
         )
     return None
 

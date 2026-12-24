@@ -217,6 +217,24 @@ class DepotStreams:
             for v, lu in lignes
         ]
 
+    def lectures_web_par_id(self, spotify_ids) -> dict[str, list[tuple[int, datetime]]]:
+        """`{ID Spotify: [(compteur, lu le)]}` : les lectures du seul lecteur web
+        (`spotify_web`), ID par ID — Kworb compte à un autre rythme, son nombre ne
+        se compare pas à l'unité (`compteurs_partages.paires_au_compteur_exact`)."""
+        ids = sorted({i for i in spotify_ids if i})
+        if not ids:
+            return {}
+        requete = text(
+            "SELECT spotify_id, valeur, lu_le FROM lectures_compteurs "
+            "WHERE source = 'spotify_web' AND spotify_id IN :ids ORDER BY lu_le, id"
+        ).bindparams(bindparam("ids", expanding=True))
+        par_id: dict[str, list[tuple[int, datetime]]] = {}
+        with self.engine.connect() as conn:
+            for sid, v, lu in conn.execute(requete, {"ids": ids}):
+                lu = lu if isinstance(lu, datetime) else datetime.fromisoformat(str(lu))
+                par_id.setdefault(sid, []).append((int(v), lu))
+        return par_id
+
     def forget_spotify_streams_observation(self, track_id: int, source: str) -> bool:
         """Retire l'observation de streams d'UNE source, puis ré-arbitre la colonne.
 

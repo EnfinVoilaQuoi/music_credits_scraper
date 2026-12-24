@@ -697,7 +697,7 @@ def relier_par_isrc(runtime, artist: Artist, *, client=None, lire_identite=None)
     associe à cet ISRC, s'il passe le gate d'identité (artiste, durée, titre).
     Mesuré le 2026-09-29 : 294 fiches concernées, 94 résolues par le seul cache
     ReccoBeats, 93 validées. Rend le nombre d'ID posés."""
-    from src.utils.spotify_identity import valider_identite
+    from src.utils.spotify_identity import valider_par_isrc
 
     fiches = [t for t in artist.tracks if t.isrc and not t.spotify_id]
     if not fiches:
@@ -711,7 +711,7 @@ def relier_par_isrc(runtime, artist: Artist, *, client=None, lire_identite=None)
     for t in fiches:
         for sid in par_isrc.get(t.isrc.upper(), []):
             with source_usage.track_scope(t.id):
-                concorde = valider_identite(t, sid, lire_identite=lire_identite)
+                concorde = valider_par_isrc(t, sid, lire_identite=lire_identite)
             if concorde:
                 if runtime.data_manager.update_track_spotify_id(
                     t.id, sid, source="reccobeats_isrc"

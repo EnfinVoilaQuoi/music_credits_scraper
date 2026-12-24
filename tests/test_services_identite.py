@@ -803,11 +803,40 @@ class TestIsrcVersSpotify:
             spotify_ids_par_isrc=lambda isrcs: {"FR1": ["faux", "bon"], "FR2": ["autre"]}
         )
         monkeypatch.setattr(
-            "src.utils.spotify_identity.valider_identite",
+            "src.utils.spotify_identity.valider_par_isrc",
             lambda t, sid, lire_identite=None: sid == "bon",
         )
         n = identite.relier_par_isrc(SimpleNamespace(data_manager=dm), artist, client=client)
         assert n == 1 and ecrits == [(1, "bon", "reccobeats_isrc")]
+
+    @pytest.mark.parametrize(
+        ("titre_spotify", "duree", "artiste", "pose"),
+        [
+            ("Knock Tha Hustle - Remix", 250, "Cozz", True),  # 7 s, même titre
+            ("Knock Tha Hustle - Remix", 253, "Cozz", True),  # la borne, 10 s
+            ("Knock Tha Hustle - Remix", 254, "Cozz", False),
+            ("Knock Tha Hustle", 250, "Cozz", False),  # une autre version
+            ("Life Is But a Dream", 250, "Cozz", False),  # ISRC d'un autre morceau
+            ("Knock Tha Hustle - Remix", 250, "Un autre", False),
+        ],
+    )
+    def test_meme_isrc_l_ecart_de_duree_va_jusqu_a_dix_secondes(
+        self, titre_spotify, duree, artiste, pose
+    ):
+        """Cozz « Knock tha Hustle (Remix) » : 243 s chez Deezer, 250 s chez
+        Spotify, un seul ISRC (décision utilisateur 2026-12-24)."""
+        from src.models import Artist
+        from src.utils.spotify_identity import valider_par_isrc
+
+        t = Track(title="Knock tha Hustle (Remix)", artist=Artist(name="Cozz"), duration=243)
+        lus = []
+
+        def lire(sid):
+            lus.append(sid)
+            return {"name": titre_spotify, "artists": [artiste], "duration": duree}
+
+        assert valider_par_isrc(t, "3b5YHReWhnrlfHS7nk7YeQ", lire) is pose
+        assert len(lus) == 1
 
 
 def test_retirer_un_id_apple_emporte_sa_duree(data_manager):

@@ -962,6 +962,26 @@ def valider_identite(
     )
 
 
+def valider_par_isrc(track, spotify_id: str, lire_identite=None) -> bool:
+    """`valider_identite` pour un ID que l'ISRC de la fiche désigne (décision
+    utilisateur 2026-12-24) : au MÊME titre, l'écart de durée admis va jusqu'à
+    `AUTRE_VERSION_S`. Deux catalogues coupent le même enregistrement autrement
+    (Cozz « Knock tha Hustle (Remix) » : 243 s chez Deezer, 250 s chez Spotify, un
+    seul ISRC). Simulé sur toute la base : 3 fiches de plus, justes. Le titre reste
+    exigé : l'ISRC d'une fiche peut être celui d'un autre morceau (« Rollin' » de
+    The Game : « Life Is But a Dream »). Artiste, homonyme, version et refus
+    gardent comme ailleurs."""
+    lecteur = lire_identite or lire_identite_http
+    identite = lecteur(spotify_id)
+    meme_titre = titres_equivalents(track.title, (identite or {}).get("name"))
+    return valider_identite(
+        track,
+        spotify_id,
+        lambda sid: identite if sid == spotify_id else lecteur(sid),
+        tolerance=AUTRE_VERSION_S if meme_titre else MEME_ENREGISTREMENT_S,
+    )
+
+
 def _disque_a_lire(track, identite) -> bool:
     """Le disque ne se prouve (pochette d'une piste sœur, sinon page titre) que
     pour un titre générique d'une fiche à disque connu, quand l'identité ne

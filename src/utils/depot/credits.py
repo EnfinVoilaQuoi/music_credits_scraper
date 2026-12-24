@@ -16,6 +16,18 @@ from src.utils.track_soeurs import effacer_chez_les_soeurs, ids_soeurs
 logger = get_logger(__name__)
 
 
+_COLONNES_D_UN_CREDIT = (
+    "name",
+    "role",
+    "role_detail",
+    "tracks",
+    "source",
+    "confirme_par",
+    "graphies",
+    "genius_artist_id",
+)
+
+
 class DepotCredits:
     """Classe mixte de `TrackRepository`. Requiert `self.engine`."""
 
@@ -32,7 +44,6 @@ class DepotCredits:
     @staticmethod
     def _inserer_credit(conn, track_id: int, credit: Credit) -> None:
         """Écrit la ligne d'un crédit ; lève si elle ne passe pas."""
-        role = credit.role
         conn.execute(
             text(
                 "INSERT INTO credits "
@@ -41,18 +52,48 @@ class DepotCredits:
                 "VALUES (:track_id, :name, :role, :role_detail, :tracks, :source, "
                 ":confirme_par, :graphies, :genius_artist_id)"
             ),
-            {
-                "track_id": track_id,
-                "name": credit.name,
-                "role": role if isinstance(role, str) else role.value,
-                "role_detail": credit.role_detail,
-                "tracks": credit.tracks,
-                "source": credit.source,
-                "confirme_par": ecrire_confirmations(credit.confirmations, credit.source),
-                "graphies": ecrire_graphies(credit.graphies, credit.sources, credit.name),
-                "genius_artist_id": credit.genius_artist_id,
-            },
+            {"track_id": track_id, **DepotCredits._ligne_de_credit(credit)},
         )
+
+    @staticmethod
+    def _ligne_de_credit(credit: Credit) -> dict:
+        """Les colonnes d'un crédit, telles qu'elles s'écrivent."""
+        role = credit.role
+        return {
+            "name": credit.name,
+            "role": role if isinstance(role, str) else role.value,
+            "role_detail": credit.role_detail,
+            "tracks": credit.tracks,
+            "source": credit.source,
+            "confirme_par": ecrire_confirmations(credit.confirmations, credit.source),
+            "graphies": ecrire_graphies(credit.graphies, credit.sources, credit.name),
+            "genius_artist_id": credit.genius_artist_id,
+        }
+
+    def _remplacer_credits_de_la_fiche(self, conn, track_id: int, voulus: list[Credit]) -> bool:
+        """Les crédits de la fiche deviennent `voulus`, en n'écrivant que la
+        DIFFÉRENCE. Rend `True` si une ligne a bougé.
+
+        Tout était effacé puis réinséré à chaque sauvegarde : 469 lignes pour 40
+        fiches inchangées (A12 de la revue du 2026-12-22)."""
+        en_base: dict[tuple, list[int]] = {}
+        for r in conn.execute(select(credits).where(credits.c.track_id == track_id)).mappings():
+            en_base.setdefault(tuple(r[c] for c in _COLONNES_D_UN_CREDIT), []).append(r["id"])
+        a_ecrire = []
+        for credit in voulus:
+            ligne = self._ligne_de_credit(credit)
+            deja = en_base.get(tuple(ligne[c] for c in _COLONNES_D_UN_CREDIT))
+            if deja:
+                deja.pop()
+            else:
+                a_ecrire.append(credit)
+        # Les retraits d'abord : un crédit dont seule la source change garde sa clé.
+        perimes = [i for ids in en_base.values() for i in ids]
+        if perimes:
+            conn.execute(credits.delete().where(credits.c.id.in_(perimes)))
+        for credit in a_ecrire:
+            self._save_credit(conn, track_id, credit)
+        return bool(perimes or a_ecrire)
 
     def _get_track_credits(self, conn, track_id: int) -> list[Credit]:
         """Récupère les crédits d'un morceau (connexion Core fournie par l'appelant)."""
@@ -208,7 +249,7 @@ class DepotCredits:
         try:
             with self.engine.begin() as conn:
                 # Toutes les graphies de la personne (« Lucci » = « Lucci’ (FRA) ») :
-                # le juge du refus qui suit (`credits_refuses_par_personne`).
+                # le juge du refus qui suit (`credits_refuses_des_lignes`).
                 cle = cle_de_doublon(name, role)
 
                 def retirer(tid: int) -> int:

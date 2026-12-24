@@ -242,8 +242,10 @@ class DepotVerdicts:
         if not valeurs:
             return
         sets = ", ".join(f"{col} = :{col}" for col in valeurs)
+        # Un recalcul au même verdict n'est pas une mise à jour de la fiche.
+        differe = " OR ".join(f"{col} IS NOT :{col}" for col in valeurs)
         conn.execute(
-            text(f"UPDATE tracks SET {sets}, updated_at = :now WHERE id = :tid"),
+            text(f"UPDATE tracks SET {sets}, updated_at = :now WHERE id = :tid AND ({differe})"),
             {**valeurs, "now": datetime.now(), "tid": track_id},
         )
 

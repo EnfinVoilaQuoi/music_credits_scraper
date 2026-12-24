@@ -1,6 +1,6 @@
 """La fenêtre Base de données • Artistes (maquette du 2026-11-21).
 
-Une carte par artiste : photo, nom, « N Titres • % • date du dernier run », et
+Une carte par artiste : photo, nom, « N Titres • % • date du dernier changement », et
 trois gestes — ↻ recharger, ⓘ détail, 🗑 supprimer (confirmation, puis
 sauvegarde de la base AVANT d'écrire). Un index alphabétique à droite ; en bas,
 Ouvrir et Ajouter.

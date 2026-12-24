@@ -1,5 +1,8 @@
 """Mise à jour des streams YouTube Music pour les morceaux et albums d'un artiste.
 
+Trois temps, portés par `RunYtm` : LIRE le canal et les vues, ranger chaque vidéo à
+sa fiche ; DÉCIDER (`_decider` → `Decisions`, rien d'écrit) ; ÉCRIRE (`_ecrire`).
+
 Architecture quota-optimisée :
   Étape 1  — ytmusicapi collecte tous les videoId (tous albums, zéro quota YT)
   Étape 2  — UN seul passage YouTube Data API v3 avec tous les IDs en batch
@@ -9,6 +12,7 @@ Architecture quota-optimisée :
   Étape 5  — UN second batch pour toutes ces vidéos hors canal
   Étape 6  — Les FAITS par morceau, une vidéo une fois (dédup par videoId) ; le
              total `ytm_streams` est calculé par le repository (2026-10-20)
+  Étape 7  — La durée, d'après les vidéos propres à la fiche
 
 Ce que les étapes 3b/6 ont réparé (2026-09-07) : le clip officiel d'un morceau
 porte un videoId DIFFÉRENT de sa version audio et ne vit pas sur le canal
@@ -19,7 +23,8 @@ vues du clip d'un morceau d'album n'étaient donc comptées nulle part.
 import re
 import sys
 from collections import Counter
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -679,6 +684,839 @@ def a_chercher(fiche, exclues: set[str], deja_cherchee: bool) -> bool:
     return not (audios & _AUDIOS_CHERCHES) and not deja_cherchee
 
 
+@dataclass
+class RunYtm:
+    """Un run : ce qu'on lui demande, la discographie lue UNE fois, ce qu'il a lu du
+    canal, et ce qu'il a rangé fiche par fiche. Trois temps se le passent : LIRE
+    (canal, vues, recherches), DÉCIDER (`_decider`, rien d'écrit), ÉCRIRE
+    (`_ecrire`). Le pin du canal et ses auditeurs s'écrivent dès le gate passé."""
+
+    artist: object
+    dm: object
+    api: object
+    fiches: list
+    track_ids: set | None = None
+    should_stop: Callable[[], bool] = lambda: False
+    bilan: dict = field(default_factory=lambda: _bilan_vide())
+
+    #: Un canal lisible, à lui, et validé. Sans lui (6E, 2026-09-24), les passes par
+    #: LIEN YouTube tournent quand même : leur identité est le lien. Elles relisent
+    #: toutes les vidéos DÉJÀ connues de chaque fiche (audio du canal vues aux runs
+    #: précédents comprises) : les totaux restent complets.
+    canal_ok: bool = False
+    auditeurs: int | None = None
+    #: Une LISTE : un single au nom de son album, ou une seconde édition, écrasait
+    #: la tracklist déjà lue (dictionnaire par titre ; 410 pistes perdues chez 32
+    #: artistes, 2026-12-22).
+    disques: list[tuple[str, list[dict]]] = field(default_factory=list)
+    video_ids: list[str] = field(default_factory=list)
+    #: `{video_id: durée, chaîne, titre}`, du même appel que les vues.
+    details: dict = field(default_factory=dict)
+
+    #: `{track_id: {video_id: vues}}` : un morceau sur PLUSIEURS éditions d'album a
+    #: des videoIds distincts → SOMME des compteurs. C'est le dictionnaire LUI-MÊME
+    #: qui déduplique (la même vidéo listée sur deux éditions, une fois).
+    vues: dict[int, dict[str, int]] = field(default_factory=dict)
+    #: `{track_id: {video_id: TrackVideo}}` à enregistrer (e20). Ce que CE run a vu,
+    #: pas la liste complète : l'écrivain est additif.
+    videos: dict[int, dict[str, TrackVideo]] = field(default_factory=dict)
+    #: Fiches dont les vues sont résolues.
+    couvertes: set[int] = field(default_factory=set)
+    #: Cas 🎬 validés à la main (`vues_comptees.cles_validees`).
+    valides: set[str] = field(default_factory=set)
+
+    def __post_init__(self):
+        self.par_id = {t.id: t for t in self.fiches}
+        self.albums_en_base = {_normalize_title(t.album) for t in self.fiches if t.album}
+        #: Titre normalisé → fiches.
+        self.index: dict[str, list] = {}
+        for t in self.fiches:
+            self.index.setdefault(_normalize_title(t.title), []).append(t)
+        #: Les vidéos posées à la main : la suite du canal n'a rien à en dire.
+        self.posees_a_la_main = {
+            v.video_id for t in self.fiches for v in t.videos or [] if v.source == "manual"
+        }
+
+    def retenu(self, track_id) -> bool:
+        """Ce morceau fait-il partie de la sélection ? (True si aucune sélection)"""
+        return self.track_ids is None or track_id in self.track_ids
+
+    def candidats(self, piste: dict) -> list:
+        """Les fiches au titre de cette piste du canal."""
+        return self.index.get(_normalize_title(piste["title"]), [])
+
+
+def _bilan_vide() -> dict:
+    return {
+        "matched": 0,
+        "unmatched": 0,
+        "albums_processed": 0,
+        #: Pages d'album à réponse vide (bridage YTM) : non lues ce run.
+        "albums_brides": [],
+        "yt_api_calls": 0,
+        "unmatched_titles": [],
+        "feats_covered": 0,  # morceaux hors canal résolus via un lien YouTube
+        "ambiguous": 0,  # titres homonymes passés à l'étape 4 (pas d'écriture au hasard)
+        # Morceaux dont le total additionne PLUSIEURS vidéos (clip + audio, ou
+        # plusieurs éditions). C'est la mesure de ce que la table `track_videos`
+        # apporte : avant e20, ces morceaux ne comptaient qu'une de leurs vidéos.
+        "multi_video": 0,
+        # Vidéos rattachées à plusieurs morceaux : écartées de la somme, et
+        # décrites pour que l'utilisateur puisse trancher (clip double légitime
+        # ou lien fautif). `vues_non_attribuees` chiffre ce que ça laisse de côté.
+        "videos_partagees": [],
+        "partages_evidents": 0,  # clips doubles et doublons de fiche : non comptés, non listés
+        "vues_non_attribuees": 0,
+        #: Vidéos trouvées par RECHERCHE retirées d'une fiche, le canal ou un lien
+        #: manuel les rattachant à une autre (2026-09-24).
+        "recherches_ecartees": 0,
+        #: Arrêt demandé en route : le run n'est pas complet.
+        "interrompu": False,
+        #: Aucune page YouTube Music n'est au nom de l'artiste (elles ont répondu).
+        "sans_chaine_a_lui": False,
+    }
+
+
+# ── LIRE : le canal ──────────────────────────────────────────────────────────
+
+
+def _trouver_le_canal(run: RunYtm) -> ChoixDuCanal:
+    """Étape 0 : la chaîne de l'artiste, l'ancien pin défait s'il ne vaut plus."""
+    choix = choisir_le_canal(run.api, run.artist, run.dm, run.fiches, run.albums_en_base)
+    if choix.pin_a_retirer:
+        if choix.pin_d_un_autre:
+            run.dm.oublier_auditeurs_ytm(run.artist.id)
+        run.dm.clear_artist_ytm_channel(run.artist.id)
+    choix.info = choix.info or {"albums": [], "monthly_listeners": None}
+    run.bilan["sans_chaine_a_lui"] = choix.sans_chaine_a_lui
+    run.canal_ok = bool(choix.info["albums"])
+    run.auditeurs = choix.info["monthly_listeners"]
+    if not run.canal_ok and not choix.sans_chaine_a_lui:
+        # Rien de lisible, recherche comprise : ce n'est PAS « aucun stream »,
+        # c'est un canal introuvable — le dire au bilan, pas seulement au log.
+        logger.error(
+            f"Aucun album YTMusic lisible pour '{run.artist.name}' (canal {choix.channel_id}, "
+            f"{choix.source}) — renseigne le champ « Canal YTM » (@handle)"
+        )
+        run.bilan["canal_introuvable"] = {
+            "channel_id": choix.channel_id,
+            "channel_source": choix.source,
+        }
+    return choix
+
+
+def _base_vide(run: RunYtm, choix: ChoixDuCanal) -> dict:
+    logger.warning(
+        f"Base vide pour '{run.artist.name}' — rien à valider ni à écrire "
+        "(récupère d'abord la discographie)."
+    )
+    run.bilan["identity"] = {
+        "status": "aborted",
+        "channel_id": choix.channel_id,
+        "channel_source": choix.source,
+        "matched": 0,
+        "ytm_titles": 0,
+        "ratio": 0.0,
+        "album_overlap": 0,
+    }
+    return run.bilan
+
+
+def _lire_les_disques(
+    run: RunYtm, a_lire: list[dict], lus: set[str], cache: CacheDesDisques | None = None
+) -> bool:
+    """Étape 1 : leurs pistes, dans `run.disques` (ytmusicapi, zéro quota YT). `lus` :
+    les `browseId` déjà vus. Avec `cache`, c'est la suite du canal : seules restent
+    les pistes d'une fiche. False : arrêt demandé en route."""
+    for album_info in a_lire:
+        if run.should_stop():
+            logger.info("⏹️ Arrêt demandé pendant la lecture des albums YTM — rien d'écrit")
+            run.bilan["interrompu"] = True
+            return False
+        browse_id = album_info["browseId"]
+        if browse_id in lus:
+            continue
+        lus.add(browse_id)
+        raw_tracks = cache.pistes(browse_id) if cache else None
+        if raw_tracks is None:
+            raw_tracks = run.api.get_album_tracks_raw(browse_id)
+            if cache and raw_tracks:
+                cache.garder(browse_id, raw_tracks)
+        if raw_tracks is None:
+            # Bridé ou en erreur : l'album est sauté, pas vidé. Ses vidéos déjà connues
+            # en base restent mesurées (étape 3b, par lien) ; le bilan le dit.
+            run.bilan["albums_brides"].append(album_info["title"])
+            continue
+        if cache:
+            raw_tracks = [p for p in raw_tracks if _piste_de_la_suite(run, album_info["title"], p)]
+        run.disques.append((album_info["title"], raw_tracks))
+        run.video_ids.extend(t["video_id"] for t in raw_tracks if t.get("video_id"))
+    return True
+
+
+def _piste_de_la_suite(run: RunYtm, disque: str, piste: dict) -> bool:
+    """La piste désigne une fiche, et son enregistrement (`piste_concorde`), sans
+    prendre la vidéo qu'un humain a donnée à une autre."""
+    if piste["video_id"] in run.posees_a_la_main:
+        return False
+    return any(piste_concorde(disque, piste.get("duree"), f) for f in run.candidats(piste))
+
+
+def _valider_le_canal(run: RunYtm, choix: ChoixDuCanal) -> None:
+    """Étape 1b : GATE d'identité — valider le canal AVANT toute écriture, avant les
+    vues (économise le quota YT en cas d'abandon) et avant les auditeurs mensuels.
+    Refusé, on OUBLIE ce que ce canal a donné, on garde les passes par lien (6E)."""
+    channel_id, channel_source = choix.channel_id, choix.source
+    report = _channel_identity_report(
+        [v for _, v in run.disques],
+        set(run.index),
+        [a["title"] for a in choix.info["albums"]],
+        run.albums_en_base,
+    )
+    run.bilan["identity"] = {"channel_id": channel_id, "channel_source": channel_source, **report}
+
+    if not run.canal_ok:
+        run.bilan["identity"]["status"] = "aborted"
+    elif _identity_suspect(report):
+        if channel_source == "manual":
+            logger.warning(
+                f"⚠️ Canal YTM manuel à l'identité divergente "
+                f"({report['matched']}/{report['ytm_titles']} titres, "
+                f"ratio {report['ratio']:.0%}) — écriture maintenue (saisie manuelle)."
+            )
+            run.bilan["identity"]["status"] = "warning"
+        else:
+            logger.error(
+                f"🚨 Identité du canal YTM suspecte pour '{run.artist.name}' "
+                f"({report['matched']}/{report['ytm_titles']} titres retrouvés, "
+                f"ratio {report['ratio']:.0%}, {report['album_overlap']} album(s) commun(s)) "
+                "— rien n'est écrit depuis ce canal (les liens YouTube connus restent "
+                "mesurés). Épingle le bon canal (@handle) dans la fenêtre Nb Streams."
+            )
+            if choix.epingle and channel_source == "inferred":
+                run.dm.clear_artist_ytm_channel(run.artist.id)
+                logger.info("Canal inféré erroné dé-épinglé (ré-inférence au prochain run).")
+            run.bilan["identity"]["status"] = "aborted"
+            run.canal_ok = False
+            run.disques, run.video_ids, run.auditeurs = [], [], None
+    else:
+        run.bilan["identity"]["status"] = "ok"
+        # Canal validé : persister le pin inféré/recherché MAINTENANT (jamais
+        # par-dessus un manuel, qui est déjà en base avec sa propre source).
+        if channel_source != "manual":
+            try:
+                run.dm.set_artist_ytm_channel(run.artist.id, channel_id, source="inferred")
+            except SQLAlchemyError:
+                pass
+
+
+def _lire_la_suite(run: RunYtm, info: dict, lus: set[str]) -> bool:
+    """Étape 1c : la SUITE des rayons (la page artiste n'en montre que dix). Après le
+    gate : son périmètre ne change pas, et un canal refusé ne coûte rien. False :
+    arrêt demandé en route."""
+    suite, complet = run.api.suite_des_disques(info)
+    if not complet:
+        run.bilan["albums_brides"].append("(suite de la liste des disques)")
+    cache = CacheDesDisques()
+    fini = _lire_les_disques(run, suite, lus, cache)
+    cache.enregistrer()
+    if fini:
+        run.bilan["disques_de_la_suite"] = len(suite)
+        logger.info(f"ytmusicapi : {len(suite)} disque(s) au-delà de la page artiste")
+    return fini
+
+
+def _mesurer_le_canal(run: RunYtm) -> dict[str, int]:
+    """Étape 2 : UNE seule passe YouTube Data API v3 pour tous les IDs du canal, ou
+    ceux des seuls morceaux retenus. Le même appel rapporte la durée et la chaîne
+    de chaque vidéo (même quota)."""
+    if run.track_ids is not None:
+        interessantes = {
+            piste["video_id"]
+            for _, pistes in run.disques
+            for piste in pistes
+            if piste.get("video_id")
+            for fiches in [run.candidats(piste)]
+            if len(fiches) == 1 and run.retenu(fiches[0].id)
+        }
+        run.video_ids = [v for v in run.video_ids if v in interessantes]
+        logger.info(
+            f"🎯 {len(run.track_ids)} morceau(x) retenu(s) (actifs ou cochés), "
+            f"{len(run.video_ids)} vidéo(s) du canal à mesurer"
+        )
+    vues = run.api.fetch_view_counts_batch(run.video_ids, details=run.details)
+    # Estimer le nb de requêtes effectuées
+    run.bilan["yt_api_calls"] = (len(run.video_ids) + 49) // 50 if run.video_ids else 0
+    return vues
+
+
+# ── RANGER : chaque vidéo à sa fiche ─────────────────────────────────────────
+
+
+def _fiche_de_la_piste(run: RunYtm, album_title: str, entry: dict, echanges: dict):
+    """La fiche que cette piste du canal désigne, ou None."""
+    candidates = run.candidats(entry)
+    matched_track = candidates[0] if candidates else None
+    if matched_track and entry.get("video_id") in echanges:
+        logger.info(
+            f"↔ Vidéo de « {entry['title']} » rendue à « "
+            f"{echanges[entry['video_id']].title} » (la page d'album les a échangées)"
+        )
+        matched_track = echanges[entry["video_id"]]
+    if (
+        matched_track
+        and titre_generique(entry["title"])
+        and not meme_disque(album_title, matched_track.album)
+    ):
+        # Un titre générique ne désigne une fiche qu'avec son disque
+        # (2026-10-29) : l'« Outro » de Népal (*444 Nuits*) se posait
+        # sur celui de Di-Meh (*Reste Calme*), avec sa durée.
+        logger.info(
+            f"⏭️ « {entry['title']} » de « {album_title} » non rattaché à la fiche "
+            f"de « {matched_track.album} » (titre générique, autre disque)"
+        )
+        matched_track = None
+    if matched_track and disque_d_une_autre_version(album_title, matched_track):
+        logger.info(
+            f"⏭️ « {entry['title']} » de « {album_title} » non rattaché à "
+            f"« {matched_track.title} » (le disque est celui d'une autre version)"
+        )
+        matched_track = None
+    return matched_track
+
+
+def _ranger_le_canal(run: RunYtm, view_counts: dict[str, int]) -> None:
+    """Étape 3 : les vidéos du CANAL, dans `run.vues` et `run.videos`."""
+    echanges = videos_echangees(
+        [
+            (candidats[0], entry["video_id"])
+            for _, raw_tracks in run.disques
+            for entry in raw_tracks
+            if entry.get("video_id")
+            for candidats in [run.candidats(entry)]
+            if len(candidats) == 1
+        ],
+        {v: (d or {}).get("title") for v, d in run.details.items()},
+        run.artist.name,
+        run.index,
+    )
+    for album_title, raw_tracks in run.disques:
+        for entry in raw_tracks:
+            streams = run.api.resolve_streams(entry, view_counts)
+            norm = _normalize_title(entry["title"])
+            candidates = run.candidats(entry)
+
+            if len(candidates) > 1:
+                # HOMONYMES en base (deux morceaux distincts au même titre, ex.
+                # "MEILLEUR" Souffrance vs "Meilleur" Goldee Money) : ne pas
+                # écrire au hasard — les étapes 3b/4 (lien YouTube EXACT par
+                # morceau) couvriront chacun individuellement.
+                run.bilan["ambiguous"] += 1
+                logger.info(
+                    f"⚠️ Titre ambigu ({len(candidates)} morceaux en base), "
+                    f"laissé aux liens par morceau : '{entry['title']}'"
+                )
+                continue
+
+            matched_track = _fiche_de_la_piste(run, album_title, entry, echanges)
+            if matched_track:
+                if streams is not None and run.retenu(matched_track.id):
+                    video_id = entry.get("video_id")
+                    # Préfixe = `TrackRepository.COMPTEUR_SANS_VIDEO`.
+                    vid = video_id or f"_novid_{album_title}_{norm}"
+                    run.vues.setdefault(matched_track.id, {})[vid] = streams
+                    run.couvertes.add(matched_track.id)
+                    if video_id:
+                        run.videos.setdefault(matched_track.id, {})[video_id] = TrackVideo(
+                            video_id=video_id,
+                            url=f"https://www.youtube.com/watch?v={video_id}",
+                            source="ytm_album",
+                            # Vues enregistrées SEULEMENT quand elles viennent du
+                            # compteur exact de l'API : `resolve_streams` retombe
+                            # sinon sur le « 1,2 M » arrondi d'ytmusicapi, qu'on
+                            # ne veut pas figer comme une mesure.
+                            views=view_counts.get(video_id),
+                        )
+                run.bilan["matched"] += 1
+                logger.debug(
+                    f"✅ Match YTM: '{entry['title']}' → " f"{streams:,}"
+                    if streams is not None
+                    else f"✅ Match YTM: '{entry['title']}' (streams N/A)"
+                )
+            else:
+                run.bilan["unmatched"] += 1
+                run.bilan["unmatched_titles"].append(entry["title"])
+                logger.debug(f"⚠️ Pas de match DB: '{entry['title']}'")
+
+        # Sous SÉLECTION, pas de total d'album : il s'additionne sur tous les
+        # morceaux du disque, dont les compteurs ne sont plus demandés. L'écrire
+        # donnerait un total amputé — plus faux que pas de total du tout.
+        # Le total d'ALBUM ne s'écrit plus ici (page album = pistes audio
+        # seules) : il est recalculé en fin de run depuis les morceaux, clips
+        # compris, plus les clips doubles (`streams_calculator.totaux_albums_ytm`).
+
+        run.bilan["albums_processed"] += 1
+
+
+def _videos_hors_canal(run: RunYtm) -> dict[int, dict[str, TrackVideo]]:
+    """Étape 3b : les vidéos HORS canal DÉJÀ connues de la base."""
+    # Le clip officiel d'un morceau ne vit presque jamais sur le canal
+    # « - Topic » : il vient du catalogue Genius (`youtube_url`) ou d'une
+    # validation manuelle, et porte un videoId DIFFÉRENT de la version audio.
+    # Jusqu'au 2026-09-07 il n'était additionné qu'à l'étape 4, réservée aux
+    # feats repérés par Kworb — un morceau d'album gardait donc les seules vues
+    # de son audio, et celles de son clip n'étaient comptées nulle part
+    # (mesuré sur « Magot » et « Déluge »). Elles le sont ici, pour TOUS les
+    # morceaux, et sans requête supplémentaire : les identifiants sont en base,
+    # ils rejoignent simplement le batch de l'étape 5.
+    extras: dict[int, dict[str, TrackVideo]] = {}
+    for t in run.fiches:
+        if not run.retenu(t.id):
+            continue
+        connues = {v.video_id: v for v in t.videos if v.video_id}
+        clip_vid = _extract_video_id(t.youtube_url)
+        if clip_vid and clip_vid not in connues:
+            connues[clip_vid] = TrackVideo(
+                video_id=clip_vid, url=t.youtube_url, source=t.youtube_url_source
+            )
+        # Ce que la passe canal vient de chiffrer n'a pas à être redemandé.
+        deja_chiffrees = set(run.vues.get(t.id, {}))
+        for video_id, video in connues.items():
+            if video_id not in deja_chiffrees:
+                extras.setdefault(t.id, {})[video_id] = video
+    return extras
+
+
+# ── LIRE : hors du canal ─────────────────────────────────────────────────────
+
+
+def _chercher_les_audios(run: RunYtm, extras: dict[int, dict[str, TrackVideo]]) -> None:
+    """Étape 4 : DÉCOUVRIR une version audio pour les morceaux hors canal, ajoutée
+    à `extras`. Un arrêt demandé garde ce qui est trouvé (`bilan["interrompu"]`)."""
+    # Les feats sortis sur les albums d'AUTRES artistes ne passent pas par le
+    # canal YTM de l'artiste : leur audio n'est connu de personne. On la cherche
+    # (ytmusicapi, filter=songs, avec cache), et seulement pour ceux que Kworb a
+    # repérés — une recherche coûte une requête par morceau, et ce gate est ce
+    # qui empêche d'en lancer une pour toute la discographie.
+    constats = SourceUsageRepository(run.dm.engine)
+    deja_cherchees = constats.absences_recentes(
+        [RECHERCHE_FAITE], datetime.now() - timedelta(days=settings.delai_constat_jours)
+    )
+    from src.utils.vues_comptees import videos_exclues
+
+    candidates = [
+        t
+        for t in run.fiches
+        if t.id not in run.couvertes
+        and t.streams.spotify_streams is not None  # repéré sur Kworb
+        and run.retenu(t.id)
+        and a_chercher(t, videos_exclues(t, t.videos or [], run.valides), t.id in deja_cherchees)
+    ]
+    if not candidates:
+        return
+    cherchees: list[tuple[int, datetime]] = []
+    try:
+        from src.config import YOUTUBE_CONFIDENCE_THRESHOLD
+        from src.youtube.youtube_searcher import YouTubeSearcher
+
+        searcher = YouTubeSearcher()
+    except (ImportError, YTMusicError, requests.RequestException, OSError) as e:
+        logger.warning(f"Recherche audio YTM indisponible ({e}) — clips seulement")
+        searcher, YOUTUBE_CONFIDENCE_THRESHOLD = None, 1.1
+
+    for t in candidates:
+        if not searcher:
+            continue
+        if run.should_stop():
+            # Les recherches faites restent au cache (`youtube_cache.db`) :
+            # le run suivant les relit sans réseau.
+            logger.info("⏹️ Arrêt demandé — recherches audio interrompues, le trouvé est écrit")
+            run.bilan["interrompu"] = True
+            break
+        try:
+            # Pour un feat, chercher sous l'artiste PRINCIPAL (meilleur rappel).
+            # Règle PARTAGÉE (`youtube_utils`) : c'est elle qui détermine la
+            # clé du cache de recherche, qu'un rejet doit pouvoir purger.
+            results = searcher.search_track(
+                artiste_de_recherche(t, run.artist.name),
+                t.title,
+                max_results=5,
+                album=t.album,
+                artistes_connus=tuple(artistes_connus(t)),
+                garde=garde_parmi(t, run.fiches, EXCLUES_YOUTUBE),
+            )
+            best = results[0] if results else None
+            if best and not best.get("is_search_url"):
+                cherchees.append((t.id, datetime.now()))  # YTM a répondu
+            if (
+                best
+                and not best.get("is_search_url")
+                and best.get("relevance_score", 0) >= YOUTUBE_CONFIDENCE_THRESHOLD
+                and best.get("video_id")
+                and not titre_d_une_autre_fiche(t, best.get("title"), run.fiches)
+            ):
+                video_id = best["video_id"]
+                extras.setdefault(t.id, {}).setdefault(
+                    video_id,
+                    TrackVideo(
+                        video_id=video_id,
+                        url=f"https://www.youtube.com/watch?v={video_id}",
+                        source="search_auto",
+                        # Ce que la recherche a vu : le verdict des vues
+                        # comptées la rejuge au score courant (e60).
+                        recherche={
+                            "titre": best.get("title"),
+                            "artistes": best.get("artists") or [best.get("channel_title") or ""],
+                            "album": best.get("album"),
+                        },
+                    ),
+                )
+        except (AttributeError, TypeError, KeyError, IndexError) as e:
+            logger.debug(f"Recherche audio YTM échouée '{t.title}': {e}")
+    constats.constater_absences(RECHERCHE_FAITE, cherchees)
+
+
+def _mesurer_hors_canal(run: RunYtm, extras: dict[int, dict[str, TrackVideo]]) -> None:
+    """Étape 5 : UN batch pour toutes les vidéos hors canal, rangées avec les autres."""
+    if not extras:
+        return
+    all_extra_vids = sorted({v for videos in extras.values() for v in videos})
+    logger.info(
+        f"🎬 Vidéos hors canal : {len(extras)} morceau(x), "
+        f"{len(all_extra_vids)} vidéo(s) (clip Genius, lien manuel, audio trouvée)"
+    )
+    extra_counts = run.api.fetch_view_counts_batch(all_extra_vids, details=run.details)
+    run.bilan["yt_api_calls"] += (len(all_extra_vids) + 49) // 50
+    for track_id, videos in extras.items():
+        for video_id, video in videos.items():
+            vues = extra_counts.get(video_id)
+            if vues is None:
+                logger.debug(f"⚠️ Vidéo sans viewCount : {video_id} (track #{track_id})")
+                continue
+            run.vues.setdefault(track_id, {})[video_id] = vues
+            video.views = vues
+            run.videos.setdefault(track_id, {})[video_id] = video
+            if track_id not in run.couvertes:
+                run.couvertes.add(track_id)
+                run.bilan["feats_covered"] += 1
+
+
+# ── DÉCIDER : rien d'écrit ───────────────────────────────────────────────────
+
+
+@dataclass
+class Decisions:
+    """Tout ce que le run écrira de ses vidéos, connu avant la première écriture."""
+
+    #: `(track_id, video_id)` : trouvée par recherche, une autre fiche la tient du
+    #: canal ou d'un lien affirmé.
+    rendues: list[tuple[int, str]] = field(default_factory=list)
+    #: `(track_id, video_id, titre)` : son titre désigne une autre version — refus
+    #: MÉMORISÉ, sinon le lien Genius la reposerait.
+    autres_versions: list[tuple[int, str, str]] = field(default_factory=list)
+    #: `(track_id, compteurs sans mesure exacte, total à recalculer)`.
+    compteurs: list[tuple[int, dict[str, int], bool]] = field(default_factory=list)
+    #: `(track_id, (durée, source) ou None, retirer les durées vidéo d'avant)`.
+    durees: list[tuple[int, tuple | None, bool]] = field(default_factory=list)
+
+
+def _decider(run: RunYtm) -> Decisions:
+    """Étape 6, les FAITS : une vidéo comptée une fois.
+
+    La somme porte sur un dict indexé par videoId : si le lien Genius EST la vidéo
+    audio du canal, elle n'est comptée qu'une fois. Les vidéos PARTAGÉES entre
+    plusieurs morceaux sont écartées de la somme (cf. `videos_partagees`) et
+    signalées : on refuse de conclure plutôt que de multiplier un même compteur.
+    Les retraits changent `run.vues` et `run.videos` AVANT que le partage se juge."""
+    decisions = Decisions()
+    sources = {(t.id, v.video_id): v.source for t in run.fiches for v in (t.videos or []) if t.id}
+    recherches = {(t.id, v.video_id): v.recherche for t in run.fiches for v in (t.videos or [])}
+    for track_id, vids in run.videos.items():
+        for video_id, video in vids.items():
+            sources[(track_id, video_id)] = video.source or sources.get((track_id, video_id))
+
+    # Une vidéo que le canal (ou un lien manuel / Genius) donne à une fiche
+    # n'appartient pas à la fiche qui ne l'a trouvée que par recherche.
+    for track_id, video_id in rattachements_de_recherche_a_retirer(run.vues, sources):
+        _oter(run, track_id, video_id)
+        decisions.rendues.append((track_id, video_id))
+    decisions.autres_versions = _videos_d_une_autre_version(run, sources)
+
+    partagees = videos_partagees(run.vues)
+    _signaler_les_partages(run, partagees)
+    for track_id, vids in run.videos.items():
+        for video_id, video in vids.items():
+            if video.recherche:
+                recherches[(track_id, video_id)] = video.recherche
+    decisions.compteurs = _compter(run, partagees, sources, recherches)
+    decisions.durees = _juger_les_durees(run, partagees, sources, recherches)
+    return decisions
+
+
+def _oter(run: RunYtm, track_id: int, video_id: str) -> None:
+    run.vues[track_id].pop(video_id, None)
+    run.videos.get(track_id, {}).pop(video_id, None)
+    run.bilan["recherches_ecartees"] += 1
+
+
+def _videos_d_une_autre_version(run: RunYtm, sources: dict) -> list[tuple[int, str, str]]:
+    """Une vidéo partagée dont le titre ne désigne qu'une partie de ses fiches quitte
+    les autres (`porteurs_d_une_autre_version`)."""
+    titres_videos = {
+        v: (run.details.get(v) or {}).get("title")
+        for vids in run.vues.values()
+        for v in vids
+        if (run.details.get(v) or {}).get("title")
+    }
+    for t in run.fiches:
+        for v in t.videos or []:
+            if v.title:
+                titres_videos.setdefault(v.video_id, v.title)
+    retraits = []
+    for track_id, video_id in porteurs_d_une_autre_version(run.vues, titres_videos, run.par_id):
+        if sources.get((track_id, video_id)) == "manual":
+            continue  # un choix humain ne se défait jamais par règle (2026-12-23)
+        _oter(run, track_id, video_id)
+        retraits.append((track_id, video_id, titres_videos.get(video_id)))
+    return retraits
+
+
+def _signaler_les_partages(run: RunYtm, partagees: set[str]) -> None:
+    a_verifier = videos_partagees(run.vues, run.par_id)
+    run.bilan["partages_evidents"] = len(partagees - a_verifier)
+    vues_par_video = {vid: n for vids in run.vues.values() for vid, n in vids.items()}
+    run.bilan["videos_partagees"] = _rapport_partagees(a_verifier, run.vues, run.par_id)
+    # Montant que la règle laisse de côté : une perte assumée doit être VISIBLE,
+    # sans quoi elle se lit comme une baisse inexpliquée des compteurs.
+    run.bilan["vues_non_attribuees"] = sum(vues_par_video.get(vid, 0) for vid in partagees)
+
+
+def _compter(run: RunYtm, partagees: set[str], sources: dict, recherches: dict) -> list:
+    """`Decisions.compteurs`. Le run ne calcule pas le total : il enregistre des FAITS
+    — les vidéos et leurs vues exactes (`record_track_videos`), et ici les compteurs
+    sans mesure exacte (piste sans videoId, compteur arrondi d'ytmusicapi).
+    `ytm_streams` n'est calculé que par le repository (`_rematerialiser_fiche`,
+    2026-10-20) ; vide, le fait précédent tombe.
+
+    Une vidéo liée par Genius qui ne nomme pas le morceau (pub, podcast, sketch) ne
+    compte pas ses vues, sauf validation ✔️ (décision utilisateur 2026-10-10,
+    `utils.vues_comptees`)."""
+    from src.utils.vues_comptees import videos_exclues
+
+    titres_connus = {(t.id, v.video_id): v.title for t in run.fiches for v in (t.videos or [])}
+    sortie = []
+    run.bilan["vues_ecartees"] = 0
+    for track_id, vids in sorted(run.vues.items()):
+        fiche = run.par_id.get(track_id)
+        exclues = (
+            videos_exclues(
+                fiche,
+                [
+                    SimpleNamespace(
+                        video_id=v,
+                        title=(run.details.get(v) or {}).get("title")
+                        or titres_connus.get((track_id, v)),
+                        source=sources.get((track_id, v)),
+                        recherche=recherches.get((track_id, v)),
+                        duration=(run.details.get(v) or {}).get("duration"),
+                    )
+                    for v in vids
+                ],
+                run.valides,
+            )
+            if fiche is not None
+            else set()
+        )
+        run.bilan["vues_ecartees"] += sum(vids[v] for v in exclues if v in vids)
+        comptees = {v: n for v, n in vids.items() if v not in partagees and v not in exclues}
+        mesurees = run.videos.get(track_id, {})
+        compteurs = {
+            v: n for v, n in comptees.items() if v not in mesurees or mesurees[v].views is None
+        }
+        # Rien de comptable, son total se recalcule (vidé s'il ne reste rien). Sa
+        # seule vidéo n'est pas le morceau : un ancien total la compterait encore. Ou
+        # toutes sont PARTAGÉES : leurs vues comptent au niveau de l'album (clips
+        # doubles, décision du 2026-10-10), jamais sur la fiche. Garder l'ancien total
+        # les comptait deux fois (2026-10-11 : 17 fiches, 26 M de vues) ; le recalcul
+        # VIDE la colonne (NULL, pas 0 — « jamais écouté » ne s'écrit pas).
+        sortie.append((track_id, compteurs, not comptees))
+        if not comptees and not exclues:
+            logger.info(
+                f"⏸️ « {run.par_id[track_id].title} » : "
+                "aucune vidéo qui lui soit propre — total recalculé sans les partagées"
+            )
+        if len(comptees) > 1:
+            run.bilan["multi_video"] += 1
+            titre = fiche.title if fiche is not None else track_id
+            logger.debug(f"🎛️ « {titre} » : {len(comptees)} vidéos comptées")
+    return sortie
+
+
+def _juger_les_durees(run: RunYtm, partagees: set[str], sources: dict, recherches: dict) -> list:
+    """Étape 7, `Decisions.durees` : durée d'après les vidéos PROPRES à la fiche
+    (2026-09-27). Audio d'une chaîne Topic = le fichier du distributeur ; vidéo
+    ordinaire seulement hors plateformes (cf. `duree_youtube`). Une vidéo partagée
+    par plusieurs fiches (clip double compris) ne dit la durée d'aucune."""
+    from src.utils.chaines_youtube import nature_de
+    from src.utils.corrections_fiches import videos_refusees
+    from src.utils.video_nommee import video_nomme
+    from src.utils.vues_comptees import recherche_valide
+
+    sortie = []
+    for track_id, vids in run.vues.items():
+        fiche = run.par_id.get(track_id)
+        if fiche is None:
+            continue
+        # Une vidéo REFUSÉE à la main ne s'écrit plus sur la fiche ; la recherche
+        # la revoit pourtant, et rendait sa durée (JeanJass « Disconnect » : 366 s
+        # pour 266 s, 2026-12-23).
+        refusees = videos_refusees(fiche)
+        propres = [
+            {**run.details[v], "source": sources.get((track_id, v))}
+            for v in vids
+            if v not in partagees and v in run.details and v not in refusees
+            # Ni une vidéo de la recherche que le score courant refuse, fût-elle
+            # l'audio d'une chaîne Topic : Django « Chaos » prenait les 5:37 du
+            # « Chaos » de Jango Jack (2026-10-20).
+            and (
+                sources.get((track_id, v)) != "search_auto"
+                or recherche_valide(
+                    fiche, recherches.get((track_id, v)), run.details[v].get("duration")
+                )
+            )
+        ]
+        verdict = duree_a_declarer(
+            propres,
+            not fiche.spotify_id and not fiche.deezer_id,
+            titre_fiche=fiche.title,
+            # Le juge du panneau « À trancher » (🎬 vidéo étrangère) : une
+            # vidéo qui ne nomme pas le morceau ne lui donne pas sa durée.
+            recevable=lambda v, fiche=fiche: video_nomme(
+                fiche, SimpleNamespace(title=v.get("title"), source=v.get("source"))
+            ),
+            nature=lambda v: nature_de(run.artist.name, v),
+        )
+        # Toutes ses vidéos relues : le verdict de ce run fait foi, une durée
+        # vidéo d'un run passé qu'il ne justifie plus part (2026-10-27, « La
+        # balade des indépendants (Remix) » gardait 257 s d'une vidéo de FLYNTMC
+        # rangés en audio Topic, contre 399 s Spotify). Une vidéo restée sans
+        # réponse de l'API : rien ne se retire (absent ≠ échec).
+        connues = set(vids) | {v.video_id for v in fiche.videos if v.video_id}
+        clip_vid = _extract_video_id(fiche.youtube_url)
+        if clip_vid:
+            connues.add(clip_vid)
+        perimee = bool(_durees_video_declarees(fiche) - {verdict and verdict[1]}) and all(
+            v in run.details for v in connues
+        )
+        sortie.append((track_id, verdict, perimee))
+    # Une fiche qui n'a plus AUCUNE vidéo n'a plus de provenance pour une durée
+    # vidéo (« Feel A Way » : 252 s sans vidéo, contre 213 s Spotify).
+    sortie += [
+        (fiche.id, None, True)
+        for fiche in run.par_id.values()
+        if (
+            fiche.id not in run.vues
+            and run.retenu(fiche.id)
+            and not any(v.video_id for v in fiche.videos)
+            and not _extract_video_id(fiche.youtube_url)
+            and _durees_video_declarees(fiche)
+        )
+    ]
+    return sortie
+
+
+# ── ÉCRIRE ───────────────────────────────────────────────────────────────────
+
+
+def _ecrire(run: RunYtm, decisions: Decisions, totaux_d_album: bool) -> None:
+    """Les retraits d'abord : `record_track_videos` est additif. Les totaux d'album se
+    lisent sur les morceaux tels qu'écrits juste avant."""
+    _ecrire_les_retraits(run, decisions)
+    for track_id, compteurs, recalculer in decisions.compteurs:
+        run.dm.record_ytm_compteurs(track_id, compteurs)
+        if recalculer:
+            run.dm.recalculer_vues_ytm(track_id)
+    _ecrire_les_videos(run)
+    if totaux_d_album:
+        _ecrire_les_totaux_d_album(run)
+    _ecrire_les_durees(run, decisions)
+
+
+def _ecrire_les_retraits(run: RunYtm, decisions: Decisions) -> None:
+    from src.utils.corrections_fiches import memoriser_video_refusee
+
+    for track_id, video_id in decisions.rendues:
+        run.dm.forget_track_video(track_id, video_id)
+        fiche = run.par_id.get(track_id)
+        if (
+            fiche is not None
+            and fiche.youtube_url_source == "search_auto"
+            and video_id in (fiche.youtube_url or "")
+        ):
+            run.dm.clear_track_youtube_link(track_id)
+        logger.info(
+            f"🧹 Vidéo {video_id} retirée de « {fiche.title if fiche else track_id} » "
+            "(trouvée par recherche, rattachée ailleurs par le canal ou à la main)"
+        )
+    for track_id, video_id, titre in decisions.autres_versions:
+        fiche = run.par_id[track_id]
+        memoriser_video_refusee(fiche, video_id, origine="regle:autre_version")
+        run.dm.forget_track_video(track_id, video_id)
+        if video_id in (fiche.youtube_url or ""):
+            run.dm.clear_track_youtube_link(track_id)
+        logger.info(
+            f"🧹 Vidéo « {titre} » retirée de « {fiche.title} » "
+            "(elle désigne une autre version, portée aussi par la bonne fiche)"
+        )
+
+
+def _ecrire_les_videos(run: RunYtm) -> None:
+    for track_id, videos in run.videos.items():
+        # La durée de CHAQUE vidéo (e62), lue par le même appel que ses vues :
+        # celle de la fiche n'en est qu'un verdict (étape 7), et une vidéo
+        # partagée par deux pages ne se départage que par la sienne.
+        for video_id, video in videos.items():
+            detail = run.details.get(video_id) or {}
+            if detail.get("duration"):
+                video.duration = detail["duration"]
+            # Sa chaîne (e63), du même appel : elle dit à quelle page revient
+            # une vidéo partagée, et trahit un lien vers le morceau d'un autre.
+            video.channel = detail.get("channel") or video.channel
+            video.channel_id = detail.get("channel_id") or video.channel_id
+        run.dm.record_track_videos(track_id, list(videos.values()))
+
+
+def _ecrire_les_totaux_d_album(run: RunYtm) -> None:
+    """Les morceaux tels qu'écrits + les clips doubles (décision utilisateur
+    2026-10-10). La page album d'YTM, elle, n'a que les pistes audio."""
+    from src.utils.streams_calculator import totaux_albums_ytm
+
+    for titres, total in totaux_albums_ytm(run.dm.get_artist_tracks(run.artist.id)).values():
+        if total > 0:
+            for titre in titres:
+                run.dm.update_album_ytm_streams(run.artist.id, titre, total)
+
+
+def _ecrire_les_durees(run: RunYtm, decisions: Decisions) -> None:
+    declarees = retirees = 0
+    for track_id, verdict, perimee in decisions.durees:
+        if verdict and run.dm.record_duration_observation(track_id, *verdict):
+            declarees += 1
+        if perimee:
+            retirees += run.dm.retirer_durees_video(track_id, sauf=verdict[1] if verdict else None)
+    run.bilan["durees_youtube"], run.bilan["durees_youtube_retirees"] = declarees, retirees
+    if retirees:
+        logger.info(
+            f"⏱️ Durée YouTube retirée sur {retirees} observation(s) "
+            "que les vidéos ne justifient plus"
+        )
+    if declarees:
+        logger.info(f"⏱️ Durée YouTube déclarée pour {declarees} morceau(x)")
+
+
+# ── Le run ───────────────────────────────────────────────────────────────────
+
+
 def update_ytmusic_streams(
     artist,
     data_manager,
@@ -716,737 +1554,60 @@ def update_ytmusic_streams(
     Returns:
         dict résumé {matched, unmatched, albums_processed, yt_api_calls, unmatched_titles}
     """
-    result = {
-        "matched": 0,
-        "unmatched": 0,
-        "albums_processed": 0,
-        #: Pages d'album à réponse vide (bridage YTM) : non lues ce run.
-        "albums_brides": [],
-        "yt_api_calls": 0,
-        "unmatched_titles": [],
-        "feats_covered": 0,  # morceaux hors canal résolus via un lien YouTube
-        "ambiguous": 0,  # titres homonymes passés à l'étape 4 (pas d'écriture au hasard)
-        # Morceaux dont le total additionne PLUSIEURS vidéos (clip + audio, ou
-        # plusieurs éditions). C'est la mesure de ce que la table `track_videos`
-        # apporte : avant e20, ces morceaux ne comptaient qu'une de leurs vidéos.
-        "multi_video": 0,
-        # Vidéos rattachées à plusieurs morceaux : écartées de la somme, et
-        # décrites pour que l'utilisateur puisse trancher (clip double légitime
-        # ou lien fautif). `vues_non_attribuees` chiffre ce que ça laisse de côté.
-        "videos_partagees": [],
-        "partages_evidents": 0,  # clips doubles et doublons de fiche : non comptés, non listés
-        "vues_non_attribuees": 0,
-        #: Vidéos trouvées par RECHERCHE retirées d'une fiche, le canal ou un lien
-        #: manuel les rattachant à une autre (2026-09-24).
-        "recherches_ecartees": 0,
-        #: Arrêt demandé en route : le run n'est pas complet.
-        "interrompu": False,
-        #: Aucune page YouTube Music n'est au nom de l'artiste (elles ont répondu).
-        "sans_chaine_a_lui": False,
-    }
-    should_stop = should_stop or (lambda: False)
+    from src.utils.vues_comptees import cles_validees
+
     if totaux_d_album is None:
         totaux_d_album = track_ids is None
+    run = RunYtm(
+        artist,
+        data_manager,
+        api if api is not None else YTMusicAPI(),
+        data_manager.get_artist_tracks(artist.id),
+        track_ids=track_ids,
+        should_stop=should_stop or (lambda: False),
+    )
+    choix = _trouver_le_canal(run)
+    if not run.fiches:
+        return _base_vide(run, choix)
 
-    if api is None:
-        api = YTMusicAPI()
-
-    # ── Étape 0 : la chaîne de l'artiste ───────────────────────────────────────
-    # db_tracks lu UNE fois : trouve la chaîne et départage les homonymes (0), puis
-    # sert au gate d'identité (1b).
-    db_tracks = data_manager.get_artist_tracks(artist.id)
-    db_norm_albums = {_normalize_title(t.album) for t in db_tracks if t.album}
-    choix = choisir_le_canal(api, artist, data_manager, db_tracks, db_norm_albums)
-    if choix.pin_a_retirer:
-        if choix.pin_d_un_autre:
-            data_manager.oublier_auditeurs_ytm(artist.id)
-        data_manager.clear_artist_ytm_channel(artist.id)
-    channel_id, channel_source = choix.channel_id, choix.source
-    artist_info = choix.info or {"albums": [], "monthly_listeners": None}
-    result["sans_chaine_a_lui"] = choix.sans_chaine_a_lui
-    # 6E (2026-09-24) : sans canal lisible (ou validé), les passes par LIEN
-    # YouTube tournent quand même — leur identité est le lien, pas le canal. Elles
-    # relisent toutes les vidéos DÉJÀ connues de chaque fiche (audio du canal vues
-    # aux runs précédents comprises) : les totaux restent complets.
-    canal_ok = choix.info is not None
-
-    albums = artist_info["albums"]
-    ytm_monthly_listeners = artist_info["monthly_listeners"]
-
-    if not albums:
-        canal_ok = False
-    if not albums and not choix.sans_chaine_a_lui:
-        # Rien de lisible, recherche comprise : ce n'est PAS « aucun stream »,
-        # c'est un canal introuvable — le dire au bilan, pas seulement au log.
-        logger.error(
-            f"Aucun album YTMusic lisible pour '{artist.name}' (canal {channel_id}, "
-            f"{channel_source}) — renseigne le champ « Canal YTM » (@handle)"
-        )
-        result["canal_introuvable"] = {"channel_id": channel_id, "channel_source": channel_source}
-        canal_ok = False
-
-    if not db_tracks:
-        logger.warning(
-            f"Base vide pour '{artist.name}' — rien à valider ni à écrire "
-            "(récupère d'abord la discographie)."
-        )
-        result["identity"] = {
-            "status": "aborted",
-            "channel_id": channel_id,
-            "channel_source": channel_source,
-            "matched": 0,
-            "ytm_titles": 0,
-            "ratio": 0.0,
-            "album_overlap": 0,
-        }
-        return result
-
-    # ── Étape 1 : collecter tous les tracks via ytmusicapi (zéro quota YT) ───
-    # Une LISTE : un single au nom de son album, ou une seconde édition, écrasait
-    # la tracklist déjà lue (dictionnaire par titre ; 410 pistes perdues chez 32
-    # artistes, 2026-12-22).
-    disques: list[tuple[str, list[dict]]] = []
-    disques_lus: set[str] = set()
-    all_video_ids: list[str] = []
-
-    def de_la_suite(disque: str, piste: dict) -> bool:
-        """La piste désigne une fiche, et son enregistrement (`piste_concorde`), sans
-        prendre la vidéo qu'un humain a donnée à une autre."""
-        if piste["video_id"] in posees_a_la_main:
-            return False
-        fiches = track_index.get(_normalize_title(piste["title"]), [])
-        return any(piste_concorde(disque, piste.get("duree"), f) for f in fiches)
-
-    def lire_les_disques(a_lire: list[dict], cache: CacheDesDisques | None = None) -> bool:
-        """Leurs pistes, dans `disques`. False : arrêt demandé en route."""
-        for album_info in a_lire:
-            if should_stop():
-                logger.info("⏹️ Arrêt demandé pendant la lecture des albums YTM — rien d'écrit")
-                result["interrompu"] = True
-                return False
-            browse_id = album_info["browseId"]
-            if browse_id in disques_lus:
-                continue
-            disques_lus.add(browse_id)
-            raw_tracks = cache.pistes(browse_id) if cache else None
-            if raw_tracks is None:
-                raw_tracks = api.get_album_tracks_raw(browse_id)
-                if cache and raw_tracks:
-                    cache.garder(browse_id, raw_tracks)
-            if raw_tracks is None:
-                # Bridé ou en erreur : l'album est sauté, pas vidé. Ses vidéos déjà connues
-                # en base restent mesurées (étape 3b, par lien) ; le bilan le dit.
-                result["albums_brides"].append(album_info["title"])
-                continue
-            if cache:
-                raw_tracks = [p for p in raw_tracks if de_la_suite(album_info["title"], p)]
-            disques.append((album_info["title"], raw_tracks))
-            all_video_ids.extend(t["video_id"] for t in raw_tracks if t.get("video_id"))
-        return True
-
-    if canal_ok and not lire_les_disques(albums):
-        return result
-
+    lus: set[str] = set()
+    if run.canal_ok and not _lire_les_disques(run, choix.info["albums"], lus):
+        return run.bilan
     logger.info(
-        f"ytmusicapi : {len(albums)} album(s), "
-        f"{sum(len(v) for _, v in disques)} tracks, "
-        f"{len(all_video_ids)} videoId collectés"
+        f"ytmusicapi : {len(choix.info['albums'])} album(s), "
+        f"{sum(len(v) for _, v in run.disques)} tracks, "
+        f"{len(run.video_ids)} videoId collectés"
     )
-
-    # ── Étape 1b : GATE d'identité — valider le canal AVANT toute écriture ────
-    # Placé AVANT fetch_view_counts_batch (économise le quota YT en cas d'abort)
-    # ET avant le write des auditeurs mensuels.
-    db_norm_titles = {_normalize_title(t.title) for t in db_tracks}
-    report = _channel_identity_report(
-        [v for _, v in disques], db_norm_titles, [a["title"] for a in albums], db_norm_albums
-    )
-    result["identity"] = {"channel_id": channel_id, "channel_source": channel_source, **report}
-
-    if not canal_ok:
-        result["identity"]["status"] = "aborted"
-    elif _identity_suspect(report):
-        if channel_source == "manual":
-            logger.warning(
-                f"⚠️ Canal YTM manuel à l'identité divergente "
-                f"({report['matched']}/{report['ytm_titles']} titres, "
-                f"ratio {report['ratio']:.0%}) — écriture maintenue (saisie manuelle)."
-            )
-            result["identity"]["status"] = "warning"
-        else:
-            logger.error(
-                f"🚨 Identité du canal YTM suspecte pour '{artist.name}' "
-                f"({report['matched']}/{report['ytm_titles']} titres retrouvés, "
-                f"ratio {report['ratio']:.0%}, {report['album_overlap']} album(s) commun(s)) "
-                "— rien n'est écrit depuis ce canal (les liens YouTube connus restent "
-                "mesurés). Épingle le bon canal (@handle) dans la fenêtre Nb Streams."
-            )
-            if choix.epingle and channel_source == "inferred":
-                data_manager.clear_artist_ytm_channel(artist.id)
-                logger.info("Canal inféré erroné dé-épinglé (ré-inférence au prochain run).")
-            result["identity"]["status"] = "aborted"
-            # 6E : on OUBLIE ce que ce canal a donné, on garde les passes par lien.
-            canal_ok = False
-            disques, all_video_ids, ytm_monthly_listeners = [], [], None
-    else:
-        result["identity"]["status"] = "ok"
-        # Canal validé : persister le pin inféré/recherché MAINTENANT (jamais
-        # par-dessus un manuel, qui est déjà en base avec sa propre source).
-        if channel_source != "manual":
-            try:
-                data_manager.set_artist_ytm_channel(artist.id, channel_id, source="inferred")
-            except SQLAlchemyError:
-                pass
-
-    # Index titre normalisé → morceaux de la base. Construit AVANT le batch : il
-    # sert aussi à savoir quelles vidéos du canal appartiennent aux morceaux
-    # retenus, donc quelles vues demander.
-    track_index: dict[str, list] = {}
-    for t in db_tracks:
-        track_index.setdefault(_normalize_title(t.title), []).append(t)
-
-    #: Les vidéos posées à la main : la suite du canal n'a rien à en dire.
-    posees_a_la_main = {
-        v.video_id for t in db_tracks for v in t.videos or [] if v.source == "manual"
-    }
-
-    # ── Étape 1c : la SUITE des rayons (la page artiste n'en montre que dix) ──
-    # Après le gate : son périmètre ne change pas, et un canal refusé ne coûte rien.
-    if canal_ok and artist_info.get("suites"):
-        suite, complet = api.suite_des_disques(artist_info)
-        if not complet:
-            result["albums_brides"].append("(suite de la liste des disques)")
-        cache = CacheDesDisques()
-        fini = lire_les_disques(suite, cache)
-        cache.enregistrer()
-        if not fini:
-            return result
-        result["disques_de_la_suite"] = len(suite)
-        logger.info(f"ytmusicapi : {len(suite)} disque(s) au-delà de la page artiste")
-
+    _valider_le_canal(run, choix)
+    if run.canal_ok and choix.info.get("suites") and not _lire_la_suite(run, choix.info, lus):
+        return run.bilan
     # Auditeurs mensuels : écrits APRÈS validation (jamais sur un homonyme).
-    if canal_ok and ytm_monthly_listeners:
-        data_manager.update_artist_monthly_listeners(artist.id, ytm_listeners=ytm_monthly_listeners)
-        logger.info(f"Auditeurs mensuels YTMusic : {ytm_monthly_listeners:,}")
+    if run.canal_ok and run.auditeurs:
+        data_manager.update_artist_monthly_listeners(artist.id, ytm_listeners=run.auditeurs)
+        logger.info(f"Auditeurs mensuels YTMusic : {run.auditeurs:,}")
 
-    def retenu(track_id) -> bool:
-        """Ce morceau fait-il partie de la sélection ? (True si aucune sélection)"""
-        return track_ids is None or track_id in track_ids
+    _ranger_le_canal(run, _mesurer_le_canal(run))
+    extras = _videos_hors_canal(run)
+    run.valides = cles_validees(data_manager, artist.id)
+    _chercher_les_audios(run, extras)
+    _mesurer_hors_canal(run, extras)
 
-    if track_ids is not None:
-        interessantes = {
-            entry["video_id"]
-            for _, raw_tracks in disques
-            for entry in raw_tracks
-            if entry.get("video_id")
-            for candidats in [track_index.get(_normalize_title(entry["title"]), [])]
-            if len(candidats) == 1 and retenu(candidats[0].id)
-        }
-        all_video_ids = [v for v in all_video_ids if v in interessantes]
-        logger.info(
-            f"🎯 {len(track_ids)} morceau(x) retenu(s) (actifs ou cochés), "
-            f"{len(all_video_ids)} vidéo(s) du canal à mesurer"
-        )
+    _ecrire(run, _decider(run), totaux_d_album)
+    _resumer(run.bilan)
+    return run.bilan
 
-    # ── Étape 2 : UNE seule passe YouTube Data API v3 pour tous les IDs ──────
-    # Le même appel rapporte la durée et la chaîne de chaque vidéo (même quota).
-    details_videos: dict = {}
-    view_counts = api.fetch_view_counts_batch(all_video_ids, details=details_videos)
-    # Estimer le nb de requêtes effectuées
-    result["yt_api_calls"] = (len(all_video_ids) + 49) // 50 if all_video_ids else 0
 
-    # ── Étape 3 : matching DB + vidéos du CANAL ───────────────────────────────
-    covered_track_ids = set()  # tracks dont les streams ont été résolus (passe albums)
-    # track_id → {videoId: count} : un morceau sur PLUSIEURS éditions d'album a
-    # des videoIds distincts → SOMME des compteurs, dédupliquée par videoId
-    # (la même vidéo listée sur deux éditions n'est comptée qu'une fois).
-    # C'est le dictionnaire LUI-MÊME qui déduplique : il n'y a pas de somme sur
-    # une liste où une vidéo pourrait figurer deux fois.
-    vid_counts: dict[int, dict[str, int]] = {}
-    # track_id → {videoId: TrackVideo} à enregistrer (e20). Ce que CETTE passe a
-    # vu, pas la liste complète : l'écrivain est additif.
-    videos_vues: dict[int, dict[str, TrackVideo]] = {}
-
-    echanges = videos_echangees(
-        [
-            (candidats[0], entry["video_id"])
-            for _, raw_tracks in disques
-            for entry in raw_tracks
-            if entry.get("video_id")
-            for candidats in [track_index.get(_normalize_title(entry["title"]), [])]
-            if len(candidats) == 1
-        ],
-        {v: (d or {}).get("title") for v, d in details_videos.items()},
-        artist.name,
-        track_index,
-    )
-    for album_title, raw_tracks in disques:
-        for entry in raw_tracks:
-            streams = api.resolve_streams(entry, view_counts)
-            norm = _normalize_title(entry["title"])
-            candidates = track_index.get(norm, [])
-
-            if len(candidates) > 1:
-                # HOMONYMES en base (deux morceaux distincts au même titre, ex.
-                # "MEILLEUR" Souffrance vs "Meilleur" Goldee Money) : ne pas
-                # écrire au hasard — les étapes 3b/4 (lien YouTube EXACT par
-                # morceau) couvriront chacun individuellement.
-                result["ambiguous"] += 1
-                logger.info(
-                    f"⚠️ Titre ambigu ({len(candidates)} morceaux en base), "
-                    f"laissé aux liens par morceau : '{entry['title']}'"
-                )
-                continue
-
-            matched_track = candidates[0] if candidates else None
-            if matched_track and entry.get("video_id") in echanges:
-                logger.info(
-                    f"↔ Vidéo de « {entry['title']} » rendue à « "
-                    f"{echanges[entry['video_id']].title} » (la page d'album les a échangées)"
-                )
-                matched_track = echanges[entry["video_id"]]
-            if (
-                matched_track
-                and titre_generique(entry["title"])
-                and not meme_disque(album_title, matched_track.album)
-            ):
-                # Un titre générique ne désigne une fiche qu'avec son disque
-                # (2026-10-29) : l'« Outro » de Népal (*444 Nuits*) se posait
-                # sur celui de Di-Meh (*Reste Calme*), avec sa durée.
-                logger.info(
-                    f"⏭️ « {entry['title']} » de « {album_title} » non rattaché à la fiche "
-                    f"de « {matched_track.album} » (titre générique, autre disque)"
-                )
-                matched_track = None
-            if matched_track and disque_d_une_autre_version(album_title, matched_track):
-                logger.info(
-                    f"⏭️ « {entry['title']} » de « {album_title} » non rattaché à "
-                    f"« {matched_track.title} » (le disque est celui d'une autre version)"
-                )
-                matched_track = None
-            if matched_track:
-                if streams is not None and retenu(matched_track.id):
-                    video_id = entry.get("video_id")
-                    # Préfixe = `TrackRepository.COMPTEUR_SANS_VIDEO`.
-                    vid = video_id or f"_novid_{album_title}_{norm}"
-                    vid_counts.setdefault(matched_track.id, {})[vid] = streams
-                    covered_track_ids.add(matched_track.id)
-                    if video_id:
-                        videos_vues.setdefault(matched_track.id, {})[video_id] = TrackVideo(
-                            video_id=video_id,
-                            url=f"https://www.youtube.com/watch?v={video_id}",
-                            source="ytm_album",
-                            # Vues enregistrées SEULEMENT quand elles viennent du
-                            # compteur exact de l'API : `resolve_streams` retombe
-                            # sinon sur le « 1,2 M » arrondi d'ytmusicapi, qu'on
-                            # ne veut pas figer comme une mesure.
-                            views=view_counts.get(video_id),
-                        )
-                result["matched"] += 1
-                logger.debug(
-                    f"✅ Match YTM: '{entry['title']}' → " f"{streams:,}"
-                    if streams is not None
-                    else f"✅ Match YTM: '{entry['title']}' (streams N/A)"
-                )
-            else:
-                result["unmatched"] += 1
-                result["unmatched_titles"].append(entry["title"])
-                logger.debug(f"⚠️ Pas de match DB: '{entry['title']}'")
-
-        # Sous SÉLECTION, pas de total d'album : il s'additionne sur tous les
-        # morceaux du disque, dont les compteurs ne sont plus demandés. L'écrire
-        # donnerait un total amputé — plus faux que pas de total du tout.
-        # Le total d'ALBUM ne s'écrit plus ici (page album = pistes audio
-        # seules) : il est recalculé en fin de run depuis les morceaux, clips
-        # compris, plus les clips doubles (`streams_calculator.totaux_albums_ytm`).
-
-        result["albums_processed"] += 1
-
-    # ── Étape 3b : les vidéos HORS canal DÉJÀ connues de la base ──────────────
-    # Le clip officiel d'un morceau ne vit presque jamais sur le canal
-    # « - Topic » : il vient du catalogue Genius (`youtube_url`) ou d'une
-    # validation manuelle, et porte un videoId DIFFÉRENT de la version audio.
-    # Jusqu'au 2026-09-07 il n'était additionné qu'à l'étape 4, réservée aux
-    # feats repérés par Kworb — un morceau d'album gardait donc les seules vues
-    # de son audio, et celles de son clip n'étaient comptées nulle part
-    # (mesuré sur « Magot » et « Déluge »). Elles le sont ici, pour TOUS les
-    # morceaux, et sans requête supplémentaire : les identifiants sont en base,
-    # ils rejoignent simplement le batch de l'étape 5.
-    extras: dict[int, dict[str, TrackVideo]] = {}
-    for t in db_tracks:
-        if not retenu(t.id):
-            continue
-        connues = {v.video_id: v for v in t.videos if v.video_id}
-        clip_vid = _extract_video_id(t.youtube_url)
-        if clip_vid and clip_vid not in connues:
-            connues[clip_vid] = TrackVideo(
-                video_id=clip_vid, url=t.youtube_url, source=t.youtube_url_source
-            )
-        # Ce que la passe canal vient de chiffrer n'a pas à être redemandé.
-        deja_chiffrees = set(vid_counts.get(t.id, {}))
-        for video_id, video in connues.items():
-            if video_id not in deja_chiffrees:
-                extras.setdefault(t.id, {})[video_id] = video
-
-    # ── Étape 4 : DÉCOUVRIR une version audio pour les morceaux hors canal ────
-    # Les feats sortis sur les albums d'AUTRES artistes ne passent pas par le
-    # canal YTM de l'artiste : leur audio n'est connu de personne. On la cherche
-    # (ytmusicapi, filter=songs, avec cache), et seulement pour ceux que Kworb a
-    # repérés — une recherche coûte une requête par morceau, et ce gate est ce
-    # qui empêche d'en lancer une pour toute la discographie.
-    tracks_par_id = {t.id: t for t in db_tracks}
-    constats = SourceUsageRepository(data_manager.engine)
-    deja_cherchees = constats.absences_recentes(
-        [RECHERCHE_FAITE], datetime.now() - timedelta(days=settings.delai_constat_jours)
-    )
-    from src.utils.vues_comptees import cles_validees, videos_exclues
-
-    valides = cles_validees(data_manager, artist.id)
-    candidates = [
-        t
-        for t in db_tracks
-        if t.id not in covered_track_ids
-        and t.streams.spotify_streams is not None  # repéré sur Kworb
-        and retenu(t.id)
-        and a_chercher(t, videos_exclues(t, t.videos or [], valides), t.id in deja_cherchees)
-    ]
-    cherchees: list[tuple[int, datetime]] = []
-    if candidates:
-        try:
-            from src.config import YOUTUBE_CONFIDENCE_THRESHOLD
-            from src.youtube.youtube_searcher import YouTubeSearcher
-
-            searcher = YouTubeSearcher()
-        except (ImportError, YTMusicError, requests.RequestException, OSError) as e:
-            logger.warning(f"Recherche audio YTM indisponible ({e}) — clips seulement")
-            searcher, YOUTUBE_CONFIDENCE_THRESHOLD = None, 1.1
-
-        for t in candidates:
-            if not searcher:
-                continue
-            if should_stop():
-                # Les recherches faites restent au cache (`youtube_cache.db`) :
-                # le run suivant les relit sans réseau.
-                logger.info("⏹️ Arrêt demandé — recherches audio interrompues, le trouvé est écrit")
-                result["interrompu"] = True
-                break
-            try:
-                # Pour un feat, chercher sous l'artiste PRINCIPAL (meilleur rappel).
-                # Règle PARTAGÉE (`youtube_utils`) : c'est elle qui détermine la
-                # clé du cache de recherche, qu'un rejet doit pouvoir purger.
-                results = searcher.search_track(
-                    artiste_de_recherche(t, artist.name),
-                    t.title,
-                    max_results=5,
-                    album=t.album,
-                    artistes_connus=tuple(artistes_connus(t)),
-                    garde=garde_parmi(t, db_tracks, EXCLUES_YOUTUBE),
-                )
-                best = results[0] if results else None
-                if best and not best.get("is_search_url"):
-                    cherchees.append((t.id, datetime.now()))  # YTM a répondu
-                if (
-                    best
-                    and not best.get("is_search_url")
-                    and best.get("relevance_score", 0) >= YOUTUBE_CONFIDENCE_THRESHOLD
-                    and best.get("video_id")
-                    and not titre_d_une_autre_fiche(t, best.get("title"), db_tracks)
-                ):
-                    video_id = best["video_id"]
-                    extras.setdefault(t.id, {}).setdefault(
-                        video_id,
-                        TrackVideo(
-                            video_id=video_id,
-                            url=f"https://www.youtube.com/watch?v={video_id}",
-                            source="search_auto",
-                            # Ce que la recherche a vu : le verdict des vues
-                            # comptées la rejuge au score courant (e60).
-                            recherche={
-                                "titre": best.get("title"),
-                                "artistes": best.get("artists")
-                                or [best.get("channel_title") or ""],
-                                "album": best.get("album"),
-                            },
-                        ),
-                    )
-            except (AttributeError, TypeError, KeyError, IndexError) as e:
-                logger.debug(f"Recherche audio YTM échouée '{t.title}': {e}")
-        constats.constater_absences(RECHERCHE_FAITE, cherchees)
-
-    # ── Étape 5 : UN batch pour toutes les vidéos hors canal ──────────────────
-    if extras:
-        all_extra_vids = sorted({v for videos in extras.values() for v in videos})
-        logger.info(
-            f"🎬 Vidéos hors canal : {len(extras)} morceau(x), "
-            f"{len(all_extra_vids)} vidéo(s) (clip Genius, lien manuel, audio trouvée)"
-        )
-        extra_counts = api.fetch_view_counts_batch(all_extra_vids, details=details_videos)
-        result["yt_api_calls"] += (len(all_extra_vids) + 49) // 50
-        for track_id, videos in extras.items():
-            for video_id, video in videos.items():
-                vues = extra_counts.get(video_id)
-                if vues is None:
-                    logger.debug(f"⚠️ Vidéo sans viewCount : {video_id} (track #{track_id})")
-                    continue
-                vid_counts.setdefault(track_id, {})[video_id] = vues
-                video.views = vues
-                videos_vues.setdefault(track_id, {})[video_id] = video
-                if track_id not in covered_track_ids:
-                    covered_track_ids.add(track_id)
-                    result["feats_covered"] += 1
-
-    # ── Étape 6 : écriture des faits — une vidéo comptée une fois ────────────
-    # La somme porte sur un dict indexé par videoId : si le lien Genius EST la
-    # vidéo audio du canal, elle n'est comptée qu'une fois.
-    #
-    # Les vidéos PARTAGÉES entre plusieurs morceaux sont écartées de la somme
-    # (cf. `videos_partagees`) et signalées : on refuse de conclure plutôt que
-    # de multiplier un même compteur.
-    # Une vidéo que le canal (ou un lien manuel / Genius) donne à une fiche
-    # n'appartient pas à la fiche qui ne l'a trouvée que par recherche.
-    sources = {(t.id, v.video_id): v.source for t in db_tracks for v in (t.videos or []) if t.id}
-    for track_id, vids in videos_vues.items():
-        for video_id, video in vids.items():
-            sources[(track_id, video_id)] = video.source or sources.get((track_id, video_id))
-    for track_id, video_id in rattachements_de_recherche_a_retirer(vid_counts, sources):
-        vid_counts[track_id].pop(video_id, None)
-        videos_vues.get(track_id, {}).pop(video_id, None)
-        data_manager.forget_track_video(track_id, video_id)
-        fiche = tracks_par_id.get(track_id)
-        if (
-            fiche is not None
-            and fiche.youtube_url_source == "search_auto"
-            and video_id in (fiche.youtube_url or "")
-        ):
-            data_manager.clear_track_youtube_link(track_id)
-        result["recherches_ecartees"] += 1
-        logger.info(
-            f"🧹 Vidéo {video_id} retirée de « {fiche.title if fiche else track_id} » "
-            "(trouvée par recherche, rattachée ailleurs par le canal ou à la main)"
-        )
-
-    # Une vidéo partagée dont le titre ne désigne qu'une partie de ses fiches
-    # quitte les autres — refus MÉMORISÉ, sinon le lien Genius la reposerait.
-    from src.utils.corrections_fiches import memoriser_video_refusee
-
-    titres_videos = {
-        v: (details_videos.get(v) or {}).get("title")
-        for vids in vid_counts.values()
-        for v in vids
-        if (details_videos.get(v) or {}).get("title")
-    }
-    for t in db_tracks:
-        for v in t.videos or []:
-            if v.title:
-                titres_videos.setdefault(v.video_id, v.title)
-    for track_id, video_id in porteurs_d_une_autre_version(
-        vid_counts, titres_videos, tracks_par_id
-    ):
-        if sources.get((track_id, video_id)) == "manual":
-            continue  # un choix humain ne se défait jamais par règle (2026-12-23)
-        vid_counts[track_id].pop(video_id, None)
-        videos_vues.get(track_id, {}).pop(video_id, None)
-        fiche = tracks_par_id[track_id]
-        memoriser_video_refusee(fiche, video_id, origine="regle:autre_version")
-        data_manager.forget_track_video(track_id, video_id)
-        if video_id in (fiche.youtube_url or ""):
-            data_manager.clear_track_youtube_link(track_id)
-        result["recherches_ecartees"] += 1
-        logger.info(
-            f"🧹 Vidéo « {titres_videos.get(video_id)} » retirée de « {fiche.title} » "
-            "(elle désigne une autre version, portée aussi par la bonne fiche)"
-        )
-
-    partagees = videos_partagees(vid_counts)
-    a_verifier = videos_partagees(vid_counts, tracks_par_id)
-    result["partages_evidents"] = len(partagees - a_verifier)
-    vues_par_video = {vid: n for vids in vid_counts.values() for vid, n in vids.items()}
-    result["videos_partagees"] = _rapport_partagees(a_verifier, vid_counts, tracks_par_id)
-    # Montant que la règle laisse de côté : une perte assumée doit être VISIBLE,
-    # sans quoi elle se lit comme une baisse inexpliquée des compteurs.
-    result["vues_non_attribuees"] = sum(vues_par_video.get(vid, 0) for vid in partagees)
-
-    # Une vidéo liée par Genius qui ne nomme pas le morceau (pub, podcast,
-    # sketch) ne compte pas ses vues, sauf validation ✔️ (décision utilisateur
-    # 2026-10-10, `utils.vues_comptees`).
-    titres_connus = {(t.id, v.video_id): v.title for t in db_tracks for v in (t.videos or [])}
-    recherches = {(t.id, v.video_id): v.recherche for t in db_tracks for v in (t.videos or [])}
-    for track_id, vids in videos_vues.items():
-        for video_id, video in vids.items():
-            if video.recherche:
-                recherches[(track_id, video_id)] = video.recherche
-    result["vues_ecartees"] = 0
-    for track_id, vids in sorted(vid_counts.items()):
-        fiche = tracks_par_id.get(track_id)
-        exclues = (
-            videos_exclues(
-                fiche,
-                [
-                    SimpleNamespace(
-                        video_id=v,
-                        title=(details_videos.get(v) or {}).get("title")
-                        or titres_connus.get((track_id, v)),
-                        source=sources.get((track_id, v)),
-                        recherche=recherches.get((track_id, v)),
-                        duration=(details_videos.get(v) or {}).get("duration"),
-                    )
-                    for v in vids
-                ],
-                valides,
-            )
-            if fiche is not None
-            else set()
-        )
-        result["vues_ecartees"] += sum(vids[v] for v in exclues if v in vids)
-        comptees = {v: n for v, n in vids.items() if v not in partagees and v not in exclues}
-        # Le run ne calcule pas le total : il enregistre des FAITS — les vidéos
-        # et leurs vues exactes (`record_track_videos`, plus bas), et ici les
-        # compteurs sans mesure exacte (piste sans videoId, compteur arrondi
-        # d'ytmusicapi). `ytm_streams` n'est calculé que par le repository
-        # (`_rematerialiser_fiche`, 2026-10-20) ; vide, le fait précédent tombe.
-        mesurees = videos_vues.get(track_id, {})
-        data_manager.record_ytm_compteurs(
-            track_id,
-            {v: n for v, n in comptees.items() if v not in mesurees or mesurees[v].views is None},
-        )
-        if not comptees and exclues:
-            # Sa seule vidéo n'est pas le morceau : un ancien total la compterait
-            # encore — il est recalculé (vidé s'il ne reste rien).
-            data_manager.recalculer_vues_ytm(track_id)
-            continue
-        if not comptees:
-            # Toutes ses vidéos sont PARTAGÉES : leurs vues comptent au niveau de
-            # l'album (clips doubles, décision du 2026-10-10), jamais sur la
-            # fiche. Garder l'ancien total les comptait deux fois (2026-10-11 :
-            # 17 fiches, 26 M de vues) ; le recalcul VIDE la colonne (NULL, pas
-            # 0 — « jamais écouté » ne s'écrit pas) faute de vidéo propre.
-            data_manager.recalculer_vues_ytm(track_id)
-            logger.info(
-                f"⏸️ « {tracks_par_id[track_id].title} » : "
-                "aucune vidéo qui lui soit propre — total recalculé sans les partagées"
-            )
-            continue
-        if len(comptees) > 1:
-            result["multi_video"] += 1
-            titre = tracks_par_id[track_id].title if track_id in tracks_par_id else track_id
-            logger.debug(f"🎛️ « {titre} » : {len(comptees)} vidéos comptées")
-
-    for track_id, videos in videos_vues.items():
-        # La durée de CHAQUE vidéo (e62), lue par le même appel que ses vues :
-        # celle de la fiche n'en est qu'un verdict (étape 7), et une vidéo
-        # partagée par deux pages ne se départage que par la sienne.
-        for video_id, video in videos.items():
-            detail = details_videos.get(video_id) or {}
-            if detail.get("duration"):
-                video.duration = detail["duration"]
-            # Sa chaîne (e63), du même appel : elle dit à quelle page revient
-            # une vidéo partagée, et trahit un lien vers le morceau d'un autre.
-            video.channel = detail.get("channel") or video.channel
-            video.channel_id = detail.get("channel_id") or video.channel_id
-        data_manager.record_track_videos(track_id, list(videos.values()))
-
-    # Totaux d'ALBUM : les morceaux tels qu'écrits ci-dessus + les clips doubles
-    # (décision utilisateur 2026-10-10). Sous SÉLECTION, rien : un total qui
-    # s'additionne sur des compteurs non relus serait amputé.
-    if totaux_d_album:
-        from src.utils.streams_calculator import totaux_albums_ytm
-
-        for titres, total in totaux_albums_ytm(data_manager.get_artist_tracks(artist.id)).values():
-            if total > 0:
-                for titre in titres:
-                    data_manager.update_album_ytm_streams(artist.id, titre, total)
-
-    # ── Étape 7 : durée d'après les vidéos PROPRES à la fiche (2026-09-27) ────
-    # Audio d'une chaîne Topic = le fichier du distributeur ; vidéo ordinaire
-    # seulement hors plateformes (cf. `duree_youtube`). Une vidéo partagée par
-    # plusieurs fiches (clip double compris) ne dit la durée d'aucune.
-    from src.utils.chaines_youtube import nature_de
-    from src.utils.corrections_fiches import videos_refusees
-    from src.utils.video_nommee import video_nomme
-    from src.utils.vues_comptees import recherche_valide
-
-    result["durees_youtube"] = 0
-    result["durees_youtube_retirees"] = 0
-    for track_id, vids in vid_counts.items():
-        fiche = tracks_par_id.get(track_id)
-        if fiche is None:
-            continue
-        # Une vidéo REFUSÉE à la main ne s'écrit plus sur la fiche ; la recherche
-        # la revoit pourtant, et rendait sa durée (JeanJass « Disconnect » : 366 s
-        # pour 266 s, 2026-12-23).
-        refusees = videos_refusees(fiche)
-        propres = [
-            {**details_videos[v], "source": sources.get((track_id, v))}
-            for v in vids
-            if v not in partagees and v in details_videos and v not in refusees
-            # Ni une vidéo de la recherche que le score courant refuse, fût-elle
-            # l'audio d'une chaîne Topic : Django « Chaos » prenait les 5:37 du
-            # « Chaos » de Jango Jack (2026-10-20).
-            and (
-                sources.get((track_id, v)) != "search_auto"
-                or recherche_valide(
-                    fiche, recherches.get((track_id, v)), details_videos[v].get("duration")
-                )
-            )
-        ]
-        verdict = duree_a_declarer(
-            propres,
-            not fiche.spotify_id and not fiche.deezer_id,
-            titre_fiche=fiche.title,
-            # Le juge du panneau « À trancher » (🎬 vidéo étrangère) : une
-            # vidéo qui ne nomme pas le morceau ne lui donne pas sa durée.
-            recevable=lambda v, fiche=fiche: video_nomme(
-                fiche, SimpleNamespace(title=v.get("title"), source=v.get("source"))
-            ),
-            nature=lambda v: nature_de(artist.name, v),
-        )
-        if verdict and data_manager.record_duration_observation(track_id, *verdict):
-            result["durees_youtube"] += 1
-        # Toutes ses vidéos relues : le verdict de ce run fait foi, une durée
-        # vidéo d'un run passé qu'il ne justifie plus part (2026-10-27, « La
-        # balade des indépendants (Remix) » gardait 257 s d'une vidéo de FLYNTMC
-        # rangés en audio Topic, contre 399 s Spotify). Une vidéo restée sans
-        # réponse de l'API : rien ne se retire (absent ≠ échec).
-        connues = set(vids) | {v.video_id for v in fiche.videos if v.video_id}
-        clip_vid = _extract_video_id(fiche.youtube_url)
-        if clip_vid:
-            connues.add(clip_vid)
-        if _durees_video_declarees(fiche) - {verdict and verdict[1]} and all(
-            v in details_videos for v in connues
-        ):
-            result["durees_youtube_retirees"] += data_manager.retirer_durees_video(
-                track_id, sauf=verdict[1] if verdict else None
-            )
-    # Une fiche qui n'a plus AUCUNE vidéo n'a plus de provenance pour une durée
-    # vidéo (« Feel A Way » : 252 s sans vidéo, contre 213 s Spotify).
-    for fiche in tracks_par_id.values():
-        if (
-            fiche.id not in vid_counts
-            and retenu(fiche.id)
-            and not any(v.video_id for v in fiche.videos)
-            and not _extract_video_id(fiche.youtube_url)
-            and _durees_video_declarees(fiche)
-        ):
-            result["durees_youtube_retirees"] += data_manager.retirer_durees_video(fiche.id)
-    if result["durees_youtube_retirees"]:
-        logger.info(
-            f"⏱️ Durée YouTube retirée sur {result['durees_youtube_retirees']} observation(s) "
-            "que les vidéos ne justifient plus"
-        )
-    if result["durees_youtube"]:
-        logger.info(f"⏱️ Durée YouTube déclarée pour {result['durees_youtube']} morceau(x)")
-
+def _resumer(bilan: dict) -> None:
     logger.info(
-        f"YTMusic terminé : {result['matched']} matchés, "
-        f"{result['unmatched']} non matchés, "
-        f"{result['feats_covered']} morceau(x) hors canal via lien YouTube, "
-        f"{result['multi_video']} morceau(x) à plusieurs vidéos, "
-        f"{result['albums_processed']} albums, "
-        f"{result['yt_api_calls']} requête(s) YouTube API"
+        f"YTMusic terminé : {bilan['matched']} matchés, "
+        f"{bilan['unmatched']} non matchés, "
+        f"{bilan['feats_covered']} morceau(x) hors canal via lien YouTube, "
+        f"{bilan['multi_video']} morceau(x) à plusieurs vidéos, "
+        f"{bilan['albums_processed']} albums, "
+        f"{bilan['yt_api_calls']} requête(s) YouTube API"
     )
-    if result["unmatched_titles"]:
-        logger.warning(f"Titres YTMusic non matchés : {result['unmatched_titles']}")
-
-    return result
+    if bilan["unmatched_titles"]:
+        logger.warning(f"Titres YTMusic non matchés : {bilan['unmatched_titles']}")
 
 
 # ── CLI standalone ────────────────────────────────────────────────────────────

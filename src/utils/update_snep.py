@@ -741,7 +741,6 @@ def _rebuild_canonical(source: str = "GLOBAL", *, partial: str = "") -> tuple[in
     """Régénère `certif_snep.csv` (+ meta) depuis le brut `certif-.csv` courant
     (fusion accumulante) et rafraîchit le matcher unifié. Retourne (nb lignes
     avant, nb lignes après)."""
-    from src.utils.cert_matcher import reset_cert_matcher
     from src.utils.snep_build import read_canonical_csv, rebuild
 
     snep = Path(DATA_PATH) / "certifications" / "snep"
@@ -755,7 +754,6 @@ def _rebuild_canonical(source: str = "GLOBAL", *, partial: str = "") -> tuple[in
         source=source,
         partial=partial,
     )
-    reset_cert_matcher()
     return before, after
 
 

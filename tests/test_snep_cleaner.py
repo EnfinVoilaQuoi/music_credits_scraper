@@ -85,17 +85,12 @@ class TestApplication:
         assert "L'EMPIRE" in clean and "L?EMPIRE" not in clean
 
     def test_reimport_declenche(self, csv_path, monkeypatch):
-        """`apply` régénère le CSV clean et invalide le matcher en mémoire."""
+        """`apply` régénère le CSV clean ; le matcher est prévenu par l'écriture
+        (`cert_depot.poser_clean`, gardé par `test_cert_depot`)."""
         appels = []
-        monkeypatch.setattr(
-            "src.utils.snep_build.rebuild", lambda *a, **k: appels.append(("rebuild", k))
-        )
-        monkeypatch.setattr(
-            "src.utils.cert_matcher.reset_cert_matcher", lambda: appels.append(("reset", {}))
-        )
+        monkeypatch.setattr("src.utils.snep_build.rebuild", lambda *a, **k: appels.append(k))
         clean_snep_csv(csv_path, apply=True, reimport=True)
-        assert [nom for nom, _ in appels] == ["rebuild", "reset"]
-        assert appels[0][1]["source"] == "CLEAN"
+        assert [k["source"] for k in appels] == ["CLEAN"]
 
     def test_sans_reimport(self, csv_path, monkeypatch):
         monkeypatch.setattr(

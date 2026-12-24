@@ -55,7 +55,7 @@ def test_une_recherche_sans_ligne_nouvelle_ne_reecrit_rien(riaa_tmp, monkeypatch
     avant = _etat(riaa_tmp)
     derive = []
     vrai = u._clean_from_raw
-    monkeypatch.setattr(u, "_clean_from_raw", lambda df: derive.append(1) or vrai(df))
+    monkeypatch.setattr(u, "_clean_from_raw", lambda df, r=None: derive.append(1) or vrai(df, r))
 
     assert u._merge_certif_csv([_row("A", "T")], source="ARTIST") == (1, 0)
     assert _etat(riaa_tmp) == avant and not derive

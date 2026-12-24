@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 from src.services.familles_audit.modele import ERREUR, Cas, _credit_de_la_fiche, _lib, _par_artiste
 from src.services.panneau.modele import INFORMATION
-from src.utils.cert_titres import certif_du_morceau
+from src.utils.cert_titres import certif_du_morceau, remix_d_un_autre
 from src.utils.version_descriptors import (
     meme_socle,
     meme_titre_normalise,
@@ -215,6 +215,9 @@ def certifs_non_reliees(c, pistes, magasin) -> list[Cas]:
                         )
                     )
                     and _credit_de_la_fiche(t, certs, cles_noms, normalize_text)
+                    and not all(
+                        remix_d_un_autre(t["title"], e["title"], e["artist_name"]) for e in certs
+                    )
                 ]
             paliers = ", ".join(
                 f"{e['body']} {e['certification']} {(e['certification_date'] or '')[:10]}"

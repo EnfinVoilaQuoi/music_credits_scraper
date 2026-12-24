@@ -33,6 +33,7 @@ from contextlib import closing
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+from src.config import DATABASE_URL
 from src.models import Artist
 from src.services.certifs import options_de_pose
 from src.utils.cert_matcher import get_cert_matcher
@@ -40,7 +41,9 @@ from src.utils.certification_enricher import apply_certifications
 from src.utils.data_manager import DataManager
 from src.utils.database_backup import get_backup_manager
 
-DB_PATH = "data/music_credits.db"
+#: La base de la configuration, comme `DataManager` : un chemin relatif au dossier
+#: courant ouvrait une base neuve et vide depuis un worktree (2026-12-24).
+DB_PATH = DATABASE_URL.replace("sqlite:///", "")
 
 
 def _cle(entree: dict) -> tuple:

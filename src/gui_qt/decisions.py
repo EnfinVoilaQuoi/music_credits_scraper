@@ -63,6 +63,9 @@ class FenetreDecisions(QDialog):
             self.dm, artiste, self.tracks, renvois=renvois or {}
         )
         self.vue = Vue.DECISIONS
+        #: Une analyse, une correction ou une action réseau est en cours : les
+        #: gestes attendent (un second clic la lançait deux fois).
+        self.occupe = False
         self.revue = Revue([], [])
         self.journal: list[dict] = []
         self.setWindowTitle(f"Décisions • Erreurs — {artiste.name}")
@@ -83,6 +86,7 @@ class FenetreDecisions(QDialog):
             b = QToolButton()
             b.setObjectName("bascule")
             b.setCheckable(True)
+            b.setText("…")
             b.clicked.connect(lambda _=False, x=v: self.changer_vue(x))
             self.boutons_vue[v] = b
             bandeau.addWidget(b)
@@ -112,10 +116,46 @@ class FenetreDecisions(QDialog):
         self.recalculer()
 
     # ── données ──
-    def recalculer(self) -> None:
-        self.revue = analyser(self.dm, self.artiste)
-        self.journal = self.dm.corrections_revue(self.artiste.id)
+    def _hors_du_fil(self, attente: str, travail: Callable, suite: Callable, nom: str) -> None:
+        """`travail()` hors du fil de l'interface, puis `suite(résultat)` ; les
+        gestes sont coupés pendant ce temps."""
+        self._poser_occupe(True)
+        self.compte_rendu.setText(f"⏳ {attente}")
+
+        def fini(resultat) -> None:
+            self._poser_occupe(False)
+            suite(resultat)
+
+        def echoue(message: str) -> None:
+            self._poser_occupe(False)
+            self._echec(message)
+
+        en_fond(travail, fini, echoue, nom=nom)
+
+    def _poser_occupe(self, occupe: bool) -> None:
+        self.occupe = occupe
+        self.corps.setEnabled(not occupe)
+        self.filtre.setEnabled(not occupe)
+        for b in self.boutons_vue.values():
+            b.setEnabled(not occupe)
+        self.b_surs.setEnabled(not occupe and bool(revue_auto.cas_surs(self.revue)))
+
+    def _lire(self) -> tuple[Revue, list[dict]]:
+        return analyser(self.dm, self.artiste), self.dm.corrections_revue(self.artiste.id)
+
+    def _poser(self, lu: tuple[Revue, list[dict]], compte_rendu: str) -> None:
+        self.revue, self.journal = lu
+        self.compte_rendu.setText(compte_rendu)
         self._rafraichir()
+
+    def recalculer(self, compte_rendu: str = "") -> None:
+        """Relit les cas hors du fil de l'interface (~2 s sur un gros artiste)."""
+        self._hors_du_fil(
+            "Analyse de la discographie…",
+            self._lire,
+            lambda lu: self._poser(lu, compte_rendu),
+            "qt:decisions-analyse",
+        )
 
     @property
     def cas(self) -> list[Cas]:
@@ -283,10 +323,19 @@ class FenetreDecisions(QDialog):
         )
         if r != QMessageBox.StandardButton.Yes:
             return
-        bilan = revue_auto.corriger(self.dm, self.artiste)
-        self.recalculer()
-        self.compte_rendu.setText(bilan.resume() or "Rien à corriger")
-        self.modifie.emit()
+
+        def corriger() -> tuple[str, tuple[Revue, list[dict]]]:
+            bilan = revue_auto.corriger(self.dm, self.artiste)
+            return bilan.resume() or "Rien à corriger", self._lire()
+
+        def corrige(resultat) -> None:
+            compte_rendu, lu = resultat
+            self._poser(lu, compte_rendu)
+            self.modifie.emit()
+
+        self._hors_du_fil(
+            f"Correction de {len(surs)} cas…", corriger, corrige, "qt:decisions-corriger"
+        )
 
     def retablir_correction(self, correction: dict) -> None:
         try:
@@ -294,22 +343,22 @@ class FenetreDecisions(QDialog):
         except (LookupError, ValueError) as e:
             self._echec(str(e))
             return
-        self.recalculer()
-        self.compte_rendu.setText(f"↩ {texte} — le cas est marqué normal")
+        self.recalculer(f"↩ {texte} — le cas est marqué normal")
         self.modifie.emit()
 
     def agir(self, action, c: Cas) -> None:
+        if self.occupe:
+            return
         if action.confirmation:
             r = QMessageBox.question(self, "Décisions", action.confirmation)
             if r != QMessageBox.StandardButton.Yes:
                 return
         if action.reseau:
-            self.compte_rendu.setText(f"⏳ {action.libelle} — « {c.morceau} »…")
-            en_fond(
+            self._hors_du_fil(
+                f"{action.libelle} — « {c.morceau} »…",
                 lambda: revue_actions.executer(action, self.ctx_action, c),
                 lambda texte: self._resolu(action, c, texte),
-                self._echec,
-                nom="qt:decision-action",
+                "qt:decision-action",
             )
             return
         try:
@@ -326,6 +375,7 @@ class FenetreDecisions(QDialog):
 
     def _resolu(self, action, c: Cas, compte_rendu: str) -> None:
         if not action.resout:
+            self.compte_rendu.setText("")
             return  # un renvoi : la décision se prend dans la fenêtre ouverte
         if c in self.revue.actifs:
             self.revue.actifs.remove(c)

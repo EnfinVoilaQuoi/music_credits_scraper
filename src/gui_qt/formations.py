@@ -46,6 +46,8 @@ def bouton_decision(oui: bool, plein: bool, infobulle: str, taille: int = 36) ->
     b.setIcon(icones.icone("check" if oui else "x", couleur, trait))
     b.setIconSize(QSize(trait, trait))
     b.setFixedSize(taille, taille)
+    # Le retrait des boutons du thème cachait l'icône d'un petit carré.
+    b.setStyleSheet("padding: 0;")
     b.setToolTip(infobulle)
     b.setAccessibleName(infobulle)
     return b

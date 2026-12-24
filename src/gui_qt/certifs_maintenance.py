@@ -98,8 +98,8 @@ class DialogueLibelles(QDialog):
         for rang, libelle in enumerate(libelles):
             self._remplir(rang, libelle)
         self.table.setColumnWidth(0, 300)
-        self.table.setColumnWidth(1, 400)
-        self.table.setColumnWidth(3, 180)
+        self.table.setColumnWidth(1, 330)
+        self.table.setColumnWidth(3, 220)
         couche.addWidget(self.table, 1)
         boutons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel

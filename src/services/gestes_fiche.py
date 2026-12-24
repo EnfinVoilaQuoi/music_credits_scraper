@@ -232,14 +232,14 @@ def _libelle_du_refus(nature: str, valeur: str) -> str:
 
 def decisions_de(track) -> Decisions:
     """Lecture seule."""
-    refus = [
-        RefusVu(
-            nature, r["valeur"], _libelle_du_refus(nature, r["valeur"]), r.get("origine") is None
-        )
-        for nature, en_base in _NATURE_DU_REFUS.items()
-        for r in corrections_fiches.refus_de(track, en_base)
-    ]
-    return Decisions(frozenset(corrections_fiches.ids_acceptes(track)), tuple(refus))
+    vus: dict[tuple[str, str], RefusVu] = {}
+    for nature, en_base in _NATURE_DU_REFUS.items():
+        for r in corrections_fiches.refus_de(track, en_base):
+            # Posé depuis deux lignes sœurs, un refus reste UN refus.
+            cle = (nature, r["valeur"])
+            a_la_main = r.get("origine") is None or (cle in vus and vus[cle].a_la_main)
+            vus[cle] = RefusVu(nature, cle[1], _libelle_du_refus(*cle), a_la_main)
+    return Decisions(frozenset(corrections_fiches.ids_acceptes(track)), tuple(vus.values()))
 
 
 def confirmer(dm, track, nature: str, valeur: str) -> str:

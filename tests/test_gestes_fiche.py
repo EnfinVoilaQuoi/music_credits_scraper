@@ -79,6 +79,18 @@ class TestDecisions:
         with pytest.raises(LookupError):
             g.retablir(data_manager, relu, g.SPOTIFY, SID, etait_refuse=True)
 
+    def test_un_refus_pose_chez_deux_soeurs_se_montre_une_fois(self, data_manager, fiche):
+        autre = Artist(name="Limsa")
+        autre.id = data_manager.save_artist(autre)
+        soeur = Track(title="Ailleurs", artist=autre, genius_id=7)
+        data_manager.save_track(soeur)
+        cf.memoriser_video_refusee(soeur, VIDEO, origine="une règle")
+        cf.memoriser_video_refusee(fiche, VIDEO)
+        (refus,) = g.decisions_de(fiche).refus
+        assert refus.a_la_main
+        g.retablir(data_manager, fiche, g.VIDEO, VIDEO, etait_refuse=True)
+        assert not cf.videos_refusees(fiche) and not cf.videos_refusees(soeur)
+
     def test_accepter_puis_refuser_ne_laisse_pas_les_deux(self, data_manager, fiche):
         g.confirmer(data_manager, fiche, g.SPOTIFY, SID)
         assert g.decisions_de(fiche).ids_acceptes == {SID}

@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QScrollArea,
+    QSizePolicy,
     QTabWidget,
     QToolButton,
     QVBoxLayout,
@@ -150,20 +151,23 @@ def _bande(texte: str, saisir: Callable[[], None] | None) -> QWidget:
     bandeau.setWordWrap(True)
     if saisir is None:
         return bandeau
-    crayon = QToolButton(bandeau)
+    crayon = QToolButton()
     crayon.setObjectName("discret")
-    crayon.setAutoRaise(True)
     crayon.setIcon(icones.icone("pencil", TOKENS["texte_sur_accent"], 18))
     crayon.setIconSize(QSize(18, 18))
     crayon.setToolTip("Saisir le titre, le BPM, la tonalité ou la durée")
     crayon.setAccessibleName("Saisie manuelle")
     crayon.clicked.connect(lambda: saisir())
-    h = QHBoxLayout(bandeau)
-    h.setContentsMargins(0, 0, 6, 0)
-    h.addStretch()
+    bande = QWidget()
+    bande.setObjectName("bande")
+    bande.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+    bande.setStyleSheet(f"QWidget#bande {{ background: {TOKENS['cadre']}; }}")
+    bande.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+    h = QHBoxLayout(bande)
+    h.setContentsMargins(0, 0, 8, 0)
+    h.addWidget(bandeau, 1)
     h.addWidget(crayon)
-    bandeau.setMinimumHeight(30)
-    return bandeau
+    return bande
 
 
 def _onglet(

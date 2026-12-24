@@ -116,12 +116,18 @@ def streams(c, par) -> list[Cas]:
     vids = collections.defaultdict(list)
     exclues = collections.defaultdict(set)
     # Règle des vues comptées (`utils.vues_comptees`) : un lien Genius qui
-    # ne nomme pas le morceau ne compte pas, sauf « ✓ Normal ».
+    # ne nomme pas le morceau ne compte pas, sauf « ✓ Normal ». Le verdict d'une
+    # ligne sœur vaut aussi (clé « g<page>|… », comme `verdicts_revue`), et
+    # « indécidable » ne fait rien compter (`vues_comptees.cles_validees`).
     valides = collections.defaultdict(set)
+    valides_soeurs = set()
     for r in c.execute(
-        "SELECT artist_id, cle FROM revue_verdicts WHERE detecteur = ?", (vues_comptees.DETECTEUR,)
+        "SELECT artist_id, cle FROM revue_verdicts WHERE detecteur = ? AND verdict = 'normal'",
+        (vues_comptees.DETECTEUR,),
     ):
         valides[r["artist_id"]].add(r["cle"])
+        if r["cle"].startswith("g"):
+            valides_soeurs.add(r["cle"])
     # Une vidéo de la recherche ne compte que si ce que la recherche a vu passe
     # le score COURANT (e60, 2026-10-20) — base d'avant e60 : on ne conclut pas.
     colonnes_videos = {x[1] for x in c.execute("PRAGMA table_info(track_videos)")}
@@ -166,7 +172,7 @@ def streams(c, par) -> list[Cas]:
                 r["video_id"],
                 r["title"],
                 r["source"],
-                valides[t["artist_id"]],
+                valides[t["artist_id"]] | valides_soeurs,
                 recherche,
                 r["duration"],
             ):

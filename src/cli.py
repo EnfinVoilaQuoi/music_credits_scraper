@@ -40,6 +40,7 @@ from src.services import (  # noqa: E402
     streams,
 )
 from src.services.runtime import Hooks, Runtime, fermer  # noqa: E402
+from src.utils.archives_journaux import archiver_au_demarrage  # noqa: E402
 from src.utils.logger import configurer_journaux, get_logger  # noqa: E402
 
 logger = get_logger(__name__)
@@ -565,6 +566,7 @@ def _hooks() -> Hooks:
 def _configurer_console(a: argparse.Namespace) -> None:
     """Récit seul par défaut ; `-v` = tout l'INFO de tous les modules."""
     configurer_journaux(console="tout" if a.verbeux else "recit")
+    archiver_au_demarrage()
 
 
 def _installer_ctrl_c() -> None:

@@ -4,6 +4,7 @@ import sys
 
 from src.config import DEBUG, GENIUS_API_KEY
 from src.gui.main_window import MainWindow
+from src.utils.archives_journaux import archiver_au_demarrage
 from src.utils.logger import configurer_journaux, get_logger
 
 logger = get_logger(__name__)
@@ -35,6 +36,7 @@ def main():
     """Fonction principale"""
     # Console = récit des runs (+ avertissements) ; DEBUG=true = tout l'INFO.
     configurer_journaux()
+    archiver_au_demarrage()
     logger.info("Démarrage de Music Credits Scraper")
 
     # Vérifier la configuration

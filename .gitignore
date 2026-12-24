@@ -47,6 +47,8 @@ lib/*
 # cours (`.part`) comprises. Garde : tests/test_donnees_ignorees_par_git.py
 *.db.zst
 *.part
+# Verrous entre processus (`data/taches.superviseur.lock`…).
+*.lock
 data/backups/
 data/backups_*/
 data/fusions/

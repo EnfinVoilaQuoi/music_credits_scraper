@@ -255,18 +255,27 @@ class Depot:
 
 
 # ── Ligne de commande : les gestes que les scripts de source partagent ─────────
-def code_nettoyage(nettoyer: Callable, formater: Callable, *, a_blanc: bool) -> int:
+# `dire` vient du script : lui seul a le droit d'imprimer.
+def code_nettoyage(
+    nettoyer: Callable, formater: Callable, *, a_blanc: bool, dire: Callable[[str], None]
+) -> int:
     """`--clean` : un rapport porteur d'`error` (« brut vide ») sort en 1. En 0, la
     fenêtre concluait au succès et proposait d'appliquer ce qui ne pouvait rien faire."""
     rapport = nettoyer(apply=not a_blanc)
-    print(formater(rapport))
+    dire(formater(rapport))
     return 1 if rapport.get("error") else 0
 
 
-def code_periode(lire: Callable[[str, str], bool], debut: str | None, fin: str | None) -> int:
+def code_periode(
+    lire: Callable[[str, str], bool],
+    debut: str | None,
+    fin: str | None,
+    *,
+    dire: Callable[[str], None],
+) -> int:
     """`--from/--to` : l'un sans l'autre est une commande mal formée (2), pas une
     aide affichée en code 0."""
     if not (debut and fin):
-        print("❌ --from et --to vont ensemble")
+        dire("❌ --from et --to vont ensemble")
         return 2
     return 0 if lire(debut, fin) else 1

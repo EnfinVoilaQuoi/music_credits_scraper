@@ -1008,11 +1008,13 @@ def main():
 
     if args.clean:
         sys.exit(
-            cert_depot.code_nettoyage(clean_certif_csv, format_clean_report, a_blanc=args.dry_run)
+            cert_depot.code_nettoyage(
+                clean_certif_csv, format_clean_report, a_blanc=args.dry_run, dire=print
+            )
         )
 
     if args.debut or args.fin:
-        sys.exit(cert_depot.code_periode(fetch_periode, args.debut, args.fin))
+        sys.exit(cert_depot.code_periode(fetch_periode, args.debut, args.fin, dire=print))
 
     # Récup par artiste : CSV-centré, pas besoin de la base sqlite
     if args.artist:

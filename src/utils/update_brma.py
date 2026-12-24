@@ -968,7 +968,10 @@ def main():
     if args.dedup:
         sys.exit(
             cert_depot.code_nettoyage(
-                updater.dedup_database, UltratopUpdater.format_clean_report, a_blanc=args.dry_run
+                updater.dedup_database,
+                UltratopUpdater.format_clean_report,
+                a_blanc=args.dry_run,
+                dire=safe_print,
             )
         )
 

@@ -306,6 +306,18 @@ def _probe_genius_api_full() -> list[str]:
     return []
 
 
+def _probe_deezer_paroles() -> list[str]:
+    from src.api.deezer_paroles_api import DeezerParolesAPI
+
+    client = DeezerParolesAPI(pause_s=0)
+    try:
+        # Daft Punk « Harder, Better, Faster, Stronger ».
+        res = client.get_synced_par_id(3135556)
+    finally:
+        client.close()
+    return [] if res else ["aucune parole synchronisée pour le morceau sentinelle"]
+
+
 def _probe_ytmusic() -> list[str]:
     from ytmusicapi import YTMusic
 
@@ -517,6 +529,14 @@ SOURCES: list[SourceSpec] = [
         "&artist_name=Josman&album_name=Matrix&duration=243",
         fast_marker="syncedLyrics",
         full_probe=_probe_lrclib,
+        families=(Family.CREDITS,),
+    ),
+    SourceSpec(
+        key="deezer_paroles",
+        label="Deezer (paroles synchronisées)",
+        fast_probe=_probe_deezer_paroles,
+        full_probe=_probe_deezer_paroles,
+        notes="lecteur web, jeton anonyme : peut bouger sans préavis",
         families=(Family.CREDITS,),
     ),
     SourceSpec(

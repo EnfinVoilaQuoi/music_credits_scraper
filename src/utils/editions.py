@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 
-from src.utils.corrections_fiches import designation_de, memoriser_fusion
+from src.utils.corrections_fiches import fusionner_et_consigner
 from src.utils.credit_normalize import identity_key
 from src.utils.logger import get_logger
 from src.utils.seuils_durees import AUTRE_VERSION_S
@@ -32,12 +32,6 @@ from src.utils.version_descriptors import (
 )
 
 logger = get_logger(__name__)
-
-#: Observations qui décrivent l'ÉDITION et non l'enregistrement : la durée d'un
-#: radio edit, son ISRC, sa date, le minutage de ses paroles. Gardées dans la
-#: ligne d'édition, JAMAIS versées sur l'original (elles y gagneraient
-#: l'arbitrage quand l'original n'a pas la même source).
-CHAMPS_D_EDITION = ("duration", "isrc", "release_date", "lyrics_synced")
 
 
 def socle_de(titre: str | None, fiches, *, principal: str | None = None) -> object | None:
@@ -137,30 +131,23 @@ def gardee_par_le_titre(titre_a: str | None, titre_b: str | None) -> int | None:
 def absorber(dm, socle, fiche) -> bool:
     """La fiche d'édition rejoint l'original : ligne d'édition (identifiants,
     durée, page Genius — qui ne sera donc pas recréée), observations propres à
-    l'édition retirées, puis fusion (crédits, vidéos, IDs, parutions)."""
-    dm.record_track_edition(
-        socle.id,
-        libelle(fiche.title),
-        title=fiche.title,
-        source="fusion",
-        duration=fiche.duration,
-        spotify_id=fiche.spotify_id,
-        deezer_id=fiche.deezer_id,
-        isrc=fiche.isrc,
-        genius_id=fiche.genius_id,
+    l'édition retirées, fusion (crédits, vidéos, IDs, parutions) et consigne : UNE
+    transaction, tout ou rien."""
+    return fusionner_et_consigner(
+        dm,
+        socle,
+        fiche,
+        edition={
+            "label": libelle(fiche.title),
+            "title": fiche.title,
+            "source": "fusion",
+            "duration": fiche.duration,
+            "spotify_id": fiche.spotify_id,
+            "deezer_id": fiche.deezer_id,
+            "isrc": fiche.isrc,
+            "genius_id": fiche.genius_id,
+        },
     )
-    for champ in CHAMPS_D_EDITION:
-        dm.delete_observations(fiche.id, champ)
-    absorbee, gardee = designation_de(fiche), designation_de(socle)
-    if not dm.merge_tracks(socle.id, fiche.id):
-        return False
-    # Une fusion se CONSIGNE (`fusionner_dans`) : sans elle, ni l'export des
-    # décisions ni les juges des fusions (`genius_ids_absorbes`,
-    # `titres_absorbes`) ne la connaissent — 130 fusions d'édition sans ligne
-    # le 2026-11-22 (fin d'étape discographie, `fusions_20261110`).
-    if socle.artist is not None and socle.artist.name and absorbee != gardee:
-        memoriser_fusion(socle.artist.name, absorbee, gardee)
-    return True
 
 
 def absorber_les_editions(dm, fiches, *, appliquer: bool = True) -> tuple[list, list]:

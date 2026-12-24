@@ -107,37 +107,42 @@ class DepotEditions:
         Par `_ecrire` (2026-10-29) : la durée d'une édition entre dans le
         verdict de la durée (`_durees_editions`), et l'édition rejoint les
         lignes sœurs en fin de transaction (`unir_editions`)."""
-        valeurs = {k: v for k, v in champs.items() if k in self._COLONNES_EDITION and v is not None}
         try:
             with self._ecrire() as conn:
                 self._toucher(conn, track_id)
-                ligne = (
-                    conn.execute(
-                        text("SELECT * FROM track_editions WHERE track_id = :t AND label = :l"),
-                        {"t": track_id, "l": label},
-                    )
-                    .mappings()
-                    .first()
-                )
-                if ligne is None:
-                    cols = ", ".join(["track_id", "label", "created_at", *valeurs])
-                    params = ", ".join([":track_id", ":label", ":now", *(f":{k}" for k in valeurs)])
-                    conn.execute(
-                        text(f"INSERT INTO track_editions ({cols}) VALUES ({params})"),
-                        {"track_id": track_id, "label": label, "now": datetime.now(), **valeurs},
-                    )
-                    return True
-                manquants = {k: v for k, v in valeurs.items() if ligne[k] in (None, "")}
-                if manquants:
-                    sets = ", ".join(f"{k} = :{k}" for k in manquants)
-                    conn.execute(
-                        text(f"UPDATE track_editions SET {sets} WHERE id = :id"),
-                        {"id": ligne["id"], **manquants},
-                    )
+                self._noter_edition(conn, track_id, label, champs)
             return True
         except SQLAlchemyError as e:
             logger.error(f"Erreur record_track_edition({track_id}, {label}): {e}")
             return False
+
+    def _noter_edition(self, conn, track_id: int, label: str, champs: dict) -> None:
+        """L'écriture de `record_track_edition`, dans la transaction de l'appelant
+        (une fusion note l'édition absorbée dans la sienne)."""
+        valeurs = {k: v for k, v in champs.items() if k in self._COLONNES_EDITION and v is not None}
+        ligne = (
+            conn.execute(
+                text("SELECT * FROM track_editions WHERE track_id = :t AND label = :l"),
+                {"t": track_id, "l": label},
+            )
+            .mappings()
+            .first()
+        )
+        if ligne is None:
+            cols = ", ".join(["track_id", "label", "created_at", *valeurs])
+            params = ", ".join([":track_id", ":label", ":now", *(f":{k}" for k in valeurs)])
+            conn.execute(
+                text(f"INSERT INTO track_editions ({cols}) VALUES ({params})"),
+                {"track_id": track_id, "label": label, "now": datetime.now(), **valeurs},
+            )
+            return
+        manquants = {k: v for k, v in valeurs.items() if ligne[k] in (None, "")}
+        if manquants:
+            sets = ", ".join(f"{k} = :{k}" for k in manquants)
+            conn.execute(
+                text(f"UPDATE track_editions SET {sets} WHERE id = :id"),
+                {"id": ligne["id"], **manquants},
+            )
 
     def deplacer_edition(self, de_track_id: int, label: str, vers_track_id: int) -> bool:
         """Rend une édition notée sur la mauvaise fiche à celle dont elle est

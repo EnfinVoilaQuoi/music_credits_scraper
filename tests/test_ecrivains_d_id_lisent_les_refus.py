@@ -110,6 +110,10 @@ def test_la_liste_des_exceptions_ne_garde_que_des_vivantes():
 
 
 def test_merge_tracks_lit_les_refus_de_la_fiche_gardee():
-    fonction = methodes_du_depot()["merge_tracks"]
-    noms = {n.attr for n in ast.walk(fonction) if isinstance(n, ast.Attribute)}
-    assert {"_spotify_refuses_de", "_identites_refusees_a_la_fusion"} <= noms
+    methodes = methodes_du_depot()
+
+    def appels(nom):
+        return {n.attr for n in ast.walk(methodes[nom]) if isinstance(n, ast.Attribute)}
+
+    assert {"_identites_refusees_a_la_fusion", "_fusionner_ids_spotify"} <= appels("merge_tracks")
+    assert "_spotify_refuses_de" in appels("_fusionner_ids_spotify")

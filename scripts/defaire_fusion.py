@@ -83,6 +83,8 @@ def defaire(dm, chemin: Path, *, apply: bool, malgre_ecarts: bool) -> int:
     except SQLAlchemyError as e:
         print(f"❌ Rien n'est défait : {e}")
         return 1
+    # Consigne écrite avec la fusion (2026-12-24) : rendue avec le journal.
+    retirees += sum(li["table"] == "corrections" for li in plan.a_ecrire)
     print(f"✅ Fusion défaite : {n} ligne(s) rendue(s), {retirees} consigne(s) retirée(s)")
     return 0
 

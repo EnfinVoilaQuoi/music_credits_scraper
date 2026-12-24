@@ -18,7 +18,8 @@ from tests.aides_depot import arbre_du_depot
 EXCEPTIONS = {
     # La ligne disparaît : ses sœurs gardent ce qu'elles ont.
     "delete_track": "ligne supprimée",
-    "merge_tracks": "ligne absorbée par une autre",
+    "_fusionner_observations": "ligne absorbée par une autre",
+    "_absorber_en_edition": "ligne absorbée : ses sœurs restent des fiches",
     # La ligne CHANGE de page Genius, donc de famille : ses anciennes sœurs
     # gardent la page.
     "rattacher_page_genius": "la ligne quitte sa famille",
@@ -48,7 +49,7 @@ AIDES = {
 MOTIFS_EDITIONS = ("DELETE FROM track_editions", "UPDATE track_editions SET track_id")
 EXCEPTIONS_EDITIONS = {
     "delete_track": "ligne supprimée",
-    "merge_tracks": "ligne absorbée par une autre",
+    "_fusionner_editions": "ligne absorbée par une autre",
 }
 
 #: VIDÉOS (`track_videos`) : unies entre sœurs en fin de transaction depuis le
@@ -56,7 +57,7 @@ EXCEPTIONS_EDITIONS = {
 MOTIFS_VIDEOS = ("DELETE FROM track_videos",)
 EXCEPTIONS_VIDEOS = {
     "delete_track": "ligne supprimée",
-    "merge_tracks": "ligne absorbée par une autre",
+    "_fusionner_videos": "ligne absorbée par une autre",
 }
 
 #: CRÉDITS (`credits`) : unis entre sœurs par `synchroniser_soeurs` — même
@@ -64,7 +65,7 @@ EXCEPTIONS_VIDEOS = {
 MOTIFS_CREDITS = ("DELETE FROM credits",)
 EXCEPTIONS_CREDITS = {
     "delete_track": "ligne supprimée",
-    "merge_tracks": "ligne absorbée par une autre",
+    "_fusionner_credits": "ligne absorbée par une autre",
     "purger_credits_relations_deguisees": "toute la base",
     "reclasser_credits": "par ID de crédit : l'appelant désigne les lignes des sœurs",
     "forget_discogs_credits": "boucle sur la famille",

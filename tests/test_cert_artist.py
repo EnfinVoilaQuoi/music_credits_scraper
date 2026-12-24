@@ -13,14 +13,13 @@ import pytest
 from src.utils.cert_artist import (
     MAX_TITRES_AFFICHES,
     _paliers,
-    bilan_local,
+    bilan_de,
     certifications,
     evolution,
     noms_de_recherche,
     nouveautes,
     recap,
     repartition,
-    resume_bilan,
 )
 
 
@@ -80,21 +79,21 @@ class TestNomsDeRecherche:
 class TestBilanLocal:
     def test_chaque_nom_est_demande_au_magasin(self):
         m = MagasinFactice({})
-        bilan_local(["Shurik'N", "IAM"], matcher=m)
+        bilan_de(certifications(["Shurik'N", "IAM"], matcher=m))
         assert m.demandes == ["Shurik'N", "IAM"]
 
     def test_les_corps_sont_comptes_separement(self):
         m = MagasinFactice(
             {"Angele": [cert("SNEP", "Balance ton quoi", "Or"), cert("BRMA", "Tout oublier", "Or")]}
         )
-        bilan = bilan_local(["Angele"], matcher=m)
+        bilan = bilan_de(certifications(["Angele"], matcher=m))
         assert bilan["SNEP"]["certifications"] == 1
         assert bilan["BRMA"]["certifications"] == 1
 
     def test_les_paliers_d_un_meme_titre_ne_font_qu_un_titre(self):
         """C'est la colonne qui dit si on a l'HISTORIQUE ou le seul sommet."""
         m = MagasinFactice({"X": [cert("SNEP", "Bang", "Or"), cert("SNEP", "Bang", "Platine")]})
-        bilan = bilan_local(["X"], matcher=m)
+        bilan = bilan_de(certifications(["X"], matcher=m))
         assert bilan["SNEP"] == {
             "certifications": 2,
             "titres": 1,
@@ -103,11 +102,11 @@ class TestBilanLocal:
 
     def test_un_titre_a_palier_unique_n_est_pas_compte_multi(self):
         m = MagasinFactice({"X": [cert("SNEP", "Bang", "Platine")]})
-        assert bilan_local(["X"], matcher=m)["SNEP"]["titres_multi_paliers"] == 0
+        assert bilan_de(certifications(["X"], matcher=m))["SNEP"]["titres_multi_paliers"] == 0
 
     def test_le_titre_est_rapproche_sans_egard_a_la_casse(self):
         m = MagasinFactice({"X": [cert("SNEP", "Bang", "Or"), cert("SNEP", "BANG", "Platine")]})
-        assert bilan_local(["X"], matcher=m)["SNEP"]["titres"] == 1
+        assert bilan_de(certifications(["X"], matcher=m))["SNEP"]["titres"] == 1
 
     def test_solo_et_groupe_s_additionnent(self):
         m = MagasinFactice(
@@ -116,23 +115,12 @@ class TestBilanLocal:
                 "IAM": [cert("SNEP", "Petit frere", "Or")],
             }
         )
-        assert bilan_local(["Shurik'N", "IAM"], matcher=m)["SNEP"]["certifications"] == 2
+        assert (
+            bilan_de(certifications(["Shurik'N", "IAM"], matcher=m))["SNEP"]["certifications"] == 2
+        )
 
     def test_magasin_muet(self):
-        assert bilan_local(["Inconnu"], matcher=MagasinFactice({})) == {}
-
-
-class TestResumeBilan:
-    def test_un_bilan_vide_le_dit_franchement(self):
-        assert "Aucune certification" in resume_bilan({})
-
-    def test_l_absence_d_historique_est_nommee(self):
-        m = MagasinFactice({"X": [cert("SNEP", "Bang", "Platine")]})
-        assert "aucun historique de paliers" in resume_bilan(bilan_local(["X"], matcher=m))
-
-    def test_l_historique_est_chiffre(self):
-        m = MagasinFactice({"X": [cert("SNEP", "Bang", "Or"), cert("SNEP", "Bang", "Platine")]})
-        assert "1 avec plusieurs paliers" in resume_bilan(bilan_local(["X"], matcher=m))
+        assert bilan_de(certifications(["Inconnu"], matcher=MagasinFactice({}))) == {}
 
 
 class TestEvolution:
@@ -178,7 +166,9 @@ class TestDedoublonnage:
         commune = cert("SNEP", "Petit frere", "Or", artiste="IAM FEAT. SHURIK'N")
         m = MagasinFactice({"Shurik'N": [commune], "IAM": [commune]})
 
-        assert bilan_local(["Shurik'N", "IAM"], matcher=m)["SNEP"]["certifications"] == 1
+        assert (
+            bilan_de(certifications(["Shurik'N", "IAM"], matcher=m))["SNEP"]["certifications"] == 1
+        )
 
     def test_deux_paliers_du_meme_titre_restent_deux_lignes(self):
         """Le niveau est dans la clé : dédoublonner ne doit pas manger l'échelle."""

@@ -602,3 +602,19 @@ class TestDecisionsDejaPrises:
 
         assert "Décisions en attente" in texte
         assert "Nettoyer" in texte
+
+
+def test_les_annees_recentes_suivent_le_calendrier(monkeypatch):
+    """F14 de la revue du 2026-12-22 : (2025, 2026) en dur, faux dès janvier 2027."""
+    from datetime import datetime
+
+    from src.utils import cert_validation
+
+    class _En2027(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2027, 1, 3)
+
+    monkeypatch.setattr(cert_validation, "datetime", _En2027)
+    assert cert_validation.annees_recentes(2) == (2026, 2027)
+    assert cert_validation.annees_recentes(3) == (2025, 2026, 2027)

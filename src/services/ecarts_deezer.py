@@ -487,6 +487,39 @@ def _match_existing(
         for track in by_isrc.get(piste.isrc.upper(), []):
             if normalize_title(track.title) == title_key:
                 return track, "isrc"
+    candidats = _candidats_au_titre(piste, title_key, by_title, by_compact, album)
+    # Une piste DÉLIÉE à la main ne revient pas sur cette fiche.
+    candidats = [t for t in candidats if piste.id not in deezer_refuses(t)]
+    if not candidats:
+        return None, None
+    siennes = [t for t in candidats if not _invite_d_un_autre(t, piste, notre_id)]
+    if not siennes:
+        return candidats[0], "title_autre_principal"
+    candidats = siennes
+    if len(candidats) > 1:
+        # Disque d'un AUTRE (KIDS SEE GHOSTS) : sa ligne est celle dont il est le
+        # principal, pas l'homonyme d'un troisième (« Reborn » de Dirty Nice).
+        du_disque = [
+            t
+            for t in candidats
+            if t.is_featuring
+            and t.primary_artist_name
+            and piste.artist_name
+            and names_match_as_words(t.primary_artist_name, piste.artist_name)
+        ]
+        candidats = du_disque or candidats
+    return _departager(piste, candidats, title_key, album)
+
+
+def _candidats_au_titre(
+    piste: PisteDeezer,
+    title_key: str,
+    by_title: dict[str, list[Track]],
+    by_compact: dict[str, list[Track]] | None,
+    album: str | None,
+) -> list[Track]:
+    """Les fiches que le TITRE de la piste désigne : la première voie qui en trouve,
+    de la plus stricte à la plus large."""
     candidats = by_title.get(title_key, [])
     if album and titre_generique(piste.title):
         # Genius distingue un titre générique par son DISQUE (« Intro (0.9) »,
@@ -534,28 +567,14 @@ def _match_existing(
             and normalize_title(m.group(1)) == title_key
             and normalize_name(m.group(2)) in credites
         ]
-    if not candidats:
-        return None, None
-    # Une piste DÉLIÉE à la main ne revient pas sur cette fiche.
-    candidats = [t for t in candidats if piste.id not in deezer_refuses(t)]
-    if not candidats:
-        return None, None
-    siennes = [t for t in candidats if not _invite_d_un_autre(t, piste, notre_id)]
-    if not siennes:
-        return candidats[0], "title_autre_principal"
-    candidats = siennes
-    if len(candidats) > 1:
-        # Disque d'un AUTRE (KIDS SEE GHOSTS) : sa ligne est celle dont il est le
-        # principal, pas l'homonyme d'un troisième (« Reborn » de Dirty Nice).
-        du_disque = [
-            t
-            for t in candidats
-            if t.is_featuring
-            and t.primary_artist_name
-            and piste.artist_name
-            and names_match_as_words(t.primary_artist_name, piste.artist_name)
-        ]
-        candidats = du_disque or candidats
+    return candidats
+
+
+def _departager(
+    piste: PisteDeezer, candidats: list[Track], title_key: str, album: str | None
+) -> tuple[Track, str]:
+    """La fiche retenue parmi celles du titre, et sa preuve : le disque pour un titre
+    générique, puis la durée, qui ne sert qu'à contredire."""
     generique = bool(set(title_key.split()) & MOTS_DE_MEME_MORCEAU)
     if generique and album is not None:
         siens = [
@@ -639,6 +658,256 @@ def _motif_preuve(piste: PisteDeezer, track: Track, preuve: str) -> str:
     }[preuve]
 
 
+@dataclass
+class IndexDeLaBase:
+    """La discographie en base, sous chaque clé que le classement interroge."""
+
+    par_titre: dict[str, list[Track]] = field(default_factory=dict)
+    par_titre_compact: dict[str, list[Track]] = field(default_factory=dict)
+    par_deezer_id: dict[int, Track] = field(default_factory=dict)
+    par_isrc: dict[str, list[Track]] = field(default_factory=dict)
+    socles: dict[str, Track] = field(default_factory=dict)
+    #: La même souche à la graphie de la PARTIE près (« pt. 2 » / « Part. 2 »).
+    socles_par_partie: dict[str, Track] = field(default_factory=dict)
+    cles_albums: set[str] = field(default_factory=set)
+    #: Disques que la base ne connaît QUE par des lignes d'invité : celui d'un
+    #: autre où l'artiste fait un feat (Freeze Corleone chez Jack Many, *MJ Des
+    #: flingues et des roses* : 13 pistes proposées « absentes » et cochées,
+    #: 2026-10-18). Pour un disque crédité à un autre, ce n'est pas le nôtre.
+    cles_invite_seulement: set[str] = field(default_factory=set)
+    ids_albums: set[int] = field(default_factory=set)
+    #: Le disque relié par son ID Deezer garde le titre de la BASE, qui peut
+    #: différer du sien : « Des flingues et des roses » en base, « MJ Des
+    #: flingues et des roses » chez Deezer (cassette Freeze, 2026-10-19).
+    cles_par_id: dict[int, str] = field(default_factory=dict)
+
+    @classmethod
+    def depuis(cls, base: list[Track], albums_base: list[dict]) -> IndexDeLaBase:
+        i = cls()
+        par_disque: dict[str, list[Track]] = {}
+        for t in base:
+            k = normalize_title(t.title)
+            i.par_titre.setdefault(k, []).append(t)
+            i.par_titre_compact.setdefault(k.replace(" ", ""), []).append(t)
+            if t.deezer_id:
+                i.par_deezer_id[int(t.deezer_id)] = t
+            if t.isrc:
+                i.par_isrc.setdefault(str(t.isrc).upper(), []).append(t)
+            if not porte_une_version(t.title):
+                # Entre deux fiches au même socle, celle où l'artiste n'a qu'un
+                # rôle SECONDAIRE (producteur, auteur) n'est l'original qu'à défaut
+                # d'autre, comme chez `version_heritage.socle_parmi` (2026-11-22 :
+                # la démo de « The Return of Chip Douglas » de Kid Cudi visait le
+                # morceau de Nuevo (USA) qu'il produit, l'« Fugitif (Instrumental) »
+                # de Shurik'n la page d'IAM qu'il écrit).
+                if k not in i.socles or (i.socles[k].secondary_role and not t.secondary_role):
+                    i.socles[k] = t
+                cle_partie = cle_de_socle(t.title)
+                if cle_partie and (
+                    cle_partie not in i.socles_par_partie
+                    or (i.socles_par_partie[cle_partie].secondary_role and not t.secondary_role)
+                ):
+                    i.socles_par_partie[cle_partie] = t
+            if t.album:
+                par_disque.setdefault(cle_album(t.album), []).append(t)
+        i.cles_albums = set(par_disque) | {
+            cle_album(a.get("title")) for a in albums_base if a.get("title")
+        }
+        i.cles_invite_seulement = {
+            c for c, fiches in par_disque.items() if all(t.is_featuring for t in fiches)
+        }
+        i.ids_albums = {int(a["deezer_album_id"]) for a in albums_base if a.get("deezer_album_id")}
+        i.cles_par_id = {
+            int(a["deezer_album_id"]): cle_album(a["title"])
+            for a in albums_base
+            if a.get("deezer_album_id") and a.get("title")
+        }
+        return i
+
+    def disque_connu(self, album: AlbumDeezer, notre_id: int) -> bool:
+        """Le disque est-il à l'artiste d'après la BASE ? Une compilation, jamais : ses
+        pistes manquantes sont celles des autres."""
+        if album.artist_id == ID_VARIOUS_ARTISTS:
+            return False
+        cle = cle_album(album.title)
+        cle_base = base_album_key(normalize_title(album.title), self.cles_albums)
+        cles_du_disque = {cle, cle_base, self.cles_par_id.get(album.id)} - {None}
+        if album.artist_id != notre_id and cles_du_disque & self.cles_invite_seulement:
+            return False
+        return album.id in self.ids_albums or cle in self.cles_albums or cle_base is not None
+
+    def socle_de(self, piste: PisteDeezer) -> tuple[Track | None, bool]:
+        """`(original en base, la piste en est une version)`."""
+        cle, est_version = _variante_de(piste)
+        socle = (
+            self.socles.get(cle)
+            or next(iter(self.par_titre.get(cle, ())), None)
+            or self.socles_par_partie.get(cle_de_socle(piste.title_short or piste.title))
+        )
+        return socle, est_version and socle is not None
+
+
+@dataclass
+class _Inconnue:
+    """Une piste sans fiche : sa nature attend de connaître tout le disque."""
+
+    piste: PisteDeezer
+    socle: Track | None = None
+    est_version: bool = False
+    motif_version: str | None = None
+
+
+@dataclass
+class _Classement:
+    """Ce que le classement de chaque piste consulte (voir `classer`)."""
+
+    index: IndexDeLaBase
+    notre_id: int
+    liens_connus: set[tuple[int, int]] | frozenset
+    editions_connues: frozenset[int]
+    pages_rattachees: frozenset[int]
+
+    def piste(self, p: PisteDeezer, album: AlbumDeezer, connu: bool) -> Ecart | _Inconnue | None:
+        """L'écart de la piste, `_Inconnue` si aucune fiche ne la porte, ou None quand
+        elle n'a rien à dire."""
+        index, notre_id = self.index, self.notre_id
+        if p.id in self.editions_connues and p.id not in index.par_deezer_id:
+            return None
+        # « Album Version » est parfois porté hors du titre principal : le
+        # socle est alors `title_short`, pas la chaîne décorée Deezer.
+        edition_generique = _edition_generique_de(p)
+        existing, match_by = _match_existing(
+            p,
+            by_deezer_id=index.par_deezer_id,
+            by_isrc=index.par_isrc,
+            by_title=index.par_titre,
+            title_key=_cle_edition_generique(p) if edition_generique else None,
+            by_compact=index.par_titre_compact,
+            album=album.title,
+            notre_id=notre_id,
+        )
+        relie = existing is not None and (album.id, existing.id) in self.liens_connus
+        if p.id in self.pages_rattachees and p.id not in index.par_deezer_id and not relie:
+            return None
+        # Sur une compilation ou une bande originale (« Various Artists »), comme sur
+        # le disque d'un tiers, seule la participation de l'artiste compte (R1).
+        present = (
+            album.artist_id == notre_id
+            or connu
+            or (album.artist_id == ID_VARIOUS_ARTISTS and p.artist_id == notre_id)
+            or notre_id in {cid for cid, _ in p.contributors}
+        )
+        if existing is None:
+            if not present:
+                return None
+            return _Inconnue(p, *index.socle_de(p))
+        prouvee = match_by in ("deezer_id", "isrc")
+        motif_version = (
+            autre_enregistrement(p.isrc, p.duration, p.id, existing)
+            if not prouvee and not relie and not _edition_de_diffusion(p) and not edition_generique
+            else None
+        )
+        if motif_version is not None:
+            if not present:
+                return None
+            if titre_generique(p.title):
+                # L'« Intro » d'un AUTRE disque n'est pas l'original dont celle-ci
+                # serait une version (Busta Flex, La Smala, Outkast : 21 génériques
+                # rangés « version », donc hors des règles des génériques ;
+                # 2026-12-21) : une piste absente de la base.
+                return _Inconnue(p)
+            # Règle 1 (2026-11-22) : un autre enregistrement au même titre
+            # est une VERSION de la fiche, pas son édition.
+            return _Inconnue(p, existing, True, motif_version)
+        if not present and not prouvee:
+            # Un titre ne prouve rien sur le disque d'un AUTRE où l'artiste
+            # n'est pas crédité : homonyme, on passe (comme avant e31).
+            return None
+        if relie:
+            return _ecart_d_un_lien_connu(p, album, existing, match_by)
+        sures = (
+            PREUVES_SURES_COMPILATION if album.artist_id == ID_VARIOUS_ARTISTS else PREUVES_SURES
+        )
+        nature = "link" if match_by in sures else "link_candidate"
+        return Ecart(
+            nature=nature,
+            album=album,
+            piste=p,
+            existing_track=existing,
+            matched_by=match_by,
+            coche=nature == "link",
+            motifs=[_motif_preuve(p, existing, match_by)],
+        )
+
+
+def _ecart_d_un_lien_connu(
+    p: PisteDeezer, album: AlbumDeezer, existing: Track, match_by: str
+) -> Ecart | None:
+    """La parution est déjà reliée à la fiche : un lien à revoir, une fiche à
+    compléter, sinon rien."""
+    revue = _lien_a_revoir(p, existing)
+    if revue is not None:
+        return Ecart(
+            nature="link_review",
+            album=album,
+            piste=p,
+            existing_track=existing,
+            matched_by="known_link",
+            motifs=[revue],
+        )
+    reste = _reste_a_renseigner(p, existing)
+    if not reste:
+        return None
+    # Le lien existe déjà, mais la fiche n'a pas reçu ce que la
+    # piste porte — les 314 liens écrits AVANT que le lien
+    # renseigne la fiche (2026-09-22). Repassé en 🔗 tant qu'il
+    # reste quelque chose à donner, muet ensuite : sans cette
+    # règle, `liens_connus` les aurait sautés pour toujours.
+    return Ecart(
+        nature="link",
+        album=album,
+        piste=p,
+        existing_track=existing,
+        matched_by=match_by,
+        coche=True,
+        motifs=[f"parution déjà connue — fiche à compléter ({reste})"],
+    )
+
+
+def _ecarts_des_inconnues(
+    inconnues: list[_Inconnue], album: AlbumDeezer, *, a_nous: bool, connu: bool
+) -> list[Ecart]:
+    """Les pistes sans fiche d'un disque. Un disque inconnu fait surtout de versions
+    est `version` en entier."""
+    versions = sum(1 for i in inconnues if i.est_version)
+    disque_de_versions = not connu and versions * 2 >= len(inconnues)
+    ecarts = []
+    for i in inconnues:
+        if not a_nous and not connu:
+            # Un disque CONNU de la base reste le nôtre même si Deezer le
+            # crédite au beatmaker (« Chardons Bleus » — Mani Deiz) : ses
+            # pistes manquantes sont des trous, pas des apparitions.
+            nature = "apparition"
+        elif i.est_version:
+            nature = "version"
+        elif connu:
+            nature = "absent"
+        elif disque_de_versions:
+            nature = "version"
+        else:
+            nature = "album_absent"
+        e = Ecart(nature=nature, album=album, piste=i.piste, socle=i.socle)
+        e.coche = nature in ("absent", "album_absent")
+        if nature == "apparition":
+            e.motifs.append(f"disque de {album.artist_name}")
+        if nature == "version" and i.socle is not None:
+            e.motifs.append(f"version de « {i.socle.title} »")
+        if i.motif_version:
+            e.motifs.append(i.motif_version)
+        ecarts.append(e)
+    return ecarts
+
+
 def classer(
     albums: list[AlbumDeezer],
     base: list[Track],
@@ -662,220 +931,25 @@ def classer(
     (`dm.pages_deezer_rattachees`) : muettes, sauf quand la piste désigne la
     fiche que CE disque relie déjà (lien à revoir, fiche à compléter).
     """
-    titres: dict[str, Track] = {}
-    titres_tous: dict[str, list[Track]] = {}
-    titres_compacts: dict[str, list[Track]] = {}
-    deezer_ids: dict[int, Track] = {}
-    isrcs: dict[str, list[Track]] = {}
-    socles: dict[str, Track] = {}
-    # La même souche à la graphie de la PARTIE près (« pt. 2 » / « Part. 2 »).
-    socles_par_partie: dict[str, Track] = {}
-    for t in base:
-        k = normalize_title(t.title)
-        titres.setdefault(k, t)
-        titres_tous.setdefault(k, []).append(t)
-        titres_compacts.setdefault(k.replace(" ", ""), []).append(t)
-        if t.deezer_id:
-            deezer_ids[int(t.deezer_id)] = t
-        if t.isrc:
-            isrcs.setdefault(str(t.isrc).upper(), []).append(t)
-        if not porte_une_version(t.title):
-            # Entre deux fiches au même socle, celle où l'artiste n'a qu'un
-            # rôle SECONDAIRE (producteur, auteur) n'est l'original qu'à défaut
-            # d'autre, comme chez `version_heritage.socle_parmi` (2026-11-22 :
-            # la démo de « The Return of Chip Douglas » de Kid Cudi visait le
-            # morceau de Nuevo (USA) qu'il produit, l'« Fugitif (Instrumental) »
-            # de Shurik'n la page d'IAM qu'il écrit).
-            if k not in socles or (socles[k].secondary_role and not t.secondary_role):
-                socles[k] = t
-            cle_partie = cle_de_socle(t.title)
-            if cle_partie and (
-                cle_partie not in socles_par_partie
-                or (socles_par_partie[cle_partie].secondary_role and not t.secondary_role)
-            ):
-                socles_par_partie[cle_partie] = t
-    cles_albums = {cle_album(t.album) for t in base if t.album}
-    cles_albums |= {cle_album(a.get("title")) for a in albums_base if a.get("title")}
-    # Disques que la base ne connaît QUE par des lignes d'invité : celui d'un
-    # autre où l'artiste fait un feat (Freeze Corleone chez Jack Many, *MJ Des
-    # flingues et des roses* : 13 pistes proposées « absentes » et cochées,
-    # 2026-10-18). Pour un disque crédité à un autre, ce n'est pas le nôtre.
-    par_disque: dict[str, list[Track]] = {}
-    for t in base:
-        if t.album:
-            par_disque.setdefault(cle_album(t.album), []).append(t)
-    cles_invite_seulement = {
-        c for c, fiches in par_disque.items() if all(t.is_featuring for t in fiches)
-    }
-    ids_albums = {int(a["deezer_album_id"]) for a in albums_base if a.get("deezer_album_id")}
-    # Le disque relié par son ID Deezer garde le titre de la BASE, qui peut
-    # différer du sien : « Des flingues et des roses » en base, « MJ Des
-    # flingues et des roses » chez Deezer (cassette Freeze, 2026-10-19).
-    cles_par_id = {
-        int(a["deezer_album_id"]): cle_album(a["title"])
-        for a in albums_base
-        if a.get("deezer_album_id") and a.get("title")
-    }
+    index = IndexDeLaBase.depuis(base, albums_base)
+    classement = _Classement(index, notre_id, liens_connus, editions_connues, pages_rattachees)
     ecarts: list[Ecart] = []
     jumelles: list[str] = []
     for album in albums:
-        est_a_nous = album.artist_id == notre_id
-        # Compilation, bande originale (« Various Artists ») : comme sur le
-        # disque d'un tiers, seule la participation de l'artiste compte (R1) —
-        # jamais « connu » : ses pistes manquantes sont celles des autres.
-        compilation = album.artist_id == ID_VARIOUS_ARTISTS
-        cle = cle_album(album.title)
-        cle_base = base_album_key(normalize_title(album.title), cles_albums)
-        cles_du_disque = {cle, cle_base, cles_par_id.get(album.id)} - {None}
-        connu = (
-            not compilation
-            and (album.id in ids_albums or cle in cles_albums or cle_base is not None)
-            and not (not est_a_nous and cles_du_disque & cles_invite_seulement)
-        )
-        inconnues: list[tuple[PisteDeezer, Track | None, bool, str | None]] = []
+        connu = index.disque_connu(album, notre_id)
+        inconnues: list[_Inconnue] = []
         for p in album.pistes:
-            if p.id in editions_connues and p.id not in deezer_ids:
-                continue
-            # « Album Version » est parfois porté hors du titre principal : le
-            # socle est alors `title_short`, pas la chaîne décorée Deezer.
-            edition_generique = _edition_generique_de(p)
-            cle_piste = _cle_edition_generique(p) if edition_generique else None
-            existing, match_by = _match_existing(
-                p,
-                by_deezer_id=deezer_ids,
-                by_isrc=isrcs,
-                by_title=titres_tous,
-                title_key=cle_piste,
-                by_compact=titres_compacts,
-                album=album.title,
-                notre_id=notre_id,
+            trouve = classement.piste(p, album, connu)
+            if isinstance(trouve, _Inconnue):
+                inconnues.append(trouve)
+            elif trouve is not None:
+                ecarts.append(trouve)
+        if inconnues:
+            ecarts += _ecarts_des_inconnues(
+                inconnues, album, a_nous=album.artist_id == notre_id, connu=connu
             )
-            if (
-                p.id in pages_rattachees
-                and p.id not in deezer_ids
-                and (existing is None or (album.id, existing.id) not in liens_connus)
-            ):
-                continue
-            present = (
-                est_a_nous
-                or connu
-                or (compilation and p.artist_id == notre_id)
-                or notre_id in {cid for cid, _ in p.contributors}
-            )
-            motif_version = (
-                autre_enregistrement(p.isrc, p.duration, p.id, existing)
-                if existing is not None
-                and match_by not in ("deezer_id", "isrc")
-                and (album.id, existing.id) not in liens_connus
-                and not _edition_de_diffusion(p)
-                and not edition_generique
-                else None
-            )
-            if motif_version is not None and titre_generique(p.title):
-                # L'« Intro » d'un AUTRE disque n'est pas l'original dont celle-ci
-                # serait une version (Busta Flex, La Smala, Outkast : 21 génériques
-                # rangés « version », donc hors des règles des génériques ;
-                # 2026-12-21) : une piste absente de la base.
-                if present:
-                    inconnues.append((p, None, False, None))
-                continue
-            if motif_version is not None:
-                # Règle 1 (2026-11-22) : un autre enregistrement au même titre
-                # est une VERSION de la fiche, pas son édition.
-                if present:
-                    inconnues.append((p, existing, True, motif_version))
-                continue
-            if existing is not None:
-                # Un titre ne prouve rien sur le disque d'un AUTRE où l'artiste
-                # n'est pas crédité : homonyme, on passe (comme avant e31).
-                if not present and match_by not in ("deezer_id", "isrc"):
-                    continue
-                if (album.id, existing.id) in liens_connus:
-                    revue = _lien_a_revoir(p, existing)
-                    if revue is not None:
-                        ecarts.append(
-                            Ecart(
-                                nature="link_review",
-                                album=album,
-                                piste=p,
-                                existing_track=existing,
-                                matched_by="known_link",
-                                motifs=[revue],
-                            )
-                        )
-                        continue
-                    reste = _reste_a_renseigner(p, existing)
-                    if not reste:
-                        continue
-                    # Le lien existe déjà, mais la fiche n'a pas reçu ce que la
-                    # piste porte — les 314 liens écrits AVANT que le lien
-                    # renseigne la fiche (2026-09-22). Repassé en 🔗 tant qu'il
-                    # reste quelque chose à donner, muet ensuite : sans cette
-                    # règle, `liens_connus` les aurait sautés pour toujours.
-                    ecarts.append(
-                        Ecart(
-                            nature="link",
-                            album=album,
-                            piste=p,
-                            existing_track=existing,
-                            matched_by=match_by,
-                            coche=True,
-                            motifs=[f"parution déjà connue — fiche à compléter ({reste})"],
-                        )
-                    )
-                    continue
-                sures = PREUVES_SURES_COMPILATION if compilation else PREUVES_SURES
-                nature = "link" if match_by in sures else "link_candidate"
-                ecarts.append(
-                    Ecart(
-                        nature=nature,
-                        album=album,
-                        piste=p,
-                        existing_track=existing,
-                        matched_by=match_by,
-                        coche=nature == "link",
-                        motifs=[_motif_preuve(p, existing, match_by)],
-                    )
-                )
-                continue
-            if not present:
-                continue
-            socle_key, est_version = _variante_de(p)
-            socle = (
-                socles.get(socle_key)
-                or titres.get(socle_key)
-                or socles_par_partie.get(cle_de_socle(p.title_short or p.title))
-            )
-            inconnues.append((p, socle, est_version and socle is not None, None))
-        if not inconnues:
-            if album.pistes and not connu:
-                jumelles.append(album.title)
-            continue
-        versions = sum(1 for _, _, v, _ in inconnues if v)
-        disque_de_versions = not connu and versions * 2 >= len(inconnues)
-        for p, socle, est_version, motif_version in inconnues:
-            if not est_a_nous and not connu:
-                # Un disque CONNU de la base reste le nôtre même si Deezer le
-                # crédite au beatmaker (« Chardons Bleus » — Mani Deiz) : ses
-                # pistes manquantes sont des trous, pas des apparitions.
-                nature = "apparition"
-            elif est_version:
-                nature = "version"
-            elif connu:
-                nature = "absent"
-            elif disque_de_versions:
-                nature = "version"
-            else:
-                nature = "album_absent"
-            e = Ecart(nature=nature, album=album, piste=p, socle=socle)
-            e.coche = nature in ("absent", "album_absent")
-            if nature == "apparition":
-                e.motifs.append(f"disque de {album.artist_name}")
-            if nature == "version" and socle is not None:
-                e.motifs.append(f"version de « {socle.title} »")
-            if motif_version:
-                e.motifs.append(motif_version)
-            ecarts.append(e)
+        elif album.pistes and not connu:
+            jumelles.append(album.title)
     _degrader_liens_divergents(ecarts)
     return ecarts, jumelles
 
@@ -1744,6 +1818,139 @@ def retirer_editions_de_la_page(dm, track_id: int, deezer_id: int) -> list[str]:
 SOURCE_CONTRIBUTEURS = "deezer_contributeurs"
 
 
+def _compte_deja_en_base(dm, artist, e: Ecart, base: list[Track]) -> str | None:
+    """Le compte rendu d'une piste que la base connaît depuis le classement
+    (`_deja_en_base`), rattachée quand la preuve le permet ; None : elle est à créer."""
+    connue, preuve = _deja_en_base(e, base)
+    if preuve in ("deezer_id", "isrc"):
+        e.existing_track, e.matched_by = connue, preuve
+        compte = f"« {e.titre} » déjà en base (« {connue.title} ») — rien créé"
+        if _lier_parution(dm, artist, e, connue):
+            compte = (
+                f"« {e.titre} » déjà en base (« {connue.title} », {preuve}) — "
+                f"rattaché à « {e.album.title} », rien créé"
+            )
+        logger.info(compte)
+        return compte
+    if preuve == "isrc_autre_titre":
+        compte = (
+            f"« {e.titre} » : son ISRC est déjà porté par « {connue.title} » — rien créé, "
+            "à vérifier"
+        )
+        logger.warning(compte)
+        return compte
+    if preuve == "title":
+        return f"« {e.titre} » existe déjà (« {connue.title} ») {SANS_EFFET}"
+    return None
+
+
+def _contributeurs(e: Ecart, lire_piste) -> tuple[list[tuple[int, str]], bool]:
+    """`(contributeurs de la piste, à relire)` : lus sur `/track/{id}` quand le
+    classement ne les a pas ; à relire quand Deezer n'a pas répondu."""
+    if e.piste.contributors:
+        return e.piste.contributors, False
+    detail = lire_piste(e.piste.id) if lire_piste is not None else None
+    lus = [
+        (int(c["id"]), c.get("name") or "")
+        for c in (detail or {}).get("contributors") or []
+        if c.get("id")
+    ]
+    return lus, detail is None and e.album.nb_tracks != 1
+
+
+def _titre_libre(track: Track, e: Ecart, base: list[Track]) -> bool:
+    """Donne à la fiche neuve un titre qu'aucune autre n'a, au nom de son disque s'il
+    le faut. False : une autre fiche du disque l'a déjà."""
+    if track.genius_id or not any(t.title == track.title for t in base):
+        return True
+    # Sans page Genius, la clé d'une fiche est (artiste, titre) : sous le
+    # même titre, `save_track` écrirait SUR l'autre enregistrement
+    # (l'« Outro » de *Pacman* sur celle de *Balafrés*, Paco, 2026-12-21).
+    titre = titre_au_nom_du_disque(track.title, e.album.title)
+    if any(t.title == titre for t in base):
+        return False
+    track.title = titre
+    return True
+
+
+def _reprendre_la_variante_kworb(dm, e: Ecart, track: Track) -> None:
+    """La version était une variante Kworb du socle : la fiche reprend ses streams, le
+    socle garde l'indication pointée vers elle (e29)."""
+    if not e.kworb_spotify_id or e.socle is None:
+        return
+    entree = next(
+        (x for x in (e.socle.spotify_id_entries or []) if x.spotify_id == e.kworb_spotify_id),
+        None,
+    )
+    if entree is None:
+        return
+    dm.record_variant_streams(
+        e.socle.id,
+        entree.spotify_id,
+        entree.streams or 0,
+        entree.daily_streams,
+        entree.streams_at,
+        label=entree.label,
+        variant_track_id=track.id,
+    )
+    if entree.streams:
+        dm.record_spotify_streams(
+            track.id,
+            entree.streams,
+            "kworb",
+            updated_at=entree.streams_at,
+            daily_streams=entree.daily_streams,
+        )
+    # Une fiche recréée garde les refus de sa désignation.
+    if entree.spotify_id not in ids_refuses(track):
+        dm.update_track_spotify_id(track.id, entree.spotify_id)
+
+
+def _creer_la_fiche(
+    dm, artist, e: Ecart, base: list[Track], albums_poses: set[int], lire_piste, heriter
+) -> list[str]:
+    """La ligne d'une piste inconnue, avec tout ce que Deezer et l'original en disent.
+    `base` et `albums_poses` reçoivent ce qui vient d'être créé."""
+    contributeurs, a_relire = _contributeurs(e, lire_piste)
+    if e.socle is None and porte_une_version(e.titre):
+        # Le classement n'a pas vu l'original (autre titre : « 06h16 - … ») ;
+        # le juge de l'héritage le trouve, la fiche naît reliée (2026-11-25).
+        e.socle = version_heritage.socle_parmi(e.titre, base)
+    track = _ligne(artist, e, contributeurs)
+    if not _titre_libre(track, e, base):
+        return [f"« {track.title} » : une autre fiche du disque a ce titre — rien créé"]
+    if e.socle is not None:
+        # Le modèle se choisit par le juge de l'héritage et de son audit
+        # (`socle_de_version`) : l'instrumental d'un remix hérite du REMIX,
+        # pas de l'original que l'écart désigne (règle C, 2026-11-19 : 5
+        # instrumentaux de NTM et IAM recevaient les crédits d'une autre fiche).
+        modele = version_heritage.socle_de_version(track, base) or e.socle
+        (heriter or version_heritage.heriter)(track, modele)
+    dm.save_track(track)
+    dm.record_pending(track)
+    if a_relire:
+        noter_relecture(dm, [(track.id, artist.id)], "contributeurs de la piste non lus")
+    base.append(track)  # deux écarts de la même piste ne la créent pas deux fois
+    if track.observations:
+        dm.upsert_observations(track.id, track.observations)
+    if e.nature != "apparition" and e.album.id not in albums_poses:
+        dm.set_album_record_type(
+            artist.id, e.album.title, e.album.record_type, deezer_album_id=e.album.id
+        )
+        albums_poses.add(e.album.id)
+    _reprendre_la_variante_kworb(dm, e, track)
+    compte = (
+        f"« {track.title} » créé ({LIBELLES[e.nature]}"
+        + (", page Genius accrochée" if e.genius else "")
+        + ")"
+    )
+    logger.info(compte)
+    # Un autre artiste de la base y chante : il reçoit sa ligne (CORRECTIFS 1.17).
+    from src.services.lignes_tiers import donner_aux_interpretes
+
+    return [compte, *donner_aux_interpretes(dm, track, artist)]
+
+
 @etape_de_flux("Création des écarts Deezer")
 def creer_lignes(
     dm, artist, ecarts: list[Ecart], *, lire_piste=None, heriter=None, should_stop=lambda: False
@@ -1766,8 +1973,7 @@ def creer_lignes(
             break
         if e.nature == "link_review":
             comptes.append(delier(dm, artist, e))
-            continue
-        if e.existing_track is not None:
+        elif e.existing_track is not None:
             if _lier_parution(dm, artist, e, e.existing_track):
                 comptes.append(
                     f"« {e.titre} » rattaché à « {e.album.title} » ({e.matched_by})"
@@ -1775,118 +1981,15 @@ def creer_lignes(
                 )
             else:
                 comptes.append(f"« {e.titre} » : rattachement impossible")
-            continue
-        if base is None:
-            base = dm.get_artist_tracks(artist.id)
-        connue, preuve = _deja_en_base(e, base)
-        if preuve in ("deezer_id", "isrc"):
-            e.existing_track, e.matched_by = connue, preuve
-            if _lier_parution(dm, artist, e, connue):
-                comptes.append(
-                    f"« {e.titre} » déjà en base (« {connue.title} », {preuve}) — "
-                    f"rattaché à « {e.album.title} », rien créé"
-                )
-            else:
-                comptes.append(f"« {e.titre} » déjà en base (« {connue.title} ») — rien créé")
-            logger.info(comptes[-1])
-            continue
-        if preuve == "isrc_autre_titre":
-            comptes.append(
-                f"« {e.titre} » : son ISRC est déjà porté par « {connue.title} » — rien créé, "
-                "à vérifier"
+        else:
+            if base is None:
+                base = dm.get_artist_tracks(artist.id)
+            compte = _compte_deja_en_base(dm, artist, e, base)
+            comptes += (
+                [compte]
+                if compte is not None
+                else _creer_la_fiche(dm, artist, e, base, albums_poses, lire_piste, heriter)
             )
-            logger.warning(comptes[-1])
-            continue
-        if preuve == "title":
-            comptes.append(f"« {e.titre} » existe déjà (« {connue.title} ») {SANS_EFFET}")
-            continue
-        contributeurs = e.piste.contributors
-        a_relire = False
-        if not contributeurs:
-            detail = lire_piste(e.piste.id) if lire_piste is not None else None
-            a_relire = detail is None and e.album.nb_tracks != 1
-            contributeurs = [
-                (int(c["id"]), c.get("name") or "")
-                for c in (detail or {}).get("contributors") or []
-                if c.get("id")
-            ]
-        if e.socle is None and porte_une_version(e.titre):
-            # Le classement n'a pas vu l'original (autre titre : « 06h16 - … ») ;
-            # le juge de l'héritage le trouve, la fiche naît reliée (2026-11-25).
-            e.socle = version_heritage.socle_parmi(e.titre, base)
-        track = _ligne(artist, e, contributeurs)
-        if not track.genius_id and any(t.title == track.title for t in base):
-            # Sans page Genius, la clé d'une fiche est (artiste, titre) : sous le
-            # même titre, `save_track` écrirait SUR l'autre enregistrement
-            # (l'« Outro » de *Pacman* sur celle de *Balafrés*, Paco, 2026-12-21).
-            titre = titre_au_nom_du_disque(track.title, e.album.title)
-            if any(t.title == titre for t in base):
-                comptes.append(
-                    f"« {track.title} » : une autre fiche du disque a ce titre — rien créé"
-                )
-                continue
-            track.title = titre
-        if e.socle is not None:
-            # Le modèle se choisit par le juge de l'héritage et de son audit
-            # (`socle_de_version`) : l'instrumental d'un remix hérite du REMIX,
-            # pas de l'original que l'écart désigne (règle C, 2026-11-19 : 5
-            # instrumentaux de NTM et IAM recevaient les crédits d'une autre fiche).
-            modele = version_heritage.socle_de_version(track, base) or e.socle
-            (heriter or version_heritage.heriter)(track, modele)
-        dm.save_track(track)
-        dm.record_pending(track)
-        if a_relire:
-            noter_relecture(dm, [(track.id, artist.id)], "contributeurs de la piste non lus")
-        base.append(track)  # deux écarts de la même piste ne la créent pas deux fois
-        if track.observations:
-            dm.upsert_observations(track.id, track.observations)
-        if e.nature != "apparition" and e.album.id not in albums_poses:
-            dm.set_album_record_type(
-                artist.id, e.album.title, e.album.record_type, deezer_album_id=e.album.id
-            )
-            albums_poses.add(e.album.id)
-        # La version était une variante Kworb du socle : la fiche reprend ses
-        # streams, le socle garde l'indication pointée vers elle (e29).
-        if e.kworb_spotify_id and e.socle is not None:
-            entree = next(
-                (
-                    x
-                    for x in (e.socle.spotify_id_entries or [])
-                    if x.spotify_id == e.kworb_spotify_id
-                ),
-                None,
-            )
-            if entree is not None:
-                dm.record_variant_streams(
-                    e.socle.id,
-                    entree.spotify_id,
-                    entree.streams or 0,
-                    entree.daily_streams,
-                    entree.streams_at,
-                    label=entree.label,
-                    variant_track_id=track.id,
-                )
-                if entree.streams:
-                    dm.record_spotify_streams(
-                        track.id,
-                        entree.streams,
-                        "kworb",
-                        updated_at=entree.streams_at,
-                        daily_streams=entree.daily_streams,
-                    )
-                # Une fiche recréée garde les refus de sa désignation.
-                if entree.spotify_id not in ids_refuses(track):
-                    dm.update_track_spotify_id(track.id, entree.spotify_id)
-        comptes.append(
-            f"« {track.title} » créé ({LIBELLES[e.nature]}"
-            + (", page Genius accrochée" if e.genius else "")
-            + ")"
-        )
-        logger.info(comptes[-1])
-        # Un autre artiste de la base y chante : il reçoit sa ligne (CORRECTIFS 1.17).
-        from src.services.lignes_tiers import donner_aux_interpretes
-
-        comptes += donner_aux_interpretes(dm, track, artist)
     return comptes
 
 

@@ -1361,3 +1361,18 @@ class TestCompilationsConnues:
         )
         ecarts, _ = ed.classer([bo], [fiche], [], NOUS)
         assert [(e.nature, e.matched_by) for e in ecarts] == [("link", "title_duration")]
+
+
+def test_une_fiche_neuve_prend_un_titre_libre():
+    """Sans page Genius, la clé d'une fiche est (artiste, titre) : l'« Outro » de
+    *Pacman* s'écrirait sur celle de *Balafrés* (Paco, 2026-12-21)."""
+    p = ed.PisteDeezer(id=9, title="Outro")
+    e = ed.Ecart("absent", _album(7, "Pacman", [p]), p)
+    neuve = Track(title="Outro")
+    assert ed._titre_libre(neuve, e, [Track(title="Autre")]) and neuve.title == "Outro"
+    assert ed._titre_libre(neuve, e, [Track(title="Outro")]) and neuve.title == "Outro (Pacman)"
+    # Le titre au nom du disque est pris lui aussi : rien ne se crée.
+    base = [Track(title="Outro"), Track(title="Outro (Pacman)")]
+    assert not ed._titre_libre(Track(title="Outro"), e, base)
+    page = Track(title="Outro", genius_id=5)
+    assert ed._titre_libre(page, e, base) and page.title == "Outro"

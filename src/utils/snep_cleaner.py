@@ -226,8 +226,7 @@ def clean_snep_csv(csv_path: str | Path, apply: bool = False, reimport: bool = T
         report["applied"] = True
         if reimport:
             # Régénère le CSV canonique (clean) depuis le brut — qui n'est PAS
-            # réécrit —, puis rafraîchit le matcher.
-            from src.utils.cert_matcher import reset_cert_matcher
+            # réécrit — et prévient le matcher.
             from src.utils.snep_build import rebuild
 
             snep = Path(csv_path).parent
@@ -237,7 +236,6 @@ def clean_snep_csv(csv_path: str | Path, apply: bool = False, reimport: bool = T
                 snep / "certif_snep.meta.json",
                 source="CLEAN",
             )
-            reset_cert_matcher()
 
     return report
 

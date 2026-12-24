@@ -21,7 +21,8 @@ from src.observability import source_usage
 from src.observability.issues import IssueKind
 from src.scrapers.empreinte_navigateur import ua_pour_requetes
 from src.scrapers.ultratop_fetch import preparer_route_cdp
-from src.utils import cert_clean_report, cert_store
+from src.utils import cert_clean_report, cert_depot
+from src.utils.cert_depot import Depot
 from src.utils.cert_normalize import reparer_encodage, reperer_fantomes
 from src.utils.logger import ajouter_journal_fichier, get_logger
 
@@ -83,6 +84,8 @@ _COLONNES_IDENTITE = [
     "year_page",
     "detail_url",
 ]
+
+_COLONNES = [*_COLONNES_IDENTITE, "scraped_at"]
 
 #: Clé de la source dans le registre d'observabilité.
 _SOURCE = "brma"
@@ -696,6 +699,18 @@ class UltratopUpdater:
             self.logger.info(f"Déduplication : {removed} doublon(s)/vide(s) retiré(s)")
         return df
 
+    def _depot(self) -> Depot:
+        """Le magasin BRMA (chemins de l'instance : les tests en changent)."""
+        return Depot(
+            nom="BRMA",
+            brut=self.raw_path,
+            clean=self.database_path,
+            meta=self.output_dir / "metadata.json",
+            aligner=lambda df: cert_depot.aligner_en_texte(df, _COLONNES),
+            deriver=self._clean_from,
+            identite=_COLONNES_IDENTITE,
+        )
+
     def dedup_database(self, apply: bool = True) -> dict:
         """« Nettoyer » : régénère le CLEAN (certif_brma.csv) depuis le BRUT
         (dédup métier + tri) SANS scraper. Backup du clean avant écriture.
@@ -704,36 +719,19 @@ class UltratopUpdater:
         écrire, comme le nettoyeur SNEP — de sorte que la confirmation demandée
         à l'utilisateur porte sur des chiffres et non sur un pari.
         """
-        report = cert_clean_report.rapport_vierge(self.database_path)
-        report.update(
-            {
+        report = self._depot().nettoyer(
+            apply=apply,
+            compteurs={
                 "duplicates_removed": 0,
                 "empty_levels_absorbed": 0,
                 "empty_removed": 0,
                 "empty_level_examples": [],
                 "levels": {},
-            }
+            },
         )
-        raw = self._load_raw()
-        if raw.empty:
-            report["error"] = "Brut BRMA vide, rien à nettoyer"
+        if report.get("error"):
             self.logger.info(report["error"])
-            return report
-
-        report["rows_in"] = len(raw)
-        cleaned = self._clean_from(raw, report)
-        report["rows_out"] = len(cleaned)
-        report["deja_propre"], report["lignes_modifiees"] = cert_clean_report.comparer_au_fichier(
-            cleaned, self.database_path
-        )
-        if "certification_level" in cleaned.columns:
-            report["levels"] = (
-                cleaned["certification_level"].fillna("(vide)").replace("", "(vide)").value_counts()
-            ).to_dict()
-
-        if apply:
-            self._write_clean(cleaned)
-            report["applied"] = True
+        elif report["applied"]:
             self.logger.info(
                 f"Clean régénéré depuis le brut : {report['rows_in']} → "
                 f"{report['rows_out']} ligne(s)"
@@ -768,45 +766,9 @@ class UltratopUpdater:
             ),
         )
 
-    def _load_raw(self):
-        """Charge le brut `brma_raw.csv` (union permanente des scrapes). Seedé
-        depuis le clean existant au premier appel (meilleur historique dispo)."""
-        if self.raw_path.exists():
-            return pd.read_csv(self.raw_path, encoding="utf-8-sig")
-        return self.existing_db.copy()
-
-    def _write_raw(self, df):
-        """Écrit le brut (backup avant écriture, écriture atomique)."""
-        cert_store.sauvegarder(self.raw_path)
-        cert_store.ecrire_csv(df, self.raw_path)
-
-    def _write_clean(self, clean_df):
-        """Écrit le clean `certif_brma.csv` (backup du clean avant, atomique)."""
-        # Écrire `self.existing_db` re-SÉRIALISAIT l'état chargé au
-        # démarrage au lieu de COPIER le fichier : ce qui était sauvegardé
-        # n'était pas ce qui était écrasé, et deux enregistrements successifs
-        # dans la même session sauvegardaient deux fois le même état initial.
-        # `_write_raw`, juste au-dessus, faisait pourtant un vrai `copy2`.
-        if (bf := cert_store.sauvegarder(self.database_path)) is not None:
-            self.logger.info(f"Backup créé: {bf}")
-        cert_store.ecrire_csv(clean_df, self.database_path)
-
-        # Le magasin a changé sur disque : le matcher, s'il est vivant dans CE
-        # processus, sert encore l'état d'avant. SNEP et BPI le rafraîchissaient
-        # depuis leur écriture, BRMA et RIAA non — quatre sources écrivant le
-        # même genre de fichier, deux comportements. C'est l'ÉCRIVAIN qui sait
-        # que le fichier a changé ; le consommateur ne peut que le supposer.
-        # (En sous-processus — le cas de la GUI — c'est un no-op : le matcher
-        # n'y a jamais été instancié.)
-        from src.utils.cert_matcher import reset_cert_matcher
-
-        reset_cert_matcher()
-
     def _clean_from(self, raw_df, report: dict | None = None):
         """Dérive le clean depuis un brut : libellés mal décodés réparés (« The
         END » → « The E•N•D », 2026-10-13), dédup métier + tri (date desc)."""
-        import pandas as pd
-
         repare = raw_df.copy()
         for col in ("artist", "title"):
             repare[col] = repare[col].map(
@@ -816,9 +778,14 @@ class UltratopUpdater:
         # même scrape relu proprement) l'emporte à la dédup, rien d'autre ne bouge.
         touchee = (repare["artist"] != raw_df["artist"]) | (repare["title"] != raw_df["title"])
         repare = pd.concat([repare[~touchee], repare[touchee]])
-        return self._dedup_df(repare, report).sort_values(
+        clean = self._dedup_df(repare, report).sort_values(
             ["certification_date", "artist", "title"], ascending=[False, True, True]
         )
+        if report is not None:
+            report["levels"] = (
+                clean["certification_level"].replace("", "(vide)").value_counts().to_dict()
+            )
+        return clean
 
     def save_updated_database(self, new_certifications):
         """Accumule les certifs scrapées dans le BRUT (brma_raw.csv) puis dérive
@@ -843,39 +810,30 @@ class UltratopUpdater:
                     "fraîcheur NON horodatée, ce run n'a rien vérifié."
                 )
                 return
-            raw = self._load_raw()
-            if not raw.empty:
-                self.update_metadata(self._clean_from(raw), 0, partial=self._motif_partiel())
+            depot = self._depot()
+            if not (brut := depot.lire_brut()).empty:
+                clean = self._clean_from(brut)
+                depot.horodater(
+                    count=len(clean),
+                    partial=self._motif_partiel(),
+                    extra=self._champs_du_sidecar(clean, 0),
+                )
             return
-
-        new_df = pd.DataFrame(new_certifications)
-
-        # 1. BRUT : union de tout ce qui a été scrapé (dédup EXACTE, aucune perte)
-        raw = self._load_raw()
-        fusion = pd.concat([raw, new_df], ignore_index=True) if not raw.empty else new_df
-        # Croisé avec les colonnes RÉELLEMENT présentes : contrairement à BPI,
-        # BRMA n'a pas d'`_align_columns` qui garantisse le schéma, et un
-        # `subset` nommant une colonne absente lève. Aucune colonne connue →
-        # `None`, c'est-à-dire l'ancien comportement (dédup sur tout).
-        identite = [c for c in _COLONNES_IDENTITE if c in fusion.columns] or None
-        raw_updated = fusion.drop_duplicates(subset=identite, keep="first", ignore_index=True)
-        self._write_raw(raw_updated)
-
-        # 2. CLEAN dérivé du brut : dédup métier + tri → certif_brma.csv
-        clean = self._clean_from(raw_updated)
-        self._write_clean(clean)
-
-        self.logger.info(f"Clean mis à jour: {self.database_path} ({len(clean)} lignes)")
-        self.logger.info(
-            f"Brut: {len(raw_updated)} lignes ; ajouté {len(new_certifications)} scrapée(s)"
-        )
 
         # Le bilan est consulté ICI AUSSI. Le garde-fou d'origine ne vivait que
         # sur la branche « aucune nouveauté » : dès qu'une seule certification
         # était ramenée, la fraîcheur s'écrivait sans que personne ne regarde
         # combien de pages avaient échoué. Cinq pages muettes sur six passaient
         # donc pour une vérification complète.
-        self.update_metadata(clean, len(new_certifications), partial=self._motif_partiel())
+        total, ajoutees = self._depot().fusionner(
+            new_certifications,
+            partial=self._motif_partiel(),
+            extra=lambda clean: self._champs_du_sidecar(clean, len(new_certifications)),
+        )
+        self.logger.info(
+            f"Clean mis à jour: {self.database_path} ({total} lignes) ; "
+            f"{len(new_certifications)} scrapée(s), {ajoutees} ajoutée(s) au brut"
+        )
         self.generate_update_report(new_certifications)
 
     def _motif_partiel(self) -> str:
@@ -894,26 +852,14 @@ class UltratopUpdater:
             f"({bilan['echouees']} inaccessible(s), {bilan['muettes']} muette(s))"
         )
 
-    def update_metadata(self, updated_db, new_count, *, partial: str = ""):
-        """Sidecar de fraîcheur — la FORME est portée par `cert_store`.
-
-        Les trois champs propres à BRMA (`total_records`, `new_records_added`,
-        `unique_artists`) passent par `extra` : ce module-ci connaît ses
-        particularités, `cert_store` connaît la forme commune. C'était la seule
-        des quatre sources à réimplémenter le sidecar au lieu de le recopier —
-        elle lisait son JSON sans `try/except` et ne paramétrait pas sa source.
-        """
-        cert_store.ecrire_fraicheur(
-            self.output_dir / "metadata.json",
-            "GLOBAL",
-            count=len(updated_db),
-            partial=partial,
-            extra={
-                "total_records": len(updated_db),
-                "new_records_added": new_count,
-                "unique_artists": int(updated_db["artist"].nunique()),
-            },
-        )
+    @staticmethod
+    def _champs_du_sidecar(clean: pd.DataFrame, nouvelles: int) -> dict:
+        """Les trois champs du sidecar propres à BRMA."""
+        return {
+            "total_records": len(clean),
+            "new_records_added": nouvelles,
+            "unique_artists": int(clean["artist"].nunique()),
+        }
 
     def generate_update_report(self, new_certifications):
         """Génère un rapport de mise à jour"""
@@ -1020,11 +966,11 @@ def main():
     updater.brancher_journal_fichier()
 
     if args.dedup:
-        rapport = updater.dedup_database(apply=not args.dry_run)
-        safe_print(UltratopUpdater.format_clean_report(rapport))
-        # Un rapport porteur d'`error` sortait en 0 : la GUI concluait au succès
-        # et proposait « Appliquer » pour une opération qui ne pouvait rien faire.
-        sys.exit(1 if rapport.get("error") else 0)
+        sys.exit(
+            cert_depot.code_nettoyage(
+                updater.dedup_database, UltratopUpdater.format_clean_report, a_blanc=args.dry_run
+            )
+        )
 
     # Tout ce qui suit SCRAPE : la route CDP se pose ICI, avant la première page.
     # Le script ne le faisait pas — le savoir vivait chez ses appelants (GUI,

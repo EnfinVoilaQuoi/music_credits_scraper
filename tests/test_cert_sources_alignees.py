@@ -111,23 +111,40 @@ class TestLesNomsDeFichiersNeDESYNCHRONISENT_PAS:
         assert u.DATA_PATH == DATA_PATH
 
 
-class TestLeMatcherEstRafraichiParLECRIVAIN:
-    """C'est l'écrivain qui SAIT que le fichier a changé.
+class TestUnSeulEcrivainDuClean:
+    """Le clean s'écrit par `cert_depot.poser_clean` seul : sauvegarde avant,
+    matcher prévenu après.
 
-    SNEP et BPI le faisaient depuis leur fusion, BRMA et RIAA non : quatre
-    sources écrivant le même genre de fichier, deux comportements. Le
-    consommateur, lui, ne peut que le supposer — la GUI le fait par précaution,
-    ce qui masquait l'asymétrie sans la corriger.
+    SNEP et BPI prévenaient le matcher, BRMA et RIAA non : quatre sources
+    écrivant le même genre de fichier, deux comportements. Le crible refuse la
+    copie suivante au lieu de vérifier qu'elle a pensé à tout.
     """
 
     @pytest.mark.parametrize(
-        "module", ["update_snep.py", "update_riaa.py", "update_brma.py", "update_bpi.py"]
+        "module",
+        ["update_snep.py", "snep_build.py", "update_riaa.py", "update_brma.py", "update_bpi.py"],
     )
-    def test_les_quatre_rafraichissent(self, module):
+    def test_aucune_source_ne_porte_sa_chaine(self, module):
         source = (Path(__file__).parent.parent / "src" / "utils" / module).read_text(
             encoding="utf-8"
         )
-        assert "reset_cert_matcher()" in source, f"{module} réécrit le clean sans le signaler"
+        assert "reset_cert_matcher" not in source
+        # SNEP garde l'écriture de son clean de TEST (`write_canonical_csv`) et
+        # celle de son brut, un texte.
+        if "snep" not in module:
+            assert "ecrire_csv" not in source and "ecrire_fraicheur" not in source
+
+    @pytest.mark.parametrize("module", ["update_riaa", "update_brma", "update_bpi"])
+    def test_les_trois_passent_par_le_depot(self, module):
+        assert self._importe(module), f"{module} n'utilise pas `cert_depot.Depot`"
+
+    @staticmethod
+    def _importe(module):
+        import importlib
+
+        from src.utils.cert_depot import Depot
+
+        return importlib.import_module(f"src.utils.{module}").Depot is Depot
 
 
 class TestDedupDuBrut:

@@ -113,7 +113,7 @@ class TestUneCollecteTronqueeNeSeDitPasTerminee:
         u.fetch_periode("2020-01-01", "2020-12-31")
 
         assert u.CERTIF_CSV.exists()
-        assert len(u._load_bpi_raw()) == 2
+        assert len(u._depot().lire_brut()) == 2
 
 
 class _ScraperParNom:
@@ -173,7 +173,7 @@ class TestRechercheParArtiste:
         assert lancer(reponses, ["A", "B"]) is False
         derniere = capsys.readouterr().out.strip().splitlines()[-1]
         assert "❌ A : réseau : ConnectError" in derniere and "✅ B : 1" in derniere
-        assert len(u._load_bpi_raw()) == 1, "ce que B a rendu est gardé"
+        assert len(u._depot().lire_brut()) == 1, "ce que B a rendu est gardé"
 
 
 class TestUneCollecteEntiereReste_un_succes:

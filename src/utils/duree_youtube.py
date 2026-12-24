@@ -23,6 +23,7 @@ from __future__ import annotations
 import re
 
 from src.utils.contenants import VIDEO_DE_DISQUE
+from src.utils.seuils_durees import MEME_FICHIER_S
 
 SOURCE_AUDIO = "youtube"
 SOURCE_VIDEO = "youtube_video"
@@ -30,9 +31,6 @@ SOURCE_VIDEO = "youtube_video"
 #: (`chaines_youtube`, 2026-10-13) : la publication d'une fiche hors
 #: plateformes, un témoin au vote ailleurs.
 SOURCE_OFFICIEL = "youtube_officiel"
-
-#: Écart toléré entre deux vidéos d'un même morceau pour les dire d'accord.
-TOLERANCE_S = 2
 
 _ISO = re.compile(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?")
 
@@ -51,7 +49,7 @@ def est_topic(chaine: str | None) -> bool:
 
 
 def _accord(durees: list[int]) -> int | None:
-    if not durees or max(durees) - min(durees) > TOLERANCE_S:
+    if not durees or max(durees) - min(durees) > MEME_FICHIER_S:
         return None
     return sorted(durees)[len(durees) // 2]
 

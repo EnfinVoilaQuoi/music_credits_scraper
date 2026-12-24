@@ -10,6 +10,7 @@ import re
 import unicodedata
 from difflib import SequenceMatcher
 
+from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.title_matching import contains_as_words, developper_ligatures, normalize_name
 from src.utils.version_descriptors import porte_une_version, socle_du_titre, titre_generique
 from src.utils.version_heritage import famille_de
@@ -234,7 +235,7 @@ def _video_prouvee(track, v) -> bool:
                 independantes.append(int(float(d)))
             except (TypeError, ValueError):
                 continue
-    if not any(abs(d - duree) <= 2 for d in independantes):
+    if not any(abs(d - duree) <= MEME_FICHIER_S for d in independantes):
         return False
     if v.source == "ytm_album":
         return True

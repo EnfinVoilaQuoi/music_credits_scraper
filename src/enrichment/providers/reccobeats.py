@@ -17,6 +17,7 @@ from src.models import Track
 from src.utils.bpm_vote import sanitize_bpm
 from src.utils.corrections_fiches import isrcs_refuses
 from src.utils.logger import get_logger
+from src.utils.seuils_durees import AUTRE_VERSION_S
 from src.utils.sources_par_id import CATALOGUES
 
 logger = get_logger(__name__)
@@ -125,7 +126,7 @@ class ReccoBeatsProvider:
             isinstance(duree, (int, float))
             and duree > 0
             and temoins
-            and all(abs(int(d) - int(duree)) > 10 for d in temoins)
+            and all(abs(int(d) - int(duree)) > AUTRE_VERSION_S for d in temoins)
         )
 
     async def try_by_isrc_async(

@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from src.utils.seuils_durees import MEME_ENREGISTREMENT_S
+
 #: Sources qui lisent le même catalogue : une seule voix.
 FAMILLE_DE_DUREE = {
     "spotify_web": "spotify",
@@ -35,14 +37,11 @@ FRAGILES = frozenset({"legacy", "songbpm", "discogs"})
 #: Hors de tout vote : l'héritage recopie une autre fiche.
 HORS_VOTE = frozenset({"heritage"})
 
-#: Écart toléré entre deux catalogues (éditions, encodages).
-TOLERANCE_S = 5
-
 #: Une durée à la tolérance du vote d'une ÉDITION connue de la fiche (autre page
 #: Deezer du même enregistrement, radio edit noté) est expliquée : ni accusée,
 #: ni accusatrice. Même tolérance que l'accord de deux catalogues — 2, 3 ou 5 s
 #: donnaient exactement le même panneau (mesuré le 2026-10-14).
-TOLERANCE_EDITION_S = TOLERANCE_S
+TOLERANCE_EDITION_S = MEME_ENREGISTREMENT_S
 
 #: Une édition à la durée de la page Deezer PRINCIPALE n'explique rien : c'est
 #: la durée de la fiche elle-même (single et album au même fichier). Gardée,
@@ -88,7 +87,7 @@ class Vote:
 
 
 def voter(
-    durees: dict, valeur: int | None, tolerance: int = TOLERANCE_S, editions=()
+    durees: dict, valeur: int | None, tolerance: int = MEME_ENREGISTREMENT_S, editions=()
 ) -> Vote | None:
     """PUR. Le vote des catalogues de `durees` ({source: secondes}) sur `valeur`.
     None si `valeur` est absente.

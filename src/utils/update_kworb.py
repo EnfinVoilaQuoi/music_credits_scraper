@@ -34,8 +34,8 @@ from src.scrapers.kworb_scraper import KworbScraper
 from src.utils import corrections_fiches, spotify_identity
 from src.utils.discogs_identity import nom_sans_suffixe
 from src.utils.logger import get_logger
+from src.utils.seuils_durees import AUTRE_VERSION_S, MEME_FICHIER_S
 from src.utils.spotify_identity import (
-    TOLERANCE_MEME_FICHIER,
     artiste_etranger,
     duree_temoin,
     est_accepte,
@@ -641,9 +641,9 @@ def _departager_homonymes(lignes: list[dict], track, lire_identite) -> tuple[lis
 
 
 #: Écart au-delà duquel l'ID d'une ligne ne dure pas comme sa fiche.
-ECART_AUTRE_FICHE_S = 10
+ECART_AUTRE_FICHE_S = AUTRE_VERSION_S
 #: Accord de durée avec la fiche qui reçoit la ligne.
-ACCORD_AUTRE_FICHE_S = 2
+ACCORD_AUTRE_FICHE_S = MEME_FICHIER_S
 
 
 def _de_l_annee(fiche, annee: str, annees_de) -> bool:
@@ -896,7 +896,7 @@ def _identite_embed(sid: str, lire_identite) -> dict | None:
 
 #: Au-delà, la ligne n'est pas l'enregistrement de la fiche (même seuil que
 #: les démentis de durée du panneau).
-ECART_AUTRE_ENREGISTREMENT = 10
+ECART_AUTRE_ENREGISTREMENT = AUTRE_VERSION_S
 
 
 def duree_de_la_ligne(entry, track, lire_identite) -> str | None:
@@ -934,7 +934,7 @@ def duree_de_la_ligne(entry, track, lire_identite) -> str | None:
     titre = _SUFFIXE_UPLOAD.sub("", entry["title"])
     meme_version = meme_version_stricte(titre, track.title)
     ecart = abs(temoin - duree)
-    if ecart <= TOLERANCE_MEME_FICHIER:
+    if ecart <= MEME_FICHIER_S:
         return "meme" if meme_version else None
     if (
         ecart <= ECART_AUTRE_ENREGISTREMENT
@@ -973,7 +973,7 @@ def homonyme_par_la_duree(entry, candidates, lire_identite):
             memes.append(c)
             continue
         temoin = duree_temoin(c)
-        if not temoin or abs(temoin - duree) <= TOLERANCE_MEME_FICHIER:
+        if not temoin or abs(temoin - duree) <= MEME_FICHIER_S:
             return None
     return memes[0] if len(memes) == 1 else None
 

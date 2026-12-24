@@ -26,6 +26,7 @@ import re
 from src.utils.dates import sorties_proches
 from src.utils.logger import get_logger
 from src.utils.objection_commune import objection
+from src.utils.seuils_durees import AUTRE_VERSION_S, MEME_ENREGISTREMENT_S, MEME_FICHIER_S
 from src.utils.title_matching import (
     either_contains_as_words,
     names_match_as_words,
@@ -51,16 +52,6 @@ from src.utils.version_descriptors import (
 from src.utils.version_heritage import remixeur_etranger, remixeurs_du_titre
 
 logger = get_logger(__name__)
-
-#: Écart de durée toléré, en secondes. Deux plateformes ne coupent pas le silence
-#: de fin au même endroit, et Genius arrondit : quelques secondes ne prouvent
-#: rien. Au-delà, c'est un autre enregistrement.
-TOLERANCE_DUREE = 5
-
-#: Même FICHIER chez deux plateformes : 99,4 % à ±2 s (Deezer / Apple, même
-#: place d'un même code-barres, mesuré le 2026-10-14). Sert à départager deux
-#: prises au même titre (« Version EP »), où 5 s ne suffisent pas.
-TOLERANCE_MEME_FICHIER = 2
 
 #: Sources de durée INDÉPENDANTES de l'ID Spotify (`DISCOGRAPHY_PRIORITIES`
 #: hors spotify_web et reccobeats, qui lisent la durée PAR l'ID), dans l'ordre
@@ -441,10 +432,10 @@ def remix_d_autres_artistes(track, titre_spotify: str, credites) -> tuple[list, 
 
 
 #: Écart (s) auquel l'audio YouTube de la fiche confirme la durée d'un ID.
-ECART_AUDIO_S = 2
+ECART_AUDIO_S = MEME_FICHIER_S
 #: Au-delà (s) de la durée de la fiche, l'audio seul ne suffit plus : une autre
 #: version, l'humain (Flynt « Rap théorie », 262 s contre 198).
-ECART_FICHIER_MAX_S = 10
+ECART_FICHIER_MAX_S = AUTRE_VERSION_S
 
 
 def _audio_confirme(track, titre_spotify: str, duree_spotify) -> bool:
@@ -474,7 +465,7 @@ def identite_concorde(
     track,
     identite: dict | None,
     *,
-    tolerance: int = TOLERANCE_DUREE,
+    tolerance: int = MEME_ENREGISTREMENT_S,
     titres_tranches: bool = False,
     accepte: bool = False,
 ):
@@ -695,7 +686,7 @@ def variante_etrangere(track, identite: dict | None) -> bool:
     # « Version EP » de la base avaient la durée de l'EP.
     if version_au_qualificatif_pres(track.title, titre_spotify):
         temoin, duree = duree_temoin(track), identite.get("duration")
-        if temoin and duree and abs(temoin - duree) <= TOLERANCE_MEME_FICHIER:
+        if temoin and duree and abs(temoin - duree) <= MEME_FICHIER_S:
             return False
     return True
 
@@ -762,7 +753,7 @@ def _generique_prouve(track, identite: dict | None) -> bool:
     duree = identite.get("duration")
     observees = track.durations_observees or {}
     if duree and any(
-        observees.get(s) and abs(int(observees[s]) - int(duree)) <= TOLERANCE_MEME_FICHIER
+        observees.get(s) and abs(int(observees[s]) - int(duree)) <= MEME_FICHIER_S
         for s in DUREES_INDEPENDANTES
         if s != "songbpm"  # SongBPM cherche par le titre : elle a pu suivre la même « Intro »
     ):
@@ -911,13 +902,13 @@ def reenregistrement_sans_preuve(track, identite: dict | None) -> str | None:
     duree = identite.get("duration")
     observees = track.durations_observees or {}
     if duree and any(
-        observees.get(s) and abs(int(observees[s]) - int(duree)) <= TOLERANCE_MEME_FICHIER
+        observees.get(s) and abs(int(observees[s]) - int(duree)) <= MEME_FICHIER_S
         for s in DUREES_D_UN_REENREGISTREMENT
     ):
         return None
     return (
         f"parution de {servie} pour une sortie en {sortie}, sans durée indépendante "
-        f"à ± {TOLERANCE_MEME_FICHIER} s de {duree} s : peut-être un réenregistrement"
+        f"à ± {MEME_FICHIER_S} s de {duree} s : peut-être un réenregistrement"
     )
 
 
@@ -936,7 +927,7 @@ def valider_identite(
     spotify_id: str,
     lire_identite=None,
     *,
-    tolerance=TOLERANCE_DUREE,
+    tolerance=MEME_ENREGISTREMENT_S,
     titres_tranches: bool = False,
     lire_album=None,
     exiger_preuve_si_posterieur: bool = False,
@@ -979,7 +970,7 @@ def _disque_a_lire(track, identite) -> bool:
 
 
 async def valider_identite_async(
-    track, spotify_id: str, lire_identite, *, tolerance=TOLERANCE_DUREE, lire_album=None
+    track, spotify_id: str, lire_identite, *, tolerance=MEME_ENREGISTREMENT_S, lire_album=None
 ):
     """Miroir async : même décision, transport différent. La page titre (titre
     générique) se lit hors de la boucle : son pont sync l'exige."""

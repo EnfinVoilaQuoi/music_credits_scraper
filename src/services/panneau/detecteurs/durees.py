@@ -3,14 +3,9 @@
 from __future__ import annotations
 
 from src.utils.duree_youtube import SOURCE_AUDIO
+from src.utils.seuils_durees import MEME_ENREGISTREMENT_S
 from src.utils.version_descriptors import titre_generique
 from src.utils.vote_durees import ISOLEE, MAJORITAIRE, SOUTENUE, voter
-
-#: Écart de durée au-delà duquel deux sources ne décrivent plus le même fichier
-#: (2 s = même fichier ; 5 s = tolérance inter-plateformes, comme la revue des
-#: liens Deezer).
-ECART_DUREE_S = 5
-
 
 #: Sources de durée lues PAR l'identifiant Spotify de la fiche.
 _SOURCES_PAR_ID_SPOTIFY = ("spotify_web", "reccobeats")
@@ -57,7 +52,7 @@ def duree_songbpm_dementie(track, _ctx=None):
     celle d'une autre version, son BPM et sa tonalité sont suspects aussi (cas
     « Blues (Live at AK Studios) » → page de « Blues »)."""
     yt, sb = _duree_youtube(track), (track.durations_observees or {}).get("songbpm")
-    if yt and sb and abs(yt - sb) > ECART_DUREE_S:
+    if yt and sb and abs(yt - sb) > MEME_ENREGISTREMENT_S:
         if voter(durees_du_vote(track), yt, editions=_editions(track)).nature == ISOLEE:
             return None  # c'est l'audio YouTube que les catalogues démentent (`duree_isolee`)
         return (
@@ -73,9 +68,9 @@ def duree_songbpm_dementie(track, _ctx=None):
 #: Deezer est une autre plateforme, dont les éditions diffèrent de quelques
 #: secondes (mesuré 2026-09-29 : un écart de 6 s sur 400 fiches, une édition).
 _DUREES_TEMOINS = (
-    (SOURCE_AUDIO, ECART_DUREE_S),
-    ("ytmusic", ECART_DUREE_S),
-    ("apple_music", ECART_DUREE_S),
+    (SOURCE_AUDIO, MEME_ENREGISTREMENT_S),
+    ("ytmusic", MEME_ENREGISTREMENT_S),
+    ("apple_music", MEME_ENREGISTREMENT_S),
     ("deezer", 10),
 )
 

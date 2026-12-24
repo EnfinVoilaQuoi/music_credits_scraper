@@ -9,6 +9,7 @@ import re
 from src.services.panneau.detecteurs.videos import RAISONS_MONTREES
 from src.services.panneau.modele import ECART_FICHIER_S, Arbitrage
 from src.services.panneau.regles.durees import _durees
+from src.utils.seuils_durees import MEME_ENREGISTREMENT_S
 from src.utils.sources_par_id import CATALOGUES
 from src.utils.vote_durees import famille
 
@@ -63,7 +64,7 @@ def politique_video_autre_chaine(cas, track, _ctx):
 
 #: Une vidéo qui ne nomme pas le morceau ET dure autrement que TOUTES ses durées
 #: lues par identifiant de plus de tant de secondes n'est pas la sienne.
-ECART_VIDEO_ETRANGERE_S = 5
+ECART_VIDEO_ETRANGERE_S = MEME_ENREGISTREMENT_S
 
 
 def politique_video_etrangere(cas, track, _ctx):

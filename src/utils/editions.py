@@ -19,6 +19,7 @@ import re
 from src.utils.corrections_fiches import designation_de, memoriser_fusion
 from src.utils.credit_normalize import identity_key
 from src.utils.logger import get_logger
+from src.utils.seuils_durees import AUTRE_VERSION_S
 from src.utils.title_matching import normalize_title
 from src.utils.version_descriptors import (
     edition_de_diffusion,
@@ -68,7 +69,7 @@ def socle_de(titre: str | None, fiches, *, principal: str | None = None) -> obje
 
 #: Écart au-delà duquel une page n'est plus une édition de la fiche : celui
 #: des actions destructives (`politiques_revue.ECART_VERSION_S`).
-ECART_EDITION_S = 10
+ECART_EDITION_S = AUTRE_VERSION_S
 
 
 def socle_au_sous_titre_pres(titre: str | None, duree, fiches) -> object | None:

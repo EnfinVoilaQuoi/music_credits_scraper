@@ -26,6 +26,7 @@ import re
 from collections.abc import Iterable
 
 from src.utils.objection_commune import titre_attendu, titre_servi_pour
+from src.utils.seuils_durees import MEME_ENREGISTREMENT_S
 from src.utils.title_matching import normalize_name
 from src.utils.track_mapper import _clean_duration
 from src.utils.version_descriptors import (
@@ -34,11 +35,6 @@ from src.utils.version_descriptors import (
     meme_version_mesuree,
     titre_generique,
 )
-
-#: Écart (s) sous lequel la durée d'une piste Discogs — saisie par des
-#: contributeurs, mesurée à ±5 s de Deezer sur 35 pistes sur 36 (lot B5) —
-#: corrobore une durée indépendante de la fiche.
-TOLERANCE_DUREE = 5
 
 #: Suffixe d'homonyme Discogs : un entier NU en fin de nom. Motif étroit à
 #: dessein, pour ne pas amputer un nom légitimement parenthésé (« Sound (Live) »).
@@ -143,7 +139,7 @@ def piste_concorde(
        autre remixeur, DJ mix, album live), le juge commun des plateformes. Un titre qui
        ne diffère que par un SOUS-TITRE (« Make Her Say (I Poke Her Face) » /
        « Make Her Say » : `meme_version_mesuree`) exige une durée INDÉPENDANTE
-       de la fiche à ±`TOLERANCE_DUREE` — « Cudi the Kid (Kissy Sell Out's
+       de la fiche à ±`MEME_ENREGISTREMENT_S` — « Cudi the Kid (Kissy Sell Out's
        Style From the Dark Side) », 291 s, n'est pas « Cudi The Kid », 193 s.
     2. **Disque** — un titre GÉNÉRIQUE (« Intro ») d'une fiche qui a un disque,
        ou un titre porté par plusieurs pages de l'artiste (`homonymes`), ne
@@ -163,7 +159,7 @@ def piste_concorde(
         if not meme_version_mesuree(titre, titre_piste):
             return False, f"version : piste « {titre_piste} », attendu « {titre} »"
         temoin, duree = duree_independante_de_discogs(track), _clean_duration(duree_piste)
-        if not (temoin and duree and abs(temoin - duree) <= TOLERANCE_DUREE):
+        if not (temoin and duree and abs(temoin - duree) <= MEME_ENREGISTREMENT_S):
             return False, (
                 f"titre : piste « {titre_piste} », attendu « {titre} », "
                 f"sans durée indépendante qui l'appuie ({temoin} s / {duree} s)"

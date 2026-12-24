@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from src.services.panneau.modele import ECART_FICHIER_S, ECART_VERSION_S, Arbitrage
 from src.services.panneau.regles.durees import _durees
+from src.utils.seuils_durees import MEME_ENREGISTREMENT_S
 from src.utils.sources_par_id import TEMOINS_DE_L_AUDIO
 from src.utils.vote_durees import famille
 
@@ -78,7 +79,7 @@ LRC_MEME_PRISE_MIN = 0.3
 
 #: Écart (s) entre l'audio du LRC et une durée lue par ID au-delà duquel ce
 #: n'est pas le même enregistrement.
-LRC_AUDIO_ECART_S = 5
+LRC_AUDIO_ECART_S = MEME_ENREGISTREMENT_S
 
 
 #: Part maximale de paires communes d'un LRC dont AUCUNE durée de la fiche n'a
@@ -199,7 +200,7 @@ def politique_lrc(cas, track, ctx):
     fiche (celui d'une prise plus courte : « Can't Tell Me Nothing (Remix) »,
     316 s, LRC jusqu'à 247 s, la durée du « Jeezy Remix ») ; sans durée,
     rien ne dit lequel des deux LRC est à sa place."""
-    from src.utils.lrc_garde import ECART_DUREE_S, duree_confirmee, fin_du_lrc
+    from src.utils.lrc_garde import duree_confirmee, fin_du_lrc
     from src.utils.version_descriptors import meme_prise_de_version
 
     if track is None or not track.lyrics.synced:
@@ -256,7 +257,7 @@ def politique_lrc(cas, track, ctx):
     # Au-delà de la durée : seulement une durée CONFIRMÉE par deux catalogues
     # (la garde LRC du projet) — une durée isolée peut être la fausse.
     confirmee = duree_confirmee(track)
-    if fin and confirmee and fin > confirmee + ECART_DUREE_S:
+    if fin and confirmee and fin > confirmee + MEME_ENREGISTREMENT_S:
         return Arbitrage(
             "LRC minuté au-delà de la durée : le retirer",
             "retirer_lrc",

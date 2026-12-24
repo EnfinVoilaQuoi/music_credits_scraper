@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from src.utils.logger import get_logger
+from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.title_matching import normalize_title
 from src.utils.version_descriptors import (
     _segments_hors_groupes,
@@ -83,9 +84,6 @@ ORDRE_DES_TEMOINS: tuple[str, ...] = (
 EXCLUES_SONGBPM = frozenset({"songbpm"})
 EXCLUES_YOUTUBE = frozenset({"youtube", "youtube_officiel", "youtube_video", "ytmusic"})
 EXCLUES_LRC = frozenset({"ytmusic"})
-
-#: Écart (s) sous lequel deux durées désignent le même enregistrement.
-TOLERANCE = 2
 
 #: Fournisseur des durées observées : `[track_id] -> {track_id: {source: s}}`.
 #: Posé par `DataManager` ; `None` ⇒ les jumelles n'ont pas de durée connue.
@@ -189,9 +187,11 @@ class GardeAnnee:
         if self.duree is not None:
             d = _duree(duree_resultat)
             if d is not None:
-                if abs(d - self.duree) <= TOLERANCE:
+                if abs(d - self.duree) <= MEME_FICHIER_S:
                     return None
-            elif any(dj is not None and abs(dj - self.duree) <= TOLERANCE for _, dj in concernees):
+            elif any(
+                dj is not None and abs(dj - self.duree) <= MEME_FICHIER_S for _, dj in concernees
+            ):
                 return None
         return (
             f"année {annee or 'absente'} : celle de la jumelle « {concernees[0][0]} », "

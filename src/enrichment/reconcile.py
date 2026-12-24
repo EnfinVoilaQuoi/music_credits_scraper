@@ -26,6 +26,7 @@ from typing import Any
 from src.utils.bpm_vote import BPM_SOURCE_RANK, reconcile_bpm, sanitize_bpm
 from src.utils.logger import get_logger
 from src.utils.lyrics_sync import compare_synced
+from src.utils.seuils_durees import AUTRE_VERSION_S, MEME_ENREGISTREMENT_S, MEME_FICHIER_S
 from src.utils.sources_par_id import CATALOGUES
 
 logger = get_logger(__name__)
@@ -216,7 +217,7 @@ _LUES_PAR_LE_TITRE = _VIDEOS_ORDINAIRES | frozenset({"songbpm", "discogs", "lega
 #: pas celle du morceau (2026-11-24 : 6 colonnes tenues contre Spotify, toutes
 #: fausses à l'écoute — « Enfants terribles » 248 s pour 3:52, lives de Mac
 #: Miller, coupes de mixtape de Sinik).
-ECART_YTM_CONTRE_CATALOGUE_S = 10
+ECART_YTM_CONTRE_CATALOGUE_S = AUTRE_VERSION_S
 
 
 def ytm_dementie_par_les_catalogues(d: int, observations: list) -> bool:
@@ -229,7 +230,7 @@ def ytm_dementie_par_les_catalogues(d: int, observations: list) -> bool:
     catalogues = [c for c in catalogues if c]
     return (
         bool(catalogues)
-        and not any(abs(c - d) <= 2 for c in catalogues)
+        and not any(abs(c - d) <= MEME_FICHIER_S for c in catalogues)
         and any(abs(c - d) > ECART_YTM_CONTRE_CATALOGUE_S for c in catalogues)
     )
 
@@ -268,7 +269,7 @@ def _veto_du_vote(observations: list, ordre, editions) -> list:
 #: DT1 (2026-10-31) : écart au-delà duquel le LRC confirmé dément une vidéo,
 #: et écart en deçà duquel un autre témoin la confirme (mesures du rapport
 #: panneau-familles, groupe de contrôle à ≥ 2 catalogues).
-ECART_LRC_CONTRE_VIDEO_S = 10
+ECART_LRC_CONTRE_VIDEO_S = AUTRE_VERSION_S
 ACCORD_TEMOIN_VIDEO_S = 3
 
 #: Pas de colonne passée : l'appelant est l'écrivain (le repository).
@@ -313,7 +314,7 @@ def _video_dementie_par_le_lrc(
     if not paroles:
         return False
     from src.utils.concordance_paroles import SEUIL_JUSTE, lrc_dementi, recouvrement
-    from src.utils.lrc_garde import ECART_DUREE_S, audios_des_lrc, fin_du_lrc
+    from src.utils.lrc_garde import audios_des_lrc, fin_du_lrc
     from src.utils.track_mapper import _clean_duration
     from src.utils.version_descriptors import titre_d_original
 
@@ -325,14 +326,16 @@ def _video_dementie_par_le_lrc(
         (x.value for x in lrc_obs if x.field == "lyrics_synced" and x.source == "lrclib"), None
     )
     fin, score = fin_du_lrc(lrc), recouvrement(paroles, lrc)
-    if not fin or fin > audio + ECART_DUREE_S or score is None or score < SEUIL_JUSTE:
+    if not fin or fin > audio + MEME_ENREGISTREMENT_S or score is None or score < SEUIL_JUSTE:
         return False
     if lrc_dementi(paroles, lrc):
         return False
     temoins = [_clean_duration(x.value) for x in observations if x is not o]
     if any(t and abs(t - d) <= ACCORD_TEMOIN_VIDEO_S for t in [*temoins, *audios.values()]):
         return False
-    return not any(abs(v - audio) <= ECART_DUREE_S for v in (voisines() if voisines else ()))
+    return not any(
+        abs(v - audio) <= MEME_ENREGISTREMENT_S for v in (voisines() if voisines else ())
+    )
 
 
 def resoudre_duree(

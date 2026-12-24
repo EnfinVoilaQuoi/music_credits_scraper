@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.title_matching import normalize_title, strip_featuring
 from src.utils.titres.cle import CleTitre, _sans_parentheses, cle_titre, titre_de_base
 from src.utils.titres.disques import meme_disque
@@ -573,8 +574,8 @@ def doublons_evidents(fiches) -> bool:
 
 
 #: Écart de durée entre deux fiches d'une RÉÉDITION : deux catalogues d'un même
-#: fichier (`vote_durees.TOLERANCE_S`).
-ECART_REEDITION_S = 2
+#: fichier (`MEME_FICHIER_S`).
+ECART_REEDITION_S = MEME_FICHIER_S
 
 
 def reeditions_evidentes(fiches) -> bool:

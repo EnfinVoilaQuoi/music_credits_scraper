@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from src.models import Artist, Track
@@ -673,6 +673,363 @@ def _recalculer_heritage(runtime: Runtime, artist: Artist) -> None:
     heriter_versions(runtime.data_manager, runtime.data_manager.get_artist_tracks(artist.id))
 
 
+@dataclass
+class _Passage:
+    """Ce que les phases d'un run se partagent."""
+
+    runtime: Runtime
+    artist: Artist
+    tracks: list[Track]
+    options: OptionsCredits
+    hooks: Hooks
+    clients: Clients
+    bilan: BilanCredits
+    au_fil: SauvegardeAuFil
+    #: Scraper Genius ouvert, des crédits aux paroles ; `run` le ferme toujours.
+    scraper: object | None = None
+    #: Fiches dont la page Genius est « Page not found » dans ce run.
+    pages_mortes: set[int] = field(default_factory=set)
+
+    def sauver(self) -> BilanCredits:
+        return _sauver(self.runtime, self.artist, self.tracks, self.bilan)
+
+
+def _phase_genius(p: _Passage) -> None:
+    """Phase 1 : crédits des pages Genius, puis les constats qu'elles donnent."""
+    options, bilan = p.options, p.bilan
+    with _rejeu_si(options.rejeu_genius_depuis):
+        p.scraper = p.clients.genius()
+    # Pas de purge anticipée en mode forcé (2026-09-27) : le scraper
+    # remplace les crédits `genius` d'un morceau quand SA page est lue,
+    # et seulement alors — un échec de page n'efface rien.
+    avec_page = avec_page_genius(p.tracks, "Genius")
+    a_lire = _pages_genius_a_lire(p, avec_page)
+    debut_lecture = datetime.now()
+    if options.rejeu_genius_depuis:
+        gardees = pages_du_brut(a_lire, options.rejeu_genius_depuis, p.scraper.health_key)
+        logger.info(
+            f"Genius en rejeu hors ligne : {len(gardees)} page(s) gardée(s) au brut "
+            f"depuis le {options.rejeu_genius_depuis:%d/%m %H:%M}, "
+            f"{len(a_lire) - len(gardees)} laissée(s) au prochain passage"
+        )
+        a_lire = gardees
+    with _rejeu_si(options.rejeu_genius_depuis):
+        bilan.genius = p.scraper.scrape_multiple_tracks(
+            a_lire,
+            progress_callback=p.au_fil.rappel(a_lire, p.hooks, "Genius"),
+            should_stop=p.hooks.should_stop,
+        )
+    p.au_fil.sauver()
+    # « Page not found » : une RÉPONSE, constat daté ; une page LUE lève
+    # le constat d'une page revenue (`pages_supprimees`).
+    introuvables = set(bilan.genius.get("introuvables") or ())
+    p.pages_mortes |= introuvables
+    bilan.genius_introuvables = constater_pages_supprimees(
+        p.runtime,
+        introuvables,
+        [
+            t.id
+            for t in a_lire
+            if t.id not in introuvables
+            and isinstance(t.last_scraped, datetime)
+            and t.last_scraped.replace(tzinfo=None) >= debut_lecture
+        ],
+    )
+    # Les pages lues (ce run, ou récemment et non relues) sans aucun
+    # crédit : une RÉPONSE de Genius, datée — sans ce constat, la
+    # sélection les comptait « manquantes » pour toujours (2026-10-29).
+    bilan.genius_sans_credit = constater_pages_sans_credits(p.runtime, avec_page)
+    if options.rejeu_genius_depuis:
+        # Le scraper du rejeu n'a pas de route vers Chrome : les paroles,
+        # s'il en reste à lire, en prendront un neuf.
+        p.scraper.close()
+        p.scraper = None
+
+
+def _pages_genius_a_lire(p: _Passage, avec_page: list[Track]) -> list[Track]:
+    """Les pages qui ont quelque chose à apporter et ne viennent pas d'être lues ;
+    les autres sont comptées au bilan."""
+    options, bilan = p.options, p.bilan
+    besoin = pages_genius_utiles(
+        p.runtime, avec_page, force=options.force_credits, sans_delais=options.sans_delais
+    )
+    bilan.genius_complets = len(avec_page) - len(besoin)
+    if bilan.genius_complets:
+        logger.info(
+            f"Genius : {bilan.genius_complets} page(s) déjà lue(s), crédits Genius "
+            "en base, non relue(s) (forcer pour tout relire)"
+        )
+    a_lire = pages_a_relire(besoin, force=options.force_credits or options.sans_delais)
+    bilan.genius_recents = len(besoin) - len(a_lire)
+    if bilan.genius_recents:
+        logger.info(
+            f"Genius : {bilan.genius_recents} page(s) lue(s) depuis moins de "
+            f"{RELECTURE_GENIUS.days} j, non relue(s) (forcer pour tout relire)"
+        )
+    return a_lire
+
+
+def _phase_discogs(p: _Passage) -> None:
+    """Phase 2 : crédits Discogs, un disque par morceau."""
+    options, bilan, tracks = p.options, p.bilan, p.tracks
+    client = p.clients.discogs()
+    # Pas de purge anticipée en mode forcé (2026-09-27) : elle vidait les
+    # crédits Discogs AVANT l'appel, si bien qu'un disque introuvable, un
+    # délai dépassé ou une réponse vide les effaçait (16 crédits justes
+    # perdus sur un run A2H). `enrich_track_data` purge les siens quand
+    # un disque est TROUVÉ, et seulement alors.
+    # Sans forcer, seulement ce qui manque (2026-10-11) : un morceau qui a
+    # ses crédits Discogs, ou dont Discogs a récemment répondu « rien »,
+    # n'est pas redemandé (le morceau peut être là pour une autre phase).
+    a_lire = (
+        tracks
+        if options.force_credits
+        else morceaux_a_traiter(
+            p.runtime,
+            tracks,
+            manquants=(Manque.CREDITS_DISCOGS,),
+            sans_delais=options.sans_delais,
+        )
+    )
+    bilan.discogs_ignores = len(tracks) - len(a_lire)
+    # Une fiche là pour son échec Discogs mais qui n'a plus rien à en
+    # attendre (crédits Discogs posés, absence récente) : l'échec se
+    # solde, sinon il la resélectionnait à chaque run sans être retenté
+    # (2026-11-26, même défaut que la synchro).
+    lus = {t.id for t in a_lire}
+    echecs_discogs = echecs_par_source(p.runtime, ("discogs",))
+    for t in tracks:
+        if t.id not in lus:
+            solder_sans_besoin(echecs_discogs, t.id)
+    ok = ko = 0
+    trouves = []
+    n_discogs = len(a_lire)
+    for i, t in enumerate(a_lire, 1):
+        if p.hooks.should_stop():
+            bilan.interrompu("arrêt demandé pendant Discogs")
+            break
+        p.hooks.progress(i, n_discogs, t.title, "Discogs")
+        try:
+            with source_usage.track_scope(t.id):
+                trouve = client.enrich_track_data(
+                    t, force_update=options.force_credits, fiches=tracks
+                )
+            if trouve:
+                ok += 1
+                trouves.append(t)
+            else:
+                ko += 1
+        except Exception:
+            logger.exception(f"Erreur Discogs pour {t.title}")
+            ko += 1
+        p.au_fil.fiche_finie(t)
+    # Même arrêté : à la fermeture de l'app le temps est compté, ce qui
+    # vient d'être lu passe avant `_sauver`, qui réécrit tout.
+    p.au_fil.sauver()
+    constater_disques_sans_credits(p.runtime, trouves)
+    bilan.discogs = {"success": ok, "failed": ko}
+
+
+def _phase_paroles(p: _Passage) -> None:
+    """Phase 4 : paroles (texte) et/ou timestamps. Un arrêt n'y coupe pas la suite :
+    ce qu'un forçage a vidé se rétablit d'abord."""
+    options, bilan, tracks = p.options, p.bilan, p.tracks
+    avant = _reset_forces(tracks, options)
+    synchro_obtenue: dict[int, set] = {}
+    if options.paroles_genius:
+        _paroles_genius(p, avant)
+    if options.sync or options.paroles_ytm:
+        _passe_synchro(p, avant, synchro_obtenue)
+    _retablir_sans_reponse(p.runtime, tracks, options, avant, synchro_obtenue)
+    if not bilan.complete:
+        p.au_fil.sauver()  # les fiches finies d'abord (voir Discogs)
+    if bilan.paroles is None:
+        bilan.paroles = _decompte_paroles(tracks)
+
+
+def _paroles_genius(p: _Passage, avant: dict[int, dict]) -> None:
+    """Le texte des pages Genius. `avant` : l'état d'avant un forçage, vide sinon."""
+    options, bilan = p.options, p.bilan
+    avec_page = avec_page_genius(p.tracks, "Paroles (Genius)")
+    if any(t.lyrics.page_genius_a_relire() for t in avec_page):
+        avec_page = sans_page_supprimee(
+            p.runtime, avec_page, force=options.force_paroles or options.sans_delais
+        )
+        p.scraper = p.scraper or p.clients.genius()
+
+        def progres(c, tot, nom):
+            p.hooks.progress(c, tot, nom, "Paroles (Genius)")
+            t = avec_page[c - 1]
+            _signer_paroles(t)
+            if not avant:
+                # Rien de vidé par un forçage (cf. la synchro) : la
+                # fiche s'écrit au fil de l'eau (D18, 2026-12-22).
+                p.au_fil.fiche_finie(t)
+
+        bilan.paroles = p.scraper.scrape_lyrics_batch(
+            avec_page, progress_callback=progres, should_stop=p.hooks.should_stop
+        )
+        if p.hooks.should_stop():
+            bilan.interrompu("arrêt demandé pendant les paroles Genius")
+        introuvables = bilan.paroles.get("introuvables") or ()
+        p.pages_mortes |= set(introuvables)
+        bilan.genius_introuvables += constater_pages_supprimees(p.runtime, introuvables, ())
+    for t in p.tracks:
+        _signer_paroles(t)
+
+
+def _signer_paroles(t: Track) -> None:
+    """Un texte sans source, à ce point du run, vient de la page Genius."""
+    if t.lyrics.present and t.lyrics.text and not t.lyrics.source:
+        t.lyrics.source = "genius"
+
+
+def _passe_synchro(p: _Passage, avant: dict[int, dict], synchro_obtenue: dict[int, set]) -> None:
+    """Les timestamps, et le texte de YouTube Music à défaut. Une panne ne coûte
+    pas l'étape ; `synchro_obtenue` garde ce qui a répondu avant elle."""
+    provider = None
+    try:
+        provider = p.clients.lyrics(p.options)
+        cpt = _synchroniser(p, provider, avant, synchro_obtenue)
+        logger.info(
+            f"⏱ Synchro : {cpt['lrclib']} LRCLIB, {cpt['ytm']} YTM, "
+            f"{cpt['deezer']} Deezer, {cpt['musixmatch']} Musixmatch ; {cpt['cross']} croisé(s), "
+            f"{cpt['review']} à vérifier ; {cpt['text']} texte(s) fallback"
+        )
+        p.bilan.sync = cpt
+    except Exception:
+        logger.exception("Passe synchro (timestamps) échouée")
+        p.bilan.erreurs.append("synchro")
+    finally:
+        if provider is not None:
+            try:
+                provider.close()
+            except Exception:  # noqa: BLE001 — fermeture best-effort
+                logger.warning("Fermeture provider paroles échouée", exc_info=True)
+
+
+def _synchroniser(
+    p: _Passage, provider, avant: dict[int, dict], synchro_obtenue: dict[int, set]
+) -> dict[str, int]:
+    """Demande au `provider` ce qui manque à chaque morceau ; rend les comptes."""
+    options, artist, tracks = p.options, p.artist, p.tracks
+    cpt = dict.fromkeys(("lrclib", "ytm", "deezer", "musixmatch", "cross", "review", "text"), 0)
+    # Les LRC des AUTRES fiches de l'artiste (discographie réunie,
+    # pas la seule sélection) : un LRC qui appartient à l'une d'elles
+    # n'est pas celui de la fiche visée (CORRECTIFS 1.5 / 1.7).
+    # Sans discographie chargée (lanceur qui ne passe que
+    # l'artiste), la lire en base : la seule SÉLECTION ne
+    # contient pas l'original et la garde ne voit rien
+    # (2026-10-10, « Kids See Ghosts (Orchestral) »).
+    garde = GardeLrc(
+        artist.tracks
+        or (artist.id and p.runtime.data_manager.get_artist_tracks(artist.id))
+        or tracks
+    )
+    echecs_synchro = echecs_par_source(p.runtime, sources_de_la_synchro(options))
+    for i, t in enumerate(tracks, 1):
+        if p.hooks.should_stop():
+            p.bilan.interrompu("arrêt demandé pendant la synchro")
+            break
+        has_sync = bool(t.lyrics.synced)
+        # Un instrumental constaté n'a ni texte ni timestamps à
+        # chercher — le retenter à chaque run serait l'échec
+        # perpétuel que le constat sert à éviter.
+        instrumental = sans_lrc(t)
+        need_sync = options.sync and not instrumental and not (has_sync and not options.force_sync)
+        need_text = options.paroles_ytm and not instrumental and t.lyrics.a_chercher()
+        if not need_sync and not need_text:
+            # La synchro n'a rien à chercher (LRC déjà là,
+            # instrumental) : l'échec suivi de ses sources n'a
+            # plus d'objet. Sans ce solde, il restait à vie et
+            # resélectionnait la fiche à chaque run (2026-11-26 :
+            # 458 des 611 échecs LRCLIB, fiches à LRC YTM ou
+            # LRCLIB, sautées ici sans rien dire).
+            solder_sans_besoin(echecs_synchro, t.id)
+            continue
+        with source_usage.track_scope(t.id):
+            outcome = provider.enrich(
+                t,
+                nom_artiste_pour(t, artist),
+                need_sync=need_sync,
+                need_text=need_text,
+                garde=garde,
+            )
+        if outcome.lyrics_synced is not None:
+            garde.noter(t)
+            synchro_obtenue[id(t)] = set(outcome.sources_repondues)
+            if outcome.synced_kind in cpt:
+                cpt[outcome.synced_kind] += 1
+            cpt["cross" if outcome.synced_is_cross else "review"] += 1
+        if outcome.text is not None:
+            cpt["text"] += 1
+        p.hooks.progress(i, len(tracks), t.title, "Timestamps")
+        if not avant:
+            # Rien de vidé par un forçage : la fiche est sûre à
+            # écrire. Sinon `_retablir_sans_reponse` doit passer
+            # avant (il rend ce qu'une source muette a vidé).
+            p.au_fil.fiche_finie(t)
+    return cpt
+
+
+def _decompte_paroles(tracks: list[Track]) -> dict:
+    """Le bilan des paroles quand aucune page Genius n'a été lue pour elles."""
+    n_ok = sum(1 for t in tracks if t.lyrics.present and t.lyrics.text)
+    n_instru = sum(1 for t in tracks if t.lyrics.instrumental)
+    n_attente = sum(1 for t in tracks if t.lyrics.non_transcrites())
+    return {
+        "success": n_ok + n_instru + n_attente,
+        "failed": len(tracks) - n_ok - n_instru - n_attente,
+        "errors": [],
+        "lyrics_scraped": n_ok,
+        "instrumental": n_instru,
+        "non_transcrites": n_attente,
+    }
+
+
+def _conclure(p: _Passage) -> BilanCredits:
+    """La fin d'un run qui a passé toutes ses phases : tout sauver, puis ce qui se
+    déduit des fiches relues."""
+    options, artist, dm = p.options, p.artist, p.runtime.data_manager
+    bilan = p.sauver()
+    if options.paroles or options.sync:
+        from src.services.versions import constater_instrumentaux
+
+        constater_instrumentaux(dm, p.tracks)
+    # Les crédits des originaux viennent d'être relus : l'héritage de
+    # leurs versions se recalcule.
+    _recalculer_heritage(p.runtime, artist)
+    if options.sync or options.paroles:
+        # Un LRC fraîchement posé peut être celui d'une autre fiche.
+        from src.services import revue_auto
+
+        bilan.corrections = revue_auto.corriger_apres_run(dm, artist).appliquees
+    # APRÈS toutes les sauvegardes : une fiche réécrite avec son ancienne page
+    # déferait le rattachement.
+    if p.pages_mortes and not options.rejeu_genius_depuis:
+        _remplacer_les_pages_mortes(p.runtime, artist, p.tracks, p.pages_mortes, p.hooks, bilan)
+    return bilan
+
+
+def _sans_fiche_a_lire(
+    runtime: Runtime,
+    artist: Artist,
+    options: OptionsCredits,
+    hooks: Hooks,
+    bilan: BilanCredits,
+    clients: Clients,
+) -> BilanCredits:
+    conclure_sans_morceau(bilan, artist, options.track_ids)
+    # Les crédits d'ALBUM ne dépendent pas des fiches à relire : un album
+    # aux fiches complètes peut n'avoir jamais été lu (*M.A.N*, 2026-11-20).
+    _phase_albums(runtime, artist, options, hooks, bilan, clients)
+    # Rien à lire, mais l'héritage se recalcule quand même : un original
+    # désigné à la main (`version_de`) change sans qu'aucune page ne soit
+    # relue (live « Come Again (feat. Big Red) », fiche sans page, 2026-11-19).
+    _recalculer_heritage(runtime, artist)
+    return bilan
+
+
 @etape_de_flux("Crédits & paroles")
 def run(
     runtime: Runtime,
@@ -682,8 +1039,10 @@ def run(
     hooks: Hooks,
     clients: Clients | None = None,
 ) -> BilanCredits:
-    """Les trois phases puis la sauvegarde. À appeler HORS de la boucle asyncio
-    (les crawls Genius passent par `run_sync`), sous `run_scope(Flow.ENRICHMENT)`."""
+    """Les quatre phases (Genius, Discogs, YouTube, paroles et synchro), puis la
+    fin. Un arrêt entre deux phases sauve et rend la main. À appeler HORS de la
+    boucle asyncio (les crawls Genius passent par `run_sync`), sous
+    `run_scope(Flow.ENRICHMENT)`."""
     clients = clients or Clients()
     if options.albums_seuls:
         bilan = BilanCredits(morceaux=0)
@@ -697,325 +1056,42 @@ def run(
         ]
     bilan = BilanCredits(morceaux=len(tracks))
     if not tracks:
-        conclure_sans_morceau(bilan, artist, options.track_ids)
-        # Les crédits d'ALBUM ne dépendent pas des fiches à relire : un album
-        # aux fiches complètes peut n'avoir jamais été lu (*M.A.N*, 2026-11-20).
-        _phase_albums(runtime, artist, options, hooks, bilan, clients)
-        # Rien à lire, mais l'héritage se recalcule quand même : un original
-        # désigné à la main (`version_de`) change sans qu'aucune page ne soit
-        # relue (live « Come Again (feat. Big Red) », fiche sans page, 2026-11-19).
-        _recalculer_heritage(runtime, artist)
-        return bilan
-    scraper = None
-    n = len(tracks)
+        return _sans_fiche_a_lire(runtime, artist, options, hooks, bilan, clients)
     au_fil = SauvegardeAuFil(runtime, artist)
-    pages_mortes: set[int] = set()
+    p = _Passage(runtime, artist, tracks, options, hooks, clients, bilan, au_fil)
     try:
-        logger.info(f"Début du scraping combiné de {n} morceaux")
-
-        # 1) Crédits Genius
+        logger.info(f"Début du scraping combiné de {len(tracks)} morceaux")
         if options.genius:
-            with _rejeu_si(options.rejeu_genius_depuis):
-                scraper = clients.genius()
-            # Pas de purge anticipée en mode forcé (2026-09-27) : le scraper
-            # remplace les crédits `genius` d'un morceau quand SA page est lue,
-            # et seulement alors — un échec de page n'efface rien.
-            avec_page = avec_page_genius(tracks, "Genius")
-            besoin = pages_genius_utiles(
-                runtime, avec_page, force=options.force_credits, sans_delais=options.sans_delais
-            )
-            bilan.genius_complets = len(avec_page) - len(besoin)
-            if bilan.genius_complets:
-                logger.info(
-                    f"Genius : {bilan.genius_complets} page(s) déjà lue(s), crédits Genius "
-                    "en base, non relue(s) (forcer pour tout relire)"
-                )
-            a_lire = pages_a_relire(besoin, force=options.force_credits or options.sans_delais)
-            bilan.genius_recents = len(besoin) - len(a_lire)
-            if bilan.genius_recents:
-                logger.info(
-                    f"Genius : {bilan.genius_recents} page(s) lue(s) depuis moins de "
-                    f"{RELECTURE_GENIUS.days} j, non relue(s) (forcer pour tout relire)"
-                )
-            debut_lecture = datetime.now()
-            if options.rejeu_genius_depuis:
-                gardees = pages_du_brut(a_lire, options.rejeu_genius_depuis, scraper.health_key)
-                logger.info(
-                    f"Genius en rejeu hors ligne : {len(gardees)} page(s) gardée(s) au brut "
-                    f"depuis le {options.rejeu_genius_depuis:%d/%m %H:%M}, "
-                    f"{len(a_lire) - len(gardees)} laissée(s) au prochain passage"
-                )
-                a_lire = gardees
-            with _rejeu_si(options.rejeu_genius_depuis):
-                bilan.genius = scraper.scrape_multiple_tracks(
-                    a_lire,
-                    progress_callback=au_fil.rappel(a_lire, hooks, "Genius"),
-                    should_stop=hooks.should_stop,
-                )
-            au_fil.sauver()
-            # « Page not found » : une RÉPONSE, constat daté ; une page LUE lève
-            # le constat d'une page revenue (`pages_supprimees`).
-            introuvables = set(bilan.genius.get("introuvables") or ())
-            pages_mortes |= introuvables
-            bilan.genius_introuvables = constater_pages_supprimees(
-                runtime,
-                introuvables,
-                [
-                    t.id
-                    for t in a_lire
-                    if t.id not in introuvables
-                    and isinstance(t.last_scraped, datetime)
-                    and t.last_scraped.replace(tzinfo=None) >= debut_lecture
-                ],
-            )
-            # Les pages lues (ce run, ou récemment et non relues) sans aucun
-            # crédit : une RÉPONSE de Genius, datée — sans ce constat, la
-            # sélection les comptait « manquantes » pour toujours (2026-10-29).
-            bilan.genius_sans_credit = constater_pages_sans_credits(runtime, avec_page)
-            if options.rejeu_genius_depuis:
-                # Le scraper du rejeu n'a pas de route vers Chrome : les paroles,
-                # s'il en reste à lire, en prendront un neuf.
-                scraper.close()
-                scraper = None
+            _phase_genius(p)
             _phase_albums(runtime, artist, options, hooks, bilan, clients)
         if hooks.should_stop():
             bilan.interrompu("arrêt demandé après les crédits Genius")
-            return _sauver(runtime, artist, tracks, bilan)
+            return p.sauver()
 
-        # 2) Crédits Discogs
         if options.discogs:
-            client = clients.discogs()
-            # Pas de purge anticipée en mode forcé (2026-09-27) : elle vidait les
-            # crédits Discogs AVANT l'appel, si bien qu'un disque introuvable, un
-            # délai dépassé ou une réponse vide les effaçait (16 crédits justes
-            # perdus sur un run A2H). `enrich_track_data` purge les siens quand
-            # un disque est TROUVÉ, et seulement alors.
-            # Sans forcer, seulement ce qui manque (2026-10-11) : un morceau qui a
-            # ses crédits Discogs, ou dont Discogs a récemment répondu « rien »,
-            # n'est pas redemandé (le morceau peut être là pour une autre phase).
-            a_lire = (
-                tracks
-                if options.force_credits
-                else morceaux_a_traiter(
-                    runtime,
-                    tracks,
-                    manquants=(Manque.CREDITS_DISCOGS,),
-                    sans_delais=options.sans_delais,
-                )
-            )
-            bilan.discogs_ignores = len(tracks) - len(a_lire)
-            # Une fiche là pour son échec Discogs mais qui n'a plus rien à en
-            # attendre (crédits Discogs posés, absence récente) : l'échec se
-            # solde, sinon il la resélectionnait à chaque run sans être retenté
-            # (2026-11-26, même défaut que la synchro).
-            lus = {t.id for t in a_lire}
-            echecs_discogs = echecs_par_source(runtime, ("discogs",))
-            for t in tracks:
-                if t.id not in lus:
-                    solder_sans_besoin(echecs_discogs, t.id)
-            ok = ko = 0
-            trouves = []
-            n_discogs = len(a_lire)
-            for i, t in enumerate(a_lire, 1):
-                if hooks.should_stop():
-                    bilan.interrompu("arrêt demandé pendant Discogs")
-                    break
-                hooks.progress(i, n_discogs, t.title, "Discogs")
-                try:
-                    with source_usage.track_scope(t.id):
-                        trouve = client.enrich_track_data(
-                            t, force_update=options.force_credits, fiches=tracks
-                        )
-                    if trouve:
-                        ok += 1
-                        trouves.append(t)
-                    else:
-                        ko += 1
-                except Exception:
-                    logger.exception(f"Erreur Discogs pour {t.title}")
-                    ko += 1
-                au_fil.fiche_finie(t)
-            # Même arrêté : à la fermeture de l'app le temps est compté, ce qui
-            # vient d'être lu passe avant `_sauver`, qui réécrit tout.
-            au_fil.sauver()
-            constater_disques_sans_credits(runtime, trouves)
-            bilan.discogs = {"success": ok, "failed": ko}
+            _phase_discogs(p)
             if not bilan.complete:
-                return _sauver(runtime, artist, tracks, bilan)
+                return p.sauver()
 
-        # 3) Crédits YouTube (Topic / clip)
         if options.youtube:
             if hooks.should_stop():
                 bilan.interrompu("arrêt demandé avant la phase YouTube")
-                return _sauver(runtime, artist, tracks, bilan)
+                return p.sauver()
             _phase_youtube(tracks, options, hooks, clients, bilan)
             if not bilan.complete:
-                return _sauver(runtime, artist, tracks, bilan)
+                return p.sauver()
 
-        # 4) Paroles (texte) et/ou timestamps
         if options.paroles or options.sync:
             if hooks.should_stop():
                 bilan.interrompu("arrêt demandé avant la phase paroles/synchro")
-                return _sauver(runtime, artist, tracks, bilan)
-            avant = _reset_forces(tracks, options)
-            synchro_obtenue: dict[int, set] = {}
-            if options.paroles_genius:
-                avec_page = avec_page_genius(tracks, "Paroles (Genius)")
-                besoin = [t for t in avec_page if t.lyrics.page_genius_a_relire()]
-                if besoin:
-                    avec_page = sans_page_supprimee(
-                        runtime, avec_page, force=options.force_paroles or options.sans_delais
-                    )
-                    scraper = scraper or clients.genius()
+                return p.sauver()
+            _phase_paroles(p)
 
-                    def progres(c, tot, nom, fiches=avec_page):
-                        hooks.progress(c, tot, nom, "Paroles (Genius)")
-                        t = fiches[c - 1]
-                        if t.lyrics.present and t.lyrics.text and not t.lyrics.source:
-                            t.lyrics.source = "genius"
-                        if not avant:
-                            # Rien de vidé par un forçage (cf. la synchro) : la
-                            # fiche s'écrit au fil de l'eau (D18, 2026-12-22).
-                            au_fil.fiche_finie(t)
-
-                    bilan.paroles = scraper.scrape_lyrics_batch(
-                        avec_page, progress_callback=progres, should_stop=hooks.should_stop
-                    )
-                    if hooks.should_stop():
-                        bilan.interrompu("arrêt demandé pendant les paroles Genius")
-                    introuvables = bilan.paroles.get("introuvables") or ()
-                    pages_mortes |= set(introuvables)
-                    bilan.genius_introuvables += constater_pages_supprimees(
-                        runtime, introuvables, ()
-                    )
-                for t in tracks:
-                    if t.lyrics.present and t.lyrics.text and not t.lyrics.source:
-                        t.lyrics.source = "genius"
-
-            if options.sync or options.paroles_ytm:
-                provider = None
-                try:
-                    provider = clients.lyrics(options)
-                    cpt = dict.fromkeys(
-                        ("lrclib", "ytm", "deezer", "musixmatch", "cross", "review", "text"), 0
-                    )
-                    # Les LRC des AUTRES fiches de l'artiste (discographie réunie,
-                    # pas la seule sélection) : un LRC qui appartient à l'une d'elles
-                    # n'est pas celui de la fiche visée (CORRECTIFS 1.5 / 1.7).
-                    # Sans discographie chargée (lanceur qui ne passe que
-                    # l'artiste), la lire en base : la seule SÉLECTION ne
-                    # contient pas l'original et la garde ne voit rien
-                    # (2026-10-10, « Kids See Ghosts (Orchestral) »).
-                    garde = GardeLrc(
-                        artist.tracks
-                        or (artist.id and runtime.data_manager.get_artist_tracks(artist.id))
-                        or tracks
-                    )
-                    echecs_synchro = echecs_par_source(runtime, sources_de_la_synchro(options))
-                    for i, t in enumerate(tracks, 1):
-                        if hooks.should_stop():
-                            bilan.interrompu("arrêt demandé pendant la synchro")
-                            break
-                        has_sync = bool(t.lyrics.synced)
-                        # Un instrumental constaté n'a ni texte ni timestamps à
-                        # chercher — le retenter à chaque run serait l'échec
-                        # perpétuel que le constat sert à éviter.
-                        instrumental = sans_lrc(t)
-                        need_sync = (
-                            options.sync
-                            and not instrumental
-                            and not (has_sync and not options.force_sync)
-                        )
-                        need_text = (
-                            options.paroles_ytm and not instrumental and t.lyrics.a_chercher()
-                        )
-                        if not need_sync and not need_text:
-                            # La synchro n'a rien à chercher (LRC déjà là,
-                            # instrumental) : l'échec suivi de ses sources n'a
-                            # plus d'objet. Sans ce solde, il restait à vie et
-                            # resélectionnait la fiche à chaque run (2026-11-26 :
-                            # 458 des 611 échecs LRCLIB, fiches à LRC YTM ou
-                            # LRCLIB, sautées ici sans rien dire).
-                            solder_sans_besoin(echecs_synchro, t.id)
-                            continue
-                        with source_usage.track_scope(t.id):
-                            outcome = provider.enrich(
-                                t,
-                                nom_artiste_pour(t, artist),
-                                need_sync=need_sync,
-                                need_text=need_text,
-                                garde=garde,
-                            )
-                        if outcome.lyrics_synced is not None:
-                            garde.noter(t)
-                            synchro_obtenue[id(t)] = set(outcome.sources_repondues)
-                            if outcome.synced_kind in cpt:
-                                cpt[outcome.synced_kind] += 1
-                            cpt["cross" if outcome.synced_is_cross else "review"] += 1
-                        if outcome.text is not None:
-                            cpt["text"] += 1
-                        hooks.progress(i, n, t.title, "Timestamps")
-                        if not avant:
-                            # Rien de vidé par un forçage : la fiche est sûre à
-                            # écrire. Sinon `_retablir_sans_reponse` doit passer
-                            # avant (il rend ce qu'une source muette a vidé).
-                            au_fil.fiche_finie(t)
-                    logger.info(
-                        f"⏱ Synchro : {cpt['lrclib']} LRCLIB, {cpt['ytm']} YTM, "
-                        f"{cpt['deezer']} Deezer, {cpt['musixmatch']} Musixmatch ; {cpt['cross']} croisé(s), "
-                        f"{cpt['review']} à vérifier ; {cpt['text']} texte(s) fallback"
-                    )
-                    bilan.sync = cpt
-                except Exception:
-                    logger.exception("Passe synchro (timestamps) échouée")
-                    bilan.erreurs.append("synchro")
-                finally:
-                    if provider is not None:
-                        try:
-                            provider.close()
-                        except Exception:  # noqa: BLE001 — fermeture best-effort
-                            logger.warning("Fermeture provider paroles échouée", exc_info=True)
-
-            _retablir_sans_reponse(runtime, tracks, options, avant, synchro_obtenue)
-            if not bilan.complete:
-                au_fil.sauver()  # les fiches finies d'abord (voir Discogs)
-            if bilan.paroles is None:
-                n_ok = sum(1 for t in tracks if t.lyrics.present and t.lyrics.text)
-                n_instru = sum(1 for t in tracks if t.lyrics.instrumental)
-                n_attente = sum(1 for t in tracks if t.lyrics.non_transcrites())
-                bilan.paroles = {
-                    "success": n_ok + n_instru + n_attente,
-                    "failed": n - n_ok - n_instru - n_attente,
-                    "errors": [],
-                    "lyrics_scraped": n_ok,
-                    "instrumental": n_instru,
-                    "non_transcrites": n_attente,
-                }
-
-        bilan = _sauver(runtime, artist, tracks, bilan)
-        if options.paroles or options.sync:
-            from src.services.versions import constater_instrumentaux
-
-            constater_instrumentaux(runtime.data_manager, tracks)
-        # Les crédits des originaux viennent d'être relus : l'héritage de
-        # leurs versions se recalcule.
-        _recalculer_heritage(runtime, artist)
-        if options.sync or options.paroles:
-            # Un LRC fraîchement posé peut être celui d'une autre fiche.
-            from src.services import revue_auto
-
-            bilan.corrections = revue_auto.corriger_apres_run(
-                runtime.data_manager, artist
-            ).appliquees
-        # APRÈS toutes les sauvegardes : une fiche réécrite avec son ancienne page
-        # déferait le rattachement.
-        if pages_mortes and not options.rejeu_genius_depuis:
-            _remplacer_les_pages_mortes(runtime, artist, tracks, pages_mortes, hooks, bilan)
-        return bilan
+        return _conclure(p)
     finally:
-        if scraper is not None:
+        if p.scraper is not None:
             try:
-                scraper.close()
+                p.scraper.close()
             except Exception:  # noqa: BLE001 — fermeture best-effort
                 logger.warning("Fermeture scraper Genius échouée", exc_info=True)
 

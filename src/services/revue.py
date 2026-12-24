@@ -52,7 +52,6 @@ from src.services.panneau.detecteurs.credits import (
 )
 from src.services.panneau.detecteurs.disques import hors_du_disque, meme_projet
 from src.services.panneau.detecteurs.doublons import (
-    MEME_PRISE_S,
     _titre_sans_feat,
     cle_doublon,
     doublon_de_titre,
@@ -66,7 +65,6 @@ from src.services.panneau.detecteurs.doublons import (
 )
 from src.services.panneau.detecteurs.durees import (
     _TEMOINS_ISOLABLES,
-    ECART_DUREE_S,
     RECCOBEATS_ISRC_HORS_VOIX,
     duree_deezer_dementie,
     duree_isolee,
@@ -243,7 +241,6 @@ __all__ = [
     "Detecteur",
     "DetecteurArtiste",
     "ECART_AUTRE_FICHE",
-    "ECART_DUREE_S",
     "ECART_MIN_NET",
     "FAMILLES_AUTRE_PRISE",
     "FICHES_QUI_PROUVENT_UN_DISQUE",
@@ -257,7 +254,6 @@ __all__ = [
     "LRC_ORIGINAL_FIN_S",
     "LRC_ORIGINAL_MIN",
     "LRC_ORIGINAL_PROPRE_MAX",
-    "MEME_PRISE_S",
     "MOTS_MIN_COUPE",
     "MOTS_MIN_DOUTE",
     "NATURES",

@@ -25,12 +25,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from src.utils.logger import get_logger
+from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.version_descriptors import studio_sur_disque_live, titres_equivalents
 
 logger = get_logger(__name__)
 
-#: Même fichier chez deux plateformes : 99,4 % à ±2 s (mesuré le 2026-10-14).
-TOLERANCE_DUREE_S = 2
 #: Source des ID posés par la place (index `track_spotify_ids`).
 SOURCE_PLACE = "parution"
 
@@ -80,7 +79,7 @@ def ids_par_place(page: dict | None, pistes_deezer) -> dict[tuple[int, int], str
     for piste, (sid, titre) in zip(ordre, pistes_sp, strict=True):
         duree_sp = durees.get(sid)
         concorde = titres_equivalents(piste.title, titre) or bool(
-            piste.duration and duree_sp and abs(piste.duration - duree_sp) <= TOLERANCE_DUREE_S
+            piste.duration and duree_sp and abs(piste.duration - duree_sp) <= MEME_FICHIER_S
         )
         if not concorde:
             # Un seul démenti et l'ordre n'est plus sûr : l'album est laissé.

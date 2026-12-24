@@ -24,7 +24,7 @@ from contextlib import closing
 from functools import lru_cache
 from pathlib import Path
 
-from src.utils.catalogue_designe import ECART_MEME_ENREGISTREMENT_S, PAROLES_MEME_ENREGISTREMENT
+from src.utils.catalogue_designe import PAROLES_MEME_ENREGISTREMENT
 from src.utils.compteurs_partages import titres_parents
 from src.utils.concordance_paroles import (
     bigrammes,
@@ -35,6 +35,7 @@ from src.utils.concordance_paroles import (
 from src.utils.contenants import parties_du_titre
 from src.utils.duree_youtube import segment_de_dj_mix
 from src.utils.lrc_garde import ACCORD_CATALOGUES_S
+from src.utils.seuils_durees import AUTRE_VERSION_S, MEME_FICHIER_S
 from src.utils.sources_par_id import TEMOINS_DE_L_AUDIO
 from src.utils.title_matching import meme_album, normalize_title
 from src.utils.version_descriptors import (
@@ -46,7 +47,7 @@ from src.utils.version_descriptors import (
 )
 
 #: Au-delà, deux durées par identifiant disent deux enregistrements.
-ECART_DEMENTI_S = 10
+ECART_DEMENTI_S = AUTRE_VERSION_S
 #: Source de durée (`TEMOINS_DE_L_AUDIO`) → l'identifiant par lequel elle est lue.
 IDENTIFIANT_DE_LA_SOURCE = {
     "deezer": "deezer",
@@ -101,7 +102,7 @@ def durees_hors_identifiants(
     if not va or not vb:
         return None, None
     ecart = min(abs(x - y) for x in va for y in vb)
-    return ecart <= ECART_MEME_ENREGISTREMENT_S, ecart
+    return ecart <= MEME_FICHIER_S, ecart
 
 
 def deux_enregistrements(isrc_a, isrc_b, streams_a, streams_b) -> bool:
@@ -819,7 +820,7 @@ def juger_deux_pages(a: dict, b: dict) -> str | None:
     va, vb = set(a["durees"].values()), set(b["durees"].values())
     if va and vb:
         ecart = min(abs(x - y) for x in va for y in vb)
-        if ecart > ECART_MEME_ENREGISTREMENT_S:
+        if ecart > MEME_FICHIER_S:
             return None
         duree = f"durées à {ecart} s"
     elif par_le_remix:

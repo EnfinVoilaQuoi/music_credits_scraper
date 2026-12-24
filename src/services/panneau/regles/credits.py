@@ -93,9 +93,11 @@ def arbitrage_credits_api(cas, track, _ctx) -> Arbitrage | None:
             "chaque crédit 🎫 est confirmé (même rôle ou rôle voisin) par une autre source : ✓ Normal",
             "normal",
             ", ".join(f"{c.name} ({c.role.value})" for c in confirmes),
+            regle="credits.api_confirmes",
         )
     return Arbitrage(
         "crédits 🎫 qu'aucune autre source ne confirme : indécidable",
         "indecidable",
         f"{len(confirmes)} / {len(api)} confirmé(s), même rôle ou rôle voisin",
+        regle="credits.api_indecidable",
     )

@@ -63,8 +63,8 @@ def test_rapport_ne_garde_que_les_paquets_surveilles():
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     pip = [
-        {"name": "Crawl4AI", "version": "0.9.0", "latest_version": "0.9.6"},
+        {"name": "SpotAPI", "version": "2.1.3", "latest_version": "2.2.0"},
         {"name": "lxml", "version": "5.4.0", "latest_version": "6.2.1"},
         {"name": "PyQt6", "version": "6.11.0", "latest_version": "6.12.1"},
     ]
-    assert [n for n, *_ in m.en_retard(pip)] == ["Crawl4AI", "PyQt6"]
+    assert [n for n, *_ in m.en_retard(pip)] == ["PyQt6", "SpotAPI"]

@@ -35,6 +35,8 @@ import contextlib
 import json
 import sys
 
+from src.utils.seuils_durees import MEME_ENREGISTREMENT_S
+
 # Fix encodage Windows (règle projet : reconfigure, jamais de re-wrapping)
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -42,7 +44,6 @@ if sys.platform == "win32":
 
 from src.utils.data_manager import DataManager
 from src.utils.spotify_audit import lignes_a_verifier, verifier_lignes
-from src.utils.spotify_identity import TOLERANCE_DUREE
 
 
 def main() -> int:
@@ -52,8 +53,8 @@ def main() -> int:
     parser.add_argument(
         "--tolerance",
         type=int,
-        default=TOLERANCE_DUREE,
-        help=f"Écart de durée toléré, en secondes (défaut {TOLERANCE_DUREE})",
+        default=MEME_ENREGISTREMENT_S,
+        help=f"Écart de durée toléré, en secondes (défaut {MEME_ENREGISTREMENT_S})",
     )
     parser.add_argument("--pause", type=float, default=0.2, help="Pause entre deux requêtes")
     parser.add_argument("--json", help="Écrit les écarts dans ce fichier (pour la réparation)")

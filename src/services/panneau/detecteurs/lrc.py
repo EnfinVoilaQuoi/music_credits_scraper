@@ -17,6 +17,7 @@ from src.utils.concordance_paroles import (
     paroles_de_reference,
     recouvrement,
 )
+from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.version_descriptors import porte_une_version, socle_normalise
 from src.utils.video_nommee import session_live
 
@@ -357,7 +358,7 @@ def _lrc_copie_de_l_original(track, ctx):
         if (
             track.duration
             and autre.duration
-            and abs(int(track.duration) - int(autre.duration)) <= 2
+            and abs(int(track.duration) - int(autre.duration)) <= MEME_FICHIER_S
         ):
             return None
         return (
@@ -418,7 +419,11 @@ def lrc_de_l_original(track, ctx):
         or not autre.lyrics.synced
     ):
         return None
-    if track.duration and autre.duration and abs(int(track.duration) - int(autre.duration)) <= 2:
+    if (
+        track.duration
+        and autre.duration
+        and abs(int(track.duration) - int(autre.duration)) <= MEME_FICHIER_S
+    ):
         return None
     fin, fin_autre = fin_du_lrc(lrc), fin_du_lrc(autre.lyrics.synced)
     if not fin or not fin_autre or abs(fin - fin_autre) > LRC_ORIGINAL_FIN_S:

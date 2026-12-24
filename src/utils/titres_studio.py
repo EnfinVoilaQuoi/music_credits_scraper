@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.version_descriptors import (
     cle_de_socle,
     est_un_remix,
@@ -54,7 +55,7 @@ def _meme_contexte(a, b) -> bool:
     """Même disque, ou durées à ± 2 s."""
     if a.album and b.album and meme_disque(a.album, b.album):
         return True
-    return bool(a.duration and b.duration) and abs(a.duration - b.duration) <= 2
+    return bool(a.duration and b.duration) and abs(a.duration - b.duration) <= MEME_FICHIER_S
 
 
 def _titre_de_l_original(version, original) -> bool:

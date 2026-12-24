@@ -103,6 +103,7 @@ def _hors_du_disque_de_la_fiche(track, ecart: dict, ctx):
                 "normal",
                 f"« {titre} » de « {disque} » ({duree} s) = « {siennes[0].title} » "
                 f"#{siennes[0].id} ({siennes[0].duration} s)",
+                regle="lien_deezer.autre_fiche_du_disque",
             )
     generique = titre_generique(titre) or ecart.get("matched_by") == "title_generique"
     if not generique:
@@ -113,6 +114,7 @@ def _hors_du_disque_de_la_fiche(track, ecart: dict, ctx):
         "titre générique d'un autre disque : ne pas rattacher",
         "normal",
         f"« {titre} » de « {disque} », fiche sur « {track.album} »",
+        regle="lien_deezer.generique_d_un_autre_disque",
     )
 
 
@@ -180,6 +182,7 @@ def politique_liens_deezer(cas, track, _ctx):
                 f"« {piste.get('title')} » place {piste.get('position')}, "
                 f"{piste.get('duration')} s ; #{restante.id} {restante.duration} s, sans place",
                 cible_id=restante.id,
+                regle="lien_deezer.place_restante",
             )
     duree, isrc = piste.get("duration"), (piste.get("isrc") or "").upper()
     durees = {s: d for s, d in _durees(track).items() if s != "deezer"}
@@ -187,7 +190,12 @@ def politique_liens_deezer(cas, track, _ctx):
     vote = voter({**durees, "deezer": duree}, duree, editions=editions) if duree else None
     if cas.detecteur == "deezer_link_review":
         if vote and vote.nature == SOUTENUE:
-            return Arbitrage("garder le lien", "normal", f"{duree} s confirmée")
+            return Arbitrage(
+                "garder le lien",
+                "normal",
+                f"{duree} s confirmée",
+                regle="lien_deezer.duree_confirmee",
+            )
         return None
     meme_titre = titres_equivalents(piste.get("title"), track.title)
     au_nom_du_disque = (
@@ -197,7 +205,12 @@ def politique_liens_deezer(cas, track, _ctx):
     )
     meme_titre = meme_titre or au_nom_du_disque
     if isrc and track.isrc and isrc == str(track.isrc).upper() and meme_titre:
-        return Arbitrage("rattacher", "deezer_appliquer", "même ISRC, même titre")
+        return Arbitrage(
+            "rattacher",
+            "deezer_appliquer",
+            "même ISRC, même titre",
+            regle="lien_deezer.meme_isrc",
+        )
     titre_piste = piste.get("title") or ""
     edition = edition_de_diffusion(titre_piste)
     if edition and titres_equivalents(socle_du_titre(titre_piste), track.title):
@@ -207,6 +220,7 @@ def politique_liens_deezer(cas, track, _ctx):
             "rattacher en ÉDITION (sa durée propre)",
             "deezer_appliquer",
             f"« {edition} » de « {track.title} »",
+            regle="lien_deezer.edition_de_diffusion",
         )
     accord = sorted(
         s
@@ -221,19 +235,33 @@ def politique_liens_deezer(cas, track, _ctx):
         accord = [s for s in accord if _temoin_d_un_generique(s, track)]
     if accord and meme_titre and vote and vote.nature == SOUTENUE:
         return Arbitrage(
-            "rattacher", "deezer_appliquer", f"{duree} s = {', '.join(accord)}, même titre"
+            "rattacher",
+            "deezer_appliquer",
+            f"{duree} s = {', '.join(accord)}, même titre",
+            regle="lien_deezer.duree_et_titre",
         )
     seconde = _seconde_page_du_meme_enregistrement(track, piste, vote, meme_titre)
     if seconde:
-        return Arbitrage("rattacher en ÉDITION (sa durée propre)", "deezer_appliquer", seconde)
+        return Arbitrage(
+            "rattacher en ÉDITION (sa durée propre)",
+            "deezer_appliquer",
+            seconde,
+            regle="lien_deezer.seconde_page",
+        )
     autre_version = _autre_que_la_page_deezer_de_la_fiche(track, piste)
     if autre_version:
-        return Arbitrage("autre version : ne pas rattacher", "normal", autre_version)
+        return Arbitrage(
+            "autre version : ne pas rattacher",
+            "normal",
+            autre_version,
+            regle="lien_deezer.autre_que_la_page",
+        )
     if duree and _dementie({**durees, "deezer": duree}, "deezer", editions, 2) is not None:
         return Arbitrage(
             "autre version : ne pas rattacher",
             "normal",
             f"Deezer {duree} s démentie par {vote.dementie_par()}",
+            regle="lien_deezer.duree_dementie",
         )
     return None
 
@@ -284,12 +312,14 @@ def _lien_deezer_a_garder(track, duree) -> Arbitrage | None:
             "garder le lien : seule une recherche par titre le contredit",
             "normal",
             f"Deezer {duree} s, lu par son ID ; contre : {lus}",
+            regle="lien_deezer.recherche_seule_contre",
         )
     if all(abs(d - int(duree)) <= ECART_VERSION_S for d in contre.values()):
         return Arbitrage(
             "garder le lien : deux fichiers du même enregistrement",
             "normal",
             f"Deezer {duree} s ; {lus}, à {ECART_VERSION_S} s au plus",
+            regle="lien_deezer.deux_fichiers",
         )
     return None
 
@@ -321,7 +351,12 @@ def _arbitrage_du_lien(cas, track, ctx) -> Arbitrage | None:
         arbitrage = politique_durees(3)(cas, track, ctx)
         if arbitrage is None or arbitrage.action != "delier_deezer":
             return None
-        return Arbitrage("délier Deezer (autre version)", "delier_deezer", arbitrage.raison)
+        return Arbitrage(
+            "délier Deezer (autre version)",
+            "delier_deezer",
+            arbitrage.raison,
+            regle="lien_deezer.delier_vote_des_durees",
+        )
     piste = ((cas.preuves or {}).get("ecart") or {}).get("piste") or {}
     if not titre_d_original(piste.get("title")):
         return None
@@ -337,6 +372,7 @@ def _arbitrage_du_lien(cas, track, ctx) -> Arbitrage | None:
             "délier (autre version)",
             "delier_deezer",
             f"Deezer {duree} s contre {ref} s ({vote.dementie_par()})",
+            regle="lien_deezer.delier_duree_de_la_piste",
         )
     arbitrage = politique_liens_deezer(cas, track, ctx)
     if arbitrage is not None and arbitrage.action == "normal":
@@ -351,5 +387,6 @@ def _arbitrage_du_lien(cas, track, ctx) -> Arbitrage | None:
             "garder le lien : seules des sources fragiles le contredisent",
             "normal",
             f"Deezer {duree} s ; contre : {fragiles} ; aucun catalogue solide contre",
+            regle="lien_deezer.fragiles_seules_contre",
         )
     return None

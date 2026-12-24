@@ -8,6 +8,7 @@ from src.services.familles_audit.modele import ERREUR, INDECIDABLE, Cas, _lib
 from src.services.panneau.modele import INFORMATION
 from src.utils import meme_enregistrement as me
 from src.utils.concordance_paroles import jugeable, paroles_de_reference, recouvrement_bigrammes
+from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.version_descriptors import meme_socle, porte_une_version, titres_equivalents
 from src.utils.version_heritage import est_instrumental
 
@@ -60,7 +61,7 @@ def lrc(par) -> list[Cas]:
                             meme_audio = (
                                 t["duration"]
                                 and o["duration"]
-                                and abs(int(t["duration"]) - int(o["duration"])) <= 2
+                                and abs(int(t["duration"]) - int(o["duration"])) <= MEME_FICHIER_S
                             )
                             cas.append(
                                 Cas(

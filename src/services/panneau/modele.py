@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from src.utils.seuils_durees import AUTRE_VERSION_S, MEME_FICHIER_S
+
 #: Sources qui ne mesurent rien (reprise, héritage, saisie) : hors des votes.
 _SOURCES_NON_MESUREES = frozenset({"legacy", "heritage", "manual"})
 
@@ -182,15 +184,15 @@ def _mesures(ctx: Contexte, track, champ: str) -> dict[str, str]:
 
 
 #: Écart au-delà duquel deux durées ne sont plus celles du même FICHIER. Plus
-#: serré que le vote, où deux catalogues s'accordent à `vote_durees.TOLERANCE_S`.
-ECART_FICHIER_S = 2
+#: serré que le vote, où deux catalogues s'accordent à `MEME_ENREGISTREMENT_S`.
+ECART_FICHIER_S = MEME_FICHIER_S
 
 
 #: Écart minimal pour une action DESTRUCTIVE (retirer un ID, délier, retirer
 #: SongBPM) : au-dessous, deux éditions du même enregistrement diffèrent encore
 #: (6 s mesurés le 2026-09-29) — le vote dit « autre fichier », pas « autre
 #: enregistrement ».
-ECART_VERSION_S = 10
+ECART_VERSION_S = AUTRE_VERSION_S
 
 
 @dataclass(frozen=True)
@@ -205,6 +207,11 @@ class Arbitrage:
     #: prend telle quelle au lieu de la rechercher dans un autre ordre
     #: (« Interlude 2 » rattachée à « Interlude », 2026-12-22).
     cible_id: int | None = None
+    #: Le code STABLE de la sous-règle qui a tranché, écrit au journal des corrections
+    #: (`annulation.regle`, B13 de la revue du 2026-12-22) : sans lui, on ne pouvait
+    #: ni la compter ni la retirer sur preuve. Il survit à un renommage de fonction ;
+    #: comptes : `scripts/usages_des_regles.py`. → garde : `tests/test_codes_des_regles.py`
+    regle: str = ""
 
 
 #: Une règle a jugé que le cas reste à l'HUMAIN, et arrête la chaîne. None veut

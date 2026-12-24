@@ -34,6 +34,7 @@ LECTURES = {
     "resume_des_artistes",
     # Fonctions qui reçoivent le DataManager ou le Runtime, et ne font que lire :
     "analyser",
+    "artiste_interroge",
     "charger",
     "chercher_formations",
     "noms_de_recherche_pour",

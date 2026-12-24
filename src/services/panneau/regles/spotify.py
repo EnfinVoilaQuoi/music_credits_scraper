@@ -66,6 +66,7 @@ def refus_id_propose(track, identite: dict) -> Arbitrage | None:
             "un catalogue dément la durée de l'ID : refuser",
             "refuser_id",
             f"{servi} ; {', '.join(contre)}",
+            regle="id_propose.duree_dementie",
         )
     if not nom or titres_equivalents(_titre_sans_feat(nom), _titre_sans_feat(track.title)):
         return None
@@ -76,6 +77,7 @@ def refus_id_propose(track, identite: dict) -> Arbitrage | None:
         "Spotify sert un autre titre : refuser l'ID",
         "refuser_id",
         f"{servi} ; mots en plus : {', '.join(sorted(en_plus))} ; aucune durée indépendante",
+        regle="id_propose.autre_titre",
     )
 
 
@@ -124,6 +126,7 @@ def _autre_id_du_meme_enregistrement(cas, track, lire: Callable) -> Arbitrage | 
         "autre ID du même enregistrement : ✓ Normal",
         "normal",
         f"Spotify sert « {servi} » ({duree} s) ; l'ID de la fiche {track.spotify_id} : {sienne} s",
+        regle="id_propose.autre_id_meme_enregistrement",
     )
 
 
@@ -158,7 +161,10 @@ def politique_id_propose(lire: Callable, gate: Callable) -> Callable:
             homonyme = artiste_homonyme(track, identite)
             if homonyme:
                 return Arbitrage(
-                    "l'URI de l'artiste désigne un homonyme : refuser", "refuser_id", homonyme
+                    "l'URI de l'artiste désigne un homonyme : refuser",
+                    "refuser_id",
+                    homonyme,
+                    regle="id_propose.homonyme",
                 )
             # Le gate compare la durée de Spotify à la COLONNE de la fiche : si
             # deux catalogues indépendants confirment celle de Spotify, c'est la
@@ -171,6 +177,7 @@ def politique_id_propose(lire: Callable, gate: Callable) -> Callable:
                 "le gate d'identité refuse l'ID : refuser",
                 "refuser_id",
                 f"{servi} ; durées de la fiche : {temoins}",
+                regle="id_propose.gate_refuse",
             )
         duree_id = identite.get("duration") or durees.get("songbpm")
         accord = sorted(
@@ -190,6 +197,7 @@ def politique_id_propose(lire: Callable, gate: Callable) -> Callable:
             "poser_id",
             f"{servi} ; gate strict passé ; {duree_id} s = {', '.join(accord)} "
             f"(durées de la fiche : {temoins})",
+            regle="id_propose.pose",
         )
 
     return juger
@@ -333,11 +341,13 @@ def politique_id_partage(gate: Callable) -> Callable:
                 "l'ID est celui de cette fiche",
                 "normal",
                 f"seule à passer le contrôle d'identité ; retiré de {autres}",
+                regle="id_partage.de_cette_fiche",
             )
         return Arbitrage(
             "l'ID est celui d'une autre fiche : retirer",
             "retirer_spotify",
             f"« {gardee.title} » seule passe le contrôle d'identité de {sid}",
+            regle="id_partage.d_une_autre",
         )
 
     return juger
@@ -389,11 +399,17 @@ def _garde_du_compteur(track, autre, ctx, preuve: str) -> Arbitrage | None:
         return None
     critere, gardee = choix
     if gardee is track:
-        return Arbitrage("le compteur est celui de cette fiche", "normal", f"{preuve} ; {critere}")
+        return Arbitrage(
+            "le compteur est celui de cette fiche",
+            "normal",
+            f"{preuve} ; {critere}",
+            regle="compteur.porte",
+        )
     return Arbitrage(
         "le compteur compte sur l'autre fiche",
         "partager_compteur",
         f"{preuve} ; {critere} : « {gardee.title} » (#{gardee.id}) le porte",
+        regle="compteur.porte_par_l_autre",
     )
 
 
@@ -439,12 +455,14 @@ def politique_compteur_partage(lire_spotify: Callable) -> Callable:
                 "retirer_spotify",
                 f"Spotify sert « {servi_t.titre} » : {critere_t} désigne « {autre.title} » "
                 f"(#{autre.id}) ; paroles communes {paroles:.0%}",
+                regle="compteur.id_de_l_autre",
             )
         if page_a is track and differentes:
             return Arbitrage(
                 "l'ID est celui de cette fiche",
                 "normal",
                 f"l'ID de « {autre.title} » sert « {servi_a.titre} », ce morceau",
+                regle="compteur.id_de_cette_fiche",
             )
         # Les DEUX ID servent l'autre morceau, quelles que soient les paroles
         # (2026-10-29, « Champions » de Travis à 0,86, « Open Arms (just SZA) »
@@ -457,6 +475,7 @@ def politique_compteur_partage(lire_spotify: Callable) -> Callable:
                 "retirer_spotify",
                 f"Spotify sert « {servi_t.titre} » pour les deux ID : {critere_t} désigne "
                 f"« {autre.title} » (#{autre.id}){commun}",
+                regle="compteur.deux_id_pour_l_autre",
             )
         if page_t is track and page_a is autre:
             return _garde_du_compteur(track, autre, ctx, "Spotify sert le titre de chaque fiche")
@@ -474,6 +493,7 @@ def arbitrage_compteur(cas, track, ctx, lire_spotify=None) -> Arbitrage | None:
             "Spotify a séparé les compteurs : la fiche compte de nouveau le sien",
             "recompter",
             cas.motif,
+            regle="compteur.separe",
         )
     if cas.detecteur != "compteur_partage":
         return None
@@ -545,12 +565,14 @@ def politique_catalogue_designe(lire_spotify: Callable, lire_deezer: Callable) -
                 "l'ID est celui de cette page",
                 "normal",
                 f"le catalogue sert « {servi.titre} » : seule page retenue par {critere}",
+                regle="catalogue.de_cette_page",
             )
         return Arbitrage(
             "l'ID est celui d'une autre page : retirer",
             action,
             f"le catalogue sert « {servi.titre} » : {critere} désigne « {gardee.title} » "
             f"(#{gardee.id})",
+            regle="catalogue.d_une_autre_page",
         )
 
     return juger
@@ -565,6 +587,7 @@ def arbitrage_catalogue(cas, track, ctx, lire_spotify=None, lire_deezer=None) ->
             "ISRC / ID Apple de l'autre page : retirer",
             "retirer_identite_derivee",
             cas.motif,
+            regle="catalogue.identite_derivee",
         )
     if cas.detecteur != "id_catalogue_partage":
         return None
@@ -646,6 +669,7 @@ def politique_id_spotify_version(cas, track, ctx):
         "normal",
         f"« {autre.title} » : ID {autre.spotify_id}, {autre.duration} s ; l'ID de la "
         f"fiche {d_id} s = {temoin[0]} {temoin[1]} s",
+        regle="id_spotify.version_a_sa_fiche",
     )
 
 
@@ -672,4 +696,5 @@ def politique_spotify_confirme(cas, track, _ctx):
         "ID Spotify confirmé par un autre catalogue : ✓ Normal",
         "normal",
         f"spotify_web {d} s = {', '.join(temoins)}",
+        regle="id_spotify.confirme_par_un_catalogue",
     )

@@ -121,6 +121,79 @@ class TestFetch:
         assert us._fetch(SimpleNamespace(get=get), "http://x") == "ok"
 
 
+class TestExportNonMontre:
+    """Le 2026-12-24, l'export portait 330 certifications au 31/12/2025 que le site ne
+    montrait pas : 144 sont entrées au clean, et onze y ont effacé la vraie date."""
+
+    VRAIE = "HAMZA;KYKY2BONDY;JWU;Singles;Platine;02/05/2025;12/06/2025"
+    DIAMANT = "HAMZA;KYKY2BONDY;JWU;Singles;Diamant;02/05/2025;10/07/2025"
+    FAUSSE = "Hamza;KYKY2BONDY;Jwu;Singles;Platine;02/05/2025;31/12/2025"
+    NEUVE = "PLK;TOI;ENNA;Singles;Or;13/03/2026;18/12/2026"
+    HORS_ANNEE = "MIKA;C'EST LA VIE;IDJ;Singles;Or;31/08/2023;18/12/2026"
+
+    def _brut(self, _isole, *lignes):
+        p = _isole / "certif-.csv"
+        p.write_text("\ufeff" + "\n".join([HEADER, *lignes]) + "\n", encoding="utf-8")
+        return p
+
+    def _avant(self, *lignes):
+        return {us._row_key(us._champs(x)) for x in lignes}
+
+    def test_une_ligne_neuve_que_le_site_ne_montre_pas_est_ecartee(self, monkeypatch, _isole):
+        brut = self._brut(_isole, self.VRAIE, self.FAUSSE, self.NEUVE, self.HORS_ANNEE)
+        # Le Platine est « remplacé » par le Diamant : l'ancienne règle le gardait.
+        pages = {"Hamza": [self.DIAMANT], "MIKA": [self.HORS_ANNEE]}
+        monkeypatch.setattr(us, "_page_artiste", pages.get)
+        n = us._ecarter_non_montrees(brut, self._avant(self.VRAIE), [self.DIAMANT, self.NEUVE])
+        assert n == 1
+        # L'histoire reste ; la ligne vue sur la page de l'artiste aussi.
+        assert us._load_existing(brut)[1] == [self.VRAIE, self.NEUVE, self.HORS_ANNEE]
+        trace = _isole / "certif-.ecartees.csv"
+        assert us._load_existing(trace)[1] == [self.FAUSSE]
+
+    def test_une_page_muette_ne_fait_pas_entrer_la_ligne(self, monkeypatch, _isole, capsys):
+        brut = self._brut(_isole, self.VRAIE, self.FAUSSE)
+        monkeypatch.setattr(us, "_page_artiste", lambda nom: None)
+        assert us._ecarter_non_montrees(brut, self._avant(self.VRAIE), []) == 1
+        assert us._load_existing(brut)[1] == [self.VRAIE]
+        assert "1 non vérifiable" in capsys.readouterr().out
+
+    def test_tout_est_sur_le_site_rien_n_est_reecrit(self, monkeypatch, _isole):
+        brut = self._brut(_isole, self.VRAIE, self.NEUVE)
+        monkeypatch.setattr(us, "_page_artiste", lambda nom: pytest.fail("aucune recherche"))
+        assert us._ecarter_non_montrees(brut, self._avant(self.VRAIE), [self.NEUVE]) == 0
+        assert not (_isole / "certif-.ecartees.csv").exists()
+
+    def test_un_premier_run_ne_juge_rien(self, monkeypatch, _isole):
+        brut = self._brut(_isole, self.FAUSSE)
+        monkeypatch.setattr(us, "_page_artiste", lambda nom: pytest.fail("aucune recherche"))
+        assert us._ecarter_non_montrees(brut, set(), []) == 0
+
+    def test_la_mise_a_jour_juge_avant_de_regenerer_le_clean(self, monkeypatch, _isole):
+        brut = self._brut(_isole, self.VRAIE)
+
+        def telecharger():
+            self._brut(_isole, self.VRAIE, self.FAUSSE)
+            return brut
+
+        def scrape(p, annee, site=None):
+            site.append(self.DIAMANT)
+            return BilanAnnee(0, True)
+
+        monkeypatch.setattr(us, "download_latest_snep_csv", telecharger)
+        monkeypatch.setattr(us, "scrape_year", scrape)
+        monkeypatch.setattr(us, "_years_to_scrape", lambda: [2025])
+        monkeypatch.setattr(us, "_page_artiste", lambda nom: [self.DIAMANT])
+        vus = []
+        monkeypatch.setattr(
+            us,
+            "_rebuild_canonical",
+            lambda source, partial="": vus.append(us._load_existing(brut)[1]) or (1, 1),
+        )
+        assert us.update_snep_database() is True
+        assert vus == [[self.VRAIE]]
+
+
 class TestReconcilier:
     def test_sans_annee_complete_ne_conclut_pas(self, _isole):
         assert us._reconcilier(_isole / "certif-.csv", [], ["site"]) == 0
@@ -206,10 +279,6 @@ class TestUpdateSnepDatabase:
         assert orchestre[2] == ("rebuild", "2026 (ConnectionError); 2025 (page 3 sans bloc)")
         assert "MISE À JOUR PARTIELLE" in capsys.readouterr().out
 
-    def test_check_for_updates_est_la_maj(self, monkeypatch):
-        monkeypatch.setattr(us, "update_snep_database", lambda: True)
-        assert us.check_for_updates() is True
-
 
 class TestBackfill:
     def test_partiel_et_complet(self, monkeypatch, _isole):
@@ -234,8 +303,6 @@ class TestMain:
         assert _lancer(us, "--year", "2025") == 1
         monkeypatch.setattr(us, "schedule_monthly_update", lambda: True)
         assert _lancer(us, "--scheduled") == 0
-        monkeypatch.setattr(us, "check_for_updates", lambda: False)
-        assert _lancer(us, "--check") == 1
         vus = []
         monkeypatch.setattr(
             us,

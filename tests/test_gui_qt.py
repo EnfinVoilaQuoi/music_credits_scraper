@@ -878,6 +878,8 @@ def test_panneau_decisions(qtbot, fenetre):
     _charger(qtbot, fenetre)
     d = FenetreDecisions(fenetre.runtime, fenetre.chargement.artist, {})
     qtbot.addWidget(d)
+    assert d.occupe and not d.corps.isEnabled()
+    qtbot.waitUntil(lambda: not d.occupe, timeout=10_000)
     assert d.boutons_vue[Vue.DECISIONS].isChecked()
     assert d.titre.text().endswith("triés par impact")
     tous = d.revue.actifs
@@ -898,6 +900,39 @@ def test_panneau_decisions(qtbot, fenetre):
         assert c in d.revue.actifs
     d.changer_vue(Vue.JOURNAL)
     assert d.filtre.count() == 1
+
+
+def test_le_panneau_corrige_hors_du_fil_et_refuse_un_second_geste(qtbot, fenetre, monkeypatch):
+    """G14 de la revue du 2026-12-22 : l'analyse et la correction figeaient la
+    fenêtre, et rien n'arrêtait un double clic sur une action réseau."""
+    import threading
+
+    from PyQt6.QtWidgets import QMessageBox
+
+    from src.gui_qt import decisions
+
+    _charger(qtbot, fenetre)
+    d = decisions.FenetreDecisions(fenetre.runtime, fenetre.chargement.artist, {})
+    qtbot.addWidget(d)
+    qtbot.waitUntil(lambda: not d.occupe, timeout=10_000)
+    fils, feu = [], threading.Event()
+
+    def corriger(dm, artiste):
+        fils.append(threading.current_thread())
+        feu.wait(10)
+        return SimpleNamespace(resume=lambda: "1 corrigé")
+
+    monkeypatch.setattr(decisions.revue_auto, "cas_surs", lambda r: ["un cas"])
+    monkeypatch.setattr(decisions.revue_auto, "corriger", corriger)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    appels = []
+    monkeypatch.setattr(decisions.revue_actions, "executer", lambda *a: appels.append(a))
+    d._corriger_surs()
+    d.agir(SimpleNamespace(confirmation=None, reseau=True, libelle="x", resout=True), None)
+    feu.set()
+    qtbot.waitUntil(lambda: not d.occupe, timeout=10_000)
+    assert fils and fils[0] is not threading.main_thread()
+    assert d.compte_rendu.text() == "1 corrigé" and not appels
 
 
 def test_format_impact():
@@ -979,6 +1014,11 @@ def test_maj_des_certifs_mise_en_file(qtbot, fenetre, monkeypatch):
     assert fenetre.file.genantes(("streams", "Isha", "--fiches", "1")) == 1  # l'écriture : apply
     assert "mis en file" in d.etat.text()
     assert not fenetre.taches.occupe  # rien ne tourne dans l'app
+    # Tous les noms de l'artiste chargé : le run est à noter au registre (G6).
+    d.noms.setText("Isha")
+    d.recuperer_artiste()
+    derniere = fenetre.file.sections()["attente"][-1]
+    assert derniere.args == ("certifs", "noms", "Isha", "--artiste", "Isha")
 
 
 def test_fermer_sans_run_attend_que_la_session_soit_rangee(qtbot, fenetre):

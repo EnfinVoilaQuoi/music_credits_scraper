@@ -18,6 +18,7 @@ import time
 from src.config import CACHES_DIR, settings
 from src.utils.fichiers_json import ecrire_atomique, lire_cache
 from src.utils.logger import get_logger
+from src.utils.seuils_durees import MEME_ENREGISTREMENT_S
 from src.utils.version_descriptors import (
     disque_live,
     meme_disque,
@@ -29,7 +30,7 @@ logger = get_logger(__name__)
 
 FICHIER = "ytm_disques.json"
 #: Écart au-delà duquel deux durées ne sont plus celles d'un même enregistrement.
-_ECART_MAX_S = 5
+_ECART_MAX_S = MEME_ENREGISTREMENT_S
 
 
 def _dit_une_version(titre: str | None) -> bool:

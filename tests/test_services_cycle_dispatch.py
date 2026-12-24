@@ -169,7 +169,7 @@ class TestExecuterEtape:
         journal = []
         monkeypatch.setattr(cycle.certifs, "noms_de_recherche_pour", lambda rt, a: ["Swing"])
 
-        def recherche(noms, *, sources, progres, artiste=None):
+        def recherche(noms, *, sources, progres, artiste=None, should_stop):
             progres("SNEP…")
             journal.append(("recherche", noms, sources))
             journal.append(("registre", artiste))
@@ -203,6 +203,10 @@ class TestExecuterEtape:
 
 
 class TestResumes:
+    def test_les_pages_supprimees_desactivees_se_disent(self):
+        b = cycle.BilanCycle(artist_name="S", pages_supprimees_desactivees=3)
+        assert "3 page(s) supprimée(s) de Genius" in cycle.resume(b, cycle.OptionsCycle())
+
     def test_une_etape_sans_morceau_a_traiter_laisse_le_cycle_complet(self, monkeypatch):
         """Le vrai parcours : toutes les fiches ont leur audio, la sélection est vide.
         Larry Fisherman rendait le code 2 pour cette seule raison (2026-11-06)."""

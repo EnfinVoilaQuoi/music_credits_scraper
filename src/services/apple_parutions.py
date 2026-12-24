@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from src.enrichment.observation import Observation
 from src.utils.apple_identity import titre_sans_invites
 from src.utils.logger import get_logger
+from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.spotify_identity import remixeur_etranger_a_la_fiche
 from src.utils.track_mapper import _clean_duration
 from src.utils.version_descriptors import studio_sur_disque_live, titres_equivalents
@@ -48,9 +49,6 @@ logger = get_logger(__name__)
 
 #: Source de la proposition d'ID Apple tirée de la place sur le disque.
 SOURCE_PROPOSITION = "itunes_upc"
-#: Écart de durée pour qu'une même place vaille preuve sans titre égal (même
-#: fichier : 99,4 % à ±2 s, mesuré Deezer/Apple le 2026-10-14).
-TOLERANCE_DUREE_S = 2
 
 
 @dataclass
@@ -154,7 +152,7 @@ def propositions_par_place(
             continue
         meme_titre = titres_equivalents(fiche.title, piste.get("trackName"))
         meme_duree = bool(
-            duree_fiche and duree_apple and abs(duree_fiche - duree_apple) <= TOLERANCE_DUREE_S
+            duree_fiche and duree_apple and abs(duree_fiche - duree_apple) <= MEME_FICHIER_S
         )
         if meme_titre or meme_duree:
             out[tid] = str(piste["trackId"])

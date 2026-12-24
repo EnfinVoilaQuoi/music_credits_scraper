@@ -266,17 +266,21 @@ class FenetreCertifs(QDialog):
         if not noms:
             QMessageBox.information(self, "Certifications", "Saisissez un nom d'artiste.")
             return
+        interroge = service.artiste_interroge(self.runtime, self.artist, noms)
 
         def corps(hooks):
             return service.rechercher_artiste(
-                noms, progres=lambda m: hooks.progress(0, 0, m, "Certifs par artiste")
+                noms,
+                progres=lambda m: hooks.progress(0, 0, m, "Certifs par artiste"),
+                artiste=interroge,
+                should_stop=hooks.should_stop,
             )
 
         self._lancer(
             "certifs:artiste",
             f"Certifs par artiste — {' + '.join(noms)}",
             corps,
-            ("certifs", "noms", *noms),
+            ("certifs", "noms", *noms, *(("--artiste", interroge) if interroge else ())),
         )
 
     def appliquer(self) -> None:

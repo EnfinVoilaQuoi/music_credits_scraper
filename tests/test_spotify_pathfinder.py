@@ -272,3 +272,47 @@ def test_classement_des_exceptions_spotapi():
     assert classify(exc=BaseClientError("Pathfinder getTrack returned no object data")) == (
         IssueKind.PARSE
     )
+
+
+class TestDnsDuSysteme:
+    """Panne des 23 et 24/12/2026 : le client interrogeait lui-même les DNS du VPN."""
+
+    def test_le_client_de_spotapi_recoit_le_dns_du_systeme(self, monkeypatch):
+        """Contre la VRAIE bibliothèque : une montée de version qui renomme ce réglage
+        doit se voir ici, pas dans un run."""
+        from spotapi.connection import http
+        from wreq.dns import DnsOptions
+
+        recus = []
+        monkeypatch.setattr(
+            http.HTTPClient, "_default_client_cfg", dict(http.HTTPClient._default_client_cfg)
+        )
+        monkeypatch.setattr(http.wreq, "Client", lambda **options: recus.append(options))
+        sp._resoudre_par_le_systeme()
+
+        async def construire():
+            http.HTTPClient()
+
+        asyncio.run(construire())
+        assert isinstance(recus[-1]["dns_options"], DnsOptions)
+
+    def test_ouvrir_le_client_pose_le_reglage(self, monkeypatch):
+        poses = []
+        monkeypatch.setattr(sp, "_resoudre_par_le_systeme", lambda: poses.append(1))
+
+        class _Catalogue:
+            async def __aenter__(self):
+                assert poses, "le réglage se pose AVANT l'ouverture"
+                return self
+
+            async def __aexit__(self, *exc):
+                return None
+
+        monkeypatch.setattr("spotapi.catalogue.Catalogue", _Catalogue)
+
+        async def ouvrir():
+            async with sp.SpotifyPathfinder() as client:
+                await client._ouvrir()
+
+        asyncio.run(ouvrir())
+        assert poses == [1]

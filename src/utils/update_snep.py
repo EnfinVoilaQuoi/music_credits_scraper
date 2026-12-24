@@ -635,6 +635,38 @@ def scrape_year(
     return BilanAnnee(len(new_lines), complete, motif)
 
 
+def _ecarter_non_montrees(dest_path: Path, avant: set, site: list) -> int:
+    """Retire du brut les lignes ARRIVÉES pendant ce run (absentes d'`avant`) que le
+    site ne montre pas, et les garde dans `certif-.ecartees.csv` (local). L'export
+    est un fichier que le site régénère : 330 lignes fausses le 2026-12-24 à 2 h 48,
+    31 lignes justes à 3 h 25. Rend le nombre de lignes écartées.
+
+    Sans brut antérieur (premier run), tout serait « arrivé » : rien n'est jugé."""
+    if not avant:
+        return 0
+    header, lignes, _ = _load_existing(dest_path)
+    arrivees = [
+        ligne for ligne in lignes if len(f := _champs(ligne)) >= 7 and _row_key(f) not in avant
+    ]
+    refusees, non_verifiees = snep_vues.non_montrees(arrivees, site, _page_artiste)
+    if not refusees and not non_verifiees:
+        return 0
+    ecartees = set(refusees) | set(non_verifiees)
+    trace = dest_path.with_name(f"{dest_path.stem}.ecartees.csv")
+    # La trace d'abord : une ligne ne quitte le brut qu'une fois écrite ailleurs.
+    _, deja, _ = _load_existing(trace)
+    _write_merged(trace, header, deja, sorted(ecartees - set(deja)))
+    ecrire_texte_atomique(
+        dest_path,
+        "\ufeff" + "\n".join([header, *(x for x in lignes if x not in ecartees)]) + "\n",
+    )
+    safe_print(
+        f"⛔ {len(ecartees)} ligne(s) de l'export écartée(s) : {len(refusees)} que le site ne "
+        f"montre pas, {len(non_verifiees)} non vérifiable(s) — gardées dans {trace.name}"
+    )
+    return len(ecartees)
+
+
 def _reconcilier(dest_path: Path, annees: list[int], site: list) -> int:
     """Ce que le site ne montre plus, sur les années lues ENTIÈREMENT.
 
@@ -748,6 +780,9 @@ def _years_to_scrape(today: datetime | None = None) -> list[int]:
 
 def update_snep_database():
     """Met à jour le CSV canonique avec le dernier export + scraping du site."""
+    # Le brut d'avant l'export : ce qui n'y est pas devra être vu sur le site.
+    _, _, avant = _load_existing(Path(DATA_PATH) / "certifications" / "snep" / "certif-.csv")
+
     # 1. Télécharger le dernier export CSV (fenêtre partielle, fusionné à l'historique)
     csv_path = download_latest_snep_csv()
 
@@ -792,6 +827,7 @@ def update_snep_database():
             safe_print(f"⚠️ Scraping {annee} impossible ({e}) — on continue avec l'export")
             incompletes.append(f"{annee} ({type(e).__name__})")
 
+    _ecarter_non_montrees(csv_path, avant, site)
     _reconcilier(csv_path, completes, site)
     safe_print("\n📄 Régénération du CSV canonique (clean)...")
     total_before, total_after = _rebuild_canonical(source="GLOBAL", partial="; ".join(incompletes))
@@ -810,15 +846,6 @@ def update_snep_database():
         return False
     safe_print("\n✅ MISE À JOUR TERMINÉE")
     return True
-
-
-def check_for_updates():
-    """Vérifie s'il y a de nouvelles certifications disponibles"""
-    safe_print("🔍 Vérification des mises à jour...")
-
-    # Cette fonction pourrait comparer les dates ou le contenu
-    # Pour l'instant, elle lance simplement la mise à jour
-    return update_snep_database()
 
 
 def schedule_monthly_update() -> bool:
@@ -1065,9 +1092,6 @@ def main() -> int:
         "--update", action="store_true", help="Télécharger et importer les dernières certifications"
     )
     parser.add_argument(
-        "--check", action="store_true", help="Vérifier s'il y a des mises à jour disponibles"
-    )
-    parser.add_argument(
         "--scheduled",
         action="store_true",
         help="Mode automatique pour tâche planifiée (cron/scheduler)",
@@ -1104,8 +1128,6 @@ def main() -> int:
     if args.scheduled:
         # Mode silencieux pour les tâches planifiées
         return 0 if schedule_monthly_update() else 1
-    if args.check:
-        return 0 if check_for_updates() else 1
     if not args.update:
         # Par défaut, lancer la mise à jour
         safe_print("💡 Conseil : Utilisez --help pour voir toutes les options\n")

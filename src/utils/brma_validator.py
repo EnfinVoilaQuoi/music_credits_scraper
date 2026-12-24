@@ -20,6 +20,7 @@ import pandas as pd
 from src.utils.cert_normalize import NIVEAUX_BRMA, brma_niveau_connu
 from src.utils.cert_validation import (
     Rendu,
+    annees_recentes,
     charger_csv,
     compter_vides,
     couverture,
@@ -52,7 +53,9 @@ VALID_LEVELS = NIVEAUX_BRMA
 niveau_connu = brma_niveau_connu
 
 
-def validate_brma_csv(csv_path: str | Path, recent_years: tuple[int, ...] = (2025, 2026)) -> dict:
+def validate_brma_csv(csv_path: str | Path, recent_years: tuple[int, ...] | None = None) -> dict:
+    if recent_years is None:
+        recent_years = annees_recentes(2)
     csv_path = Path(csv_path)
     report = rapport_vierge(
         csv_path,

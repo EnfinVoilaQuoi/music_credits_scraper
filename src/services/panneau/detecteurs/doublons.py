@@ -9,6 +9,7 @@ from src.utils.concordance_paroles import (
     paroles_de_reference,
     recouvrement_bigrammes,
 )
+from src.utils.seuils_durees import MEME_ENREGISTREMENT_S, MEME_FICHIER_S
 from src.utils.title_matching import cle_album, normalize_title
 from src.utils.version_descriptors import (
     meme_titre_a_la_graphie_pres,
@@ -18,7 +19,6 @@ from src.utils.version_descriptors import (
     titre_generique,
 )
 from src.utils.video_nommee import _mots
-from src.utils.vote_durees import TOLERANCE_S
 
 
 def _titre_sans_feat(titre: str | None) -> str:
@@ -129,11 +129,6 @@ def _index_des_places(ctx) -> dict[tuple, list]:
     return index
 
 
-#: Deux durées d'une même prise (± 2 s, comme le départage des prises du gate
-#: Spotify et la garde `titre_annee`).
-MEME_PRISE_S = 2
-
-
 def _meme_cle_doublon(a, b) -> bool:
     return (cle_doublon(a.title), _interprete(a)) == (cle_doublon(b.title), _interprete(b))
 
@@ -144,7 +139,7 @@ def verdict_de_place(a, b) -> str:
     parution faux — « Par Amour » de Dinos rangé sur *Dans ma bulle* de Diam's,
     « Loup noir (A COLORS SHOW) » sur le single « Loup noir » —, 1 à juger par
     Genius), d'où un cas à l'humain, la durée et la version en appui."""
-    if a.duration and b.duration and abs(a.duration - b.duration) > TOLERANCE_S:
+    if a.duration and b.duration and abs(a.duration - b.duration) > MEME_ENREGISTREMENT_S:
         return (
             f"durées {a.duration} s / {b.duration} s : deux morceaux, un lien de parution est faux"
         )
@@ -152,7 +147,7 @@ def verdict_de_place(a, b) -> str:
         return "deux versions : un lien de parution est faux"
     if not (a.duration and b.duration):
         return "même version, durée inconnue"
-    if abs(a.duration - b.duration) > MEME_PRISE_S:
+    if abs(a.duration - b.duration) > MEME_FICHIER_S:
         return f"même version, durées voisines ({a.duration} s / {b.duration} s)"
     deux_pages = bool(a.genius_id and b.genius_id)
     return f"même durée ({a.duration} s), même version : un seul morceau ?" + (
@@ -230,7 +225,11 @@ def verdict_page_et_plateforme(page, fiche) -> str:
     """Ce que les durées disent d'une fiche Genius et d'une fiche sans page au
     même titre de base (`page_et_fiche_plateforme`)."""
     if not _ids_de_catalogue(page):
-        if page.duration and fiche.duration and abs(page.duration - fiche.duration) <= MEME_PRISE_S:
+        if (
+            page.duration
+            and fiche.duration
+            and abs(page.duration - fiche.duration) <= MEME_FICHIER_S
+        ):
             return (
                 f"même durée ({fiche.duration} s), la page n'a aucun identifiant : la fiche "
                 "sans page porte sans doute les siens — doublon, à fusionner vers la page"
@@ -238,7 +237,7 @@ def verdict_page_et_plateforme(page, fiche) -> str:
         return "la page n'a aucun identifiant de catalogue : doublon ou autre prise ?"
     if not (page.duration and fiche.duration):
         return "deux identifiants de catalogue, durée inconnue"
-    if abs(page.duration - fiche.duration) <= MEME_PRISE_S:
+    if abs(page.duration - fiche.duration) <= MEME_FICHIER_S:
         return (
             f"même durée ({fiche.duration} s), deux identifiants : deux parutions du même "
             "enregistrement (édition) ou un doublon"
@@ -252,7 +251,7 @@ def verdict_page_et_plateforme(page, fiche) -> str:
 def skits_de_deux_disques(page, fiche) -> bool:
     """Un skit RÉCURRENT : la page se dit skit, les deux fiches sont rangées
     sur des disques différents et leurs durées (verdicts des catalogues) diffèrent
-    au-delà d'une même prise (`MEME_PRISE_S`) — deux enregistrements, pas une édition (« Paul »
+    au-delà d'une même prise (`MEME_FICHIER_S`) — deux enregistrements, pas une édition (« Paul »
     de *The Marshall Mathers LP*, 11 s, et « Paul (Skit) » de *The Slim Shady
     LP*, 15 s ; décision utilisateur 2026-11-13). Un disque inconnu ne dit rien."""
     from src.utils.version_descriptors import est_skit, meme_disque
@@ -263,7 +262,7 @@ def skits_de_deux_disques(page, fiche) -> bool:
         return False
     if not (page.duration and fiche.duration):
         return False
-    return abs(page.duration - fiche.duration) > MEME_PRISE_S
+    return abs(page.duration - fiche.duration) > MEME_FICHIER_S
 
 
 def page_et_fiche_plateforme(track, ctx):

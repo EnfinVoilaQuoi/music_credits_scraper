@@ -14,6 +14,7 @@ from src.observability import source_usage
 from src.persistence import brut
 from src.utils.corrections_fiches import cle_page_songbpm
 from src.utils.logger import get_logger
+from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.title_matching import either_contains_as_words
 from src.utils.version_descriptors import meme_version_mesuree
 
@@ -268,7 +269,7 @@ class SongBPMScraper:
         if memes_titres_principaux(titre_juge, result.get("title")):
             return None
         duree_page = _clean_duration(result.get("duration"))
-        if duree_fiche and duree_page and abs(duree_page - duree_fiche) <= 2:
+        if duree_fiche and duree_page and abs(duree_page - duree_fiche) <= MEME_FICHIER_S:
             return None
         return (
             f"titre contenu : SongBPM sert « {result.get('title')} » ({duree_page or '?'} s), "

@@ -277,6 +277,22 @@ def _disques(discographie: Mapping[str, Any]) -> list[tuple[str, str]]:
 
 
 # ── Transport (spotapi) ───────────────────────────────────────────────────────
+def _resoudre_par_le_systeme() -> None:
+    """Le client HTTP de `spotapi` (`wreq`) résout les noms par WINDOWS, comme tous
+    les autres programmes, et non en interrogeant lui-même les serveurs DNS.
+
+    Il les lit tous, ceux du VPN compris (même quand Python en est exclu), et reste
+    muet quand ils ne répondent pas : 172 requêtes, 60 s chacune, aucune réponse
+    les 23 et 24/12/2026, alors que `curl` et `requests` passaient. `Catalogue` ne
+    laisse pas passer d'option de transport : on complète les réglages par défaut de
+    la classe, d'une version épinglée (`requirements.txt`).
+    → garde : `TestDnsDuSysteme`"""
+    from spotapi.connection.http import HTTPClient
+    from wreq.dns import DnsOptions
+
+    HTTPClient._default_client_cfg.setdefault("dns_options", DnsOptions(system_dns=True))
+
+
 def _erreurs_wreq() -> tuple[type[Exception], ...]:
     """Les exceptions de `wreq.exceptions` (extension Rust : leur `__module__` est
     « exceptions », pas « wreq » — d'où une reconnaissance par IDENTITÉ). Elles
@@ -351,6 +367,7 @@ class SpotifyPathfinder:
             # besoin de spotapi pour importer ce module.
             from spotapi.catalogue import Catalogue
 
+            _resoudre_par_le_systeme()
             catalogue = Catalogue()
             await catalogue.__aenter__()
             self._catalogue = catalogue

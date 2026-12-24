@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from src.services.panneau.modele import DECISION, INFORMATION
+from src.utils.seuils_durees import MEME_ENREGISTREMENT_S, MEME_FICHIER_S
 from src.utils.sources_par_id import TEMOINS_HORS_VIDEO
 from src.utils.title_matching import cle_album, contains_as_words, normalize_name, normalize_title
 from src.utils.version_descriptors import (
@@ -15,7 +16,6 @@ from src.utils.version_descriptors import (
     titre_d_original,
 )
 from src.utils.video_nommee import _FREESTYLE_RE, _mots, _place_de_l_artiste, video_nomme
-from src.utils.vote_durees import TOLERANCE_S
 
 # ── Vidéos, streams, dates ──────────────────────────────────────────────────
 
@@ -200,8 +200,8 @@ def _par_la_chaine(fiches, video_id):
 
 
 #: Écart au-delà duquel une page n'est pas l'enregistrement de la vidéo (la
-#: tolérance du vote, `vote_durees.TOLERANCE_S`).
-_ECART_AUTRE_PAGE_S = TOLERANCE_S
+#: tolérance du vote, `MEME_ENREGISTREMENT_S`).
+_ECART_AUTRE_PAGE_S = MEME_ENREGISTREMENT_S
 
 
 def _par_la_duree(fiches, video_id):
@@ -230,7 +230,7 @@ def _par_la_duree(fiches, video_id):
         ]
         if not catalogues:
             return None
-        if all(abs(d - duree) <= 2 for d in catalogues):
+        if all(abs(d - duree) <= MEME_FICHIER_S for d in catalogues):
             proches.add(_page(t))
         elif not all(abs(d - duree) > _ECART_AUTRE_PAGE_S for d in catalogues):
             return None  # ni elle, ni nettement une autre : rien ne se dit
@@ -276,7 +276,7 @@ def _par_l_album_ytm(fiches, video_id):
         if _page(t) == page:
             if not _titre_sans_parentheses(t) or not catalogues:
                 return None
-            if not all(abs(d - duree) <= 2 for d in catalogues):
+            if not all(abs(d - duree) <= MEME_FICHIER_S for d in catalogues):
                 return None
         elif any(abs(d - duree) <= _ECART_AUTRE_PAGE_S for d in catalogues):
             return None

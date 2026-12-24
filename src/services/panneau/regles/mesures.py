@@ -59,16 +59,19 @@ def politique_bpm(cas, track, ctx):
                 "normal",
                 f"ReccoBeats {rb:g} (par l'ID) contre {detail} ; durée SongBPM {page} s "
                 f"= {', '.join(temoins)}",
+                regle="bpm.meme_enregistrement",
             )
         return Arbitrage(
             "garder ReccoBeats ; la page SongBPM est un autre morceau : retirer SongBPM",
             "retirer_songbpm",
             f"ReccoBeats {rb:g} (par l'ID) contre {detail}",
+            regle="bpm.songbpm_autre_morceau",
         )
     return Arbitrage(
         f"garder {retenu:g} (ReccoBeats, par l'ID) : ✓ Normal",
         "normal",
         f"seuls contre : {detail}",
+        regle="bpm.reccobeats_garde",
     )
 
 
@@ -92,6 +95,7 @@ def politique_tonalite(cas, track, ctx):
         "garder la tonalité de ReccoBeats (par l'ID) : ✓ Normal",
         "normal",
         f"{source} seul contre",
+        regle="tonalite.reccobeats_garde",
     )
 
 
@@ -113,9 +117,11 @@ def politique_songbpm_titre_contenu(cas, track, _ctx):
             "durée SongBPM de l'autre titre (une coupe du même morceau) : la retirer",
             "retirer_champs_songbpm",
             cas.motif,
+            regle="songbpm.duree_d_une_coupe",
         )
     return Arbitrage(
         "mesures SongBPM de l'autre titre : les retirer de la fiche",
         "retirer_champs_songbpm",
         cas.motif,
+        regle="songbpm.mesures_d_un_autre",
     )

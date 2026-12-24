@@ -488,10 +488,18 @@ class CertificationUpdateDialog(ctk.CTkToplevel):
         if not noms:
             messagebox.showwarning("Artiste manquant", "Saisis un nom d'artiste.", parent=self)
             return
+        artist = getattr(self.app, "current_artist", None) if self.app else None
 
         def run():
             etiquette = " + ".join(noms)
-            bilan = certifs.rechercher_artiste(noms, progres=self._set_progress)
+            bilan = certifs.rechercher_artiste(
+                noms,
+                progres=self._set_progress,
+                artiste=(
+                    certifs.artiste_interroge(self.app.runtime, artist, noms) if artist else None
+                ),
+                should_stop=stop_requested,
+            )
             self._set_progress(
                 f"✅ Certifs récupérées pour {etiquette}"
                 if bilan.complete

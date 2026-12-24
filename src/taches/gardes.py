@@ -62,13 +62,22 @@ _FIN_COMPLETE = re.compile(
 DEJA_PASSE_JOURS = 14
 
 
+def _est_cible(args: Sequence[str]) -> bool:
+    """PUR. Une option qui cible, `--fiches` portant au moins un ID : un lot généré
+    avec une liste vide passait ce garde et visait l'artiste entier (2026-12-24)."""
+    if "--fiches" in args:
+        valeur = args[list(args).index("--fiches") + 1 :][:1]
+        return bool(valeur) and any(c.isdigit() for c in valeur[0])
+    return bool(OPTIONS_CIBLEES.intersection(args))
+
+
 def run_non_cible(args: Sequence[str]) -> bool:
     """PUR. Étape ciblable lancée sur l'artiste entier, sans option qui cible
     ni la marque `--artiste-entier` (règle « Un run de rattrapage est CIBLÉ »)."""
     return bool(
         args
         and args[0] in ETAPES_CIBLABLES
-        and not OPTIONS_CIBLEES.intersection(args)
+        and not _est_cible(args)
         and MARQUE_ARTISTE_ENTIER not in args
     )
 

@@ -55,31 +55,6 @@ class CertificationLevel(Enum):
 
         return mapping.get(value_clean)
 
-    def get_threshold(self, country: str = "FR", category: str = "Singles") -> int:
-        """Retourne le seuil pour cette certification"""
-        thresholds = {
-            "FR": {
-                "Singles": {
-                    self.OR: 15_000_000,
-                    self.PLATINE: 30_000_000,
-                    self.DIAMANT: 50_000_000,
-                },
-                "Albums": {
-                    self.OR: 50_000,
-                    self.DOUBLE_OR: 100_000,
-                    self.PLATINE: 100_000,
-                    self.DOUBLE_PLATINE: 200_000,
-                    self.TRIPLE_PLATINE: 300_000,
-                    self.DIAMANT: 500_000,
-                },
-            }
-        }
-
-        try:
-            return thresholds[country][category][self]
-        except KeyError:
-            return 0
-
 
 class CertificationCategory(Enum):
     """Catégories de certification"""
@@ -131,19 +106,12 @@ class Certification:
     created_at: datetime = field(default_factory=datetime.now)
     updated_at: datetime = field(default_factory=datetime.now)
 
-    # Champs calculés
-    threshold_units: int = field(init=False)
-
     # Frontière colonne JSON (E7g) : payload EXACT du dict `cert_matcher` capturé
     # à la matérialisation, restitué verbatim par `to_column_dict`. Non typé à
     # dessein — les valeurs matcher sont des strings arbitraires (niveaux non
     # bornés, catégories `single`/`album`, dates brutes) qu'un passage par les
     # enums/datetime perdrait. Le round-trip doit rester byte-compatible.
     _column: dict[str, Any] = field(default_factory=dict, repr=False)
-
-    def __post_init__(self):
-        """Calcule les champs dérivés après initialisation"""
-        self.threshold_units = self.level.get_threshold(self.country, self.category.value)
 
     # Clés du format colonne (contrat mapper/GUI = sortie de cert_matcher._format).
     _COLUMN_KEYS = (
@@ -204,7 +172,6 @@ class Certification:
             "publisher": self.publisher,
             "country": self.country,
             "certifying_body": self.certifying_body,
-            "threshold_units": self.threshold_units,
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
         }

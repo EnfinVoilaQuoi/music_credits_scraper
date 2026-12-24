@@ -9,9 +9,10 @@ from collections.abc import Callable
 from src.services.panneau.detecteurs.durees import _TEMOINS_ISOLABLES, durees_du_vote
 from src.services.panneau.modele import ECART_FICHIER_S, ECART_VERSION_S, Arbitrage
 from src.utils.duree_youtube import SOURCE_AUDIO
+from src.utils.seuils_durees import MEME_ENREGISTREMENT_S
 from src.utils.sources_par_id import TEMOINS_HORS_VIDEO
 from src.utils.version_descriptors import titre_d_original
-from src.utils.vote_durees import FRAGILES, ISOLEE, SOUTENUE, TOLERANCE_S, famille, voter
+from src.utils.vote_durees import FRAGILES, ISOLEE, SOUTENUE, famille, voter
 
 #: Un ID Spotify démenti à `ECART_VERSION_S` au plus est une édition : ✓ Normal
 #: s'il ne tient pas la colonne (2026-10-27). Interrupteur simulé par
@@ -40,7 +41,7 @@ def _dementie(durees: dict, source: str, editions, minimum: int):
         source == _HIT_DE_RECHERCHE
         and durees.get(source)
         and audio
-        and abs(int(audio) - int(durees[source])) > TOLERANCE_S
+        and abs(int(audio) - int(durees[source])) > MEME_ENREGISTREMENT_S
     ):
         # La piste YTM est le HIT d'une recherche de paroles par titre, l'audio
         # Topic une vidéo lue par son ID : en désaccord, ce sont deux fichiers,
@@ -58,12 +59,12 @@ def _dementie(durees: dict, source: str, editions, minimum: int):
     douteuses = {
         famille(s)
         for s, d in durees.items()
-        if d and s not in FRAGILES and abs(int(d) - int(valeur)) <= TOLERANCE_S
+        if d and s not in FRAGILES and abs(int(d) - int(valeur)) <= MEME_ENREGISTREMENT_S
     }
     contre = {f: d for f, d in vote.contre.items() if f != famille(source) and f not in douteuses}
     if len(contre) < minimum or vote.pour - {famille(source)}:
         return None
-    if max(contre.values()) - min(contre.values()) > TOLERANCE_S:
+    if max(contre.values()) - min(contre.values()) > MEME_ENREGISTREMENT_S:
         return None
     return sorted(contre.values())[len(contre) // 2]
 
@@ -108,11 +109,13 @@ def politique_durees(minimum: int) -> Callable:
                         "normal",
                         f"{', '.join(f'{s} {durees[s]} s' for s in faux)} contre {ref} s, "
                         f"à {ECART_VERSION_S} s au plus",
+                        regle="duree.id_spotify_edition",
                     )
                 return Arbitrage(
                     "l'ID Spotify désigne un autre enregistrement : retirer l'ID",
                     "retirer_spotify",
                     f"{', '.join(f'{s} {durees[s]} s' for s in faux)} contre {ref} s partout",
+                    regle="duree.id_spotify_autre",
                 )
             # ReccoBeats lit d'abord par l'ISRC : son accord avec les
             # catalogues ne prouve pas l'ID, seulement que la page de l'ID dit
@@ -138,6 +141,7 @@ def politique_durees(minimum: int) -> Callable:
                 # Hors colonne, rien de faux n'est affiché ni compté : ✓ Normal.
                 "" if _colonne_impactee(track, faux[0]) else "normal",
                 f"démentie par {minimum}+ catalogues d'accord entre eux",
+                regle="duree.valeur_dementie",
             )
         if d == "duree_deezer":
             ref = _dementie(durees, "deezer", editions, minimum)
@@ -147,6 +151,7 @@ def politique_durees(minimum: int) -> Callable:
                 "le lien Deezer est une autre version : délier",
                 "delier_deezer",
                 f"Deezer {durees['deezer']} s contre {ref} s",
+                regle="duree.lien_deezer_autre",
             )
         if d == "duree_isolee":
             # Décision utilisateur 2026-10-20 : pour un ORIGINAL, une divergence de
@@ -167,11 +172,13 @@ def politique_durees(minimum: int) -> Callable:
                         f"témoin {source} d'une autre version, et il tient la colonne",
                         "",
                         f"{source} {durees[source]} s contre {ref} s",
+                        regle="duree.temoin_tient_colonne",
                     )
                 return Arbitrage(
                     f"témoin {source} d'une autre version ; la colonne garde {track.duration} s",
                     "normal",
                     f"{source} {durees[source]} s contre {ref} s",
+                    regle="duree.temoin_hors_colonne",
                 )
             return None
         if d == "duree_songbpm":
@@ -182,6 +189,7 @@ def politique_durees(minimum: int) -> Callable:
                 "la page SongBPM est une autre version : retirer SongBPM",
                 "retirer_songbpm",
                 f"SongBPM {durees['songbpm']} s contre {ref} s",
+                regle="duree.songbpm_autre",
             )
         if d == "generique_duree":
             vote = voter(durees, track.duration, editions=editions)
@@ -191,12 +199,14 @@ def politique_durees(minimum: int) -> Callable:
                     "durée réelle, partagée par coïncidence : ✓ Normal",
                     "normal",
                     f"{track.duration} s confirmée par {', '.join(sorted(solides))}",
+                    regle="duree.generique_coincidence",
                 )
             if set(durees) <= FRAGILES | {"legacy"} and durees.get("songbpm"):
                 return Arbitrage(
                     "durée venue du seul SongBPM (titre générique) : retirer SongBPM",
                     "retirer_songbpm",
                     "aucun catalogue lu par un identifiant",
+                    regle="duree.generique_songbpm_seul",
                 )
         return None
 
@@ -290,7 +300,7 @@ def _retrait_au_seuil_de_deux(cas, track, ctx) -> Arbitrage | None:
         temoins += [o.value for o in (ctx.obs.get(track.id) or ()) if o.field == "lrc_duree_audio"]
     for t in temoins:
         try:
-            if t and abs(int(float(t)) - int(valeur)) <= TOLERANCE_S:
+            if t and abs(int(float(t)) - int(valeur)) <= MEME_ENREGISTREMENT_S:
                 return None
         except (TypeError, ValueError):
             continue
@@ -298,6 +308,7 @@ def _retrait_au_seuil_de_deux(cas, track, ctx) -> Arbitrage | None:
         arbitrage.sens,
         arbitrage.action,
         f"{arbitrage.raison} — deux catalogues d'accord, rien ne soutient {valeur} s",
+        regle="duree.retrait_a_deux_catalogues",
     )
 
 
@@ -332,13 +343,14 @@ def arbitrage_video_hors_colonne(cas, track, _ctx) -> Arbitrage | None:
         if not d or _colonne_impactee(track, source):
             continue
         ref = _dementie({**autres, "video": d}, "video", editions, 2)
-        if ref is None or abs(int(track.duration) - ref) > TOLERANCE_S:
+        if ref is None or abs(int(track.duration) - ref) > MEME_ENREGISTREMENT_S:
             continue
         return Arbitrage(
             f"vidéo ordinaire ({source}) d'un autre montage ; la colonne garde "
             f"{track.duration} s",
             "normal",
             f"{source} {d} s contre {ref} s",
+            regle="duree.video_autre_montage",
         )
     return None
 
@@ -403,7 +415,7 @@ def arbitrage_temoin_hors_colonne(cas, track, _ctx) -> Arbitrage | None:
         if max(lues.values()) - min(lues.values()) > ECART_FICHIER_S:
             continue
         ref = sorted(lues.values())[len(lues) // 2]
-        if abs(int(d) - ref) <= TOLERANCE_S:
+        if abs(int(d) - ref) <= MEME_ENREGISTREMENT_S:
             continue
         if abs(int(track.duration) - ref) > ECART_FICHIER_S or _colonne_impactee(track, source):
             return None
@@ -417,6 +429,7 @@ def arbitrage_temoin_hors_colonne(cas, track, _ctx) -> Arbitrage | None:
             f"témoin {source} d'un autre montage ; la colonne garde {track.duration} s",
             "normal",
             f"{source} {d} s contre {ref} s ({', '.join(sorted(lues))})",
+            regle="duree.temoin_autre_montage",
         )
     return None
 
@@ -457,6 +470,7 @@ def politique_generique_distincts(cas, track, ctx):
         "normal",
         f"{track.duration} s ; ISRC, ID Deezer et Spotify distincts, durées soutenues "
         "par 3 catalogues ou plus sur chaque fiche",
+        regle="duree.generiques_distincts",
     )
 
 
@@ -515,6 +529,7 @@ def politique_songbpm_audio_de_la_page(cas, track, _ctx):
         "SongBPM d'une autre version : retirer ses mesures",
         "retirer_songbpm",
         f"SongBPM {sb} s ; audio de la page Genius ({a.channel}) {a.duration} s",
+        regle="duree.songbpm_audio_de_la_page",
     )
 
 

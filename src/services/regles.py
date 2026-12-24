@@ -57,6 +57,7 @@ PORTIERS: dict[str, tuple[str, ...]] = {
         # (e72) Les certifs d'album portées par le projet.
         "src.utils.certifs_projets",
         *JUGE_DES_TITRES,
+        "src.utils.seuils_durees",
         "src.utils.title_matching",
     ),
     # Le regroupement des éditions en projets (e67) : une règle changée refait
@@ -82,6 +83,7 @@ PORTIERS: dict[str, tuple[str, ...]] = {
         # La vidéo d'un disque entier ne compte pas : même portier.
         "src.utils.contenants:video_de_disque",
         *JUGE_DES_TITRES,
+        "src.utils.seuils_durees",
         "src.utils.version_heritage",
         "src.utils.title_matching",
     ),

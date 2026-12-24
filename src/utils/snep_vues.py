@@ -207,6 +207,39 @@ def confirmer(
     return Reconciliation(vues, remplacees, retirees)
 
 
+def non_montrees(
+    arrivees: list[str], site: list[str], chercher: Callable[[str], list[str] | None]
+) -> tuple[list[str], list[str]]:
+    """Les lignes NOUVELLES que le site ne montre pas : `(refusées, non vérifiées)`.
+
+    `reconcilier` juge l'histoire : une vieille ligne absente du site reste si un
+    palier supérieur l'a remplacée. Une ligne qui ARRIVE n'a pas cette excuse. Le
+    2026-12-24, l'export portait 330 certifications datées du 31/12/2025 dont le
+    site ne montrait AUCUNE ; 82 passaient comme « remplacées », 67 comme indécises,
+    et leur date écrasait la vraie (HAMZA « KYKY2BONDY »).
+
+    Le classement par année n'est pas fiable ligne à ligne : une ligne qu'il ne
+    montre pas a sa seconde chance sur la page de l'ARTISTE. Page qui ne répond pas :
+    non vérifiée — pas gardée non plus, le passage suivant la reverra."""
+    site_cles, _ = _indexer(site)
+    pages: dict[str, set | None] = {}
+    refusees, non_verifiees = [], []
+    for ligne in arrivees:
+        f = champs(ligne)
+        if len(f) < 7 or _cle_comparable(f) in site_cles:
+            continue
+        nom = artiste_principal(f[0])
+        if nom not in pages:
+            page = chercher(nom)
+            pages[nom] = None if page is None else _indexer(page)[0]
+        cles = pages[nom]
+        if cles is None:
+            non_verifiees.append(ligne)
+        elif _cle_comparable(f) not in cles:
+            refusees.append(ligne)
+    return refusees, non_verifiees
+
+
 # ---------------------------------------------------------------------------
 # Sidecar
 # ---------------------------------------------------------------------------

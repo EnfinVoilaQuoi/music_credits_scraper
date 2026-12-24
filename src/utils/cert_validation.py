@@ -39,6 +39,13 @@ def charger_csv(chemin: Path, *, vides_en_texte: bool = True) -> pd.DataFrame:
     raise ValueError("Encodage illisible")
 
 
+def annees_recentes(n: int) -> tuple[int, ...]:
+    """Les `n` dernières années, celle en cours comprise. Elles étaient écrites en
+    dur dans chaque validateur (2025, 2026) : fausses dès janvier 2027."""
+    courante = datetime.now().year
+    return tuple(range(courante - n + 1, courante + 1))
+
+
 def rapport_vierge(chemin: Path, recent_years: Iterable[int], **propres) -> dict:
     """Le rapport avant lecture ; `propres` : les clés de l'organisme."""
     return {

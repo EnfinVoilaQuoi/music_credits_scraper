@@ -1,5 +1,5 @@
 """
-Scraper Genius — VERSION 3 (Crawl4AI pour le rendu, BeautifulSoup pour l'extraction)
+Scraper Genius — VERSION 3 (patchright pour le rendu, BeautifulSoup pour l'extraction)
 """
 
 import re
@@ -128,7 +128,7 @@ def est_relation_deguisee(nom: str | None) -> bool:
 
 class GeniusScraperV3(CrawlAIScraperBase):
     """
-    Scraper Genius v3 — Crawl4AI pour le rendu, extraction déterministe du HTML.
+    Scraper Genius v3 — patchright pour le rendu, extraction déterministe du HTML.
     API publique identique à GeniusScraper (v2).
     """
 
@@ -140,7 +140,7 @@ class GeniusScraperV3(CrawlAIScraperBase):
         super().__init__(headless, cdp_url=cdp_url)
         #: Écarts API/page du dernier morceau scrapé (None : rien à comparer).
         self.derniers_ecarts_api = None
-        logger.info("GeniusScraperV3 initialisé (Crawl4AI)")
+        logger.info("GeniusScraperV3 initialisé")
 
     # -------------------------------------------------------------------------
     # API publique

@@ -39,6 +39,7 @@ from contextlib import closing
 from pathlib import Path
 
 from src.config import DATA_DIR
+from src.utils.seuils_durees import MEME_ENREGISTREMENT_S
 
 BASE = Path(DATA_DIR) / "music_credits.db"
 
@@ -133,7 +134,6 @@ def simuler(conn) -> list[str]:
     from src.utils.concordance_paroles import paroles_de_reference, recouvrement_bigrammes
     from src.utils.lrc_garde import (
         CONFIRME,
-        ECART_DUREE_S,
         _autre_enregistrement,
         audios_des_lrc,
         deborde_son_audio,
@@ -153,7 +153,7 @@ def simuler(conn) -> list[str]:
         audios = audios_des_lrc(obs[tid])
         tem = temoins.get(tid, [])
         fin = fin_du_lrc(t["lyrics_synced"])
-        if fin and fin > d + ECART_DUREE_S:
+        if fin and fin > d + MEME_ENREGISTREMENT_S:
             source = SOURCE_DU_LABEL.get(t["lyrics_synced_source"] or "")
             verdict = deux_contre_un(d, durees, audios.get(source), source)
             regle1[verdict] += 1

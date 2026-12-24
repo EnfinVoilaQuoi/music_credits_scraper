@@ -56,7 +56,7 @@ class MiseAJour(NamedTuple):
 
 MISES_A_JOUR: dict[str, MiseAJour] = {
     "SNEP": MiseAJour("update_snep.py"),
-    "BRMA": MiseAJour("update_brma.py", ("--mode", "once", "--years-back", "1")),
+    "BRMA": MiseAJour("update_brma.py", ("--mode", "once", "--years-back", "2")),
     "RIAA": MiseAJour("update_riaa.py", ("--auto",), repli_cdp=True),
     "BPI": MiseAJour("update_bpi.py", ("--auto",)),
 }
@@ -403,6 +403,17 @@ def noms_de_recherche_pour(runtime: Runtime, artist: Artist) -> list[str]:
     return noms_de_recherche_de(artist.name, relations)
 
 
+def artiste_interroge(runtime: Runtime, artist: Artist | None, noms: Iterable[str]) -> str | None:
+    """Le nom en base à noter au registre des runs, si `noms` (saisis dans une
+    fenêtre) couvrent TOUS les noms de recherche de l'artiste chargé ; None sinon :
+    une recherche partielle, ou sur quelqu'un d'autre, n'est pas son run."""
+    if artist is None:
+        return None
+    saisis = {n.casefold() for n in noms}
+    attendus = {n.casefold() for n in noms_de_recherche_pour(runtime, artist)}
+    return artist.name if attendus and attendus <= saisis else None
+
+
 def noms_d_audit_pour(runtime: Runtime, artist: Artist) -> tuple[list[str], list[str]]:
     """Les noms sous lesquels auditer la discographie CHARGÉE de l'artiste, et
     les formations écartées de l'audit.
@@ -446,6 +457,8 @@ def rechercher_artiste(
 
     `artiste` (nom en base) : chaque source qui ABOUTIT est notée dans le registre
     des runs par artiste (`cert_runs`) ; une source en échec ne l'est pas.
+
+    `should_stop` est lu entre deux sources, comme dans `mettre_a_jour`.
     """
     from src.utils.cert_artist import (
         bilan_de,
@@ -467,6 +480,9 @@ def rechercher_artiste(
     certs_avant = certifications(noms)
 
     for source in sources:
+        if should_stop():
+            bilan.lignes.append(f"{source} : interrompu")
+            break
         if source not in SOURCES_PAR_ARTISTE:
             bilan.lignes.append(f"{source} : pas de recherche par artiste (corpus local)")
             continue

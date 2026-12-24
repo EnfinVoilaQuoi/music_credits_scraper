@@ -47,6 +47,8 @@ lib/*
 # cours (`.part`) comprises. Garde : tests/test_donnees_ignorees_par_git.py
 *.db.zst
 *.part
+# Verrous entre processus (`data/taches.superviseur.lock`…).
+*.lock
 data/backups/
 data/backups_*/
 data/fusions/
@@ -78,6 +80,7 @@ data/fusions/
 # il manque. Sauvegardes du brut : `cert_store` → `backups/`.
 data/certifications/**/*_raw.csv
 data/certifications/snep/certif-.csv
+data/certifications/snep/certif-.ecartees.csv
 !data/certifications/**/*.meta.json
 !data/certifications/**/metadata.json
 !data/certifications/**/manual_fixes.json
@@ -251,6 +254,7 @@ scripts/*
 !scripts/poser_ids_genius_credits.py
 !scripts/reunir_profils_genius.py
 !scripts/typer_edition.py
+!scripts/usages_des_regles.py
 !scripts/fusionner_copies_de_groupe.py
 !scripts/recalculer_heritage.py
 !scripts/reparer_encodage_genius.py

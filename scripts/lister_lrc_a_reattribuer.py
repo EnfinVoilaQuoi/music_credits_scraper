@@ -34,6 +34,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from src.config import DATA_DIR
+from src.utils.seuils_durees import MEME_ENREGISTREMENT_S
 
 BASE = Path(DATA_DIR) / "music_credits.db"
 CONFIRME, ETRANGER = 0.6, 0.4
@@ -56,14 +57,13 @@ def cible_unique(scores: dict) -> int | None:
 
 def temoin(duree_fiche: int | None, audio: int | None, fin: int | None) -> str:
     """PUR. Ce que dit la durée de la fiche cible de ce LRC."""
-    from src.utils.lrc_garde import ECART_DUREE_S
 
     if not duree_fiche:
         return SANS_DUREE
     if not audio:
         return SANS_AUDIO
-    if abs(audio - duree_fiche) <= ECART_DUREE_S and not (
-        fin and fin > duree_fiche + ECART_DUREE_S
+    if abs(audio - duree_fiche) <= MEME_ENREGISTREMENT_S and not (
+        fin and fin > duree_fiche + MEME_ENREGISTREMENT_S
     ):
         return OK
     return CONTRE

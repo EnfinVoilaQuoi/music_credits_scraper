@@ -138,12 +138,6 @@ class Verdict:
     indices: tuple[str, ...] = field(default=())
 
 
-def _cle_nom(nom: str) -> str:
-    from src.utils.credit_normalize import cle_de_lettres
-
-    return cle_de_lettres(nom)
-
-
 def _cite_le_nom(a: Profil, b: Profil) -> bool:
     """Le nom COMPLET de `b`, suffixe compris, est un autre nom de `a`. Le nom
     nu ne prouve rien : « Proof (FRA) » donne « Proof » parmi ses autres noms,

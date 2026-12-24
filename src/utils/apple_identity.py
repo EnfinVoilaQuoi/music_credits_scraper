@@ -23,6 +23,7 @@ from __future__ import annotations
 import re
 
 from src.utils.objection_commune import generique_d_un_autre_disque, titre_servi_pour
+from src.utils.seuils_durees import MEME_ENREGISTREMENT_S, MEME_FICHIER_S
 from src.utils.spotify_identity import objection_a_la_fiche
 from src.utils.title_matching import contains_as_words, names_match_as_words, normalize_name
 
@@ -30,10 +31,8 @@ from src.utils.title_matching import contains_as_words, names_match_as_words, no
 CHAMP_APPLE_PROPOSE = "apple_music_id_propose"
 #: Source de durée d'un identifiant vérifié.
 SOURCE_APPLE = "apple_music"
-#: Écart de durée au-delà duquel ce n'est pas le même enregistrement.
-TOLERANCE_DUREE = 5
 #: Écart de durée qui prouve un titre générique servi sur un autre disque.
-TOLERANCE_GENERIQUE = 2
+TOLERANCE_GENERIQUE = MEME_FICHIER_S
 
 _INVITES_RE = re.compile(r"\s*[\(\[]\s*(?:feat\.?|ft\.?|featuring|with)\b[^\)\]]*[\)\]]", re.I)
 
@@ -94,7 +93,7 @@ def fiche_concorde(track, fiche: dict | None) -> tuple[bool, str]:
             f"attendu « {track.album} »"
         )
     duree = duree_de(fiche)
-    if track.duration and duree and abs(int(track.duration) - duree) > TOLERANCE_DUREE:
+    if track.duration and duree and abs(int(track.duration) - duree) > MEME_ENREGISTREMENT_S:
         return False, f"durée : {track.duration} s attendus, {duree} s chez iTunes"
     return True, ""
 

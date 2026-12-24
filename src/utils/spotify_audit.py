@@ -17,6 +17,7 @@ from sqlalchemy import text
 
 from src.models import Artist, Track
 from src.utils.logger import etape_de_flux, get_logger
+from src.utils.seuils_durees import MEME_ENREGISTREMENT_S
 from src.utils.track_mapper import _clean_duration
 
 logger = get_logger(__name__)
@@ -227,7 +228,6 @@ def verifier_lignes(
         `absent`.
     """
     from src.utils.spotify_identity import (
-        TOLERANCE_DUREE,
         artiste_etranger,
         artiste_homonyme,
         est_accepte,
@@ -238,7 +238,7 @@ def verifier_lignes(
     )
 
     lire_identite = lire_identite or lire_identite_http
-    tolerance = TOLERANCE_DUREE if tolerance is None else tolerance
+    tolerance = MEME_ENREGISTREMENT_S if tolerance is None else tolerance
 
     ecarts: list[dict] = []
     lectures: list[tuple] = []

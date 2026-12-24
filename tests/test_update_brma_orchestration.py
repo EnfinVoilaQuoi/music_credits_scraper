@@ -171,51 +171,71 @@ class TestEcritureAtomique:
         assert not updater.database_path.with_suffix(".tmp").exists()
 
 
-class TestRetryMissingPages:
-    def test_parcourt_trois_annees_deux_categories_et_continue_sur_erreur(
-        self, updater, monkeypatch
-    ):
+class TestAnneesRecentes:
+    """F10 de la revue du 2026-12-22 : les pages récentes étaient lues deux fois."""
+
+    def _lecteur(self, updater, monkeypatch, pannes):
+        """`fetch_page` : None pour une page en panne tant que son compte n'est pas épuisé."""
         vus = []
 
-        def lire(year, category, *, avec_retry=False):
-            vus.append((year, category, avec_retry))
+        def fetch(year, category):
+            vus.append((year, category))
+            if pannes.get((year, category), 0) > 0:
+                pannes[(year, category)] -= 1
+                return None
+            return object()
+
+        def extraire(soup, year, category, bilan):
+            return [{"artist": f"{year}/{category}"}]
+
+        monkeypatch.setattr(updater, "fetch_page", fetch)
+        monkeypatch.setattr(updater, "extract_certifications", extraire)
+        monkeypatch.setattr(ub, "verdict_page", lambda bilan, annee_revolue: ("ok", ""))
+        monkeypatch.setattr(ub.time, "sleep", lambda s: None)
+        return vus
+
+    def test_chaque_page_une_seule_fois(self, updater, monkeypatch):
+        vus = self._lecteur(updater, monkeypatch, {})
+        assert len(updater.update_recent_years(2)) == 6
+        assert len(vus) == 6 == len(set(vus))
+        assert updater._motif_partiel() == ""
+
+    def test_seule_la_page_en_echec_est_reprise_et_le_bilan_est_complet(self, updater, monkeypatch):
+        an = ub.datetime.now().year
+        vus = self._lecteur(updater, monkeypatch, {(an, "albums"): 2})
+        assert len(updater.update_recent_years(1)) == 4
+        assert vus.count((an, "albums")) == 3 and len(vus) == 6
+        assert updater.bilan_run["demandees"] == 4 == updater.bilan_run["lues"]
+        assert updater._motif_partiel() == ""
+
+    def test_une_page_qui_leve_ne_coute_pas_les_autres(self, updater, monkeypatch):
+        an = ub.datetime.now().year
+        self._lecteur(updater, monkeypatch, {})
+
+        def extraire(soup, year, category, bilan):
             if category == "albums":
                 raise ValueError("html inattendu")
             return [{"artist": "A"}]
 
-        monkeypatch.setattr(updater, "_lire_page", lire)
-        certs = updater.retry_missing_pages()
-        assert len(vus) == 6 and all(r for _, _, r in vus)
-        assert len(certs) == 3  # les 3 pages « singles »
+        monkeypatch.setattr(updater, "extract_certifications", extraire)
+        assert len(updater.update_recent_years(0)) == 1
+        assert updater.bilan_run["demandees"] == 2 and updater.bilan_run["echouees"] == 1
+        assert "1/2" in updater._motif_partiel() and an
 
 
 class TestRuns:
     def test_run_manuel_enchaine_et_rend_le_verdict(self, updater, monkeypatch):
         journal = []
-        monkeypatch.setattr(updater, "retry_missing_pages", lambda: journal.append("retry") or [])
         monkeypatch.setattr(
             updater, "update_recent_years", lambda n: journal.append(("recent", n)) or []
         )
         monkeypatch.setattr(updater, "save_updated_database", lambda c: journal.append("save"))
         assert updater.run_manual_update(years_back=3) is True
-        assert journal == ["retry", ("recent", 3), "save"]
+        assert journal == [("recent", 3), "save"]
 
     def test_run_manuel_qui_leve_rend_false(self, updater, monkeypatch):
-        def casse():
+        def casse(n):
             raise RuntimeError("cloudflare")
 
-        monkeypatch.setattr(updater, "retry_missing_pages", casse)
+        monkeypatch.setattr(updater, "update_recent_years", casse)
         assert updater.run_manual_update() is False
-
-    def test_run_programme(self, updater, monkeypatch):
-        journal = []
-        monkeypatch.setattr(updater, "retry_missing_pages", lambda: [])
-        monkeypatch.setattr(updater, "update_current_year", lambda: journal.append("cur") or [])
-        monkeypatch.setattr(updater, "save_updated_database", lambda c: journal.append("save"))
-        assert updater.run_scheduled_update() is True and journal == ["cur", "save"]
-
-        def casse():
-            raise RuntimeError("x")
-
-        monkeypatch.setattr(updater, "update_current_year", casse)
-        assert updater.run_scheduled_update() is False

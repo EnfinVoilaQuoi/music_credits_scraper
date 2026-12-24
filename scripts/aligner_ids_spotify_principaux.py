@@ -33,14 +33,14 @@ _JOURNAL_PRODUCTEURS = {
 def provenances_des_journaux(dossier: Path, ids: set[str]) -> dict[str, str]:
     """{spotify_id: source} pour les `ids` dont un journal nomme le producteur
     (première mention retenue, journaux lus dans l'ordre des dates)."""
+    from src.utils.archives_journaux import lignes_des_journaux
+
     trouvees: dict[str, str] = {}
-    for journal in sorted(dossier.glob("*_scraper.log")):
-        with journal.open(encoding="utf-8", errors="replace") as f:
-            for ligne in f:
-                for motif, source in _JOURNAL_PRODUCTEURS.items():
-                    m = motif.search(ligne)
-                    if m and m.group(1) in ids and m.group(1) not in trouvees:
-                        trouvees[m.group(1)] = source
+    for ligne in lignes_des_journaux(dossier):
+        for motif, source in _JOURNAL_PRODUCTEURS.items():
+            m = motif.search(ligne)
+            if m and m.group(1) in ids and m.group(1) not in trouvees:
+                trouvees[m.group(1)] = source
         if len(trouvees) == len(ids):
             break
     return trouvees

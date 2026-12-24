@@ -299,15 +299,13 @@ def track_from_row(row, artist: Artist, observations=None) -> Track | None:
         from src.enrichment.reconcile import apply_resolutions, reconcile
         from src.utils.concordance_paroles import paroles_de_reference
 
-        # track.duration posé plus haut (l.135) : alimente la stratégie
-        # lyrics_synced (départage par durée réelle dans compare_synced).
+        # track.duration posé plus haut : la durée écrite, pour `resoudre_duree`.
         apply_resolutions(
             track,
             reconcile(
                 observations,
                 track_duration=track.duration,
                 paroles=paroles_de_reference(track.lyrics.text, track.lyrics.source),
-                instrumental=bool(track.lyrics.instrumental),
                 titre=track.title,
                 rythme_streams=track.streams.spotify_daily_streams,
             ),

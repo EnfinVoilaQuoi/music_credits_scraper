@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from src.services.panneau.modele import _mesures
+from src.utils.seuils_durees import MEME_FICHIER_S
 
 # ── Titre + année nue : la donnée de la jumelle ─────────────────────────────
 
@@ -31,14 +32,13 @@ def _durees_jumelles(track, jumelle, ctx, exclues):
 def _a_qui(duree_donnee, d_fiche, d_jumelle):
     """« fiche », « jumelle », « meme » (un seul enregistrement : rien à
     trancher) ou None (indécidable) — par la durée que la donnée porte."""
-    from src.utils.titre_annee import TOLERANCE
 
-    if d_fiche is not None and d_jumelle is not None and abs(d_fiche - d_jumelle) <= TOLERANCE:
+    if d_fiche is not None and d_jumelle is not None and abs(d_fiche - d_jumelle) <= MEME_FICHIER_S:
         return "meme"
     if duree_donnee is None or d_fiche is None or d_jumelle is None:
         return None
-    a_la_fiche = abs(duree_donnee - d_fiche) <= TOLERANCE
-    a_la_jumelle = abs(duree_donnee - d_jumelle) <= TOLERANCE
+    a_la_fiche = abs(duree_donnee - d_fiche) <= MEME_FICHIER_S
+    a_la_jumelle = abs(duree_donnee - d_jumelle) <= MEME_FICHIER_S
     if a_la_jumelle and not a_la_fiche:
         return "jumelle"
     if a_la_fiche and not a_la_jumelle:

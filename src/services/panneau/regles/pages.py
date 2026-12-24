@@ -19,7 +19,12 @@ def politique_jumelle_annee(cas, track, _ctx):
     action = ACTIONS_JUMELLE.get(preuves.get("donnee"))
     if action is None:
         return None
-    return Arbitrage("donnée de la jumelle : la retirer de la fiche", action, cas.motif)
+    return Arbitrage(
+        "donnée de la jumelle : la retirer de la fiche",
+        action,
+        cas.motif,
+        regle="page.donnee_de_la_jumelle",
+    )
 
 
 #: Au-delà de cette part de paires de mots communes, deux pages au même titre
@@ -73,7 +78,12 @@ def politique_doublon(cas, track, ctx):
         if part is None or part >= PAROLES_DEUX_ENREGISTREMENTS_MAX:
             return None
         preuves.append(f"« {siens} » contre « {mes_artistes} », paroles communes {part:.2f}")
-    return Arbitrage("deux enregistrements : ✓ Normal", "normal", " ; ".join(preuves))
+    return Arbitrage(
+        "deux enregistrements : ✓ Normal",
+        "normal",
+        " ; ".join(preuves),
+        regle="page.deux_enregistrements",
+    )
 
 
 def politique_page_traduction(cas, track, _ctx):
@@ -82,7 +92,10 @@ def politique_page_traduction(cas, track, _ctx):
     if cas.detecteur != "page_traduction" or track is None:
         return None
     return Arbitrage(
-        "une traduction, pas un morceau : supprimer", "supprimer_non_musique", "traduction"
+        "une traduction, pas un morceau : supprimer",
+        "supprimer_non_musique",
+        "traduction",
+        regle="page.traduction",
     )
 
 
@@ -144,13 +157,24 @@ def politique_non_musique(cas, track, _ctx):
         return None
     nature = nature_non_musique(track.title, track.lyrics.text)
     if nature == "chant":
-        return Arbitrage("chant ou freestyle : garder", "normal", "sections d'une chanson")
+        return Arbitrage(
+            "chant ou freestyle : garder",
+            "normal",
+            "sections d'une chanson",
+            regle="page.chant_ou_freestyle",
+        )
     if nature in ("sketch", "sans_texte"):
         return Arbitrage(
             "jamais sorti : désactiver",
             "desactiver_non_musique",
             "sketch" if nature == "sketch" else "page sans texte",
+            regle="page.jamais_sorti",
         )
     if nature == "texte":
-        return Arbitrage("un texte, pas un morceau : supprimer", "supprimer_non_musique", "prose")
+        return Arbitrage(
+            "un texte, pas un morceau : supprimer",
+            "supprimer_non_musique",
+            "prose",
+            regle="page.texte",
+        )
     return None

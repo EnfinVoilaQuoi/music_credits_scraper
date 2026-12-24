@@ -19,12 +19,14 @@ from src.api.ytmusic_api import YTMusicAPI
 def api():
     inst = YTMusicAPI.__new__(YTMusicAPI)
     inst._use_yt_api = False
+    inst._metas_lues = {}
     return inst
 
 
 @pytest.fixture
 def api_avec_cle(api):
     api._use_yt_api = True
+    api._metas_lues = {}
     return api
 
 

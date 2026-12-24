@@ -155,6 +155,10 @@ class Contexte:
     #: cas, mais une règle ne recrée pas ce qu'elles portent (l'« Intro » parlée
     #: de *Cha-O-Ha*, écartée « Non-Music » ; 2026-12-21).
     desactivees: list = field(default_factory=list)
+    #: `{ID Spotify: [(compteur, lu le)]}` du lecteur web (`lectures_web_par_id`),
+    #: lus par `charger_contexte` : `compteur_partage` y cherche les compteurs
+    #: égaux à l'unité (2026-12-24).
+    lectures_web: dict = field(default_factory=dict)
     #: Index calculés UNE fois par ouverture (un détecteur qui compare chaque
     #: fiche à toute la discographie coûtait des minutes chez Kanye).
     _memo: dict = field(default_factory=dict, repr=False)

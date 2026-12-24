@@ -15,6 +15,12 @@ Garde contre le hasard : les titres sont parents (le titre principal de
 l'un, mots entiers, dans celui de l'autre) et le compteur est au-dessus du
 plancher Kworb.
 
+Une ÉGALITÉ EXACTE se passe de parenté et de rythme (décision utilisateur
+2026-12-24) : deux lectures du lecteur web à moins de 14 jours, au même nombre
+à l'unité (« Purple Hills » / « Purple Pills », 245 330 400). 29 partages déjà
+décidés sur 37 comparables, et 21 paires que la courbe ne voyait pas. Seuls des
+titres sans aucun rapport restent à l'humain : un des deux ID est douteux.
+
 Le compteur va ensuite à UNE fiche, par ordre (décision utilisateur
 2026-10-27) : celle que Kworb a rattachée (il ne liste qu'un ID par compteur
 partagé), puis la page principale (titre de l'original, avec paroles, première
@@ -24,8 +30,10 @@ parution). Module PUR.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime
+from difflib import SequenceMatcher
 
 from src.utils.title_matching import contains_as_words, normalize_title
 from src.utils.version_descriptors import (
@@ -96,6 +104,31 @@ def compteurs_separes(a: tuple | None, b: tuple | None) -> bool | None:
     return abs(a[0] - b[0]) > ECART_SEPARATION * max(a[0], b[0])
 
 
+def paires_au_compteur_exact(lectures_web: Mapping[str, Sequence]) -> dict[frozenset, int]:
+    """PUR. `{frozenset({id, id}): compteur}` : les ID Spotify dont deux lectures
+    du lecteur web, prises à moins de `DELAI_SEPARATION_JOURS`, donnent le même
+    nombre à l'unité (`PLANCHER` au moins). Pas ceux que Spotify a séparés
+    depuis (`compteurs_separes` sur la dernière lecture de chacun). S'il y a
+    plusieurs égalités, la plus haute. `lectures_web` : `{id: [(compteur, lu le)]}`."""
+    par_valeur: dict[int, list] = defaultdict(list)
+    for sid, lues in lectures_web.items():
+        for valeur, lu in lues:
+            if valeur >= PLANCHER:
+                par_valeur[valeur].append((sid, lu))
+    derniere = {s: max(lues, key=lambda x: x[1]) for s, lues in lectures_web.items() if lues}
+    paires: dict[frozenset, int] = {}
+    for valeur, lues in par_valeur.items():
+        for i, (sa, ta) in enumerate(lues):
+            for sb, tb in lues[i + 1 :]:
+                if sa == sb or abs((ta - tb).total_seconds()) > DELAI_SEPARATION_JOURS * 86400:
+                    continue
+                if compteurs_separes(derniere[sa], derniere[sb]):
+                    continue
+                cle = frozenset((sa, sb))
+                paires[cle] = max(valeur, paires.get(cle, 0))
+    return paires
+
+
 def _titre_principal(titre: str | None) -> str:
     return normalize_title(_PARENTHESE.split(titre or "", maxsplit=1)[0])
 
@@ -107,6 +140,26 @@ def titres_parents(a: str | None, b: str | None) -> bool:
     pa, pb = _titre_principal(a), _titre_principal(b)
     na, nb = normalize_title(a or ""), normalize_title(b or "")
     return bool(pa and pb) and (contains_as_words(pa, nb) or contains_as_words(pb, na))
+
+
+#: Un mot commun d'au moins tant de lettres, ou des titres proches à cette part :
+#: assez pour ne plus croire à un ID posé sur le mauvais morceau. Large exprès :
+#: la preuve est le compteur, pas le titre.
+_LETTRES_MOT_COMMUN = 4
+_TITRES_PROCHES = 0.6
+
+
+def titres_sans_rapport(a: str | None, b: str | None) -> bool:
+    """PUR. Rien ne rapproche les deux titres (Ideal J « Cash (Remix) » /
+    « Attaque contre-attaque ») : à compteur égal, un des deux ID est douteux.
+    « I'll Call B4 I Cum » / « I'll Call Before I Come », « Come On Everybody » /
+    « Cum On Everybody », « Calypso I » / « II » ont un rapport."""
+    if titres_parents(a, b):
+        return False
+    pa, pb = _titre_principal(a), _titre_principal(b)
+    if any(len(m) >= _LETTRES_MOT_COMMUN for m in set(pa.split()) & set(pb.split())):
+        return False
+    return SequenceMatcher(None, pa, pb).ratio() < _TITRES_PROCHES
 
 
 def _nb_mots(titre: str | None) -> int:

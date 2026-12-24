@@ -86,6 +86,7 @@ def charger_contexte(data_manager, artiste) -> Contexte:
     ctx.desactivees = [t for t in artiste.tracks or [] if t.id not in actives]
     ctx.soeurs = data_manager.divergences_identite_soeurs(artiste.id)
     ctx.positions = data_manager.get_artist_positions(artiste.id)
+    ctx.lectures_web = data_manager.lectures_web_par_id(t.spotify_id for t in tracks)
     ctx.isrc_editions = data_manager.get_artist_edition_isrcs(artiste.id)
     ctx.fusions = data_manager.fusions_a_decider([t.id for t in tracks if t.id])
     _paires_pages_recreees(ctx, data_manager, artiste)

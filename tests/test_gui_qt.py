@@ -287,6 +287,7 @@ def test_fiche_sept_onglets(qtbot):
 def fenetre(qtbot, data_manager, tmp_path, monkeypatch):
     from src.gui_qt.fenetre import FenetrePrincipale
     from src.services.panneau.detecteurs import analyse
+    from src.utils.deleted_tracks_manager import DeletedTracksManager
     from src.utils.disabled_tracks_manager import DisabledTracksManager
 
     # Le panneau Décisions lit les pages désactivées du dossier RÉEL : jamais
@@ -299,7 +300,9 @@ def fenetre(qtbot, data_manager, tmp_path, monkeypatch):
 
     desactives = DisabledTracksManager()
     desactives.disabled_tracks_dir = tmp_path
-    runtime = SimpleNamespace(data_manager=data_manager, disabled=desactives)
+    supprimes = DeletedTracksManager()
+    supprimes.deleted_tracks_dir = tmp_path
+    runtime = SimpleNamespace(data_manager=data_manager, disabled=desactives, deleted=supprimes)
     artiste = Artist(name="Isha")
     data_manager.save_artist(artiste)
     # Les crédits se sauvent tels quels (le BPM, lui, vit dans les observations).
@@ -335,6 +338,198 @@ def test_fenetre_charge_un_artiste(qtbot, fenetre):
     assert fenetre.pied.selection.text() == "0 titre sélectionné (0/3)"
     assert all(b.isEnabled() for b in fenetre.boutons_flux.values())
     assert fenetre.reglages.value("artiste") == "Isha"
+
+
+def test_options_de_discographie_memorisees(qtbot, fenetre, monkeypatch):
+    from src.gui_qt.fenetre import FenetrePrincipale
+
+    _charger(qtbot, fenetre)
+    _repondre_oui(monkeypatch)
+    fenetre._sur_flux("disco", "Discographie")
+    actions = fenetre._actions_portee["disco"]
+    actions["maj"].setChecked(True)
+    actions["images"].setChecked(False)
+    assert "mise à jour rapide" in fenetre.boutons_flux["disco"].toolTip()
+    fenetre._sur_flux("disco", "Discographie")
+    assert [t.args for t in fenetre.file.sections()["attente"]] == [
+        ("disco", "Isha"),
+        ("disco", "Isha", "--maj", "--no-images"),
+    ]
+    autre = FenetrePrincipale(fenetre.runtime, fenetre.reglages)
+    qtbot.addWidget(autre)
+    assert autre.options_disco["maj"] and not autre.options_disco["images"]
+    assert autre.options_disco["features"]
+
+
+# ── gestes sur un morceau (G10 de la revue du 2026-12-22) ────────────────────
+
+
+def _carres(vue, action: str) -> list:
+    """Les carrés ✓ / ✖ de l'onglet Technique dont l'infobulle commence par `action`."""
+    from PyQt6.QtWidgets import QToolButton
+
+    page = vue.onglets.widget(vue.onglets.count() - 1)
+    return [b for b in page.findChildren(QToolButton) if b.toolTip().startswith(action)]
+
+
+def _attendre_relecture(qtbot, f, geste) -> None:
+    """Fait `geste` et attend que l'artiste soit relu."""
+    avant = f.chargement
+    geste()
+    qtbot.waitUntil(lambda: f.chargement is not avant, timeout=10_000)
+
+
+def _ligne(f, titre):
+    return next(x for x in f.modele.lignes if x.track.title == titre)
+
+
+def test_refuser_un_id_depuis_la_fiche(qtbot, fenetre):
+    _charger(qtbot, fenetre)
+    fenetre.fiche.afficher(_ligne(fenetre, "Ailleurs"))
+    sid = _ligne(fenetre, "Ailleurs").track.spotify_id
+    assert len(_carres(fenetre.fiche, "C'est le bon")) == 1  # l'ID Spotify
+    (non,) = _carres(fenetre.fiche, "Ce n'est pas")
+    _attendre_relecture(qtbot, fenetre, non.click)
+    assert _ligne(fenetre, "Ailleurs").track.spotify_id is None
+    # La fiche ouverte suit : l'ID refusé reste montré, et se lève d'un clic.
+    (refuse,) = _carres(fenetre.fiche, "Refusé")
+    assert not _carres(fenetre.fiche, "C'est le bon")
+    _attendre_relecture(qtbot, fenetre, refuse.click)
+    assert not _carres(fenetre.fiche, "Refusé")
+    assert sid not in str(_ligne(fenetre, "Ailleurs").track.spotify_id)
+
+
+def test_accepter_un_id_est_une_decision(qtbot, fenetre):
+    _charger(qtbot, fenetre)
+    fenetre.fiche.afficher(_ligne(fenetre, "Ailleurs"))
+    (oui,) = _carres(fenetre.fiche, "C'est le bon")
+    _attendre_relecture(qtbot, fenetre, oui.click)
+    assert len(_carres(fenetre.fiche, "Confirmé")) == 1
+    assert not _carres(fenetre.fiche, "Ce n'est pas"), "décidé : le seul carré choisi"
+
+
+def test_un_run_en_cours_retient_le_geste(qtbot, fenetre, monkeypatch):
+    from src.persistence.ecrivain import BaseOccupee
+
+    def occupee(*_):
+        raise BaseOccupee("un run écrit")
+
+    dits = []
+    monkeypatch.setattr("src.gui_qt.ecriture.geste", occupee)
+    monkeypatch.setattr("src.gui_qt.ecriture.QMessageBox.information", lambda *a: dits.append(a))
+    _charger(qtbot, fenetre)
+    fenetre.fiche.afficher(_ligne(fenetre, "Ailleurs"))
+    _carres(fenetre.fiche, "Ce n'est pas")[0].click()
+    assert dits and _ligne(fenetre, "Ailleurs").track.spotify_id
+
+
+def test_le_crayon_saisit(qtbot, fenetre, monkeypatch):
+    from src.gui_qt.gestes import DialogueSaisie
+
+    _charger(qtbot, fenetre)
+
+    def remplir(d):
+        d.champs["bpm"].setText("vite")
+        d.accept()
+        assert "BPM invalide" in d.erreur.text() and d.result() != d.DialogCode.Accepted
+        d.champs["bpm"].setText("96")
+        d.champs["titre"].setText("Ailleurs (bis)")
+        d.accept()
+        return d.result()
+
+    monkeypatch.setattr(DialogueSaisie, "exec", remplir)
+    ligne = _ligne(fenetre, "Ailleurs")
+    _attendre_relecture(qtbot, fenetre, lambda: fenetre.fiche.saisie_demandee.emit(ligne))
+    assert _ligne(fenetre, "Ailleurs (bis)").track.audio.bpm == 96
+
+
+def test_un_champ_inchange_ne_s_ecrit_pas(qtbot):
+    """Rouvrir et valider ne doit pas figer en `manual` ce qu'une source a mesuré."""
+    from src.gui_qt.gestes import DialogueSaisie
+
+    d = DialogueSaisie(morceau(1, "Ailleurs"))
+    qtbot.addWidget(d)
+    d.accept()
+    assert d.titre == "" and not d.mesures
+
+
+def _entrees(f, titre) -> dict:
+    from PyQt6.QtWidgets import QMenu
+
+    menu = QMenu()
+    ligne = _ligne(f, titre)
+    f.gestes.completer_le_menu(
+        menu, ligne.track, f.runtime.data_manager.get_track_releases(ligne.id)
+    )
+    return {a.text(): a for a in menu.actions() if a.text()} | {"": menu}
+
+
+def test_le_clic_droit_grise_ce_qui_n_a_pas_d_objet(qtbot, fenetre):
+    from src.services import gestes_fiche
+
+    _charger(qtbot, fenetre)
+    t = _ligne(fenetre, "Ailleurs").track
+    avant = _entrees(fenetre, "Ailleurs")
+    assert not avant["Confirmer une parution proposée…"].isEnabled()
+    gestes_fiche.rattacher_parution(fenetre.runtime.data_manager, t, "Compile", tiers=True)
+    apres = _entrees(fenetre, "Ailleurs")
+    assert apres["Retirer d'une parution…"].isEnabled()
+    assert apres["Rattacher à une parution…"].isEnabled()
+
+
+def test_retirer_d_une_parution(qtbot, fenetre, monkeypatch):
+    from src.services import gestes_fiche
+
+    _charger(qtbot, fenetre)
+    dm = fenetre.runtime.data_manager
+    t = _ligne(fenetre, "Ailleurs").track
+    gestes_fiche.rattacher_parution(dm, t, "Compile", tiers=True, credite="Booska-P")
+    vus = []
+
+    def choisir(_parent, _titre, _texte, libelles, *_):
+        vus.extend(libelles)
+        return next(x for x in libelles if x.startswith("Compile")), True
+
+    monkeypatch.setattr("src.gui_qt.gestes.QInputDialog.getItem", choisir)
+    _attendre_relecture(
+        qtbot, fenetre, lambda: fenetre.gestes.retirer(t, dm.get_track_releases(t.id))
+    )
+    assert "Compile (Booska-P)" in vus
+    assert "Compile" not in {p["title"] for p in dm.get_track_releases(t.id)}
+
+
+def test_supprimer_sauvegarde_d_abord_et_ferme_la_fiche(qtbot, fenetre, monkeypatch):
+    from src.gui_qt.gestes import QMessageBox
+
+    _charger(qtbot, fenetre)
+    ligne = _ligne(fenetre, "J.000.$")
+    fenetre.fiche.afficher(ligne)
+    reponses = [QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Yes]
+    monkeypatch.setattr("src.gui_qt.gestes.QMessageBox.warning", lambda *a, **k: reponses.pop(0))
+    sauvees = []
+    fenetre.gestes.sauvegarder = sauvees.append
+    fenetre.gestes.supprimer(ligne.track)
+    assert not sauvees and len(fenetre.modele.lignes) == 3
+    _attendre_relecture(qtbot, fenetre, lambda: fenetre.gestes.supprimer(ligne.track))
+    assert sauvees == ["suppression_morceau"]
+    assert {x.track.title for x in fenetre.modele.lignes} == {"Ailleurs", "Sans crédits"}
+    assert fenetre.fiche.ligne is None
+
+
+def test_le_lien_youtube_propose_puis_enregistre(qtbot, fenetre, monkeypatch):
+    from src.services import gestes_fiche
+
+    _charger(qtbot, fenetre)
+    url = "https://www.youtube.com/watch?v=abcdefghijk"
+    monkeypatch.setattr(gestes_fiche, "lien_propose", lambda track, nom: url)
+    monkeypatch.setattr(
+        "src.gui_qt.gestes.QInputDialog.getText",
+        lambda _p, _t, _texte, _echo, propose: (propose, True),
+    )
+    t = _ligne(fenetre, "Ailleurs").track
+    _attendre_relecture(qtbot, fenetre, lambda: fenetre.gestes.lien_youtube(t))
+    relu = _ligne(fenetre, "Ailleurs").track
+    assert (relu.youtube_url, relu.youtube_url_source) == (url, "manual")
 
 
 def test_clic_sur_un_compteur_filtre_les_manquants(qtbot, fenetre):
@@ -982,6 +1177,108 @@ def test_fenetre_certifs_met_a_jour_par_la_liste_de_taches(qtbot, monkeypatch):
     assert taches.tache("certifs:SNEP").etat is Etat.COMPLET
     assert not d.b_appliquer.isEnabled()  # aucun artiste chargé
     taches.fermer()
+
+
+@pytest.fixture
+def carte(qtbot, fenetre, monkeypatch):
+    """La carte Maintenance de la fenêtre Certifications, sans corpus réel."""
+    from src.gui_qt.certifs import FenetreCertifs
+
+    _charger(qtbot, fenetre)
+    _repondre_oui(monkeypatch)
+    d = FenetreCertifs(
+        fenetre.runtime,
+        fenetre.taches,
+        fenetre.chargement.artist,
+        lambda: [],
+        lambda s: {},
+        mettre_en_file=fenetre.mettre_en_file,
+        debug=True,
+    )
+    qtbot.addWidget(d)
+    return d.maintenance
+
+
+def _constat(monkeypatch, geste, **valeurs):
+    from src.services import certifs_maintenance as m
+
+    constat = m.Constat("le rapport", "le bilan", **valeurs)
+    monkeypatch.setattr(m, geste, lambda *a, **k: constat)
+
+
+def test_le_mode_debug_montre_la_maintenance(qtbot, fenetre, monkeypatch):
+    from src.gui_qt import certifs
+
+    monkeypatch.setattr(certifs, "_etats_reels", lambda: [])
+    assert not fenetre.debug
+    fenetre.entrees_menu["Debug"].setChecked(True)
+    assert fenetre.debug
+    for debug in (True, False):
+        d = certifs.FenetreCertifs(fenetre.runtime, fenetre.taches, debug=debug)
+        qtbot.addWidget(d)
+        assert d.maintenance.isVisibleTo(d) is debug
+        assert not d.maintenance.b_audit.isEnabled()  # aucun artiste chargé
+
+
+def test_valider_puis_combler_les_trous(qtbot, fenetre, carte, monkeypatch):
+    _constat(monkeypatch, "valider", ok=False, trous=["2020-02"])
+    carte.source.setCurrentText("BPI")
+    carte.valider()
+    qtbot.waitUntil(lambda: bool(carte.rapports), timeout=10_000)
+    (rapport,) = carte.rapports
+    assert rapport.texte.toPlainText() == "le rapport" and carte.b_valider.isEnabled()
+    rapport.boutons["Combler les trous…"].click()
+    assert [t.args for t in fenetre.file.sections()["attente"]] == [("certifs", "combler", "BPI")]
+
+
+@pytest.mark.parametrize(("propre", "boutons"), [(True, []), (False, ["Appliquer…"])])
+def test_nettoyer_ne_propose_que_ce_qui_change(qtbot, carte, monkeypatch, propre, boutons):
+    _constat(monkeypatch, "nettoyer", deja_propre=propre)
+    carte.nettoyer()
+    qtbot.waitUntil(lambda: bool(carte.rapports), timeout=10_000)
+    assert list(carte.rapports[0].boutons) == boutons
+
+
+def test_audit_snep_de_l_artiste_charge(qtbot, carte, monkeypatch):
+    from src.services import certifs_maintenance as m
+
+    recus = []
+
+    def auditer(nom, titres, albums, **k):
+        recus.append((nom, sorted(titres), albums))
+        return m.Constat("audit", "0 orpheline")
+
+    monkeypatch.setattr(m, "auditer_artiste", auditer)
+    carte.auditer()
+    qtbot.waitUntil(lambda: bool(carte.rapports), timeout=10_000)
+    assert recus == [("Isha", ["Ailleurs", "J.000.$", "Sans crédits"], ["La vie augmente"])]
+
+
+def test_libelles_rien_ne_se_decide_seul(qtbot):
+    """La suggestion d'un titre coupé n'est pas pré-remplie : enregistrer une
+    correction ne doit pas valider les autres."""
+    from PyQt6.QtWidgets import QPushButton
+
+    from src.gui_qt.certifs_maintenance import DialogueLibelles
+    from src.services.certifs_maintenance import Libelle
+
+    d = DialogueLibelles(
+        [
+            Libelle(True, "DES?REE", "LIFE", None, None),
+            Libelle(True, "IAM", "L'empire du c", None, ("L'empire du cote obscur", "https://x")),
+            Libelle(False, "A", "QUOI ?", None, None),
+        ]
+    )
+    qtbot.addWidget(d)
+    assert [d.table.isRowHidden(i) for i in range(3)] == [False, False, True]
+    assert all((x.artiste, x.titre) == (x.artiste_fixe, x.titre_fixe) for x in d.decisions())
+    d.table.item(0, 0).setText("DES'REE")
+    d.table.cellWidget(1, 3).findChildren(QPushButton)[0].click()
+    d.tous.setChecked(True)
+    d.table.item(2, 2).setCheckState(Qt.CheckState.Checked)
+    un, deux, trois = d.decisions()
+    assert un.artiste_fixe == "DES'REE" and deux.titre_fixe == "L'empire du cote obscur"
+    assert trois.correct and not un.correct
 
 
 def test_maj_des_certifs_mise_en_file(qtbot, fenetre, monkeypatch):

@@ -66,15 +66,13 @@ def test_une_source_automatique_ne_deloge_pas_la_saisie(data_manager, morceau):
     assert _relire(data_manager, morceau).duration == 230
 
 
-def test_le_dialogue_emet_bien_l_observation():
-    """Garde-fou de câblage : le module de saisie doit DÉCLARER la durée.
+def test_la_saisie_declare_ses_observations(data_manager, morceau):
+    """Le chemin réel des deux interfaces (`gestes_fiche.saisir_mesures`) : sans
+    observation `manual`, la relecture rendait l'ancienne valeur."""
+    from src.services import gestes_fiche
 
-    Un test de comportement ne peut pas passer par le dialogue (widgets), mais
-    l'absence de cette émission est précisément ce qui a produit le défaut — la
-    vérifier au niveau du source est le seul moyen de l'empêcher de revenir.
-    """
-    from pathlib import Path
-
-    source = Path("src/gui/dialogs/manual_entry.py").read_text(encoding="utf-8")
-    assert 'field="duration"' in source
-    assert source.count('source="manual"') >= 4  # bpm, key, mode, duration
+    mesures = gestes_fiche.lire_mesures("95", "Sol# mineur", "3:50")
+    gestes_fiche.saisir_mesures(data_manager, morceau, mesures)
+    relu = _relire(data_manager, morceau)
+    assert (relu.duration, relu.audio.bpm) == (230, 95)
+    assert relu.audio.key is not None and relu.audio.mode is not None

@@ -35,16 +35,19 @@ from src.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
-def bouton_decision(oui: bool, plein: bool, infobulle: str) -> QToolButton:
+def bouton_decision(oui: bool, plein: bool, infobulle: str, taille: int = 36) -> QToolButton:
     """Le carré ✓ (vert) ou ✖ (rouge) : PLEIN = à décider, contour = décidé
     (convention commune à l'app, validée le 2026-11-22)."""
     b = QToolButton()
     b.setObjectName("oui" if oui else "non")
     b.setProperty("plein", plein)
     couleur = TOKENS["texte_sur_accent"] if plein else TOKENS["ok" if oui else "erreur"]
-    b.setIcon(icones.icone("check" if oui else "x", couleur, 22))
-    b.setIconSize(QSize(22, 22))
-    b.setFixedSize(36, 36)
+    trait = taille * 22 // 36
+    b.setIcon(icones.icone("check" if oui else "x", couleur, trait))
+    b.setIconSize(QSize(trait, trait))
+    b.setFixedSize(taille, taille)
+    # Le retrait des boutons du thème cachait l'icône d'un petit carré.
+    b.setStyleSheet("padding: 0;")
     b.setToolTip(infobulle)
     b.setAccessibleName(infobulle)
     return b

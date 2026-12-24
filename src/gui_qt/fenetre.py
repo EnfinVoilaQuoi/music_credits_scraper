@@ -52,6 +52,7 @@ from src.gui_qt.fenetres_windows import colorer_barre_titre
 from src.gui_qt.fiche import FenetreFiche, VueFiche
 from src.gui_qt.file_taches import FileTaches
 from src.gui_qt.formations import FenetreFormations
+from src.gui_qt.gestes import GestesDuMorceau
 from src.gui_qt.modele import ModeleMorceaux, ProxyMorceaux
 from src.gui_qt.notifications import Notifications
 from src.gui_qt.pont import Taches, en_fond
@@ -68,6 +69,7 @@ from src.presentation.artistes import ResumeArtiste, suggestions
 from src.presentation.filtres import Filtre
 from src.presentation.pied import Portee
 from src.presentation.runs import PorteeFlux
+from src.services import gestes_fiche
 from src.taches.gardes import bilans_du_run
 from src.taches.modele import A_REGARDER, Origine, artiste_de
 from src.taches.superviseur import Fermeture
@@ -212,7 +214,12 @@ class FenetrePrincipale(QMainWindow):
         self.pile.addWidget(self.vue_albums)
         self.cartouche = CartoucheArtiste()
         self.pied = PiedTable()
-        self.fiche = VueFiche(contexte_versions=self._contexte_versions)
+        self.fiche = VueFiche(
+            contexte_versions=self._contexte_versions, decisions=gestes_fiche.decisions_de
+        )
+        self.gestes = GestesDuMorceau(
+            runtime, lambda: self.chargement.artist, self._sauvegarder_avant, self
+        )
 
         central = QWidget()
         couche = QVBoxLayout(central)
@@ -300,7 +307,7 @@ class FenetrePrincipale(QMainWindow):
         return h
 
     def _menu_general(self) -> QMenu:
-        """Le Menu (roue) : deux colonnes, comme la maquette. Rien n'y est encore
+        """Le Menu (roue) : deux colonnes, comme la maquette. Seul « Debug » est
         branché ; « Mise à Jour » sera la mise à jour de l'APPLICATION."""
         menu = QMenu(self)
         grille = QWidget()
@@ -309,7 +316,7 @@ class FenetrePrincipale(QMainWindow):
         entrees = (
             ("Thème", "Thème — à venir"),
             ("Emplacement", "Dossier d'écriture de l'application installée — à venir"),
-            ("Debug", "Montre ou cache des options de maintenance — à venir"),
+            ("Debug", "Montre les outils de maintenance (fenêtre Certifications)"),
             ("Sources", "Les sources de chaque run — à venir"),
             ("Mise à Jour", "Mise à jour de l'application — à venir"),
             ("Paramètres", "Délais de relecture, réglages — à venir"),
@@ -323,10 +330,20 @@ class FenetrePrincipale(QMainWindow):
             b.setAutoRaise(True)
             self.entrees_menu[libelle] = b
             g.addWidget(b, i // 2, i % 2)
+        debug = self.entrees_menu["Debug"]
+        debug.setEnabled(True)
+        debug.setCheckable(True)
+        debug.setChecked(self.debug)
+        debug.toggled.connect(lambda oui: self.reglages.setValue("debug", oui))
         action = QWidgetAction(menu)
         action.setDefaultWidget(grille)
         menu.addAction(action)
         return menu
+
+    @property
+    def debug(self) -> bool:
+        """Le mode Debug du Menu, mémorisé."""
+        return self.reglages.value("debug", False) in (True, "true")
 
     def _barre_flux(self) -> QHBoxLayout:
         h = QHBoxLayout()
@@ -400,9 +417,20 @@ class FenetrePrincipale(QMainWindow):
         menu.setToolTipsVisible(True)
         actions: dict[str, QAction] = {}
         if cle == "disco":
-            # La discographie relit tout l'artiste : pas de portée par titre.
-            info = menu.addAction("Toute la discographie de l'artiste")
-            info.setEnabled(False)
+            # La discographie relit tout l'artiste : pas de portée par titre, mais
+            # ce qu'elle va chercher (options de la fenêtre CustomTkinter).
+            self.options_disco: dict[str, bool] = {}
+            for case in runs.CASES_DISCO:
+                a = QAction(case.libelle, menu)
+                a.setCheckable(True)
+                a.setToolTip(case.infobulle)
+                oui = self.reglages.value(f"runs/disco/{case.cle}", case.defaut)
+                self.options_disco[case.cle] = oui in (True, "true")
+                a.setChecked(self.options_disco[case.cle])
+                a.toggled.connect(lambda oui, k=case.cle: self._sur_option_disco(k, oui))
+                actions[case.cle] = a
+                menu.addAction(a)
+            menu.addSeparator()
             self.a_nouveautes = menu.addAction("Voir les nouveaux titres", self._montrer_nouveautes)
             self.a_nouveautes.setEnabled(False)
             self._actions_portee[cle] = actions
@@ -429,6 +457,11 @@ class FenetrePrincipale(QMainWindow):
         self._cocher_portee(cle)
         return menu
 
+    def _sur_option_disco(self, cle: str, oui: bool) -> None:
+        self.options_disco[cle] = oui
+        self.reglages.setValue(f"runs/disco/{cle}", oui)
+        self._infobulle_flux("disco")
+
     def _cocher_portee(self, cle: str) -> None:
         valeurs = self.portees[cle].en_texte()
         for k, a in self._actions_portee[cle].items():
@@ -444,9 +477,13 @@ class FenetrePrincipale(QMainWindow):
 
     def _infobulle_flux(self, cle: str) -> None:
         libelle = next(lib for c, lib, _ in FLUX if c == cle)
-        portee = runs.resume_portee(cle, self.portees[cle], len(self.modele.selection))
+        if cle == "disco":
+            portee, choix = runs.resume_disco(self.options_disco), "ce qu'elle va chercher"
+        else:
+            portee = runs.resume_portee(cle, self.portees[cle], len(self.modele.selection))
+            choix = "les titres concernés"
         self.boutons_flux[cle].setToolTip(
-            f"Lancer « {libelle} » : {portee}.\nLa flèche choisit les titres concernés."
+            f"Lancer « {libelle} » : {portee}.\nLa flèche choisit {choix}."
         )
 
     def _menu_complet(self) -> QMenu:
@@ -544,6 +581,13 @@ class FenetrePrincipale(QMainWindow):
         self.vue.menu_ligne.connect(self._menu_ligne)
         self.vue.entete.colonnes_changees.connect(lambda: self.vue.sauver(self.reglages))
         self.vue_albums.menu_album.connect(self._menu_album)
+        self._relier_fiche(self.fiche)
+        self.gestes.modifie.connect(self._relire_l_artiste)
+        self.gestes.dit.connect(lambda texte: self.statusBar().showMessage(texte, 8000))
+
+    def _relier_fiche(self, vue: VueFiche) -> None:
+        vue.geste_demande.connect(self.gestes.sur_geste)
+        vue.saisie_demandee.connect(lambda ligne: self.gestes.saisir(ligne.track))
 
     # ── artistes ─────────────────────────────────────────────────────────────
     def _charger_liste_artistes(self) -> None:
@@ -606,6 +650,7 @@ class FenetrePrincipale(QMainWindow):
                 self.modele.remplacer(c.lignes)
             else:
                 self.modele.charger(c.lignes, garder_selection=True)
+            self._rafraichir_fiches()
         else:
             self.modele.charger(c.lignes)
             colonne_triee_par_defaut(self.vue)
@@ -625,6 +670,19 @@ class FenetrePrincipale(QMainWindow):
         )
         self._etat_boutons()
         self._rafraichir_pied()
+
+    def _rafraichir_fiches(self) -> None:
+        """Les fiches ouvertes suivent la base : le geste qu'on vient d'y faire doit
+        s'y voir. Celle d'un morceau supprimé se ferme."""
+        par_id = {ligne.id: ligne for ligne in self.modele.lignes if ligne.id is not None}
+        if self.fiche.ligne is not None:
+            self.fiche.afficher(par_id.get(self.fiche.ligne.id))
+        for f in list(self._fenetres_fiche):
+            ligne = par_id.get(f.vue.ligne.id)
+            if ligne is None:
+                f.close()
+            else:
+                f.vue.afficher(ligne)
 
     def _afficher_vide(self) -> None:
         self.cartouche.afficher(None)
@@ -670,6 +728,12 @@ class FenetrePrincipale(QMainWindow):
         from src.utils.database_backup import get_backup_manager
 
         return get_backup_manager().create_backup(f"suppression_artiste_{nom}")
+
+    @staticmethod
+    def _sauvegarder_avant(operation: str):
+        from src.utils.database_backup import get_backup_manager
+
+        return get_backup_manager().create_backup(operation)
 
     def _sur_artiste_supprime(self, nom: str) -> None:
         self.reglages.remove(f"pourcentages/{_cle_de_nom(nom)}")
@@ -850,7 +914,12 @@ class FenetrePrincipale(QMainWindow):
 
         artist = self.chargement.artist if self.chargement is not None else None
         d = FenetreCertifs(
-            self.runtime, self.taches, artist, mettre_en_file=self.mettre_en_file, parent=self
+            self.runtime,
+            self.taches,
+            artist,
+            mettre_en_file=self.mettre_en_file,
+            parent=self,
+            debug=self.debug,
         )
         d.a_jour.connect(lambda n: self.b_certifs.poser_pastille("!" if n else None))
 
@@ -858,7 +927,7 @@ class FenetrePrincipale(QMainWindow):
             # Une MàJ de certifs mise en file vient de finir : l'état se relit.
             if tache.args[:1] == ("certifs",) and not sip.isdeleted(d):
                 d.relire()
-                if tache.args[:2] == ("certifs", "noms"):
+                if tache.args[1:2] in (("noms",), ("nettoyer",), ("combler",)):
                     d.montrer_rapport(tache.titre, fin_du_journal(tache.journal))
 
         self.file.terminee.connect(apres)
@@ -954,7 +1023,8 @@ class FenetrePrincipale(QMainWindow):
         self.fiche.afficher(ligne)
 
     def _fiche_detachee(self, ligne) -> None:
-        f = FenetreFiche(ligne, self, self._contexte_versions)
+        f = FenetreFiche(ligne, self, self._contexte_versions, gestes_fiche.decisions_de)
+        self._relier_fiche(f.vue)
         self._fenetres_fiche.append(f)
         f.finished.connect(lambda _: self._fenetres_fiche.remove(f))
         f.show()
@@ -986,6 +1056,13 @@ class FenetrePrincipale(QMainWindow):
             for texte, url in liens:
                 if url:
                     menu.addAction(texte, lambda u=url: QDesktopServices.openUrl(QUrl(u)))
+        if ligne.id is not None:
+            self.gestes.completer_le_menu(
+                menu, t, self.runtime.data_manager.get_track_releases(ligne.id)
+            )
+            if len(self.modele.selection) == 2:
+                fusion = menu.addAction("Fusionner les 2 titres cochés (version CustomTkinter)")
+                fusion.setEnabled(False)
         menu.exec(position)
 
     # ── désactivation ────────────────────────────────────────────────────────
@@ -1037,6 +1114,11 @@ class FenetrePrincipale(QMainWindow):
         c = self.chargement
         if c is None:
             return
+        quoi = f"« {libelle} » sur {c.artist.name}"
+        if cle == "disco":
+            args = runs.args_disco(self.options_disco, c.artist.name)
+            self._demander(libelle, args, quoi, runs.resume_disco(self.options_disco))
+            return
         portee = self.portees[cle]
         try:
             args = runs.args_flux(cle, portee, self.modele.selection, c.artist.name)
@@ -1044,7 +1126,7 @@ class FenetrePrincipale(QMainWindow):
             QMessageBox.information(self, libelle, str(e))
             return
         resume = runs.resume_portee(cle, portee, len(self.modele.selection))
-        self._demander(libelle, args, f"« {libelle} » sur {c.artist.name}", resume)
+        self._demander(libelle, args, quoi, resume)
 
     def _sur_cycle(self) -> None:
         cle, libelle, _ = CYCLE

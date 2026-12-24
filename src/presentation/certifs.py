@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from src.utils.cert_normalize import drapeau
+from src.utils.cert_normalize import contient_caractere_corrompu, drapeau, libelle_tronque
 
 PAYS = {"SNEP": "France", "BRMA": "Belgique", "RIAA": "USA", "BPI": "UK"}
 
@@ -99,6 +99,14 @@ def ligne(
         besoin,
         detail,
     )
+
+
+def couleur_du_libelle(libelle: str) -> str | None:
+    """La couleur (`theme.TOKENS`) d'un libellé SNEP fautif : un « ? » se remplace,
+    un libellé COUPÉ demande de retrouver le texte manquant. `None` = sain."""
+    if contient_caractere_corrompu(libelle):
+        return "alerte"
+    return "accent" if libelle_tronque(libelle) else None
 
 
 def detail_trous(source: str, trous: Mapping) -> str:

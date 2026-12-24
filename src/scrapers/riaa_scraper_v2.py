@@ -71,7 +71,7 @@ from src.utils.cert_normalize import (
 )
 from src.utils.logger import get_logger
 
-# patchright est une dépendance OPTIONNELLE (installée avec crawl4ai), importée en
+# patchright est une dépendance OPTIONNELLE, importée en
 # lazy. On expose sa classe d'erreur de base — DISTINCTE de celle de playwright —
 # pour cibler les `except` ; sentinelle jamais levée si la lib est absente.
 try:
@@ -549,7 +549,7 @@ class RIAAScraperV2:
             from patchright.async_api import async_playwright
         except ImportError as e:
             logger.error(
-                f"patchright indisponible : {e} — `pip install -U crawl4ai && crawl4ai-setup`"
+                f"patchright indisponible : {e} — `pip install -r requirements.txt`, puis `patchright install chromium`"
             )
             return None
 

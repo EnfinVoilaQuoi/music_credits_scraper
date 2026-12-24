@@ -111,6 +111,7 @@ def _version_d_un_disque_de_versions(
         f"créer la fiche secondaire (version d'une fiche, {sens})",
         "deezer_appliquer",
         f"« {album} » ({fam}) ; version de « {socle.title} »",
+        regle="deezer.version_disque_de_versions",
     )
 
 
@@ -237,6 +238,7 @@ def _piste_nommee_sans_fiche(cas, ctx, ids_artiste: set) -> Arbitrage | None:
         f"piste nommée {sens}, qu'aucune fiche ne porte : créer la fiche",
         "deezer_appliquer",
         f"« {titre} » {piste.get('duration')} s de « {disque} »",
+        regle="deezer.nommee_sans_fiche",
     )
 
 
@@ -305,6 +307,7 @@ def _autre_enregistrement_d_un_disque_live(
         f"« {socle.title} » : créer « {complet} »",
         "deezer_appliquer",
         f"« {titre} » {piste.get('duration')} s ({isrc}) ; #{socle.id} {socle.duration} s",
+        regle="deezer.prise_disque_live",
     )
 
 
@@ -388,6 +391,7 @@ def _version_d_un_disque_propre(cas, ctx, isrcs_connus: dict, ids_artiste: set) 
         f"créer la fiche secondaire ({sens})",
         "deezer_appliquer",
         f"« {titre} » {duree} s de « {album.get('title')} » ({isrc})",
+        regle="deezer.version_disque_propre",
     )
 
 
@@ -438,6 +442,7 @@ def _live_sans_original(cas, ctx, isrcs_connus: dict, ids_artiste: set) -> Arbit
         "prise live d'un disque propre, qu'aucune fiche ne porte : créer la fiche",
         "deezer_appliquer",
         f"« {titre} » de « {album.get('title')} » ({isrc})",
+        regle="deezer.live_sans_original",
     )
 
 
@@ -466,12 +471,18 @@ def _medley_aux_parties_connues(cas, ctx, ids_artiste: set) -> Arbitrage | None:
     medley = SimpleNamespace(id=None, title=titre, album=album.get("title"))
     contenus = proposer_contenus(medley, ctx.disco)
     if not contenus:
-        return Arbitrage("medley dont une partie n'est pas une fiche : l'humain", "", titre)
+        return Arbitrage(
+            "medley dont une partie n'est pas une fiche : l'humain",
+            "",
+            titre,
+            regle="deezer.medley_partie_inconnue",
+        )
     return Arbitrage(
         "medley dont toutes les parties sont des fiches : créer la fiche",
         "deezer_appliquer",
         f"« {titre} » de « {album.get('title')} » contient "
         + ", ".join(f"#{f.id} « {f.title} »" for f in contenus),
+        regle="deezer.medley_parties_connues",
     )
 
 
@@ -509,6 +520,7 @@ def _generique_d_un_disque_propre(cas, ctx, ids_artiste: set) -> Arbitrage | Non
             "deezer_appliquer",
             f"« {piste.get('title')} » {piste.get('duration')} s de « {album.get('title')} » "
             f"({album.get('record_type')}, {album.get('release_date')})",
+            regle="deezer.generique_disque_ancien",
         )
     if geste == "rattacher":
         return Arbitrage(
@@ -517,6 +529,7 @@ def _generique_d_un_disque_propre(cas, ctx, ids_artiste: set) -> Arbitrage | Non
             f"« {piste.get('title')} » {piste.get('duration')} s de « {album.get('title')} » "
             f"({album.get('release_date')}) ; #{fiche.id} {fiche.duration} s",
             cible_id=fiche.id,
+            regle="deezer.generique_repris",
         )
     return None
 

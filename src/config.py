@@ -68,9 +68,6 @@ class Settings(BaseSettings):
     # --- Clés API (optionnelles : l'app démarre sans, mais la source liée est inactive) ---
     genius_api_key: str | None = None
     discogs_token: str | None = None
-    last_fm_api_key: str | None = None
-    spotify_client_id: str | None = None
-    spotify_client_secret: str | None = None
     getsongbpm_api_key: str | None = None
     youtube_api_key: str | None = None  # optionnel, fallback sur ytmusicapi
 
@@ -134,10 +131,8 @@ class Settings(BaseSettings):
     theme: str = "dark"  # "dark" ou "light"
 
     # --- YouTube ---
-    youtube_quota_limit: int = 10000
     youtube_cache_ttl_hours: int = 24
     youtube_auto_select_album_tracks: bool = True
-    youtube_verify_official_channels: bool = True
     youtube_confidence_threshold: float = 0.85  # seuil auto-sélection
     youtube_persist_confidence: float = 0.90  # seuil pour PERSISTER un lien trouvé par recherche
 
@@ -302,9 +297,6 @@ settings = Settings()
 # Clés API
 GENIUS_API_KEY = settings.genius_api_key
 DISCOGS_TOKEN = settings.discogs_token
-LAST_FM_API_KEY = settings.last_fm_api_key
-SPOTIFY_CLIENT_ID = settings.spotify_client_id
-SPOTIFY_CLIENT_SECRET = settings.spotify_client_secret
 GETSONGBPM_API_KEY = settings.getsongbpm_api_key
 YOUTUBE_API_KEY = settings.youtube_api_key
 
@@ -330,10 +322,8 @@ WINDOW_HEIGHT = settings.window_height
 THEME = settings.theme
 
 # YouTube
-YOUTUBE_QUOTA_LIMIT = settings.youtube_quota_limit
 YOUTUBE_CACHE_TTL_HOURS = settings.youtube_cache_ttl_hours
 YOUTUBE_AUTO_SELECT_ALBUM_TRACKS = settings.youtube_auto_select_album_tracks
-YOUTUBE_VERIFY_OFFICIAL_CHANNELS = settings.youtube_verify_official_channels
 YOUTUBE_CONFIDENCE_THRESHOLD = settings.youtube_confidence_threshold
 YOUTUBE_PERSIST_CONFIDENCE = settings.youtube_persist_confidence
 SPOTIFY_ID_MIN_RELEVANCE = settings.spotify_id_min_relevance

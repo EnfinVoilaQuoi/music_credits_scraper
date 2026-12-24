@@ -206,10 +206,6 @@ class TestUpdateSnepDatabase:
         assert orchestre[2] == ("rebuild", "2026 (ConnectionError); 2025 (page 3 sans bloc)")
         assert "MISE À JOUR PARTIELLE" in capsys.readouterr().out
 
-    def test_check_for_updates_est_la_maj(self, monkeypatch):
-        monkeypatch.setattr(us, "update_snep_database", lambda: True)
-        assert us.check_for_updates() is True
-
 
 class TestBackfill:
     def test_partiel_et_complet(self, monkeypatch, _isole):
@@ -234,8 +230,6 @@ class TestMain:
         assert _lancer(us, "--year", "2025") == 1
         monkeypatch.setattr(us, "schedule_monthly_update", lambda: True)
         assert _lancer(us, "--scheduled") == 0
-        monkeypatch.setattr(us, "check_for_updates", lambda: False)
-        assert _lancer(us, "--check") == 1
         vus = []
         monkeypatch.setattr(
             us,

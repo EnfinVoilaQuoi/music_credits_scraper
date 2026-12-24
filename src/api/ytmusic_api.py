@@ -140,6 +140,18 @@ class MetaVideos(dict):
         self.absentes: set[str] = set()
 
 
+def _meta_de(item: dict) -> dict:
+    """Vues, titre, chaîne et description d'une vidéo rendue par `videos().list`."""
+    snippet = item.get("snippet", {})
+    vues = item.get("statistics", {}).get("viewCount")
+    return {
+        "views": int(vues) if vues is not None else None,
+        "title": snippet.get("title"),
+        "channel": snippet.get("channelTitle"),
+        "description": snippet.get("description"),
+    }
+
+
 class YTMusicAPI:
     """Wrapper ytmusicapi + YouTube Data API v3 pour les streams d'un artiste.
 
@@ -169,6 +181,8 @@ class YTMusicAPI:
         # Le brut de chaque réponse est gardé (chantier E, `ytmusic_brut`).
         self.yt = ytmusic_brut.client()
         self._use_yt_api = bool(YOUTUBE_API_KEY)
+        #: Les vidéos déjà lues par ce client, donc pendant ce run (`_meta_de`).
+        self._metas_lues: dict[str, dict] = {}
         if self._use_yt_api:
             logger.info("YTMusicAPI : YouTube Data API v3 disponible (viewCount exact)")
         else:
@@ -738,6 +752,7 @@ class YTMusicAPI:
                     if view_str is not None:
                         counts[item["id"]] = int(view_str)
                     if details is not None:
+                        self._metas_lues[item["id"]] = _meta_de(item)
                         details[item["id"]] = {
                             "duration": iso8601_secondes(
                                 item.get("contentDetails", {}).get("duration")
@@ -784,7 +799,13 @@ class YTMusicAPI:
             return MetaVideos()
 
         meta = MetaVideos()
-        unique_ids = list(dict.fromkeys(video_ids))
+        # Le relevé du canal vient de lire les mêmes vidéos par le même client :
+        # les redemander doublait le quota du run (E17, revue du 2026-12-22).
+        meta.update({v: self._metas_lues[v] for v in video_ids if v in self._metas_lues})
+        unique_ids = [v for v in dict.fromkeys(video_ids) if v not in meta]
+        if not unique_ids:
+            logger.info(f"YouTube Data API v3 (meta) : {len(meta)} vidéo(s) déjà lue(s) ce run")
+            return meta
         n_batches = (len(unique_ids) + _YT_BATCH_SIZE - 1) // _YT_BATCH_SIZE
         logger.info(
             f"YouTube Data API v3 (meta) : {len(unique_ids)} videoId → "
@@ -800,15 +821,7 @@ class YTMusicAPI:
                     youtube.videos().list(part="statistics,snippet", id=",".join(batch))
                 )
                 for item in response.get("items", []):
-                    stats = item.get("statistics", {})
-                    snippet = item.get("snippet", {})
-                    view_str = stats.get("viewCount")
-                    meta[item["id"]] = {
-                        "views": int(view_str) if view_str is not None else None,
-                        "title": snippet.get("title"),
-                        "channel": snippet.get("channelTitle"),
-                        "description": snippet.get("description"),
-                    }
+                    meta[item["id"]] = _meta_de(item)
                 # Une réponse sans `items` n'en est pas une : rien n'est constaté.
                 if "items" in response:
                     meta.absentes.update(v for v in batch if v not in meta)
@@ -817,7 +830,7 @@ class YTMusicAPI:
                     f"Erreur YouTube Data API v3 meta (batch {i // _YT_BATCH_SIZE + 1}): {e}"
                 )
 
-        logger.info(f"YouTube Data API v3 (meta) : {len(meta)}/{len(unique_ids)} vidéos")
+        logger.info(f"YouTube Data API v3 (meta) : {len(meta)}/{len(set(video_ids))} vidéos")
         return meta
 
     # ── Étape 3 : résolution streams par track ─────────────────────────────────

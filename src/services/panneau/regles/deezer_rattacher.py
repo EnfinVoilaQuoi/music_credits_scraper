@@ -54,6 +54,7 @@ def politique_ecarts_deezer(
                 "le classement d'aujourd'hui ne le produit plus : un run Deezer le retire",
                 "run",
                 "rejeu hors ligne depuis le brut",
+                regle="ecart.perime",
             )
         if d in ("deezer_absent", "deezer_album_absent") and not propre:
             return None  # disque d'un autre (collaboratif, label) : l'humain
@@ -62,6 +63,7 @@ def politique_ecarts_deezer(
                 f"ISRC déjà porté par « {isrcs_connus[isrc]} » : rattacher, ne pas créer",
                 "deezer_rattacher_isrc",
                 isrc,
+                regle="ecart.isrc_connu",
             )
         if d in ("deezer_absent", "deezer_album_absent"):
             if titre_generique(titre):
@@ -71,6 +73,7 @@ def politique_ecarts_deezer(
                 "deezer_appliquer",
                 f"disque « {album.get('title')} »"
                 + (" — page Genius trouvée" if ecart.get("genius") else ""),
+                regle="ecart.disque_propre",
             )
         if d == "deezer_version":
             fam = famille_de(titre)
@@ -83,6 +86,7 @@ def politique_ecarts_deezer(
                         "fiche, la version en édition avec SA durée), pas de fiche",
                         "deezer_edition",
                         f"{nature} : « {titre} »",
+                        regle="ecart.edition_du_socle",
                     )
             # DV1 (« instrumental / a cappella : pas de fiche », 2026-10-31) levée
             # par la règle C (décision utilisateur 2026-11-19) : une version qui
@@ -93,6 +97,7 @@ def politique_ecarts_deezer(
                     "créer la fiche (version à page Genius)",
                     "deezer_appliquer",
                     f"famille {fam}, page Genius trouvée",
+                    regle="ecart.version_page_genius",
                 )
             return None
         if d == "deezer_apparition":
@@ -101,6 +106,7 @@ def politique_ecarts_deezer(
                     "créer la fiche (apparition à page Genius)",
                     "deezer_appliquer",
                     f"disque de {album.get('artist_name')}",
+                    regle="ecart.apparition_page_genius",
                 )
             # DA2 (2026-10-31) : sans page Genius, Deezer crédite l'artiste
             # par SON identifiant (vérifié) parmi les contributeurs : un
@@ -114,6 +120,7 @@ def politique_ecarts_deezer(
                     "créer la fiche (Deezer crédite l'artiste par son ID)",
                     "deezer_appliquer",
                     f"disque de {album.get('artist_name')} ; contributeur {credite[0]}",
+                    regle="ecart.apparition_creditee",
                 )
             return None
         return None
@@ -147,6 +154,7 @@ def _rattacher_par_isrc(cas, ctx, isrcs_connus: dict, ids_artiste: set) -> Arbit
         arbitrage.sens,
         arbitrage.action,
         f"{isrc}, durée {piste['duration']} s soutenue par {', '.join(sorted(vote.pour))}",
+        regle="deezer.isrc_duree_soutenue",
     )
 
 
@@ -166,6 +174,7 @@ def _version_portee_par_une_fiche(cas, ctx) -> Arbitrage | None:
         "deezer_rattacher_version",
         f"« {piste.get('title')} » {piste.get('duration')} s ; #{fiche.id} {fiche.duration} s",
         cible_id=fiche.id,
+        regle="deezer.version_portee",
     )
 
 
@@ -190,6 +199,7 @@ def _edition_de_support(cas, ctx) -> Arbitrage | None:
         "deezer_rattacher_edition",
         f"« {piste.get('title')} » ; #{fiche.id} ; {preuve}",
         cible_id=fiche.id,
+        regle="deezer.edition_de_support",
     )
 
 
@@ -236,6 +246,7 @@ def _edition_a_la_duree_de_l_id_spotify(cas, track) -> Arbitrage | None:
         f"page {piste.get('id')} {duree} s = ID Spotify {spotify} s ; "
         f"page de la fiche {track.deezer_id}",
         cible_id=track.id,
+        regle="deezer.duree_de_l_id_spotify",
     )
 
 
@@ -273,6 +284,7 @@ def _edition_a_dix_secondes(cas, track) -> Arbitrage | None:
         "deezer_rattacher_edition",
         f"page {piste.get('id')} {duree} s ; page de la fiche {track.deezer_id} {sienne} s",
         cible_id=track.id,
+        regle="deezer.edition_a_dix_secondes",
     )
 
 
@@ -294,6 +306,7 @@ def _piste_du_disque_d_un_autre_principal(cas, ctx) -> Arbitrage | None:
         f"« {piste.get('title')} » {piste.get('duration')} s de « {album.get('title')} » ; "
         f"#{fiche.id} {fiche.duration} s sur « {fiche.album} »",
         cible_id=fiche.id,
+        regle="deezer.autre_principal",
     )
 
 
@@ -321,6 +334,7 @@ def _edition_d_une_fiche(cas, ctx, ids_artiste: set) -> Arbitrage | None:
         "deezer_edition",
         f"« {titre} » {piste.get('duration')} s ; « {socle.title} » {socle.duration} s",
         cible_id=socle.id,
+        regle="deezer.edition_d_une_fiche",
     )
 
 
@@ -348,6 +362,7 @@ def _generique_de_son_disque(cas, track, ctx) -> Arbitrage | None:
             f"« {piste.get('title')} » place {piste.get('position')}, "
             f"{piste.get('duration')} s ; #{restante.id} {restante.duration} s, sans place",
             cible_id=restante.id,
+            regle="deezer.generique_place_restante",
         )
     if fiche_du_meme_disque(piste, album.get("title"), ctx.disco) is not track:
         return None
@@ -366,6 +381,7 @@ def _generique_de_son_disque(cas, track, ctx) -> Arbitrage | None:
         "rattacher (titre générique de son disque)",
         "deezer_appliquer",
         f"« {piste.get('title')} » de « {album.get('title')} » {duree} s = {', '.join(accord)}",
+        regle="deezer.generique_de_son_disque",
     )
 
 
@@ -401,6 +417,7 @@ def _rattacher_a_la_fiche_du_disque(cas, ctx) -> Arbitrage | None:
             f"« {piste.get('title')} » {piste.get('duration')} s de « {album.get('title')} » ; "
             f"#{fiche.id} {fiche.duration} s sur « {fiche.album} »",
             cible_id=fiche.id,
+            regle="deezer.fiche_du_disque_duree",
         )
     if cas.detecteur not in ("deezer_absent", "deezer_album_absent"):
         return None
@@ -427,6 +444,7 @@ def _rattacher_a_la_fiche_du_disque(cas, ctx) -> Arbitrage | None:
         f"« {piste.get('title')} » {piste.get('duration')} s de « {album.get('title')} » ; "
         f"#{fiche.id} {fiche.duration} s sur « {fiche.album} »",
         cible_id=fiche.id,
+        regle="deezer.fiche_du_disque_preuve",
     )
 
 
@@ -465,6 +483,7 @@ def _edition_du_disque(cas, ctx) -> Arbitrage | None:
         "deezer_edition",
         f"« {piste.get('title')} » {piste.get('duration')} s ; #{fiche.id} {fiche.duration} s",
         cible_id=fiche.id,
+        regle="deezer.edition_du_disque",
     )
 
 
@@ -483,4 +502,5 @@ def _prise_deja_portee(cas, ctx) -> Arbitrage | None:
         f"« {piste.get('title')} » {piste.get('duration')} s de « {album.get('title')} » ; "
         f"#{fiche.id} {fiche.duration} s",
         cible_id=fiche.id,
+        regle="deezer.prise_deja_portee",
     )

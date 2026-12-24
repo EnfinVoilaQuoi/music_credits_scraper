@@ -29,16 +29,13 @@ from src.utils.objection_commune import (
     objection,
     titre_servi_pour,
 )
+from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.title_matching import cle_album, names_match_as_words
 from src.utils.track_mapper import _clean_duration
 from src.utils.version_descriptors import au_titre_equivalent
 from src.utils.version_heritage import remixeur_etranger
 
 logger = get_logger(__name__)
-
-#: Même fichier chez le même distributeur : ± 2 s (tolérance des écarts Deezer),
-#: plus étroit que les 5 s inter-plateformes de `spotify_identity`.
-TOLERANCE_DUREE = 2
 
 
 #: Albums Deezer LIVE selon MusicBrainz (`releases.mb_live`, e64) :
@@ -152,7 +149,7 @@ def hit_concorde(
     previous_duration=None,
     artist_deezer_id: int | None = None,
     noms_acceptes=(),
-    tolerance: int = TOLERANCE_DUREE,
+    tolerance: int = MEME_FICHIER_S,
     album: str | None = None,
     autres_albums: frozenset = frozenset(),
     artistes_connus=(),

@@ -41,7 +41,13 @@ from src.utils.cert_normalize import (
     repair_extra_separators,
     restore_apostrophes,
 )
-from src.utils.cert_validation import Rendu, couverture, csv_par_defaut, rapport_du_cli
+from src.utils.cert_validation import (
+    Rendu,
+    annees_recentes,
+    couverture,
+    csv_par_defaut,
+    rapport_du_cli,
+)
 
 EXPECTED_NCOLS = 7
 
@@ -114,7 +120,7 @@ def _col(df: pd.DataFrame, idx: int) -> pd.Series:
 def validate_snep_csv(
     csv_path: str | Path,
     target_years: tuple[int, ...] | None = None,
-    recent_years: tuple[int, ...] = (2025, 2026),
+    recent_years: tuple[int, ...] | None = None,
     fixes: dict | None = None,
     acceptes: set[str] | None = None,
 ) -> dict:
@@ -132,6 +138,8 @@ def validate_snep_csv(
                          d'arbitrer ce qui l'a déjà été. Elles ne changent pas
                          le verdict, seulement ce qu'il RESTE à faire.
     """
+    if recent_years is None:
+        recent_years = annees_recentes(2)
     csv_path = Path(csv_path)
     full_mode = target_years is None
     report: dict = {

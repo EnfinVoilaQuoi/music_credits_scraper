@@ -425,15 +425,16 @@ def _probe_brma_full() -> list[str]:
 
 
 def _probe_discogs() -> list[str]:
-    import os
+    from src.api.discogs_api import token_discogs
 
-    if not os.getenv("DISCOGS_USER_TOKEN"):
-        raise ProbeSkipped("DISCOGS_USER_TOKEN absent")
+    token = token_discogs()
+    if not token:
+        raise ProbeSkipped("DISCOGS_TOKEN absent")
     resp = requests.get(
         "https://api.discogs.com/database/search",
         params={"q": "Daft Punk", "type": "artist", "per_page": 5},
         headers={
-            "Authorization": f"Discogs token={os.getenv('DISCOGS_USER_TOKEN')}",
+            "Authorization": f"Discogs token={token}",
             "User-Agent": _UA,
         },
         timeout=_FAST_TIMEOUT,
@@ -656,7 +657,7 @@ SOURCES: list[SourceSpec] = [
         label="Discogs (crédits, labels)",
         fast_probe=_probe_discogs,
         full_probe=_probe_discogs,
-        notes="DISCOGS_USER_TOKEN requis ; passe par la lib discogs_client",
+        notes="DISCOGS_TOKEN requis ; passe par la lib discogs_client",
         families=(Family.CREDITS,),
     ),
     SourceSpec(

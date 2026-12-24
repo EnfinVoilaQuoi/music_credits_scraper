@@ -46,10 +46,18 @@ def politique_alias(cas, _track, ctx):
     if kind != "alias":
         return None
     if {"discogs", "musicbrainz"} <= sources:
-        return Arbitrage("confirmer l'alias", "confirmer_lien", "MusicBrainz ET Discogs")
+        return Arbitrage(
+            "confirmer l'alias",
+            "confirmer_lien",
+            "MusicBrainz ET Discogs",
+            regle="lien.alias_mb_et_discogs",
+        )
     if "musicbrainz" in sources and rel.detail == "Artist name":
         return Arbitrage(
-            "confirmer l'alias", "confirmer_lien", "MusicBrainz : nom d'artiste (Artist name)"
+            "confirmer l'alias",
+            "confirmer_lien",
+            "MusicBrainz : nom d'artiste (Artist name)",
+            regle="lien.alias_nom_d_artiste",
         )
     creditees = _fiches_ou_il_ecrit(nom, ctx)
     if len(creditees) >= FICHES_MIN_LIEN:
@@ -58,6 +66,7 @@ def politique_alias(cas, _track, ctx):
             "confirmer_lien",
             f"Genius le crédite (auteur, compositeur, producteur) sur {len(creditees)} "
             f"fiches de l'artiste : {', '.join(creditees[:3])}…",
+            regle="lien.alias_credite",
         )
     return None
 
@@ -80,7 +89,12 @@ def _lien_par_les_noms_surs(rel, ctx) -> Arbitrage | None:
     verdict = juger(rel.kind, rel.related_name, ctx.temoins_liens)
     if verdict is None:
         return None
-    return Arbitrage(_SENS_DES_LIENS[verdict.action], verdict.action, verdict.motif)
+    return Arbitrage(
+        _SENS_DES_LIENS[verdict.action],
+        verdict.action,
+        verdict.motif,
+        regle="lien.noms_surs",
+    )
 
 
 #: Fiches de l'artiste où Genius nomme un alias ou une formation proposés,
@@ -134,12 +148,16 @@ def _formation_mb_et_discogs(rel, sources: set, ctx=None) -> Arbitrage | None:
             "confirmer la formation (lien de membre)",
             "confirmer_formation",
             "MusicBrainz ET Discogs",
+            regle="formation.membre_mb_et_discogs",
         )
     natures = ctx.natures_formations if ctx is not None else {}
     verdict = None if rel.formation else natures.get(rel.related_name)
     if verdict is None:
         return Arbitrage(
-            "confirmer la formation (collectif)", "confirmer_formation", "MusicBrainz ET Discogs"
+            "confirmer la formation (collectif)",
+            "confirmer_formation",
+            "MusicBrainz ET Discogs",
+            regle="formation.collectif_par_defaut",
         )
     if verdict.nature is None:
         return None
@@ -147,6 +165,7 @@ def _formation_mb_et_discogs(rel, sources: set, ctx=None) -> Arbitrage | None:
         f"confirmer la formation ({verdict.nature})",
         "confirmer_formation",
         f"MusicBrainz ET Discogs ; Genius : {verdict.motif}",
+        regle="formation.nature_mesuree",
     )
 
 
@@ -187,18 +206,25 @@ def _membre_d_une_formation(rel, sources: set, ctx) -> Arbitrage | None:
 
     fiches = creditees(rel.related_name)
     if "musicbrainz" in sources and _bonne_formation(ctx, creditees):
-        return Arbitrage("confirmer le lien de membre", "confirmer_formation", "MusicBrainz")
+        return Arbitrage(
+            "confirmer le lien de membre",
+            "confirmer_formation",
+            "MusicBrainz",
+            regle="formation.membre_musicbrainz",
+        )
     if len(fiches) >= FICHES_MIN_LIEN:
         return Arbitrage(
             "confirmer le lien de membre",
             "confirmer_formation",
             f"crédité sur {len(fiches)} fiches : {', '.join(fiches[:3])}…",
+            regle="formation.membre_credite",
         )
     if _bonne_formation(ctx, creditees):
         return Arbitrage(
             "garder pour info, jamais proposé",
             "taire_lien",
             "Discogs seul ; les membres de la formation sont déjà nommés",
+            regle="formation.membre_pour_info",
         )
     return None
 
@@ -223,6 +249,7 @@ def _formation_prouvee_par_genius(rel, ctx) -> Arbitrage | None:
         f"confirmer la formation ({verdict.nature}) — prouvée par Genius",
         "confirmer_formation_genius",
         f"Genius {genius_id} principal de {pages} morceaux du membre ; {verdict.motif}",
+        regle="formation.prouvee_par_genius",
     )
 
 
@@ -243,4 +270,5 @@ def _formation_par_ses_morceaux(rel, ctx) -> Arbitrage | None:
         f"confirmer la formation ({rel.formation})",
         "confirmer_lien",
         f"interprète de {len(fiches)} fiches de l'artiste : {', '.join(fiches[:3])}…",
+        regle="formation.interprete",
     )

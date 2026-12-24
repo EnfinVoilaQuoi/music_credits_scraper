@@ -9,6 +9,7 @@ from difflib import SequenceMatcher
 
 from src.services.panneau.modele import ECART_FICHIER_S, ECART_VERSION_S
 from src.services.panneau.regles.durees import _durees
+from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.sources_par_id import CATALOGUES
 from src.utils.version_descriptors import titre_generique
 
@@ -561,7 +562,7 @@ def _deja_sur_le_disque(piste: dict, disque: str | None, disco) -> bool:
 
     return any(
         t.duration
-        and abs(int(t.duration) - int(duree)) <= 2
+        and abs(int(t.duration) - int(duree)) <= MEME_FICHIER_S
         and t.album
         and meme_disque(t.album, disque)
         and meme_morceau(t.title)

@@ -23,6 +23,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.title_matching import cle_album, normalize_title
 
 #: Mots de liaison d'un crédit, ignorés des deux côtés.
@@ -107,9 +108,8 @@ def _criteres(servi: Servi) -> list[tuple[str, Callable]]:
 
 
 #: Paroles Genius communes (bigrammes) à partir desquelles deux pages disent le
-#: même texte, et écart de durée d'un même fichier.
+#: même texte.
 PAROLES_MEME_ENREGISTREMENT = 0.9
-ECART_MEME_ENREGISTREMENT_S = 2
 
 
 def meme_enregistrement_prouve(a, b) -> bool:
@@ -127,7 +127,7 @@ def meme_enregistrement_prouve(a, b) -> bool:
         return False
     if not a.duration or not b.duration:
         return False
-    if abs(int(a.duration) - int(b.duration)) > ECART_MEME_ENREGISTREMENT_S:
+    if abs(int(a.duration) - int(b.duration)) > MEME_FICHIER_S:
         return False
     communes = recouvrement_bigrammes(
         paroles_de_reference(a.lyrics.text, a.lyrics.source),

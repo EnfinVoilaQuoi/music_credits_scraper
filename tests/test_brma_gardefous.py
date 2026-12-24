@@ -257,19 +257,17 @@ class TestFraicheur:
 class TestRunReussi:
     def test_aucune_page_lue_vaut_ECHEC(self, updater, monkeypatch):
         monkeypatch.setattr(updater, "fetch_page", lambda y, c: None)
-        monkeypatch.setattr(updater, "retry_missing_pages", lambda: [])
         monkeypatch.setattr(updater, "random_delay", lambda: None)
+        monkeypatch.setattr(m.time, "sleep", lambda s: None)
         assert updater.run_manual_update(years_back=0) is False
 
     def test_une_page_lue_suffit(self, updater, monkeypatch):
         monkeypatch.setattr(updater, "fetch_page", lambda y, c: _page(_ligne_html()))
-        monkeypatch.setattr(updater, "retry_missing_pages", lambda: [])
         monkeypatch.setattr(updater, "random_delay", lambda: None)
         assert updater.run_manual_update(years_back=0) is True
 
     def test_sans_page_demandee_le_run_n_est_pas_declare_en_echec(self, updater, monkeypatch):
         """Un `--dedup` ou un run sans scrape ne doit pas sortir en erreur."""
-        monkeypatch.setattr(updater, "retry_missing_pages", lambda: [])
         monkeypatch.setattr(updater, "update_recent_years", lambda y: [])
         assert updater.run_manual_update(years_back=0) is True
 

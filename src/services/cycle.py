@@ -275,6 +275,7 @@ def _lancer_etape(
                 sources=options.certifs_sources,
                 progres=lambda msg: hooks.progress(0, 0, msg, "Certifs"),
                 artiste=artist.name,
+                should_stop=hooks.should_stop,
             )
             _recharger(runtime, artist)
             appli = certifs.appliquer(runtime, artist)
@@ -406,6 +407,10 @@ def resume(bilan: BilanCycle, options: OptionsCycle) -> str:
         )
     if bilan.pages_desactivees:
         lignes.append(f"🕳️ {bilan.pages_desactivees} page(s) vide(s) sans trace désactivée(s)")
+    if bilan.pages_supprimees_desactivees:
+        lignes.append(
+            f"🗑️ {bilan.pages_supprimees_desactivees} page(s) supprimée(s) de Genius désactivée(s)"
+        )
     lignes.append("")
     lignes.append("COMPLET" if bilan.complete else f"INCOMPLET — {bilan.motif}")
     return "\n".join(lignes)

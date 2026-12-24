@@ -5,7 +5,9 @@ définitivement (`update_kworb._scrape_validated`). Ce module comble ce trou, et
 apporte au passage les **auditeurs mensuels**, dont la colonne existait depuis
 toujours sans que rien ne l'écrive.
 
-Économie du crawl (mesurée en session live le 2026-09-04, cf. `JOURNAL.md`) :
+La voie normale est celle des requêtes internes du lecteur web
+(`spotify_pathfinder_scraper`, 2026-11-20). Ce qui suit décrit le REPLI, la page
+ouverte dans un navigateur (mesuré en session live le 2026-09-04) :
 
   · **une page par morceau** — aucune page Spotify ne rend les compteurs d'un
     album d'un coup, la page album n'en affiche aucun ;

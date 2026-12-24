@@ -67,8 +67,6 @@ class GetSongBPMFetcher:
     # URLs correctes selon la documentation (MAJ 2024)
     BASE_URL = "https://api.getsong.co"
 
-    # Rate limiting (3000 requêtes/heure max)
-    RATE_LIMIT_DELAY = 1.2  # ~1.2s entre requêtes = ~3000/heure max
     MAX_RETRIES = 3
 
     def __init__(self, api_key: str | None = None, cache_file: str | None = None):

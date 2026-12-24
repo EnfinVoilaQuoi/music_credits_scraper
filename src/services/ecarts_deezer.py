@@ -55,6 +55,7 @@ from src.utils.corrections_fiches import (
     memoriser_deezer_refuse,
 )
 from src.utils.logger import etape_de_flux, get_logger
+from src.utils.seuils_durees import AUTRE_VERSION_S, MEME_ENREGISTREMENT_S, MEME_FICHIER_S
 from src.utils.spotify_identity import meme_enregistrement_pour
 from src.utils.title_matching import (
     base_album_key,
@@ -116,11 +117,11 @@ LIBELLES = {
 #: (songbpm, ytmusic, reccobeats, manual, legacy) qui s'en écarte de plus de
 #: 5 s : 2 s est la tolérance « même fichier », 5 s celle de deux plateformes
 #: (`spotify_identity`) — une REVUE ne doit pas crier sur un écart d'encodage.
-ECART_DUREE_LIEN_A_REVOIR = 5
+ECART_DUREE_LIEN_A_REVOIR = MEME_ENREGISTREMENT_S
 
 #: Règle 1 (décision utilisateur 2026-11-22) : au-delà, une page Deezer d'un
 #: AUTRE ISRC que la fiche n'en est plus une édition, mais une version.
-ECART_AUTRE_ENREGISTREMENT_S = 10
+ECART_AUTRE_ENREGISTREMENT_S = AUTRE_VERSION_S
 
 #: Les catalogues de la fiche qui témoignent contre une page Deezer : lus par
 #: LEUR identifiant, et indépendants de Spotify — l'ID Spotify peut être
@@ -171,7 +172,7 @@ def autre_enregistrement(isrc: str | None, duree, deezer_id, fiche) -> str | Non
         abs(d - int(duree)) <= ECART_AUTRE_ENREGISTREMENT_S for d in temoins.values()
     ):
         return None
-    if any(d and abs(int(d) - int(duree)) <= 2 for d in fiche.durees_editions or ()):
+    if any(d and abs(int(d) - int(duree)) <= MEME_FICHIER_S for d in fiche.durees_editions or ()):
         return None
     lus = ", ".join(f"{s} {d} s" for s, d in sorted(temoins.items()))
     return f"autre enregistrement : ISRC {isrc} ≠ {isrc_fiche}, {duree} s contre {lus}"
@@ -570,7 +571,9 @@ def _match_existing(
         candidats = siens
     if piste.duration is not None:
         datees = [t for t in candidats if t.duration is not None]
-        a_duree = [t for t in datees if abs(int(piste.duration) - int(t.duration)) <= 2]
+        a_duree = [
+            t for t in datees if abs(int(piste.duration) - int(t.duration)) <= MEME_FICHIER_S
+        ]
         if len(a_duree) > 1:
             # Deux fiches au même titre et à la même durée : la première venue
             # n'est pas une preuve (CORRECTIFS 2.2).
@@ -956,7 +959,7 @@ def _degrader_liens_divergents(ecarts: list[Ecart]) -> None:
             par_fiche.setdefault(id(e.existing_track), []).append(e)
     for groupe in par_fiche.values():
         durees = {e.piste.duration for e in groupe if e.piste.duration is not None}
-        if len(durees) < 2 or max(durees) - min(durees) <= 2:
+        if len(durees) < 2 or max(durees) - min(durees) <= MEME_FICHIER_S:
             continue
         for e in groupe:
             e.nature, e.coche = "link_candidate", False
@@ -1337,7 +1340,7 @@ def _autre_prise(t: Track, p: PisteDeezer) -> bool:
         and str(t.isrc).upper() != p.isrc.upper()
         and t.duration
         and p.duration
-        and abs(int(t.duration) - int(p.duration)) > 2
+        and abs(int(t.duration) - int(p.duration)) > MEME_FICHIER_S
     )
 
 

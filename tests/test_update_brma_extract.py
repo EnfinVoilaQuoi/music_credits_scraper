@@ -279,6 +279,8 @@ class TestBouclesDAnnees:
 
         monkeypatch.setattr(updater, "fetch_page", fake_fetch)
         monkeypatch.setattr(updater, "random_delay", lambda: None)
+        # Une page absente est reprise, avec de vraies attentes entre les essais.
+        monkeypatch.setattr("src.utils.update_brma.time.sleep", lambda s: None)
         return vues
 
     def test_annee_courante_couvre_albums_et_singles(self, updater, monkeypatch):
@@ -332,4 +334,5 @@ class TestBouclesDAnnees:
 
         annees_vues = sorted({y for y, _ in vues})
         assert annees_vues == [annee - 2, annee - 1, annee]
-        assert len(vues) == 6  # 3 années × 2 catégories
+        assert len(vues[:6]) == 6 == len(set(vues[:6]))  # 3 années × 2 catégories
+        assert len(vues) == 6 + 6 * 3  # toutes absentes : trois essais à la reprise

@@ -34,8 +34,8 @@ from src.scrapers.kworb_scraper import KworbScraper
 from src.utils import corrections_fiches, spotify_identity
 from src.utils.discogs_identity import nom_sans_suffixe
 from src.utils.logger import get_logger
+from src.utils.seuils_durees import AUTRE_VERSION_S, MEME_FICHIER_S
 from src.utils.spotify_identity import (
-    TOLERANCE_MEME_FICHIER,
     artiste_etranger,
     duree_temoin,
     est_accepte,
@@ -641,9 +641,9 @@ def _departager_homonymes(lignes: list[dict], track, lire_identite) -> tuple[lis
 
 
 #: Écart au-delà duquel l'ID d'une ligne ne dure pas comme sa fiche.
-ECART_AUTRE_FICHE_S = 10
+ECART_AUTRE_FICHE_S = AUTRE_VERSION_S
 #: Accord de durée avec la fiche qui reçoit la ligne.
-ACCORD_AUTRE_FICHE_S = 2
+ACCORD_AUTRE_FICHE_S = MEME_FICHIER_S
 
 
 def _de_l_annee(fiche, annee: str, annees_de) -> bool:
@@ -865,6 +865,22 @@ def _recevable(fiche, sid, lire_identite) -> bool:
     return any(names_match_as_words(fiche.primary_artist_name, a) for a in credites)
 
 
+def _avec_memoire(lire_identite):
+    """Le même lecteur, qui ne relit pas une page `/embed/` déjà lue dans ce run :
+    plusieurs juges interrogent la même ligne. Un échec (None) se redemande."""
+    lues: dict[str, dict] = {}
+
+    def lire(sid: str) -> dict | None:
+        if sid not in lues:
+            identite = lire_identite(sid)
+            if identite is None:
+                return None
+            lues[sid] = identite
+        return lues[sid]
+
+    return lire
+
+
 def _identite_embed(sid: str, lire_identite) -> dict | None:
     """L'identité d'un ID lue à sa page `/embed/` : la dernière lecture gardée
     dans le BRUT d'abord (zéro réseau, rejeu compris), sinon le lecteur."""
@@ -880,7 +896,7 @@ def _identite_embed(sid: str, lire_identite) -> dict | None:
 
 #: Au-delà, la ligne n'est pas l'enregistrement de la fiche (même seuil que
 #: les démentis de durée du panneau).
-ECART_AUTRE_ENREGISTREMENT = 10
+ECART_AUTRE_ENREGISTREMENT = AUTRE_VERSION_S
 
 
 def duree_de_la_ligne(entry, track, lire_identite) -> str | None:
@@ -918,7 +934,7 @@ def duree_de_la_ligne(entry, track, lire_identite) -> str | None:
     titre = _SUFFIXE_UPLOAD.sub("", entry["title"])
     meme_version = meme_version_stricte(titre, track.title)
     ecart = abs(temoin - duree)
-    if ecart <= TOLERANCE_MEME_FICHIER:
+    if ecart <= MEME_FICHIER_S:
         return "meme" if meme_version else None
     if (
         ecart <= ECART_AUTRE_ENREGISTREMENT
@@ -957,7 +973,7 @@ def homonyme_par_la_duree(entry, candidates, lire_identite):
             memes.append(c)
             continue
         temoin = duree_temoin(c)
-        if not temoin or abs(temoin - duree) <= TOLERANCE_MEME_FICHIER:
+        if not temoin or abs(temoin - duree) <= MEME_FICHIER_S:
             return None
     return memes[0] if len(memes) == 1 else None
 
@@ -1566,7 +1582,7 @@ def relier_ids_kworb(artist, data_manager, scraper=None, lire_identite=None) -> 
         return res
     res["page"] = True
     index = construire_index(data_manager.get_artist_tracks(artist.id))
-    lire_identite = lire_identite or spotify_identity.lire_identite_http
+    lire_identite = _avec_memoire(lire_identite or spotify_identity.lire_identite_http)
     try:
         from src.utils.kworb_links_manager import KworbLinksManager
 
@@ -1640,7 +1656,7 @@ def rapprochements(artist, data_manager, scraper=None, lire_identite=None) -> li
     if not page:
         return None
     index = construire_index(data_manager.get_artist_tracks(artist.id))
-    lire_identite = lire_identite or spotify_identity.lire_identite_http
+    lire_identite = _avec_memoire(lire_identite or spotify_identity.lire_identite_http)
     try:
         from src.utils.kworb_links_manager import KworbLinksManager
 
@@ -1820,7 +1836,7 @@ def update_kworb_streams(
     # lu dans son module À L'APPEL : importé par nom, l'original était figé et la
     # neutralisation des tests (conftest) ne l'atteignait pas — le test de backfill
     # interrogeait le vrai open.spotify.com (mesuré 2026-09-28)
-    lire_identite = lire_identite or spotify_identity.lire_identite_http
+    lire_identite = _avec_memoire(lire_identite or spotify_identity.lire_identite_http)
     result["ids_partages"] = [
         (sid, sorted(t.title for t in ts)) for sid, ts in sorted(index.ids_partages.items())
     ]

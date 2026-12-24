@@ -32,6 +32,7 @@ from types import SimpleNamespace
 
 from src.utils.cles_revue import cle_du_cas
 from src.utils.contenants import video_de_disque
+from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.sources_par_id import TEMOINS_HORS_VIDEO
 from src.utils.video_nommee import video_nomme
 
@@ -46,10 +47,6 @@ def cles_validees(dm, artist_id: int) -> set[str]:
         for (det, cle), v in dm.verdicts_revue(artist_id).items()
         if det == DETECTEUR and v["verdict"] == "normal"
     }
-
-
-#: Écart toléré entre la vidéo et un catalogue de la fiche (règle A).
-ECART_DUREE_S = 2
 
 
 #: Les groupes CONFIRMÉS d'un artiste, pour `fiche.groupes_artiste` : un groupe
@@ -86,14 +83,14 @@ def _score_suffit(fiche, recherche: dict, titre: str, noms=None) -> bool:
 
 
 def duree_au_catalogue(fiche, duree: int | None) -> bool:
-    """La durée de la vidéo est-elle à ± `ECART_DUREE_S` d'un catalogue de la
+    """La durée de la vidéo est-elle à ± `MEME_FICHIER_S` d'un catalogue de la
     fiche lu par identifiant (`TEMOINS_HORS_VIDEO`) ? `fiche.durations_observees` :
     `{source: secondes}` (une `Track`, ou la fiche légère de l'audit et du dépôt)."""
     if not duree:
         return False
     durees = fiche.durations_observees or {}
     return any(
-        durees.get(s) and abs(int(durees[s]) - int(duree)) <= ECART_DUREE_S
+        durees.get(s) and abs(int(durees[s]) - int(duree)) <= MEME_FICHIER_S
         for s in TEMOINS_HORS_VIDEO
     )
 

@@ -103,7 +103,7 @@ class CertificationSource(Protocol):
 
 
 class _FileCertificationSource:
-    """Base des 3 adaptateurs : lecture d'état de fichiers, aucune ressource."""
+    """Base des adaptateurs : lecture d'état de fichiers, aucune ressource."""
 
     name: str = ""
     capabilities = {Capability.CERTS}

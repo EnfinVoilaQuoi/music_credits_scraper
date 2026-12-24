@@ -812,15 +812,6 @@ def update_snep_database():
     return True
 
 
-def check_for_updates():
-    """Vérifie s'il y a de nouvelles certifications disponibles"""
-    safe_print("🔍 Vérification des mises à jour...")
-
-    # Cette fonction pourrait comparer les dates ou le contenu
-    # Pour l'instant, elle lance simplement la mise à jour
-    return update_snep_database()
-
-
 def schedule_monthly_update() -> bool:
     """Programme une mise à jour mensuelle (à utiliser avec cron ou task scheduler)"""
     import logging
@@ -1065,9 +1056,6 @@ def main() -> int:
         "--update", action="store_true", help="Télécharger et importer les dernières certifications"
     )
     parser.add_argument(
-        "--check", action="store_true", help="Vérifier s'il y a des mises à jour disponibles"
-    )
-    parser.add_argument(
         "--scheduled",
         action="store_true",
         help="Mode automatique pour tâche planifiée (cron/scheduler)",
@@ -1104,8 +1092,6 @@ def main() -> int:
     if args.scheduled:
         # Mode silencieux pour les tâches planifiées
         return 0 if schedule_monthly_update() else 1
-    if args.check:
-        return 0 if check_for_updates() else 1
     if not args.update:
         # Par défaut, lancer la mise à jour
         safe_print("💡 Conseil : Utilisez --help pour voir toutes les options\n")

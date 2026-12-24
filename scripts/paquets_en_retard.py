@@ -22,8 +22,7 @@ from src.utils.versions_navigateur import avertissement_navigateur, chromium_de_
 #: Paquet → pourquoi il est surveillé. Noms comparés en minuscules, « _ » = « - ».
 SURVEILLES = {
     "patchright": "navigateur des crawls (Genius, RIAA, Spotify en repli)",
-    "playwright": "navigateur (crawl4ai, spotapi)",
-    "crawl4ai": "moteur des crawls",
+    "playwright": "navigateur (spotapi)",
     "spotapi": "requêtes internes Spotify (projet jeune, à suivre)",
     "ytmusicapi": "YouTube Music (suit les changements du site)",
     "httpx": "client HTTP des providers",

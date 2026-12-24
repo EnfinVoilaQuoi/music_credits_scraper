@@ -48,6 +48,10 @@ class TestRunsCibles:
         )
         assert lot_runs.runs_non_cibles(runs) == ["credits Kanye West"]
 
+    def test_une_liste_de_fiches_vide_n_est_pas_ciblee(self):
+        runs = [["streams", "A", "--fiches", ""], ["credits", "B", "--fiches"]]
+        assert lot_runs.runs_non_cibles(runs) == ["streams A --fiches ", "credits B --fiches"]
+
     def test_albums_seuls_est_cible(self):
         assert lot_runs.runs_non_cibles([["credits", "IAM", "--albums-seuls"]]) == []
 

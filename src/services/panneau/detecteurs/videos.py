@@ -16,6 +16,7 @@ from src.services.panneau.detecteurs.videos_partagees import (
 )
 from src.services.panneau.modele import DECISION, INFORMATION
 from src.utils.duree_youtube import CLIP, segment_de_dj_mix, trop_courte_pour_les_paroles
+from src.utils.seuils_durees import AUTRE_VERSION_S, MEME_ENREGISTREMENT_S
 from src.utils.sources_par_id import TEMOINS_HORS_VIDEO
 from src.utils.title_matching import contains_as_words
 from src.utils.version_descriptors import meme_version_publiee, porte_une_version
@@ -25,7 +26,6 @@ from src.utils.video_nommee import (
     _place_de_l_artiste,
     video_nomme,
 )
-from src.utils.vote_durees import TOLERANCE_S
 
 #: Vues YouTube au-delà desquelles un écart avec Spotify devient suspect, et
 #: rapport qui le rend anormal (Booba « Cruella » : 5,5 M contre 316 k).
@@ -101,7 +101,7 @@ def recherche_perimee(track, _ctx=None):
 #: Écart au-delà duquel une durée dément la vidéo : celui des actions
 #: DESTRUCTIVES (`politiques_revue.ECART_VERSION_S`) — « Banlieue » de 113 et
 #: la vidéo de Rim'K (membre du groupe), 9 s d'écart, restent à l'humain.
-_ECART_LIEN_ETRANGER_S = 10
+_ECART_LIEN_ETRANGER_S = AUTRE_VERSION_S
 
 
 def video_d_une_autre_chaine(track, ctx=None):
@@ -155,7 +155,7 @@ def recherche_dementie(track, ctx=None):
     VU n'est pas celui de la fiche (titre contenu, mot en plus : « Final
     Disconnect » de Seven sur « Disconnect ») ET dont la durée (e62) est
     démentie de plus de `_ECART_LIEN_ETRANGER_S` par au moins deux catalogues
-    lus par ID, d'accord entre eux à `TOLERANCE_S` : un autre morceau, dont la
+    lus par ID, d'accord entre eux à `MEME_ENREGISTREMENT_S` : un autre morceau, dont la
     durée prenait la colonne et les vues comptaient (2026-11-01 : simulé sur la
     base, 6 vidéos sur 59 titres non équivalents, toutes un autre morceau ou
     une autre partie — « I Want Your Love » sur « I Want You », l'« Article 2 »
@@ -167,7 +167,7 @@ def recherche_dementie(track, ctx=None):
         return None
     observees = track.durations_observees or {}
     catalogues = sorted(int(d) for s in TEMOINS_HORS_VIDEO if (d := observees.get(s)))
-    if len(catalogues) < 2 or catalogues[-1] - catalogues[0] > TOLERANCE_S:
+    if len(catalogues) < 2 or catalogues[-1] - catalogues[0] > MEME_ENREGISTREMENT_S:
         return None
     proprietaires = _proprietaires_des_videos(ctx) if ctx is not None else {}
     for v in sorted(track.videos, key=lambda x: -(x.views or 0)):

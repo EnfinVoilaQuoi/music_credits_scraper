@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sys
 
+from src.utils.archives_journaux import archiver_au_demarrage
 from src.utils.logger import configurer_journaux, get_logger
 
 logger = get_logger(__name__)
@@ -29,6 +30,7 @@ def creer_application(argv=None):
 
 def main(argv=None) -> int:
     configurer_journaux()
+    archiver_au_demarrage()
     from src.config import GENIUS_API_KEY
 
     if not GENIUS_API_KEY:

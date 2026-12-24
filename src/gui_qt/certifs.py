@@ -247,6 +247,7 @@ class FenetreCertifs(QDialog):
         self._lancer("certifs:toutes", "Mise à jour des quatre bases", corps)
 
     def recuperer_artiste(self) -> None:
+        artist = self.artist
         noms = [n.strip() for n in self.noms.text().split(";") if n.strip()]
         if not noms:
             QMessageBox.information(self, "Certifications", "Saisissez un nom d'artiste.")
@@ -254,7 +255,10 @@ class FenetreCertifs(QDialog):
 
         def corps(hooks):
             return service.rechercher_artiste(
-                noms, progres=lambda m: hooks.progress(0, 0, m, "Certifs par artiste")
+                noms,
+                progres=lambda m: hooks.progress(0, 0, m, "Certifs par artiste"),
+                artiste=service.artiste_interroge(self.runtime, artist, noms),
+                should_stop=hooks.should_stop,
             )
 
         self._lancer("certifs:artiste", f"Certifs par artiste — {' + '.join(noms)}", corps)

@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 
 from src.utils.discogs_identity import cle_nom, homonymes_de, titre_de_piste
+from src.utils.seuils_durees import AUTRE_VERSION_S, MEME_ENREGISTREMENT_S, MEME_FICHIER_S
 from src.utils.track_mapper import _clean_duration
 from src.utils.version_descriptors import (
     meme_disque,
@@ -64,12 +65,12 @@ TEMOINS: tuple[str, ...] = (
 #: jamais seules.
 FAIBLES: tuple[str, ...] = ("songbpm", "youtube_video")
 #: Écart (s) au-delà duquel deux témoins se contredisent.
-DESACCORD = 5
+DESACCORD = MEME_ENREGISTREMENT_S
 #: Écart (s) au-delà duquel le témoin MONTRE que la durée Discogs n'est pas
 #: celle de la fiche — le double de la précision mesurée de Discogs (±5 s).
-SEUIL_ERREUR = 10
+SEUIL_ERREUR = AUTRE_VERSION_S
 #: Écart (s) sous lequel la durée Discogs EST celle de la page d'origine.
-TOLERANCE_MEME_DUREE = 2
+TOLERANCE_MEME_DUREE = MEME_FICHIER_S
 
 
 @dataclass

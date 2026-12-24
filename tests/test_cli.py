@@ -309,6 +309,7 @@ class TestCommandeEchecs:
                     {
                         "track_id": 2,
                         "source_key": "lrclib",
+                        "flow": "enrichment",
                         "issue": "timeout",
                         "n_echecs": 3,
                         "dernier_echec": "2026-09-30T10:00:00",
@@ -321,6 +322,30 @@ class TestCommandeEchecs:
         sortie = capsys.readouterr().out
         assert vus["ids"] == {1, 2}
         assert "lrclib — 1 morceau(x)" in sortie and "Deux  [timeout ×3" in sortie
+        assert 'credits "S" --echecs' in sortie and "identite" not in sortie
+
+    def test_la_reprise_suit_le_flux_de_l_echec(self):
+        """Des échecs d'identité et de streams étaient listés avec `credits` et
+        `enrich` pour seule reprise, qui ne les retentent pas (G14, 2026-12-24)."""
+        lignes = [{"track_id": 7, "flow": "identite"}, {"track_id": 3, "flow": "identite"}]
+        assert cli._commandes_de_reprise("S", lignes) == ['identite "S" --fiches 3,7']
+        lignes = [{"track_id": 7, "flow": "streams"}, {"track_id": 3, "flow": "enrichment"}]
+        assert cli._commandes_de_reprise("S", lignes) == [
+            'credits "S" --echecs',
+            'enrich "S" --echecs',
+            'streams "S" --fiches 7',
+        ]
+
+
+class TestFichesVides:
+    @pytest.mark.parametrize("valeur", ["", " ", ","])
+    def test_une_liste_vide_ne_vise_pas_l_artiste_entier(self, valeur):
+        with pytest.raises(SystemExit, match="--fiches attend"):
+            cli._ids_de_fiches(valeur)
+
+    def test_sans_l_option_et_avec_des_id(self):
+        assert cli._ids_de_fiches(None) is None
+        assert cli._ids_de_fiches("3, 7,") == {3, 7}
 
 
 class TestParsingIdentite:

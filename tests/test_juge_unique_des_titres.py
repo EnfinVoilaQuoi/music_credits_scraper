@@ -272,7 +272,6 @@ def test_les_questions_des_gates_valent_les_primitives_sur_le_corpus(paires):
             "est_une_rendition": va.kind == Kind.RENDITION,
             "remixeur_du_titre": va.remixer,
             "socle_du_titre": va.socle,
-            "descripteur_du_titre": va.descriptor,
             "rendition_instrumentale": va.kind is Kind.RENDITION
             and "instrumental" in normalize_title(va.descriptor or ""),
             "meme_prise_de_version": vd.meme_prise(va, vb),
@@ -308,7 +307,6 @@ def test_les_questions_des_gates_valent_les_primitives_sur_le_corpus(paires):
             "est_une_rendition": vd.est_une_rendition(a),
             "remixeur_du_titre": vd.remixeur_du_titre(a),
             "socle_du_titre": vd.socle_du_titre(a),
-            "descripteur_du_titre": vd.descripteur_du_titre(a),
             "rendition_instrumentale": vd.rendition_instrumentale(a),
             "meme_prise_de_version": vd.meme_prise_de_version(a, b),
             "mention_editoriale": vd.mention_editoriale(a),

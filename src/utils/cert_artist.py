@@ -1,4 +1,4 @@
-"""Recherche de certifications PAR ARTISTE, sur les trois corps à la fois.
+"""Recherche de certifications PAR ARTISTE, sur les corps qui s'interrogent par nom.
 
 Trois sources, trois façons d'être interrogées — et ce n'est pas un choix
 d'architecture, c'est ce que chaque site permet :
@@ -36,17 +36,6 @@ from src.utils.credit_normalize import display_name
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
-
-#: Sources réellement interrogeables par un nom d'artiste, dans l'ordre
-#: d'affichage. BRMA n'y est pas : voir le docstring du module.
-#:
-#: La BPI est la mieux lotie des quatre : elle expose un ANNUAIRE d'ids
-#: (`/artists?q=`), donc le rapprochement de noms se fait chez elle et non chez
-#: nous. Corollaire à connaître : une entité BPI est la chaîne de crédit
-#: FACTURÉE (« SIGALA FT ELLA HENDERSON » est une entité distincte de
-#: « SIGALA »), ce qui rejoint exactement le problème que `noms_de_recherche`
-#: traite pour les groupes.
-SOURCES_INTERROGEABLES = ("SNEP", "RIAA", "BPI")
 
 #: Au-delà, le récapitulatif d'un corps est tronqué. Un rapport qu'on ne lit
 #: pas ne vaut pas mieux qu'un compteur — et 120 titres tiennent déjà de la
@@ -123,11 +112,6 @@ def cle_certification(cert: dict) -> tuple:
     """Ce qui fait qu'une certification est LA MÊME, vue depuis deux noms — ou
     lue dans le magasin et dans la colonne d'une fiche (même dict, celui du
     matcher)."""
-    return _cle_certification(cert)
-
-
-def _cle_certification(cert: dict) -> tuple:
-    """Ce qui fait qu'une certification est LA MÊME, vue depuis deux noms."""
     return (
         cert["body"],
         cert["artist_name"].upper().strip(),
@@ -159,7 +143,7 @@ def certifications(noms: Iterable[str], matcher=None) -> list[dict]:
     par_cle: dict[tuple, dict] = {}
     for nom in noms:
         for cert in matcher.get_artist_certifications(nom):
-            cle = _cle_certification(cert)
+            cle = cle_certification(cert)
             connue = par_cle.get(cle)
             if connue is None:
                 par_cle[cle] = {**cert, "noms_correspondants": [nom]}
@@ -170,8 +154,8 @@ def certifications(noms: Iterable[str], matcher=None) -> list[dict]:
 
 def nouveautes(avant: Iterable[dict], apres: Iterable[dict]) -> list[dict]:
     """Les certifications présentes APRÈS et absentes AVANT : l'apport du run."""
-    connues = {_cle_certification(c) for c in avant}
-    return [c for c in apres if _cle_certification(c) not in connues]
+    connues = {cle_certification(c) for c in avant}
+    return [c for c in apres if cle_certification(c) not in connues]
 
 
 def bilan_de(certs: Iterable[dict]) -> dict:
@@ -197,33 +181,6 @@ def bilan_de(certs: Iterable[dict]) -> dict:
         }
         for corps, brut in par_corps.items()
     }
-
-
-def bilan_local(noms: Iterable[str], matcher=None) -> dict:
-    """Les compteurs pour ces noms — lecture SEULE du magasin, sans réseau.
-
-    À appeler APRÈS les récupérations pour montrer le résultat, et avant pour
-    mesurer ce que le run a apporté.
-    """
-    return bilan_de(certifications(noms, matcher))
-
-
-def resume_bilan(bilan: dict) -> str:
-    """Rend le bilan en quelques lignes lisibles, ou dit franchement qu'il est vide."""
-    if not bilan:
-        return "Aucune certification connue pour ces noms."
-    lignes = []
-    for corps in sorted(bilan):
-        d = bilan[corps]
-        detail = (
-            f"{d['titres_multi_paliers']} avec plusieurs paliers"
-            if d["titres_multi_paliers"]
-            else "aucun historique de paliers"
-        )
-        lignes.append(
-            f"{corps} : {d['certifications']} certification(s), {d['titres']} titre(s), {detail}"
-        )
-    return "\n".join(lignes)
 
 
 def evolution(avant: dict, apres: dict) -> str:
@@ -333,7 +290,7 @@ def recap(certs: Iterable[dict], nouvelles: Iterable[dict] = ()) -> str:
     if not certs:
         return "Aucune certification connue pour ces noms."
 
-    cles_neuves = {_cle_certification(c) for c in nouvelles}
+    cles_neuves = {cle_certification(c) for c in nouvelles}
 
     # Regroupement par corps, puis par ŒUVRE (un titre d'un artiste crédité,
     # dans une catégorie) : c'est l'unité dont on veut voir l'échelle.
@@ -355,14 +312,14 @@ def recap(certs: Iterable[dict], nouvelles: Iterable[dict] = ()) -> str:
         def rang(item):
             """Les nouveautés d'abord, puis la certification la plus récente."""
             _oeuvre, groupe = item
-            neuve = any(_cle_certification(c) in cles_neuves for c in groupe)
+            neuve = any(cle_certification(c) in cles_neuves for c in groupe)
             recente = max((c["certification_date"] or "") for c in groupe)
             return (not neuve, recente == "", [-ord(ch) for ch in recente])
 
         ordonnees = sorted(oeuvres.items(), key=rang)
         for artiste, titre, categorie in [o for o, _ in ordonnees][:MAX_TITRES_AFFICHES]:
             groupe = oeuvres[(artiste, titre, categorie)]
-            marque = "+" if any(_cle_certification(c) in cles_neuves for c in groupe) else " "
+            marque = "+" if any(cle_certification(c) in cles_neuves for c in groupe) else " "
             lignes.append(f"  {marque} {titre} — {artiste} [{categorie}]")
             lignes.extend(f"      {ligne}" for ligne in _paliers(groupe))
         if len(ordonnees) > MAX_TITRES_AFFICHES:
@@ -374,9 +331,7 @@ def recap(certs: Iterable[dict], nouvelles: Iterable[dict] = ()) -> str:
 
 __all__ = [
     "MAX_TITRES_AFFICHES",
-    "SOURCES_INTERROGEABLES",
     "bilan_de",
-    "bilan_local",
     "certifications",
     "cle_certification",
     "evolution",
@@ -386,5 +341,4 @@ __all__ = [
     "nouveautes",
     "recap",
     "repartition",
-    "resume_bilan",
 ]

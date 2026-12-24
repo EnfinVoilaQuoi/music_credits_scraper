@@ -32,6 +32,7 @@ from datetime import date
 from pathlib import Path
 
 from src.config import DATA_DIR
+from src.utils.seuils_durees import MEME_ENREGISTREMENT_S
 
 BASE = Path(DATA_DIR) / "music_credits.db"
 #: Fiches par transaction en `--apply` : un run peut écrire à côté.
@@ -90,7 +91,6 @@ def _etat_lrc(conn, ids) -> dict[int, tuple]:
 def _temoin(conn, tid: int, fin: int) -> tuple[str, str]:
     """(verdict, détail) : les durées des catalogues de la fiche disent-elles
     que le morceau est plus court que le LRC écarté ?"""
-    from src.utils.lrc_garde import ECART_DUREE_S
     from src.utils.vote_durees import FRAGILES, HORS_VOTE
 
     durees = [
@@ -105,7 +105,7 @@ def _temoin(conn, tid: int, fin: int) -> tuple[str, str]:
     detail = ", ".join(f"{s} {d}" for s, d in sorted(durees)) or "aucune"
     if not durees:
         return "sans témoin", detail
-    if any(d >= fin - ECART_DUREE_S for _, d in durees):
+    if any(d >= fin - MEME_ENREGISTREMENT_S for _, d in durees):
         return "DÉMENT", detail
     return "confirme", detail
 

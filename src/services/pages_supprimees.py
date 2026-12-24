@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from src.utils.logger import get_logger
+from src.utils.seuils_durees import MEME_FICHIER_S
 
 logger = get_logger(__name__)
 
@@ -437,7 +438,7 @@ def second_indice(page: Candidate, track, disques, durees_de_la_page) -> str | N
         return f"même disque « {page.album} »"
     if titre_generique(page.titre) or not track.duration:
         return None
-    if any(abs(d - track.duration) <= 2 for d in durees_de_la_page):
+    if any(abs(d - track.duration) <= MEME_FICHIER_S for d in durees_de_la_page):
         return f"même durée ({track.duration} s)"
     return None
 

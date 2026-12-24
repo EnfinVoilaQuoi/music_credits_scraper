@@ -1,5 +1,6 @@
 """
-Base class pour les scrapers utilisant Crawl4AI.
+Base des scrapers à navigateur (patchright). Le nom vient du paquet Crawl4AI, que
+plus rien n'importe (retiré des dépendances le 2026-12-24).
 Fournit le bridge synchrone→asynchrone et la config navigateur commune.
 Les sous-classes n'ont jamais à toucher à asyncio directement.
 
@@ -162,7 +163,7 @@ def page_d_erreur(statut: int | None) -> bool:
 
 class CrawlAIScraperBase:
     """
-    Base class pour tous les scrapers Crawl4AI du projet.
+    Base de tous les scrapers à navigateur du projet.
 
     Usage dans une sous-classe :
         html = self._crawl_page(url, js_before_wait=JS, wait_for="css:...")
@@ -539,7 +540,7 @@ class CrawlAIScraperBase:
             from patchright.async_api import async_playwright
         except ImportError as e:
             logger.error(
-                f"patchright indisponible: {e} — `pip install -U crawl4ai && crawl4ai-setup`"
+                f"patchright indisponible: {e} — `pip install -r requirements.txt`, puis `patchright install chromium`"
             )
             return None, None, True
 

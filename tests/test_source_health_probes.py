@@ -198,6 +198,7 @@ class TestSondeYtMusic:
 
 class TestSondeDiscogs:
     def test_token_absent_est_un_skip(self, monkeypatch):
+        monkeypatch.delenv("DISCOGS_TOKEN", raising=False)
         monkeypatch.delenv("DISCOGS_USER_TOKEN", raising=False)
         with pytest.raises(sh.ProbeSkipped, match="absent"):
             sh._probe_discogs()
@@ -210,6 +211,14 @@ class TestSondeDiscogs:
 
     def test_resultats(self, monkeypatch):
         monkeypatch.setenv("DISCOGS_USER_TOKEN", "ok")
+        _get(monkeypatch, _Resp({"results": [{"id": 1}]}))
+        assert sh._probe_discogs() == []
+
+    def test_le_nom_de_jeton_de_l_api_suffit(self, monkeypatch):
+        """G8 de la revue du 2026-12-22 : la sonde ne lisait que l'autre nom, donc
+        « non testée » à chaque fois sur un poste qui n'a que `DISCOGS_TOKEN`."""
+        monkeypatch.delenv("DISCOGS_USER_TOKEN", raising=False)
+        monkeypatch.setenv("DISCOGS_TOKEN", "ok")
         _get(monkeypatch, _Resp({"results": [{"id": 1}]}))
         assert sh._probe_discogs() == []
 

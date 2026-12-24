@@ -25,6 +25,7 @@ from src.utils.duree_youtube import (
     segment_de_dj_mix,
     trop_courte_pour_les_paroles,
 )
+from src.utils.seuils_durees import MEME_ENREGISTREMENT_S, MEME_FICHIER_S
 from src.utils.sources_par_id import CATALOGUES
 from src.utils.video_nommee import video_nomme
 
@@ -154,7 +155,7 @@ def paroles_heritees_hors_debit(source: str | None, duree: int, observees: dict)
     accords = [
         s
         for s in CATALOGUES
-        if observees.get(s) is not None and abs(int(observees[s]) - duree) <= 2
+        if observees.get(s) is not None and abs(int(observees[s]) - duree) <= MEME_FICHIER_S
     ]
     return len(accords) >= 2
 
@@ -164,7 +165,7 @@ def lrc_trop_longs(c, pistes) -> list[Cas]:
     Durée CONFIRMÉE, la garde du résolveur le refuse — le voir ici dit qu'il a
     échappé à la garde ; durée isolée, c'est peut-être elle qui ment (« Swagger
     Like Us » à 167 s) : à trancher."""
-    from src.utils.lrc_garde import ECART_DUREE_S, duree_confirmee, fin_du_lrc
+    from src.utils.lrc_garde import duree_confirmee, fin_du_lrc
     from src.utils.track_mapper import _clean_duration
 
     avec_lrc = {t["id"]: t for t in pistes if t["lyrics_synced"] and t["duration"]}
@@ -179,7 +180,7 @@ def lrc_trop_longs(c, pistes) -> list[Cas]:
             d = int(t["duration"])
         except (TypeError, ValueError):
             continue
-        if not fin or fin <= d + ECART_DUREE_S:
+        if not fin or fin <= d + MEME_ENREGISTREMENT_S:
             continue
         fiche = SimpleNamespace(duration=d, durations_observees=durees_vues[tid])
         etat = "confirmée" if duree_confirmee(fiche) else "non confirmée"
@@ -271,7 +272,7 @@ def duree_aberrante(
     if duree_confirmee(fiche):
         return False
     if SOURCES_DUREE_PLATEFORME & set(observees) and any(
-        abs(int(e) - duree) <= 2 for e in editions
+        abs(int(e) - duree) <= MEME_FICHIER_S for e in editions
     ):
         return False
     if (

@@ -99,6 +99,7 @@ def _solo_d_un_membre(
         "disque solo d'un membre, crédité en bloc à son groupe : pas de fiche",
         "normal",
         f"« {piste.get('title')} » de « {album.get('title')} » ({album.get('artist_name')})",
+        regle="deezer.solo_d_un_membre",
     )
 
 
@@ -165,6 +166,7 @@ def _piste_d_un_autre_artiste(
         "normal",
         f"« {piste.get('title')} » de « {album.get('title')} » créditée à "
         + ", ".join(c.get("name") or "?" for c in credits),
+        regle="deezer.piste_d_un_autre",
     )
 
 
@@ -203,4 +205,5 @@ def _piste_creditee_sur_le_disque_d_un_autre(
         "deezer_appliquer",
         f"« {titre} » de « {album.get('title')} » — "
         + ", ".join(c.get("name") or "?" for c in credits),
+        regle="deezer.creditee_chez_un_autre",
     )

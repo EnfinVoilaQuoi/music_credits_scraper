@@ -31,6 +31,7 @@ from __future__ import annotations
 import re
 
 from src.utils.concordance_paroles import jugeable, paroles_de_reference, recouvrement_bigrammes
+from src.utils.seuils_durees import AUTRE_VERSION_S, MEME_ENREGISTREMENT_S, MEME_FICHIER_S
 from src.utils.sources_par_id import TEMOINS_DE_L_AUDIO
 from src.utils.version_descriptors import edition_de_diffusion, meme_socle, titres_confondus
 from src.utils.version_heritage import est_instrumental, famille_de
@@ -70,10 +71,6 @@ def _autre_enregistrement(titre: str) -> bool:
     return bool(_RADIO_EDIT.search(edition))
 
 
-#: Au-delà, deux durées ne sont pas le même fichier audio (2 s = même fichier,
-#: 5 s = même enregistrement d'une plateforme à l'autre, cf. écarts Deezer).
-ECART_DUREE_S = 5
-
 #: Observation `(fiche, CHAMP_DUREE_AUDIO, source du LRC)` : la durée (s) de
 #: l'audio sur lequel le LRC de cette source est calé — `duration` de LRCLIB,
 #: la piste YTM dont viennent les paroles (2026-10-27). Un FAIT sur le LRC,
@@ -110,7 +107,7 @@ def fin_du_lrc(lrc: str | None) -> int | None:
 
 
 def limite_du_lrc(titre: str | None, duree, confirmee: int | None) -> int | None:
-    """PUR. La durée au-delà de laquelle (+ `ECART_DUREE_S`) un LRC minute un
+    """PUR. La durée au-delà de laquelle (+ `MEME_ENREGISTREMENT_S`) un LRC minute un
     autre audio, ou None si rien ne permet de le dire.
 
     · durée CONFIRMÉE par deux catalogues (2026-10-13) ;
@@ -155,13 +152,13 @@ def deborde_son_audio(lrc: str | None, duree_audio: int | None) -> bool:
     audio — le minutage est celui d'un autre (« The Storm » : LRCLIB donne un
     audio de 199 s, la fiche dure 200 s, le LRC court jusqu'à 235 s)."""
     fin = fin_du_lrc(lrc) if duree_audio else None
-    return bool(fin and fin > duree_audio + ECART_DUREE_S)
+    return bool(fin and fin > duree_audio + MEME_ENREGISTREMENT_S)
 
 
 #: LD2 (2026-10-31) : écart au-delà duquel deux catalogues concordants
 #: démentent l'audio d'un LRC LRCLIB, et accord de ces deux catalogues.
-ECART_AUDIO_DEMENTI_S = 10
-ACCORD_CATALOGUES_S = 2
+ECART_AUDIO_DEMENTI_S = AUTRE_VERSION_S
+ACCORD_CATALOGUES_S = MEME_FICHIER_S
 
 #: Sources dont LD2 juge l'audio du LRC : LRCLIB (2026-10-31), YouTube Music
 #: (décision utilisateur 2026-11-11, simulée sur la base : 13 colonnes).
@@ -229,9 +226,9 @@ def cale_sur_un_autre_audio(source: str, audios: dict, duree) -> bool:
 
 
 def depasse(lrc: str | None, limite: int | None) -> int | None:
-    """PUR. La fin du LRC si elle dépasse `limite` de plus de `ECART_DUREE_S`."""
+    """PUR. La fin du LRC si elle dépasse `limite` de plus de `MEME_ENREGISTREMENT_S`."""
     fin = fin_du_lrc(lrc) if limite else None
-    return fin if fin and fin > limite + ECART_DUREE_S else None
+    return fin if fin and fin > limite + MEME_ENREGISTREMENT_S else None
 
 
 def _durees_dementent(track, autre) -> bool:
@@ -239,7 +236,7 @@ def _durees_dementent(track, autre) -> bool:
         a, b = int(track.duration), int(autre.duration)
     except (TypeError, ValueError):
         return False
-    return abs(a - b) > ECART_DUREE_S
+    return abs(a - b) > MEME_ENREGISTREMENT_S
 
 
 class GardeLrc:

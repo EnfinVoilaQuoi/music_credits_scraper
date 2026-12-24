@@ -20,6 +20,7 @@ import pandas as pd
 from src.utils.cert_normalize import date_riaa, normalize_text, riaa_level, riaa_units
 from src.utils.cert_validation import (
     Rendu,
+    annees_recentes,
     charger_csv,
     compter_vides,
     couverture,
@@ -76,9 +77,9 @@ def _level_known(lvl: str) -> bool:
     return riaa_units(lvl) is not None
 
 
-def validate_riaa_csv(
-    csv_path: str | Path, recent_years: tuple[int, ...] = (2024, 2025, 2026)
-) -> dict:
+def validate_riaa_csv(csv_path: str | Path, recent_years: tuple[int, ...] | None = None) -> dict:
+    if recent_years is None:
+        recent_years = annees_recentes(3)
     csv_path = Path(csv_path)
     report = rapport_vierge(
         csv_path,

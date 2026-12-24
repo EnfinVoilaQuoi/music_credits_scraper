@@ -37,6 +37,7 @@ import requests
 
 from src.config import DATA_DIR, GENIUS_API_KEY
 from src.services.chimeres_genius import reposer_page
+from src.utils.archives_journaux import lignes_des_journaux
 from src.utils.spotify_identity import lire_identite_http
 from src.utils.title_matching import normalize_name, normalize_title
 
@@ -50,11 +51,10 @@ _COLLISION = re.compile(
 def collisions() -> dict[int, set[int]]:
     """{track_id: {genius_id refusés}} d'après les logs du scraper."""
     refuses: dict[int, set[int]] = {}
-    for log in sorted(_LOGS.glob("*_scraper.log")):
-        for ligne in log.read_text(encoding="utf-8", errors="replace").splitlines():
-            m = _COLLISION.search(ligne)
-            if m:
-                refuses.setdefault(int(m["tid"]), set()).add(int(m["refuse"]))
+    for ligne in lignes_des_journaux(_LOGS):
+        m = _COLLISION.search(ligne)
+        if m:
+            refuses.setdefault(int(m["tid"]), set()).add(int(m["refuse"]))
     return refuses
 
 

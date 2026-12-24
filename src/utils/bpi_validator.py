@@ -29,6 +29,7 @@ import pandas as pd
 from src.utils.cert_normalize import bpi_level, bpi_level_connu, bpi_units
 from src.utils.cert_validation import (
     Rendu,
+    annees_recentes,
     charger_csv,
     compter_vides,
     couverture,
@@ -46,9 +47,9 @@ REQUIRED_COLS = ["artist", "title", "certification_level", "certification_date"]
 VALID_CATEGORIES = {"Album", "Single", "Music DVDs"}
 
 
-def validate_bpi_csv(
-    csv_path: str | Path, recent_years: tuple[int, ...] = (2024, 2025, 2026)
-) -> dict:
+def validate_bpi_csv(csv_path: str | Path, recent_years: tuple[int, ...] | None = None) -> dict:
+    if recent_years is None:
+        recent_years = annees_recentes(3)
     csv_path = Path(csv_path)
     report = rapport_vierge(
         csv_path,

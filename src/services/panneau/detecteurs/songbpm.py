@@ -15,6 +15,7 @@ from src.utils.concordance_paroles import (
     recouvrement,
     recouvrement_bigrammes,
 )
+from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.version_descriptors import porte_une_version
 from src.utils.version_heritage import IndexSocles, famille_de, socle_parmi
 
@@ -52,7 +53,7 @@ def songbpm_de_l_original(track, ctx):
         return None
     duree, bpm = _songbpm(ctx, track, "duration"), _songbpm(ctx, track, "bpm")
     try:
-        if not duree or not bpm or abs(int(float(duree)) - int(socle.duration)) > 2:
+        if not duree or not bpm or abs(int(float(duree)) - int(socle.duration)) > MEME_FICHIER_S:
             return None
         if not _meme_tempo(float(bpm), float(socle.audio.bpm)):
             return None
@@ -155,7 +156,7 @@ def _tient_la_page(track, autre, duree_page) -> str | None:
     toutes au-delà de `ECART_VERSION_S` (deux éditions d'un même enregistrement
     diffèrent encore en deçà) et aucune durée indépendante — vidéo comprise — à
     ± 2 s. Entre les deux, ou sans catalogue : None."""
-    from src.utils.titre_annee import EXCLUES_SONGBPM, ORDRE_DES_TEMOINS, TOLERANCE, _duree
+    from src.utils.titre_annee import EXCLUES_SONGBPM, ORDRE_DES_TEMOINS, _duree
 
     obs, chez_l_autre = track.durations_observees or {}, autre.durations_observees or {}
 
@@ -168,10 +169,10 @@ def _tient_la_page(track, autre, duree_page) -> str | None:
     ecarts = [e for s in ORDRE_DES_TEMOINS if s in TEMOINS_DE_RETRAIT for e in propres([s])]
     if not ecarts:
         return None
-    if all(e <= TOLERANCE for e in ecarts):
+    if all(e <= MEME_FICHIER_S for e in ecarts):
         return "confirme"
     independants = propres(s for s in ORDRE_DES_TEMOINS if s not in EXCLUES_SONGBPM)
-    if all(e > ECART_VERSION_S for e in ecarts) and all(e > TOLERANCE for e in independants):
+    if all(e > ECART_VERSION_S for e in ecarts) and all(e > MEME_FICHIER_S for e in independants):
         return "contraire"
     return None
 
@@ -314,7 +315,7 @@ def songbpm_titre_contenu(track, ctx):
     la page revient : aucun cas (7 paires « Jail » / « Jail, Pt. 2 » au BPM
     égal, 2026-10-29). Les jumelles « titre + année » sont du ressort de
     `jumelle_annee`."""
-    from src.utils.titre_annee import TOLERANCE, _duree, jumelles
+    from src.utils.titre_annee import _duree, jumelles
 
     mesures = tuple(_mesures(ctx, track, c).get("songbpm") for c in _CHAMPS_SONGBPM)
     duree_page = _duree(mesures[3])
@@ -351,7 +352,7 @@ def songbpm_titre_contenu(track, ctx):
             # durées (vidéo comprise) n'est celle de la page.
             a_l_autre = fiche == "contraire" or (
                 _sans_catalogue(track, autre)
-                and all(abs(d - duree_page) > TOLERANCE for d in _durees_propres(track, autre))
+                and all(abs(d - duree_page) > MEME_FICHIER_S for d in _durees_propres(track, autre))
             )
             if fiche == "contraire" and relation is None:
                 champs = _CHAMPS_SONGBPM  # la règle du 2026-10-29 : le titre ne dit rien

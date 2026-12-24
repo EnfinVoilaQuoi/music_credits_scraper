@@ -40,6 +40,7 @@ from src.services import (  # noqa: E402
     streams,
 )
 from src.services.runtime import Hooks, Runtime, fermer  # noqa: E402
+from src.utils.archives_journaux import archiver_au_demarrage  # noqa: E402
 from src.utils.logger import configurer_journaux, get_logger  # noqa: E402
 
 logger = get_logger(__name__)
@@ -475,14 +476,16 @@ def options_credits(a: argparse.Namespace) -> credits.OptionsCredits:
 
 def _ids_de_fiches(v: str | None) -> frozenset[int] | None:
     """`--fiches 10126,10152` → leurs ID de base (None sans l'option)."""
-    if not v:
+    if v is None:
         return None
     try:
-        return frozenset(int(x) for x in _liste(v))
+        ids = frozenset(int(x) for x in _liste(v))
     except ValueError:
-        raise SystemExit(
-            f"--fiches attend des ID de fiche séparés par des virgules : {v!r}"
-        ) from None
+        ids = frozenset()
+    if not ids:
+        # Une liste vide (variable non remplie, lot mal généré) visait l'artiste ENTIER.
+        raise SystemExit(f"--fiches attend des ID de fiche séparés par des virgules : {v!r}")
+    return ids
 
 
 def options_enrich(a: argparse.Namespace) -> enrichissement.OptionsEnrich:
@@ -563,6 +566,7 @@ def _hooks() -> Hooks:
 def _configurer_console(a: argparse.Namespace) -> None:
     """Récit seul par défaut ; `-v` = tout l'INFO de tous les modules."""
     configurer_journaux(console="tout" if a.verbeux else "recit")
+    archiver_au_demarrage()
 
 
 def _installer_ctrl_c() -> None:
@@ -790,6 +794,24 @@ def _executer_revue(a: argparse.Namespace, runtime: Runtime) -> tuple[int, objec
     return COMPLET, art
 
 
+def _commandes_de_reprise(nom: str, lignes: list[dict]) -> list[str]:
+    """PUR. Les commandes qui retentent ces échecs, selon le flux où ils sont nés.
+    `identite` et `streams` n'ont pas `--echecs` : ils visent leurs fiches."""
+    from src.observability.registry import Flow
+
+    fiches: dict[str, set[int]] = {}
+    for r in lignes:
+        fiches.setdefault(str(r["flow"]), set()).add(r["track_id"])
+    commandes = []
+    if set(fiches) - {Flow.IDENTITY.value, Flow.STREAMS.value}:
+        commandes += [f'credits "{nom}" --echecs', f'enrich "{nom}" --echecs']
+    for flux, etape in ((Flow.IDENTITY.value, "identite"), (Flow.STREAMS.value, "streams")):
+        if flux in fiches:
+            ids = ",".join(str(i) for i in sorted(fiches[flux]))
+            commandes.append(f'{etape} "{nom}" --fiches {ids}')
+    return commandes
+
+
 def _executer_echecs(a: argparse.Namespace, runtime: Runtime) -> int:
     """Ce qui attend d'être retenté (zéro réseau) : par source, les morceaux
     dont le dernier appel a échoué sans qu'aucune réponse soit venue depuis."""
@@ -812,8 +834,9 @@ def _executer_echecs(a: argparse.Namespace, runtime: Runtime) -> int:
             )
         if len(rs) > 15:
             sortie.append(f"   … et {len(rs) - 15} autre(s)")
-    if par_source:
-        sortie.append("\nRetenter : `credits <nom> --echecs` / `enrich <nom> --echecs`")
+    if lignes:
+        sortie.append("\nRetenter :")
+        sortie.extend(f"   {c}" for c in _commandes_de_reprise(art.name, lignes))
     _imprimer_bilan(f"Échecs en attente — {art.name}", "\n".join(sortie) or "aucun")
     return COMPLET
 

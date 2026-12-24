@@ -52,7 +52,7 @@ Pilotage en ligne de commande : `venv/Scripts/python -m src.cli --help`. Tests :
 - [Genius](https://docs.genius.com/)                                - Liste de **Morceaux** d'un Artiste
 - [ReccoBeats](https://reccobeats.com/)                        - Données **Durée**, **BPM**, **Key** & **Mode**
 - [YouTubeMusic](https://ytmusicapi.readthedocs.io/en/stable/#)                  - Lien **YouTube** pour chaque Morceau et **Nb de Streams**
-- [Deezer](https://developers.deezer.com/api)                                - Données **Durée**, **ISRC**, Explicit Lyrics, **Picture**, **Date de Sortie**, **Type d'album** (Album/EP/Single)
+- [Deezer](https://developers.deezer.com/api)                                - Données **Durée**, **ISRC**, Explicit Lyrics, **Picture**, **Date de Sortie**, **Type d'album** (Album/EP/Single), **Paroles synchronisées** (par ID)
 - [LRCLIB](https://lrclib.net/)                                 - **Paroles synchronisées** (timestamps LRC)
 - [Musixmatch](https://www.musixmatch.com/)                       - **Paroles synchronisées** (dernier recours, option `--musixmatch`)
 - [iTunes Search](https://performance-partners.apple.com/search-api)                    - Contrôle des identifiants **Apple Music** (**Durée**, **Date de Sortie**), album Apple d'une parution par son **code-barres**

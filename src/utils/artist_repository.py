@@ -399,15 +399,6 @@ class ArtistRepository:
 
                 # Supprimer dans l'ordre (contraintes de clés étrangères)
 
-                # 1. Supprimer les erreurs de scraping
-                deleted_errors = conn.execute(
-                    text(
-                        "DELETE FROM scraping_errors WHERE track_id IN "
-                        "(SELECT id FROM tracks WHERE artist_id = :aid)"
-                    ),
-                    {"aid": artist_id},
-                ).rowcount
-
                 # 2. Supprimer les crédits
                 deleted_credits = conn.execute(
                     text(
@@ -509,7 +500,6 @@ class ArtistRepository:
                 logger.info(f"Artiste '{artist_name}' supprimé avec succès:")
                 logger.info(f"  - {deleted_tracks} morceaux")
                 logger.info(f"  - {deleted_credits} crédits")
-                logger.info(f"  - {deleted_errors} erreurs de scraping")
 
                 return deleted_artist > 0
 

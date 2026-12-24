@@ -880,8 +880,7 @@ class MainWindow:
             text = (
                 f"Base de données: {stats['total_artists']} artistes | "
                 f"{stats['total_tracks']} morceaux | "
-                f"{stats['total_credits']} crédits | "
-                f"{stats['recent_errors']} erreurs récentes"
+                f"{stats['total_credits']} crédits"
             )
             self.stats_label.configure(text=text)
         except Exception as e:

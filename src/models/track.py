@@ -770,7 +770,6 @@ class Track:
 
     # URLs
     genius_url: str | None = None
-    spotify_url: str | None = None
     youtube_url: str | None = None
     # Provenance du lien YouTube : 'genius_media' (API Genius, prioritaire)
     # ou 'search_auto' (recherche ytmusicapi persistée si confiance ≥ YOUTUBE_PERSIST_CONFIDENCE)
@@ -782,7 +781,6 @@ class Track:
     created_at: datetime = field(default_factory=datetime.now)
     updated_at: datetime = field(default_factory=datetime.now)
     last_scraped: datetime | None = None
-    scraping_errors: list[str] = field(default_factory=list)
     # Observations FRAÎCHES du run d'enrichissement en cours (phase E5) — NON une
     # colonne : champ transitoire, vidé par save_track qui les upsert dans SA
     # transaction (triple écriture). Toujours vide après une lecture DB (le mapper
@@ -1144,13 +1142,11 @@ class Track:
             "total_credits_count": len(self.credits),
             "has_complete_credits": self.has_complete_credits(),
             "genius_url": self.genius_url,
-            "spotify_url": self.spotify_url,
             "youtube_url": self.youtube_url,
             "youtube_url_source": self.youtube_url_source,
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
             "last_scraped": self.last_scraped.isoformat() if self.last_scraped else None,
-            "scraping_errors": self.scraping_errors,
         }
 
     # (Méthode GUI _start_lyrics_scraping supprimée le 2026-07-10 : code d'interface

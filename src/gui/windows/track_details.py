@@ -1283,12 +1283,6 @@ class TrackDetailsWindow:
             f"• _release_date_from_api: {helpers.format_date(track._release_date_from_api)}\n",
         )
 
-        # Erreurs de scraping
-        if track.scraping_errors:
-            tech_textbox.insert("end", "\n❌ ERREURS DE SCRAPING:\n")
-            for i, error in enumerate(track.scraping_errors, 1):
-                tech_textbox.insert("end", f"{i}. {error}\n")
-
         tech_textbox.configure(state="disabled")
 
         # === ONGLET STREAMS ===

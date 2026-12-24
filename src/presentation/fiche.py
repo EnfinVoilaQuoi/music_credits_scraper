@@ -95,9 +95,7 @@ def entete(track) -> tuple[Entree, ...]:
 def liens(track) -> tuple[Entree, ...]:
     artiste = track.artist.name if track.artist else ""
     libelle = f"{artiste} - {track.title}" if artiste else track.title
-    spotify = track.spotify_url or (
-        f"https://open.spotify.com/track/{track.spotify_id}" if track.spotify_id else None
-    )
+    spotify = f"https://open.spotify.com/track/{track.spotify_id}" if track.spotify_id else None
     sortie = []
     if track.genius_url:
         sortie.append(Entree("genius", libelle, url=track.genius_url))

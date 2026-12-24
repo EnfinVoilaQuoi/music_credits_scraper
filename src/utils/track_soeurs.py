@@ -53,7 +53,6 @@ COLONNES_PARTAGEES = (
     "genius_detail_checked_at",
     "explicit_lyrics",
     "genius_url",
-    "spotify_url",
     "youtube_url",
     "youtube_url_source",
     "yt_thumbnail_path",

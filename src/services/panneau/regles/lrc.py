@@ -102,9 +102,12 @@ def _audio_du_lrc(track, ctx) -> int | None:
     """La durée de l'audio sur lequel la source du LRC de la colonne l'a calé."""
     from src.utils.lrc_garde import audios_des_lrc
 
-    source = {"lrclib": "lrclib", "youtube music": "ytmusic"}.get(
-        (track.lyrics.synced_source or "").casefold()
-    )
+    source = {
+        "lrclib": "lrclib",
+        "youtube music": "ytmusic",
+        "deezer": "deezer_paroles",
+        "calage audio": "calage",
+    }.get((track.lyrics.synced_source or "").casefold())
     if ctx is None or source is None:
         return None
     return audios_des_lrc(ctx.obs.get(track.id, [])).get(source)

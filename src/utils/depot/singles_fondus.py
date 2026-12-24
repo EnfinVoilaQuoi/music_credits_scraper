@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy import text
 
+from src.utils.certifs_projets import retirer_celles_du_disque_quitte
 from src.utils.forme_parution import TYPES_LONGS, single_fondu
 from src.utils.projets_en_base import regrouper_en_base
 from src.utils.title_matching import cle_album
@@ -284,3 +285,4 @@ class DepotSinglesFondus:
         ).scalar()
         if not reste:  # la piste n'était sur l'album que par le single
             conn.execute(text("DELETE FROM release_tracks WHERE id = :l"), {"l": lien["id"]})
+            retirer_celles_du_disque_quitte(conn, track_id, album)

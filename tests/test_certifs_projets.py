@@ -6,6 +6,7 @@ laisse la certif au vrai disque (G1, G3), le disque d'un autre ne certifie que l
 fiche PROD (hôte), la certif signée prouve le disque au crédit vide."""
 
 import json
+import re
 
 import pandas as pd
 import pytest
@@ -328,6 +329,105 @@ class TestEnBase:
         cp.poser(dm, artiste, [Track(title="x")], m)
         entree = _val(dm, "SELECT entree FROM projet_certifications")
         assert json.loads(entree)["title"] == "A7"
+
+
+class TestSortieDuDisque:
+    """Une fiche qui quitte un disque rend sa certif d'album (Everlast « Put Your
+    Lights On » gardait l'Or d'*Eat at Whitey's*, 2026-12-24)."""
+
+    #: 10 et 11 : deux éditions d'« A7 » ; 20 : « Rooftop », certifié aussi.
+    def _base(self, dm, *disques, deezer=None):
+        _sql(dm, "INSERT INTO artists (id, name) VALUES (1, 'SCH')")
+        _sql(
+            dm,
+            "INSERT INTO tracks (id, title, artist_id, deezer_id, album_certifications) "
+            "VALUES (1, 'T1', 1, :d, :c)",
+            d=deezer,
+            c=json.dumps([_entree("A7"), _entree("ROOFTOP")]),
+        )
+        for projet, titre in ((100, "A7"), (200, "ROOFTOP")):
+            _sql(
+                dm,
+                "INSERT INTO projets (id, artist_id, titre, created_at, updated_at) "
+                "VALUES (:p, 1, :t, '2026-01-01', '2026-01-01')",
+                p=projet,
+                t=titre,
+            )
+            _sql(
+                dm,
+                "INSERT INTO projet_certifications (projet_id, artist_id, body, title, "
+                "certification, certification_date, hote, entree, created_at) "
+                "VALUES (:p, 1, 'SNEP', :t, 'Or', '2020-01-01', 0, '{}', '2026-01-01')",
+                p=projet,
+                t=titre,
+            )
+        for rid, projet, titre in ((10, 100, "A7"), (11, 100, "A7 (Deluxe)"), (20, 200, "Rooftop")):
+            _sql(
+                dm,
+                "INSERT INTO releases (id, artist_id, title, identity_key, scope, projet_id) "
+                "VALUES (:r, 1, :t, :k, 'own', :p)",
+                r=rid,
+                t=titre,
+                k=f"x:{rid}",
+                p=projet,
+            )
+        for rid in disques:
+            _sql(
+                dm,
+                "INSERT INTO release_tracks (id, release_id, track_id) VALUES (:r, :r, 1)",
+                r=rid,
+            )
+
+    @staticmethod
+    def _certifs(dm):
+        brut = _val(dm, "SELECT album_certifications FROM tracks WHERE id = 1")
+        return [e["title"] for e in json.loads(brut)]
+
+    def test_la_certif_du_disque_quitte_part(self, data_manager):
+        self._base(data_manager, 10, 20)
+        assert data_manager.unlink_track_from_release(10, 1) == "removed"
+        assert self._certifs(data_manager) == ["ROOFTOP"]
+
+    def test_une_autre_edition_du_disque_la_garde(self, data_manager):
+        self._base(data_manager, 10, 11, 20)
+        assert data_manager.unlink_track_from_release(10, 1) == "removed"
+        assert self._certifs(data_manager) == ["A7", "ROOFTOP"]
+
+    def test_un_lien_garde_ne_retire_rien(self, data_manager):
+        """L'album repère refusé sans remplacement : rien ne bouge."""
+        self._base(data_manager, 10, 20)
+        _sql(data_manager, "UPDATE tracks SET album = 'A7' WHERE id = 1")
+        assert data_manager.unlink_track_from_release(10, 1) == "needs_replacement"
+        assert self._certifs(data_manager) == ["A7", "ROOFTOP"]
+
+    def test_le_retrait_d_un_id_deezer_la_retire_aussi(self, data_manager):
+        self._base(data_manager, 10, 20, deezer=77)
+        _sql(
+            data_manager,
+            "INSERT INTO release_track_sources (release_track_id, source, matched_by, external_track_id) "
+            "VALUES (10, 'deezer', 'deezer_id', '77')",
+        )
+        rapport = data_manager.clear_track_deezer_id(1)
+        assert rapport["liens_parution_retires"] == 1
+        assert self._certifs(data_manager) == ["ROOFTOP"]
+
+
+def test_toute_suppression_d_un_lien_rend_ses_certifs():
+    """Garde : qui retire UN lien de parution appelle la règle. Exceptés la purge
+    d'une fiche ou d'un artiste, et les fusions (le lien passe à la gardée)."""
+    from pathlib import Path
+
+    racine = Path(cp.__file__).resolve().parent
+    exceptes = {"artist_repository.py", "fusion.py", "track_repository.py"}
+    for chemin in racine.rglob("*.py"):
+        if chemin.name in exceptes:
+            continue
+        texte = chemin.read_text(encoding="utf-8")
+        retraits = texte.count("DELETE FROM release_tracks WHERE")
+        if chemin.name == "parutions.py":
+            retraits -= 1  # deux parutions réunies : le lien passe à la gardée
+        appels = len(re.findall(r"^ +retirer_celles_du_disque_quitte\(", texte, re.M))
+        assert appels == retraits, chemin.name
 
 
 class TestRegroupementDeLHote:

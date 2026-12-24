@@ -198,15 +198,29 @@ def est_python(cmdline: Sequence[str]) -> bool:
 
 def autres_ecrivains(processus: Iterable[tuple[int, str]], exclus: set[int]) -> list[int]:
     """PUR. Les PID (hors `exclus`) dont la ligne de commande en fait un écrivain.
-    `taches servir` (le superviseur lui-même) n'en est pas un."""
+    `taches …` n'en est pas un : le superviseur et ses clients ne parlent qu'à
+    `taches.db` (un `taches liste` retardait la file, 2026-12-24)."""
     return [
         pid
         for pid, cmd in processus
         if pid not in exclus
         and "lot_runs" not in cmd
-        and "taches servir" not in cmd
+        and "src.cli taches" not in cmd
         and (any(e in cmd for e in ECRIVAINS) or _script_qui_ecrit(cmd))
     ]
+
+
+def decrire(processus: Iterable[tuple[int, str]], pids: Iterable[int]) -> str:
+    """PUR. Ce que lancent ces processus, pour l'humain : « streams Laylow (PID 12) ».
+    Le lanceur du venv et le vrai Python, même commande, ne font qu'un."""
+    voulus = set(pids)
+    vus: dict[str, int] = {}
+    for pid, cmd in processus:
+        if pid in voulus:
+            m = re.search(r"src\.cli (.+)|(src\.\w+|[^\\/\s]+\.py\b.*)", cmd)
+            quoi = (m[1] or m[2]) if m else cmd
+            vus.setdefault(quoi if len(quoi) <= 60 else quoi[:59] + "…", pid)
+    return ", ".join(f"{quoi} (PID {pid})" for quoi, pid in vus.items())
 
 
 def _script_qui_ecrit(cmd: str) -> bool:

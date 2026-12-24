@@ -365,8 +365,9 @@ class Superviseur:
         if not a_lancer or self.refus:
             return
         if any(ECRITURE in t.ressources for t in a_lancer):
+            processus = self.dep.processus()
             autres = gardes.autres_ecrivains(
-                self.dep.processus(),
+                processus,
                 {
                     self.pid,
                     *self.dep.lanceurs(self.pid),
@@ -375,7 +376,10 @@ class Superviseur:
                 },
             )
             if autres:
-                self.message = f"attend : un autre écrivain tient la base (PID {autres})"
+                self.message = (
+                    "attend la fin de ce qui écrit dans la base, lancé hors de la file : "
+                    + gardes.decrire(processus, autres)
+                )
                 a_lancer = [t for t in a_lancer if ECRITURE not in t.ressources]
         if a_lancer and self.session is None and not self._ouvrir_session():
             return

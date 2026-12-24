@@ -81,6 +81,7 @@ from src.taches.gardes import (
     MARQUE_ARTISTE_ENTIER,
     autres_ecrivains,
     avis_deja_passes,
+    decrire,
     lire_lot,
     run_non_cible,
 )
@@ -187,10 +188,11 @@ def main(
         en_file()
         print(f"Un superviseur tourne déjà ({e}) : le lot est dans sa file (`taches liste`)")
         return 0
-    autres = autres_ecrivains(dep.processus(), {psutil.Process().pid})
+    processus = dep.processus()
+    autres = autres_ecrivains(processus, {psutil.Process().pid})
     if autres:
         verrou.rendre()
-        print(f"Lot refusé : un autre écrivain tient la base (PID {autres})")
+        print(f"Lot refusé : un autre écrivain tient la base : {decrire(processus, autres)}")
         return 3
     en_file()
     reglages = Reglages(

@@ -139,6 +139,23 @@ def test_autres_ecrivains():
     assert gardes.autres_ecrivains(vus, exclus={5}) == [1, 3]
 
 
+def test_consulter_la_file_n_est_pas_ecrire():
+    """2026-12-24 : un `taches liste` en terminal retardait la file de l'app."""
+    vus = [(1, "python -m src.cli taches liste"), (2, "python -m src.cli taches servir")]
+    assert gardes.autres_ecrivains(vus, exclus=set()) == []
+
+
+def test_l_attente_nomme_ce_qui_ecrit():
+    """« PID [22900, 27108…] » n'apprenait rien ; le lanceur du venv comptait double."""
+    run = r"C:\venv\Scripts\python.exe -m src.cli streams Laylow --fiches 36281"
+    script = r"C:\venv\Scripts\python.exe scripts\passe.py --apply"
+    vus = [(1, run), (2, run), (3, script), (4, "python -m src.gui_qt"), (5, "python autre.py")]
+    assert gardes.decrire(vus, [1, 2, 3, 4]) == (
+        "streams Laylow --fiches 36281 (PID 1), passe.py --apply (PID 3), src.gui_qt (PID 4)"
+    )
+    assert len(gardes.decrire([(1, run + "," * 200)], [1])) < 80
+
+
 def test_seul_un_python_est_un_ecrivain():
     """2026-10-29 : deux bash dont la commande citait « src.cli » ont arrêté le lot."""
     assert gardes.est_python([r"C:\proj\venv\Scripts\python.exe", "-m", "src.cli"])

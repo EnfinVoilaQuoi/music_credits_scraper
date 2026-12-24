@@ -362,7 +362,7 @@ def main(a: argparse.Namespace, *, stockage: Stockage | None = None) -> int:
                 mettre_en_file(stockage, r)  # dit le refus
             print("❌ Lot refusé en entier : rien n'a été mis en file")
             return NON_CIBLE
-        journaux = Path(BASE_DIR) / "data" / "logs" / "lots"
+        journaux = stockage.chemin.parent / "logs" / "lots"
         for ligne in gardes.avis_deja_passes(runs, journaux):
             print(ligne)
         groupe = a.lot.stem

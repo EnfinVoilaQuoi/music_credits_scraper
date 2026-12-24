@@ -838,6 +838,19 @@ class TestIsrcVersSpotify:
         assert valider_par_isrc(t, "3b5YHReWhnrlfHS7nk7YeQ", lire) is pose
         assert len(lus) == 1
 
+    def test_un_id_refuse_le_reste_par_l_isrc(self, monkeypatch):
+        from src.models import Artist
+        from src.utils import corrections_fiches
+        from src.utils.spotify_identity import valider_par_isrc
+
+        t = Track(title="Knock tha Hustle (Remix)", artist=Artist(name="Cozz"), duration=250)
+        monkeypatch.setattr(
+            corrections_fiches, "ids_refuses", lambda _t: {"3b5YHReWhnrlfHS7nk7YeQ"}
+        )
+        monkeypatch.setattr(corrections_fiches, "origine_du_refus", lambda *_a: None)
+        servi = {"name": "Knock Tha Hustle - Remix", "artists": ["Cozz"], "duration": 250}
+        assert not valider_par_isrc(t, "3b5YHReWhnrlfHS7nk7YeQ", lambda _s: servi)
+
 
 def test_retirer_un_id_apple_emporte_sa_duree(data_manager):
     from sqlalchemy import text

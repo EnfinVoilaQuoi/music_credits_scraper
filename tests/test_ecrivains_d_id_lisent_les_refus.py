@@ -25,6 +25,7 @@ ECRIVAINS = {"update_track_spotify_id", "add_spotify_id", "record_track_spotify_
 LECTEURS = {
     "valider_identite",
     "valider_identite_async",
+    "valider_par_isrc",  # juge par `valider_identite`, à une autre tolérance
     "ids_refuses",
     "_spotify_refuses_de",
     "_identites_refusees_a_la_fusion",

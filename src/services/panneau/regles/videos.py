@@ -28,6 +28,7 @@ def politique_recherche_perimee(cas, track, _ctx):
         "vidéo d'un autre morceau : retirer le lien",
         "retirer_video_recherche",
         cas.motif,
+        regle="video.recherche_perimee",
     )
 
 
@@ -42,6 +43,7 @@ def politique_video_partagee(cas, _track, _ctx):
         "vidéo d'une autre page : la retirer des autres fiches",
         "retirer_video_partagee",
         preuves.get("temoin") or f"interprète principal de la vidéo : {preuves.get('principal')}",
+        regle="video.partagee",
     )
 
 
@@ -52,7 +54,10 @@ def politique_video_autre_chaine(cas, track, _ctx):
     if cas.detecteur != "video_autre_chaine" or track is None:
         return None
     return Arbitrage(
-        "vidéo d'un autre artiste : retirer le lien", "retirer_video_recherche", cas.motif
+        "vidéo d'un autre artiste : retirer le lien",
+        "retirer_video_recherche",
+        cas.motif,
+        regle="video.autre_chaine",
     )
 
 
@@ -94,6 +99,7 @@ def politique_video_etrangere(cas, track, _ctx):
             "ni le titre ni la durée du morceau : retirer le lien",
             "retirer_video_recherche",
             f"« {v.title} » ; {detail}",
+            regle="video.etrangere",
         )
     accord = {famille(s) for s, d in lues.items() if abs(d - int(v.duration)) <= ECART_FICHIER_S}
     disque = normalize_title(titre_de_base(track.album) or track.album or "")
@@ -112,6 +118,7 @@ def politique_video_etrangere(cas, track, _ctx):
         "le morceau sous un autre titre, à sa durée : ✓ Normal",
         "normal",
         f"« {v.title} » ({v.channel}) ; {detail}",
+        regle="video.autre_titre_meme_duree",
     )
 
 
@@ -128,6 +135,7 @@ def politique_video_trop_longue(cas, track, _ctx):
         "vidéo bien plus longue que le morceau, qui ne le nomme pas : retirer le lien",
         "retirer_video_recherche",
         cas.motif,
+        regle="video.trop_longue",
     )
 
 
@@ -140,7 +148,10 @@ def politique_video_morte(cas, track, _ctx):
     if track.youtube_url_source == "manual":
         return None
     return Arbitrage(
-        "YouTube n'a plus cette vidéo : retirer le lien", "retirer_video_recherche", cas.motif
+        "YouTube n'a plus cette vidéo : retirer le lien",
+        "retirer_video_recherche",
+        cas.motif,
+        regle="video.morte",
     )
 
 
@@ -154,4 +165,5 @@ def politique_recherche_dementie(cas, track, _ctx):
         "vidéo d'un autre morceau (titre et durée) : retirer le lien",
         "retirer_video_recherche",
         cas.motif,
+        regle="video.recherche_dementie",
     )

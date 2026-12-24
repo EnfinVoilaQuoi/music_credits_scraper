@@ -253,6 +253,7 @@ scripts/*
 !scripts/poser_ids_genius_credits.py
 !scripts/reunir_profils_genius.py
 !scripts/typer_edition.py
+!scripts/usages_des_regles.py
 !scripts/fusionner_copies_de_groupe.py
 !scripts/recalculer_heritage.py
 !scripts/reparer_encodage_genius.py

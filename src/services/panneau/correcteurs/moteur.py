@@ -417,6 +417,8 @@ def corriger(dm, artiste, seulement: frozenset[str] | None = None) -> BilanCorre
                     f"{action}) « {cas.morceau} » : {type(e).__name__} {e}"
                 )
                 continue
+            if arbitrage is not None and arbitrage.regle:
+                annulation = {**annulation, "regle": arbitrage.regle}
             dm.journaliser_correction(artiste.id, cas, action, compte_rendu, annulation)
             dm.retirer_signalement(artiste.id, cas.detecteur, cas.cle)
             bilan.appliquees.append(compte_rendu)

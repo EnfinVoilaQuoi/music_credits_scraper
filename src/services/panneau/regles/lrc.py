@@ -134,6 +134,7 @@ def _lrc_par_ses_paires(track, ctx) -> Arbitrage | None:
             "retirer_lrc",
             f"{part:.0%} de paires de mots communes avec les paroles Genius ; audio du LRC "
             f"{audio} s, fiche {track.duration or '?'} s",
+            regle="lrc.autre_morceau",
         )
     siennes = _durees_sans_recherche(track)
     if (
@@ -146,6 +147,7 @@ def _lrc_par_ses_paires(track, ctx) -> Arbitrage | None:
             "retirer_lrc",
             f"{part:.0%} de paires communes ; audio du LRC {audio} s contre "
             + ", ".join(f"{s} {d} s" for s, d in sorted(siennes.items())),
+            regle="lrc.autre_enregistrement",
         )
     accord = {s: d for s, d in lues.items() if abs(d - audio) <= ECART_FICHIER_S}
     if part >= LRC_MEME_PRISE_MIN and len({famille(s) for s in accord}) >= 2:
@@ -154,6 +156,7 @@ def _lrc_par_ses_paires(track, ctx) -> Arbitrage | None:
             "normal",
             f"{part:.0%} de paires communes ; audio {audio} s = "
             + ", ".join(f"{s} {d} s" for s, d in sorted(accord.items())),
+            regle="lrc.paires_et_audio",
         )
     return None
 
@@ -177,6 +180,7 @@ def _lrc_a_l_audio_de_l_autre(track, autre, part, ctx) -> Arbitrage | None:
         "retirer_lrc",
         f"{part:.0%} des paires de « {autre.title} » ({autre.duration} s) ; audio du LRC "
         f"{audio} s, fiche {', '.join(f'{s} {d} s' for s, d in sorted(siennes.items())) or '?'}",
+        regle="lrc.audio_de_l_autre_prise",
     )
 
 
@@ -211,7 +215,12 @@ def politique_lrc(cas, track, ctx):
             # Même doctrine que `lrc_douteux` : deux catalogues lus par ID ont
             # la durée de son audio, c'est le LRC de CET enregistrement (Little
             # Simz « Venom (Remix) », IAM « Pause (Live) » ; 2026-12-22).
-            return Arbitrage("LRC calé sur l'audio de la fiche : ✓ Normal", "normal", cale)
+            return Arbitrage(
+                "LRC calé sur l'audio de la fiche : ✓ Normal",
+                "normal",
+                cale,
+                regle="lrc.cale_doublon_ou_live",
+            )
     if cas.detecteur == "doublon_lrc":
         autre_fiche = next((t for t in ctx.disco if t.id == preuves.get("autre")), None)
         d_autrui = _lrc_a_l_audio_de_l_autre(track, autre_fiche, autre, ctx)
@@ -224,6 +233,7 @@ def politique_lrc(cas, track, ctx):
                 "retirer_lrc",
                 f"« {track.title} » ≠ « {titre_autre} » (taxonomie), LRC à "
                 f"{(autre or 0):.0%} de l'autre ; {temoin}",
+                regle="lrc.autre_prise_trop_courte",
             )
         return None
     part = _part_du_lrc_dans_la_page(track) if cas.detecteur == "lrc_live" else None
@@ -234,12 +244,14 @@ def politique_lrc(cas, track, ctx):
             "LRC d'un autre enregistrement que la session : le retirer",
             "retirer_lrc",
             f"{part:.0%} de ses paires de mots dans les paroles de la page ; {temoin}",
+            regle="lrc.autre_que_la_session",
         )
     if autre is not None and autre >= LRC_AUTRE_MIN and trop_court:
         return Arbitrage(
             "LRC d'une autre fiche : le retirer",
             "retirer_lrc",
             f"{autre:.0%} des paires de mots de l'autre fiche ; {temoin}",
+            regle="lrc.autre_fiche",
         )
     # Au-delà de la durée : seulement une durée CONFIRMÉE par deux catalogues
     # (la garde LRC du projet) — une durée isolée peut être la fausse.
@@ -249,11 +261,17 @@ def politique_lrc(cas, track, ctx):
             "LRC minuté au-delà de la durée : le retirer",
             "retirer_lrc",
             f"LRC jusqu'à {fin} s, fiche {track.duration} s",
+            regle="lrc.au_dela_de_la_duree",
         )
     if cas.detecteur == "lrc_douteux":
         cale = _lrc_cale_sur_les_catalogues(track, ctx)
         if cale:
-            return Arbitrage("LRC calé sur l'audio de la fiche : ✓ Normal", "normal", cale)
+            return Arbitrage(
+                "LRC calé sur l'audio de la fiche : ✓ Normal",
+                "normal",
+                cale,
+                regle="lrc.cale_sur_les_catalogues",
+            )
     # Un LRC qui colle à une AUTRE fiche garde ses propres témoins (ci-dessus).
     return None if autre is not None else _lrc_par_ses_paires(track, ctx)
 
@@ -294,4 +312,5 @@ def politique_paroles_autre_fiche(cas, track, ctx):
         "retirer_lrc",
         f"paroles de « {autre.title} » ({preuves.get('part', 0):.0%}) ; LRC jusqu'à "
         f"{fin} s, celui de « {autre.title} » jusqu'à {fin_autre} s",
+        regle="lrc.fiche_non_publiee",
     )

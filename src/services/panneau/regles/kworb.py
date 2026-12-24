@@ -30,6 +30,7 @@ def politique_kworb(cas, _track, _ctx, rejoues: dict | None = None):
             "le rapprochement d'aujourd'hui rattache la ligne : un run Kworb le retire",
             "run",
             f"« {titre} » → « {verdict['fiche']['titre']} » ({verdict.get('via')})",
+            regle="kworb.perime",
         )
     return None
 
@@ -105,6 +106,7 @@ def juger_variante_kworb(preuves: dict, fiches: dict, lire_identite=_lire_embed_
             f"sommer la ligne à « {cible.title} » (même enregistrement)",
             "kworb_sommer",
             f"ID {duree} s, fiche {duree_temoin(cible)} s ({voie})",
+            regle="kworb.somme_meme_enregistrement",
         )
     nu = _SUFFIXE_UPLOAD.sub("", titre)
     fam = famille_de(nu)
@@ -139,6 +141,7 @@ def juger_variante_kworb(preuves: dict, fiches: dict, lire_identite=_lire_embed_
                     f"sommer la ligne à « {t.title} » (le même remix, nommé)",
                     "kworb_sommer",
                     f"remix de {remixeur} ; ID {duree} s, fiche {temoin or '?'} s ({voie})",
+                    regle="kworb.somme_remix_nomme",
                 )
             if not duree or not temoin or abs(int(duree) - int(temoin)) <= ECART_VERSION_S:
                 return None
@@ -163,6 +166,7 @@ def juger_variante_kworb(preuves: dict, fiches: dict, lire_identite=_lire_embed_
         "fiche à part (version secondaire)",
         "kworb_version",
         f"{fam} ; ID {duree or '?'} s, « {cible.title} » {duree_temoin(cible)} s",
+        regle="kworb.fiche_a_part",
     )
 
 
@@ -241,6 +245,7 @@ def politique_kworb_tiers(cas, _track, ctx):
         "remix par un tiers : fiche en rôle secondaire",
         "kworb_tiers",
         f"remixeur « {preuves['remixer']} » ; Spotify crédite {', '.join(credites)}",
+        regle="kworb.remix_d_un_tiers",
     )
 
 
@@ -267,4 +272,5 @@ def politique_id_au_titre_nu(cas, track, _ctx):
         "l'ID a la durée de la fiche, lue ailleurs par son identifiant : ✓ Normal",
         "normal",
         f"Spotify {ref} s ; " + ", ".join(f"{s} {d} s" for s, d in sorted(temoins.items())),
+        regle="kworb.id_au_titre_nu",
     )

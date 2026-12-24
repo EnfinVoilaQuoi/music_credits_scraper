@@ -205,6 +205,11 @@ class Arbitrage:
     #: prend telle quelle au lieu de la rechercher dans un autre ordre
     #: (« Interlude 2 » rattachée à « Interlude », 2026-12-22).
     cible_id: int | None = None
+    #: Le code STABLE de la sous-règle qui a tranché, écrit au journal des corrections
+    #: (`annulation.regle`, B13 de la revue du 2026-12-22) : sans lui, on ne pouvait
+    #: ni la compter ni la retirer sur preuve. Il survit à un renommage de fonction ;
+    #: comptes : `scripts/usages_des_regles.py`. → garde : `tests/test_codes_des_regles.py`
+    regle: str = ""
 
 
 #: Une règle a jugé que le cas reste à l'HUMAIN, et arrête la chaîne. None veut

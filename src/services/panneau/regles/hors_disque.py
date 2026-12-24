@@ -48,7 +48,12 @@ def arbitrage_hors_disque(cas, track, _ctx, lire_discogs=None) -> Arbitrage | No
     # (`appartenance_disque`). 2026-12-22.
     apple = str((cas.preuves or {}).get("apple") or "")
     if apple.startswith("apple : dans le disque"):
-        return Arbitrage("Apple la range sur ce disque : ✓ Normal", "normal", apple)
+        return Arbitrage(
+            "Apple la range sur ce disque : ✓ Normal",
+            "normal",
+            apple,
+            regle="hors_disque.apple",
+        )
     if not track.discogs_id:
         return None
     parution = (cas.preuves or {}).get("parution") or ""
@@ -65,4 +70,5 @@ def arbitrage_hors_disque(cas, track, _ctx, lire_discogs=None) -> Arbitrage | No
         "une édition physique du disque la contient : ✓ Normal",
         "normal",
         f"Discogs {track.discogs_id} « {d.get('title')} » liste « {track.title} »",
+        regle="hors_disque.edition_physique",
     )

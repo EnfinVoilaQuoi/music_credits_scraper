@@ -317,7 +317,6 @@ therapie_studio/
 !scripts/mesurer_codes_barres.py
 !scripts/reclasser_samples_genius.py
 !scripts/repair_discogs_pistes.py
-!scripts/repair_heritage_versions.py
 !scripts/repair_spotify_checked_at.py
 !scripts/requalifier_renditions_editions.py
 !scripts/reverifier_lrc.py

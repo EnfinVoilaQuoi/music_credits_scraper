@@ -1095,7 +1095,7 @@ def discographie_de_classement(dm, artist) -> list[Track]:
     les attendait (`_lien_a_revoir`), personne ne les chargeait."""
     from src.utils.vote_durees import editions_distinctes
 
-    base = dm.discographie_reunie(artist)
+    base = dm.discographie_reunie(artist, une_par_enregistrement=False)
     durees = dm.get_artist_edition_durations(artist.id)
     for t in base:
         t.durees_editions = editions_distinctes(

@@ -501,7 +501,8 @@ def reposer_les_fiches(dm, artist, tracks, matcher, **options) -> int:
     avant = {t.id: json.dumps(t.certs.album_entries, sort_keys=True, default=str) for t in tracks}
     drapeaux = {t.id: t.certs.needs_write for t in tracks}
     for t in tracks:
-        t.certs.needs_write = True
+        # Une fiche de formation se repose chez elle (`apply_certifications`).
+        t.certs.needs_write = not t.via_group
     poser(dm, artist, tracks, matcher, **options)
     reecrites = 0
     for t in tracks:

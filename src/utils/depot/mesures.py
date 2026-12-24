@@ -158,7 +158,12 @@ class DepotMesures:
             return 0
 
     def retirer_heritage(
-        self, track_id: int, *, garder_ecriture: bool, garder_paroles: bool = False
+        self,
+        track_id: int,
+        *,
+        garder_ecriture: bool,
+        garder_paroles: bool = False,
+        garder_credits: bool = False,
     ) -> tuple[int, bool]:
         """Retire ce qu'une fiche a HÉRITÉ à tort de son original, sœurs
         comprises : les crédits `source='heritage'` (sauf l'écriture si
@@ -167,7 +172,8 @@ class DepotMesures:
         de l'écriture ; une référence de rien — jusque-là ils retombaient sur
         « edition » (paroles ET production). Rend (crédits retirés, paroles
         retirées). `garder_paroles` : une reprise (2026-11-10) garde les paroles
-        et l'écriture, seule la production part."""
+        et l'écriture, seule la production part. `garder_credits` : un EXTRAIT
+        (2026-12-24) ne perd que les paroles entières de l'original."""
         from src.models.track import _WRITER_ROLES
 
         gardes = sorted(r.value for r in _WRITER_ROLES) if garder_ecriture else []
@@ -180,13 +186,14 @@ class DepotMesures:
                 self._toucher(conn, track_id)
 
                 def retirer(tid: int) -> None:
-                    bilan[0] += conn.execute(
-                        text(
-                            "DELETE FROM credits WHERE track_id = :id "
-                            f"AND source = 'heritage' {filtre}"
-                        ),
-                        {"id": tid, **params},
-                    ).rowcount
+                    if not garder_credits:
+                        bilan[0] += conn.execute(
+                            text(
+                                "DELETE FROM credits WHERE track_id = :id "
+                                f"AND source = 'heritage' {filtre}"
+                            ),
+                            {"id": tid, **params},
+                        ).rowcount
                     if garder_paroles:
                         return
                     bilan[1] |= (

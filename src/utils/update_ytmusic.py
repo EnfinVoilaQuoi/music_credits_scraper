@@ -1360,6 +1360,7 @@ def update_ytmusic_streams(
     # seulement hors plateformes (cf. `duree_youtube`). Une vidéo partagée par
     # plusieurs fiches (clip double compris) ne dit la durée d'aucune.
     from src.utils.chaines_youtube import nature_de
+    from src.utils.corrections_fiches import videos_refusees
     from src.utils.video_nommee import video_nomme
     from src.utils.vues_comptees import recherche_valide
 
@@ -1369,10 +1370,14 @@ def update_ytmusic_streams(
         fiche = tracks_par_id.get(track_id)
         if fiche is None:
             continue
+        # Une vidéo REFUSÉE à la main ne s'écrit plus sur la fiche ; la recherche
+        # la revoit pourtant, et rendait sa durée (JeanJass « Disconnect » : 366 s
+        # pour 266 s, 2026-12-23).
+        refusees = videos_refusees(fiche)
         propres = [
             {**details_videos[v], "source": sources.get((track_id, v))}
             for v in vids
-            if v not in partagees and v in details_videos
+            if v not in partagees and v in details_videos and v not in refusees
             # Ni une vidéo de la recherche que le score courant refuse, fût-elle
             # l'audio d'une chaîne Topic : Django « Chaos » prenait les 5:37 du
             # « Chaos » de Jango Jack (2026-10-20).

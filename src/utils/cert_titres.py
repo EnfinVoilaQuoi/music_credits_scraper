@@ -28,6 +28,8 @@ from __future__ import annotations
 import re
 
 from src.utils.cert_normalize import normalize_text
+from src.utils.contenants import parties_du_titre
+from src.utils.title_matching import names_match_as_words
 from src.utils.version_descriptors import (
     Kind,
     est_edition_de_diffusion,
@@ -115,6 +117,19 @@ def equivalents_ou_numerotes(titre_fiche: str | None, titre_certif: str | None) 
     )
 
 
+def remix_d_un_autre(titre_fiche: str | None, titre_certif: str | None, credit: str | None) -> bool:
+    """La certif d'un remix NU (« GOOSEBUMPS (REMIX) », Travis Scott & HVME) sur
+    un remix NOMMÉ (« goosebumps (Mike Dean Remix) ») dont le crédit ne nomme
+    pas le remixeur : c'est l'autre remix, celui que l'organisme a certifié. Le
+    titre seul ne le voit pas, et la bonne fiche peut ne rien porter (Kendrick
+    Lamar n'est qu'auteur du remix de HVME). Mesuré le 2026-12-24 : 4 fiches sur
+    toute la base, 4 fausses."""
+    vf = parse_variant(titre_fiche)
+    if vf.kind != Kind.REMIX_NAMED or parse_variant(titre_certif).kind != Kind.REMIX_BARE:
+        return False
+    return not (vf.remixer and names_match_as_words(vf.remixer, credit or ""))
+
+
 def certif_du_morceau(titre_fiche: str | None, titre_certif: str | None) -> bool:
     f, c = cle(titre_fiche), cle(titre_certif)
     if not f or not c:
@@ -161,6 +176,11 @@ def certif_du_morceau(titre_fiche: str | None, titre_certif: str | None) -> bool
             # mètres » : un titre GÉNÉRIQUE ne désigne que lui-même (2026-10-14,
             # SCH : la certif allait sur ses cinq interludes). Miroir de la
             # règle des mots en plus côté certif.
+            return False
+        if any(cle(p) == c for p in parties_du_titre(titre_fiche)):
+            # Deux morceaux joints (« The Way You Move/Hey Ya! - Long
+            # Versions ») : la certif d'UN des deux n'est pas celle de la page
+            # (2026-12-24). Celle qui nomme les deux est un titre équivalent.
             return False
         # Un titre de certif COURT ne vaut que par un sous-titre entre
         # parenthèses : sinon « LA » irait sur « La zone ».

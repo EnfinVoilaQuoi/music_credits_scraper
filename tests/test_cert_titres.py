@@ -6,7 +6,7 @@ Cas réels de l'audit : les refus sont des certifs qui étaient rattachées à t
 import pytest
 
 from src.models import Artist, Track
-from src.utils.cert_titres import certif_du_morceau
+from src.utils.cert_titres import certif_du_morceau, remix_d_un_autre
 from src.utils.certification_enricher import apply_certifications
 
 
@@ -24,6 +24,7 @@ from src.utils.certification_enricher import apply_certifications
         ("Day ‘N’ Nite", "DAY 'N' NITE (NIGHTMARE)"),  # sous-titre côté certif
         ("Suzy", "SUZY (LIVE 2006)"),  # version sans fiche : l'original la garde
         ("Bitch Please 2", "BITCH PLEASE II (FEAT. DR. DRE, SNOOP DOGG)"),  # partie en romain
+        ("Pound Cake / Paris Morton Music 2", "POUND CAKE/PARIS MORTON MUSIC 2"),  # les deux
     ],
 )
 def test_admis(fiche, certif):
@@ -50,6 +51,8 @@ def test_admis(fiche, certif):
         ("Jesus Walks (Orchestral)", "JESUS WALKS"),
         ("Desiigner - A COLORS SHOW", "DESIIGNER"),
         ("Up", "PICK UP THE PHONE"),
+        # Deux morceaux joints : la certif d'un seul (2026-12-24)
+        ("The Way You Move/Hey Ya! - Long Versions", "THE WAY YOU MOVE (FT. SLEEPY BROWN)"),
     ],
 )
 def test_refuse(fiche, certif):
@@ -144,3 +147,67 @@ def test_un_titre_generique_n_est_pas_un_titre_coupe():
     assert certif_du_morceau("Interlude", "INTERLUDE")
     # Le titre coupé reste admis hors titre générique.
     assert certif_du_morceau("Qui sème le vent récolte le tempo", "QUI SEME LE VENT")
+
+
+@pytest.mark.parametrize(
+    ("fiche", "certif", "credit", "d_un_autre"),
+    [
+        (
+            "goosebumps (Mike Dean Remix / Tour Version)",
+            "GOOSEBUMPS (REMIX)",
+            "TRAVIS SCOTT & HVME",
+            True,
+        ),
+        ("S&M (J. Cole Remix)", "S&M REMIX", "RIHANNA", True),
+        ("S&M (J. Cole Remix)", "S&M REMIX", "RIHANNA FT J. COLE", False),
+        ("Goosebumps (Remix)", "GOOSEBUMPS (REMIX)", "TRAVIS SCOTT & HVME", False),
+        ("Stronger (Snight B Remix)", "STRONGER (SNIGHT B REMIX)", "KANYE WEST", False),
+    ],
+)
+def test_un_remix_nu_ne_va_qu_au_remixeur_credite(fiche, certif, credit, d_un_autre):
+    assert remix_d_un_autre(fiche, certif, credit) is d_un_autre
+
+
+def test_la_certif_du_remix_d_un_autre_n_est_pas_posee():
+    """Kendrick Lamar #40686 portait le Diamant du remix de HVME (2026-12-24)."""
+
+    class Magasin:
+        def get_track_certifications(self, artist, title, extra_artists=None, juge=None):
+            return [
+                {
+                    "title": "GOOSEBUMPS (REMIX)",
+                    "artist_name": "TRAVIS SCOTT & HVME",
+                    "certification": "Diamant",
+                    "category": "single",
+                    "certification_date": "2021-08-05",
+                    "release_date": "2020-06-12",
+                    "body": "SNEP",
+                    "country": "FR",
+                }
+            ]
+
+    artiste = Artist(name="Travis Scott")
+    nomme = Track(title="goosebumps (Mike Dean Remix)", artist=artiste)
+    nu = Track(title="Goosebumps (Remix)", artist=artiste)
+    apply_certifications(artiste, [nomme], Magasin())
+    apply_certifications(artiste, [nu], Magasin())
+    assert not nomme.certs.entries
+    assert [e["certification"] for e in nu.certs.entries] == ["Diamant"]
+
+
+def test_la_fiche_d_une_formation_ne_se_recalcule_pas_chez_un_membre():
+    """Outkast « Hey Ya! » : un run de Big Boi cherchait ses certifs au nom de
+    Big Boi, n'en trouvait aucune et vidait la fiche (2026-12-24)."""
+
+    class Magasin:
+        def get_track_certifications(self, artist, title, extra_artists=None, juge=None):
+            return []
+
+    certifs = [{"title": "HEY YA!", "artist_name": "OUTKAST", "certification": "Diamond"}]
+    du_groupe = Track(title="Hey Ya!", artist=Artist(name="Outkast"))
+    du_groupe.via_group, du_groupe.certs.entries = "Outkast", list(certifs)
+    du_membre = Track(title="Shutterbugg", artist=Artist(name="Big Boi"))
+    apply_certifications(du_membre.artist, [du_groupe, du_membre], Magasin())
+    assert du_groupe.certs.entries == certifs
+    assert not du_groupe.certs.needs_write
+    assert du_membre.certs.needs_write

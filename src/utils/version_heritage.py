@@ -38,7 +38,8 @@ Règles d'écriture : UNION, jamais remplacement — un crédit ou des paroles q
 version porte déjà priment ; la provenance est EXPLICITE (`Credit.source =
 "heritage"`, `lyrics.source = "heritage:<id du socle>"`) pour que l'écran dise
 « hérité de l'original », jamais « Genius ». Les paroles SYNCHRONISÉES ne sont
-jamais copiées (le timing diffère). Module PUR.
+jamais copiées (le timing diffère) ; ni les paroles entières sur un EXTRAIT
+(`extrait_sans_les_paroles`). Module PUR.
 """
 
 from __future__ import annotations
@@ -48,6 +49,8 @@ from dataclasses import dataclass
 from functools import cached_property
 
 from src.models.track import _PRODUCER_ROLES, _WRITER_ROLES, Credit, CreditRole
+from src.utils.duree_youtube import segment_de_dj_mix, trop_courte_pour_les_paroles
+from src.utils.sources_par_id import CATALOGUES
 from src.utils.title_matching import names_match_as_words
 from src.utils.version_descriptors import Kind, parse_variant, titre_generique
 
@@ -464,6 +467,21 @@ def socle_parmi(titre: str | None, fiches, index: IndexSocles | None = None) -> 
     return candidats[0] if len(candidats) == 1 else None
 
 
+def extrait_sans_les_paroles(version, texte: str | None) -> bool:
+    """PUR. La version est un EXTRAIT : les paroles entières de l'original n'y
+    tiennent pas (`trop_courte_pour_les_paroles`), selon la plus LONGUE durée
+    des catalogues lus par son identifiant. « Le monde de demain (Live à
+    Paris-Bercy 2008) » dure 34 s (2026-12-24, 6 fiches). Sans catalogue, on ne
+    conclut pas ; un segment de DJ mix n'est pas jugé au débit (décision
+    utilisateur 2026-10-29)."""
+    durees = [d for s in CATALOGUES if (d := (version.durations_observees or {}).get(s))]
+    return (
+        bool(durees)
+        and trop_courte_pour_les_paroles(max(durees), texte)
+        and not segment_de_dj_mix(version.title, version.album)
+    )
+
+
 def heriter(version, socle, *, famille: str | None = None) -> Heritage:
     """Pose sur `version` ce que sa famille hérite de `socle`. Rend ce qui a été posé.
 
@@ -518,6 +536,7 @@ def heriter(version, socle, *, famille: str | None = None) -> Heritage:
         # reposait (9 fiches le 2026-11-12, « Jesus Walks (Orchestral) »,
         # « Every Hour (Piano Solo) » ; déjà 14 retirées à la main le 2026-10-13).
         and version.lyrics.instrumental is not True
+        and not extrait_sans_les_paroles(version, socle.lyrics.text)
     ):
         version.lyrics.text = socle.lyrics.text
         version.lyrics.present = True

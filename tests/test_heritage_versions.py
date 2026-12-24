@@ -6,6 +6,7 @@ tonalité de son original — le même beat. En observations de REPLI : une vrai
 mesure de la version l'emporte toujours.
 """
 
+import pytest
 from sqlalchemy import text
 
 from src.enrichment.observation import Observation
@@ -13,7 +14,7 @@ from src.enrichment.reconcile import reconcile
 from src.models import Artist, Track
 from src.models.track import Credit, CreditRole
 from src.services.versions import heriter_versions
-from src.utils.version_heritage import heriter, socle_parmi
+from src.utils.version_heritage import extrait_sans_les_paroles, heriter, socle_parmi
 
 
 def _t(titre, **kw):
@@ -293,3 +294,64 @@ class TestReprise:
         (relue,) = data_manager.get_artist_tracks(a.id)
         assert [c.name for c in relue.credits] == ["Kanye West"]
         assert relue.lyrics.text == "Paroles"
+
+
+class TestExtraitSansLesParoles:
+    """NTM « Le monde de demain (Live à Paris-Bercy 2008) » : 34 s, et les 540
+    mots de l'original (2026-12-24). Un extrait n'hérite pas des paroles."""
+
+    TEXTE = " ".join(["mot"] * 540)
+
+    @pytest.mark.parametrize(
+        ("durees", "recues"),
+        [
+            ({"deezer": 34, "spotify_web": 34}, False),
+            ({"deezer": 34, "spotify_web": 250}, True),  # catalogues en désaccord
+            ({"youtube_video": 34}, True),  # une vidéo ne prouve rien
+            ({}, True),
+        ],
+    )
+    def test_les_auteurs_passent_pas_les_paroles(self, durees, recues):
+        o, v = _t("Le monde de demain", id=1), _t("Le monde de demain (Live)")
+        o.lyrics.text = self.TEXTE
+        o.credits = [Credit("Joeystarr", CreditRole.WRITER, source="genius")]
+        v.durations_observees = durees
+        heriter(v, o)
+        assert bool(v.lyrics.text) is recues
+        assert [c.name for c in v.credits] == ["Joeystarr"]
+
+    def test_un_segment_de_dj_mix_n_est_pas_juge(self):
+        v = _t("Le monde de demain [Mixed]", durations_observees={"apple_music": 34})
+        assert not extrait_sans_les_paroles(v, self.TEXTE)
+
+    def test_les_paroles_deja_heritees_partent(self, data_manager):
+        a = Artist(name="Suprême NTM")
+        a.id = data_manager.save_artist(a)
+        o = Track(title="Le monde de demain", artist=a)
+        o.genius_id = 1
+        o.lyrics.text, o.lyrics.present, o.lyrics.source = self.TEXTE, True, "genius"
+        o.credits = [Credit("Joeystarr", CreditRole.WRITER, source="genius")]
+        data_manager.save_track(o)
+        v = Track(title="Le monde de demain (Live)", artist=a)
+        v.genius_id = 2
+        data_manager.save_track(v)
+        heriter_versions(data_manager, data_manager.get_artist_tracks(a.id))
+
+        def version():
+            return next(t for t in data_manager.get_artist_tracks(a.id) if t.id == v.id)
+
+        assert version().lyrics.text
+        with data_manager.engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO observations (track_id, field, value, source, seen_at) "
+                    "VALUES (:t, 'duration', '34', 'deezer', '2026-12-24')"
+                ),
+                {"t": v.id},
+            )
+
+        assert heriter_versions(data_manager, data_manager.get_artist_tracks(a.id)) == 1
+        relue = version()
+        assert not relue.lyrics.text and not relue.lyrics.source
+        assert [c.name for c in relue.credits] == ["Joeystarr"]
+        assert heriter_versions(data_manager, data_manager.get_artist_tracks(a.id)) == 0

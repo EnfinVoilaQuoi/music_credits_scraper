@@ -763,6 +763,40 @@ class TestYtmIncoherent:
         (cas,) = [c for c in audit.cas if c.famille == "ytm_incoherent"]
         assert "colonne 9,000 / vidéos et compteurs 1,500" in cas.libelle
 
+    @pytest.mark.parametrize(("verdict", "sort"), [("normal", False), ("indecidable", True)])
+    def test_le_verdict_d_une_ligne_soeur_vaut_aussi(self, data_manager, isha, verdict, sort):
+        """WZRD « Teleport 2 Me, Jamie », validée chez Kid Cudi (2026-12-24) :
+        l'écrivain comptait la vidéo, l'audit criait à l'écart. « Indécidable »
+        ne la fait pas compter."""
+        from src.models import TrackVideo
+        from src.utils.cles_revue import cle_du_cas
+        from src.utils.vues_comptees import DETECTEUR
+
+        _, t = isha
+        _sql(data_manager, "UPDATE tracks SET genius_id = 64672 WHERE id = :t", t=t.id)
+        t.genius_id = 64672
+        autre = Artist(name="Kid Cudi")
+        autre.id = data_manager.save_artist(autre)
+        titre = "Tout autre chose (Official Video)"
+        data_manager.trancher_cas(
+            autre.id,
+            DETECTEUR,
+            cle_du_cas(t, {"video_id": "b" * 11, "titre": titre}),
+            verdict=verdict,
+        )
+        data_manager.record_track_videos(
+            t.id,
+            [
+                TrackVideo(video_id="a" * 11, views=5000, source="ytm_album"),
+                TrackVideo(video_id="b" * 11, views=2000, source="genius_media", title=titre),
+            ],
+        )
+        _sql(data_manager, "UPDATE tracks SET ytm_streams = 7000 WHERE id = :t", t=t.id)
+
+        familles = _familles(au.auditer(data_manager, ["Isha"], revue=False))
+
+        assert ("ytm_incoherent" in familles) is sort
+
 
 class TestRecherchePerimee:
     """Une vidéo de la recherche que le score courant refuse : ses vues ne

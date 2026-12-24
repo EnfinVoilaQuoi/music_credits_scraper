@@ -575,7 +575,7 @@ class TestDetecterAsync:
             }
 
     class _DM:
-        def discographie_reunie(self, artist):
+        def discographie_reunie(self, artist, **_options):
             return [_track("MW2", "LMF")]
 
         def get_artist_edition_durations(self, aid):
@@ -1301,7 +1301,7 @@ class TestCompilationsConnues:
         bo = self.BO
 
         class _DM(TestDetecterAsync._DM):
-            def discographie_reunie(self, artist):
+            def discographie_reunie(self, artist, **_options):
                 return [mw2, lose, rap]
 
             def get_deezer_release_links(self, aid):

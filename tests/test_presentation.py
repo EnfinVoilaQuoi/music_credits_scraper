@@ -561,3 +561,33 @@ class TestChargement:
         assert c.cartouche.compteurs["desactives"] == 1
         # Réactiver ne touche que la ligne qui change.
         assert [ligne.id for ligne in c.avec_desactives(set())] == [cible]
+
+
+class TestMenuDiscographie:
+    """Chaque case change UNE option de la CLI, et le défaut n'en change aucune."""
+
+    def _options(self, cases):
+        from src import cli
+        from src.presentation import runs
+
+        return cli.options_disco(cli.build_parser().parse_args(list(runs.args_disco(cases, "X"))))
+
+    def test_au_defaut_le_run_d_avant(self):
+        from src.presentation import runs
+        from src.services.discographie import OptionsDisco
+
+        assert runs.args_disco({}, "X") == ("disco", "X")
+        assert self._options({}) == OptionsDisco()
+
+    def test_chaque_case_change_une_option(self):
+        from dataclasses import asdict
+
+        from src.presentation import runs
+
+        defaut, touchees = asdict(self._options({})), []
+        for case in runs.CASES_DISCO:
+            changees = asdict(self._options({case.cle: not case.defaut}))
+            (champ,) = [k for k in defaut if defaut[k] != changees[k]]
+            assert changees[champ] is not case.defaut
+            touchees.append(champ)
+        assert len(set(touchees)) == len(runs.CASES_DISCO)

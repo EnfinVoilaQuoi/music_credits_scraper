@@ -35,7 +35,8 @@ def _commande(args: Sequence[str]) -> str:
     """La clé des durées ; une MàJ de certifs par source (SNEP 2 min, RIAA bien plus)."""
     if args[0] != "certifs":
         return args[0]
-    return " ".join(args if "update" in args[1:2] else args[:2])
+    par_source = args[1:2] and args[1] in ("update", "nettoyer", "combler")
+    return " ".join(args if par_source else args[:2])
 
 
 def nombre_de_fiches(args: Sequence[str]) -> int | None:

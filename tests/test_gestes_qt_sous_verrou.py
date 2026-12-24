@@ -38,6 +38,7 @@ LECTURES = {
     "artiste_interroge",
     "charger",
     "chercher_formations",
+    "noms_d_audit_pour",
     "noms_de_recherche_pour",
     "resoudre",
     "verifier",  # nouveautés : n'écrit que son cache

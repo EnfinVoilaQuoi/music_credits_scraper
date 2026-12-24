@@ -680,6 +680,27 @@ def regrouper_projets(dm, artist: Artist) -> None:
         logger.exception(f"Regroupement des membres de {artist.name} échoué")
 
 
+def _connus_pour_maj(
+    runtime: Runtime, artist: Artist, options: OptionsDisco, existants: list[Track]
+) -> tuple[set | None, dict | None]:
+    """`(pages à ne pas relire, rôles déjà constatés)` d'une MàJ ; `(None, None)`
+    sinon : tout se lit."""
+    if not (options.update_only and existants):
+        return None, None
+    roles_connus = roles_connus_pour_maj(existants)
+    known_genius_ids = known_genius_ids_pour_maj(existants)
+    n_retry = sum(1 for t in existants if t.genius_id) - len(known_genius_ids)
+    logger.info(
+        f"🔄 MàJ : {len(known_genius_ids)} titres complets exclus du prefill API, "
+        f"{n_retry} connus mais incomplets (album/Spotify/YouTube)"
+    )
+    recents = details_lus_recemment(existants, _pages_vides_desactivees(runtime, artist))
+    recents -= known_genius_ids
+    logger.info(f"🔄 MàJ : {len(recents)} incomplets au détail Genius déjà lu dans le délai")
+    known_genius_ids |= recents
+    return known_genius_ids, roles_connus
+
+
 @etape_de_flux("Discographie")
 def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -> BilanDisco:
     """Récupère, fusionne, rematch les certifs, télécharge les images, sauve —
@@ -705,20 +726,7 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     logger.info(f"📦 {len(existants)} morceaux déjà en base avant récupération")
     bilan.ids_avant = frozenset(t.id for t in existants if t.id is not None)
 
-    known_genius_ids = None
-    roles_connus = None
-    if options.update_only and existants:
-        roles_connus = roles_connus_pour_maj(existants)
-        known_genius_ids = known_genius_ids_pour_maj(existants)
-        n_retry = sum(1 for t in existants if t.genius_id) - len(known_genius_ids)
-        logger.info(
-            f"🔄 MàJ : {len(known_genius_ids)} titres complets exclus du prefill API, "
-            f"{n_retry} connus mais incomplets (album/Spotify/YouTube)"
-        )
-        recents = details_lus_recemment(existants, _pages_vides_desactivees(runtime, artist))
-        recents -= known_genius_ids
-        logger.info(f"🔄 MàJ : {len(recents)} incomplets au détail Genius déjà lu dans le délai")
-        known_genius_ids |= recents
+    known_genius_ids, roles_connus = _connus_pour_maj(runtime, artist, options, existants)
 
     # La LISTE seule : le détail de chaque page (prefill) se lit ci-dessous, par
     # lots écrits au fil de l'eau — sinon tout le travail réseau précédait la
@@ -830,6 +838,25 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     from src.utils import nouveautes_cache
 
     nouveautes_cache.oublier(artist.id)
+    _reunir_les_fiches(dm, artist, bilan)
+    _relier_les_fiches(runtime, artist, bilan)
+    _rendre_les_pages(runtime, artist, pages_mortes, hooks, bilan)
+    # Les éditions vues par ce run rejoignent leur projet (e67).
+    regrouper_projets(dm, artist)
+    bilan.total_en_base = len(artist.tracks)
+    bilan.featurings_total = sum(1 for t in artist.tracks if t.is_featuring)
+    bilan.albums_api = sum(1 for t in bilan.traitees if t.album)
+    bilan.dates_api = sum(1 for t in bilan.traitees if t.release_date)
+    logger.info(
+        f"✅ Merge terminé : {bilan.nouveaux} nouveaux, {bilan.mis_a_jour} mis à jour, "
+        f"{bilan.sauves} sauvegardés, {bilan.doublons_evites} doublons évités"
+    )
+    return bilan
+
+
+def _reunir_les_fiches(dm, artist: Artist, bilan: BilanDisco) -> None:
+    """Les pages d'un même morceau n'en font qu'une : inédits en double, puis éditions
+    de diffusion. `artist.tracks` est relue."""
     artist.tracks = dm.get_artist_tracks(artist.id)
     bilan.fusions_inedits = fusionner_doublons_inedits(dm, artist, artist.tracks)
     if bilan.fusions_inedits:
@@ -843,6 +870,12 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     bilan.fusions_editions = [f"{f.title} → {s.title}" for f, s in absorbees]
     if absorbees:
         artist.tracks = dm.get_artist_tracks(artist.id)
+
+
+def _relier_les_fiches(runtime: Runtime, artist: Artist, bilan: BilanDisco) -> None:
+    """Ce que les fiches se disent entre elles : versions et originaux, remixeurs,
+    medleys, interprètes en base, formations."""
+    dm = runtime.data_manager
     from src.services.versions import (
         constater_instrumentaux,
         crediter_remixeurs,
@@ -871,6 +904,10 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     formations = poser_ids_genius(dm, artist, runtime.genius_api)
     bilan.formations_ids = formations.poses
     bilan.formations_signalees = formations.signales
+
+
+def _rendre_les_pages(runtime: Runtime, artist: Artist, pages_mortes, hooks, bilan) -> None:
+    """Les pages Genius qui reviennent : remplies, de nouveau en ligne, ou remplacées."""
     # Une page désactivée car VIDE que Genius a remplie revient (`pages_vides`).
     from src.services.pages_vides import reactiver_pages_remplies
 
@@ -882,17 +919,6 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
         bilan.pages_reactivees += reactiver_pages_revenues(runtime, artist, artist.tracks)
     if pages_mortes:
         _remplacer_les_pages_mortes(runtime, artist, pages_mortes, hooks, bilan)
-    # Les éditions vues par ce run rejoignent leur projet (e67).
-    regrouper_projets(dm, artist)
-    bilan.total_en_base = len(artist.tracks)
-    bilan.featurings_total = sum(1 for t in artist.tracks if t.is_featuring)
-    bilan.albums_api = sum(1 for t in bilan.traitees if t.album)
-    bilan.dates_api = sum(1 for t in bilan.traitees if t.release_date)
-    logger.info(
-        f"✅ Merge terminé : {bilan.nouveaux} nouveaux, {bilan.mis_a_jour} mis à jour, "
-        f"{bilan.sauves} sauvegardés, {bilan.doublons_evites} doublons évités"
-    )
-    return bilan
 
 
 def _constater_les_pages_mortes(runtime, artist, tracks, listees, hooks) -> list[int]:
@@ -929,14 +955,14 @@ def fusionner_doublons_inedits(dm, artist, tracks) -> list[str]:
     l'import suivant recréerait la page absorbée. La fiche SANS mention est gardée
     (le titre Genius canonique). Le backup est celui du run.
     """
-    from src.utils.corrections_fiches import designation_de, memoriser_fusion
+    from src.utils.corrections_fiches import designation_de
     from src.utils.inedits import doublons_inedits
 
     faites = []
     for absorbee, gardee in doublons_inedits(tracks):
-        if not dm.merge_tracks(gardee.id, absorbee.id):
+        consigne = (artist.name, designation_de(absorbee), designation_de(gardee))
+        if not dm.merge_tracks(gardee.id, absorbee.id, consigne=consigne):
             continue
-        memoriser_fusion(artist.name, designation_de(absorbee), designation_de(gardee))
         if gardee.unreleased is None and "unreleased" in absorbee.title.lower():
             dm.record_unreleased(gardee.id, True)
         faites.append(f"{absorbee.title} → {gardee.title}")

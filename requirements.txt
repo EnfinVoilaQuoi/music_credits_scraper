@@ -39,9 +39,6 @@ svgwrite>=1.4.3
 ytmusicapi==1.12.4
 google-api-python-client>=2.100.0
 
-# Planification de tâches
-schedule
-
 # Logging (optionnel, mais utile)
 python-dateutil==2.9.0.post0
 

@@ -55,7 +55,7 @@ class MiseAJour(NamedTuple):
 
 MISES_A_JOUR: dict[str, MiseAJour] = {
     "SNEP": MiseAJour("update_snep.py"),
-    "BRMA": MiseAJour("update_brma.py", ("--mode", "once", "--years-back", "1")),
+    "BRMA": MiseAJour("update_brma.py", ("--mode", "once", "--years-back", "2")),
     "RIAA": MiseAJour("update_riaa.py", ("--auto",), repli_cdp=True),
     "BPI": MiseAJour("update_bpi.py", ("--auto",)),
 }

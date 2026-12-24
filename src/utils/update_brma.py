@@ -15,7 +15,6 @@ from urllib.parse import urljoin
 
 import pandas as pd
 import requests
-import schedule
 
 from src.config import DATA_PATH
 from src.observability import source_usage
@@ -25,10 +24,6 @@ from src.scrapers.ultratop_fetch import preparer_route_cdp
 from src.utils import cert_clean_report, cert_store
 from src.utils.cert_normalize import reparer_encodage, reperer_fantomes
 from src.utils.logger import ajouter_journal_fichier, get_logger
-
-# Lancé en direct (python src/utils/update_brma.py) ou via la GUI : sys.path[0]
-# vaut alors src/utils/, donc `import src.*` (ajouté pour le fetch anti-Cloudflare)
-# échouerait. On ajoute la racine du projet au path.
 
 # Configurer l'encodage UTF-8 pour la console Windows
 if sys.platform == "win32" and "pytest" not in sys.modules:
@@ -471,8 +466,8 @@ class UltratopUpdater:
     def _lire_page(self, year, category, *, avec_retry: bool = False) -> list:
         """Récupère UNE page, l'extrait, et rend un verdict d'observabilité.
 
-        Point de passage UNIQUE des trois flux (année courante, années récentes,
-        rattrapage) : ils faisaient chacun leur `fetch` + `extract` + log, si bien
+        Point de passage UNIQUE des trois flux d'alors (année courante, années
+        récentes, rattrapage) : ils faisaient chacun leur `fetch` + `extract` + log, si bien
         qu'aucun ne comptait rien et qu'aucun n'était observé. C'est aussi
         pourquoi une panne d'Ultratop n'apparaissait nulle part ailleurs que dans
         le transport — le panneau de santé voyait un HTTP 200 et concluait au
@@ -562,37 +557,65 @@ class UltratopUpdater:
 
     def update_current_year(self):
         """Met à jour les certifications de l'année en cours"""
-        current_year = datetime.now().year
-        new_certifications = []
-        categories = ["albums", "singles"]
-
-        self.logger.info(f"=== Mise à jour pour l'année {current_year} ===")
-
-        for category in categories:
-            self.random_delay()
-            new_certifications.extend(self._lire_page(current_year, category))
-
-        return new_certifications
+        return self.update_recent_years(0)
 
     def update_recent_years(self, years_back=2):
-        """
-        Met à jour les certifications des années récentes
+        """Les certifications des `years_back` dernières années et de l'année en cours.
 
-        Args:
-            years_back: Nombre d'années à vérifier en arrière
+        Chaque page est demandée UNE fois ; seules celles qui ont échoué (500
+        ponctuel, délai) sont reprises à la fin, avec relances espacées. Les années
+        récentes étaient lues deux fois à chaque run (F10, revue du 2026-12-22).
         """
         current_year = datetime.now().year
+        pages = [
+            (year, category)
+            for year in range(current_year - years_back, current_year + 1)
+            for category in ("albums", "singles")
+        ]
+        self.logger.info(f"=== Années {current_year - years_back} à {current_year} ===")
         new_certifications = []
-        categories = ["albums", "singles"]
-
-        for year in range(current_year - years_back, current_year + 1):
-            self.logger.info(f"=== Vérification année {year} ===")
-
-            for category in categories:
-                self.random_delay()
-                new_certifications.extend(self._lire_page(year, category))
-
+        en_echec = []
+        for year, category in pages:
+            self.random_delay()
+            certifications = self._lire_page_ou_none(year, category)
+            if certifications is None:
+                en_echec.append((year, category))
+            else:
+                new_certifications.extend(certifications)
+        if en_echec:
+            self.logger.info(f"=== Reprise de {len(en_echec)} page(s) en échec ===")
+        for year, category in en_echec:
+            # Délai plus long pour les pages problématiques
+            time.sleep(random.uniform(5, 10))
+            # La reprise REMPLACE la première lecture au bilan, sinon une page
+            # rattrapée laisserait le run « partiel ».
+            self.pages_demandees -= 1
+            self.pages_echouees -= 1
+            new_certifications.extend(
+                self._lire_page_ou_none(year, category, avec_retry=True) or []
+            )
         return new_certifications
+
+    def _lire_page_ou_none(self, year, category, *, avec_retry: bool = False) -> list | None:
+        """Les certifications d'une page, ou None si elle a échoué (non rendue, ou
+        illisible) : une page qui lève ne coûte pas les autres."""
+        if self.pages_demandees is None:
+            self._demarrer_run()
+        echecs = self.pages_echouees
+        try:
+            certifications = self._lire_page(year, category, avec_retry=avec_retry)
+        except (
+            requests.RequestException,
+            AttributeError,
+            KeyError,
+            IndexError,
+            TypeError,
+            ValueError,
+        ) as e:
+            self.logger.error(f"❌ BRMA {year}/{category} : {type(e).__name__} : {e}")
+            self.pages_echouees = echecs + 1
+            return None
+        return None if self.pages_echouees > echecs else certifications
 
     def _dedup_df(self, df, report: dict | None = None):
         """Dédup clé métier + collapse niveau VIDE/RENSEIGNÉ (NaN normalisé).
@@ -921,54 +944,6 @@ class UltratopUpdater:
 
         self.logger.info(f"Rapport généré: {report_file}")
 
-    def retry_missing_pages(self):
-        """
-        Tente de récupérer les pages qui ont retourné des erreurs 500
-        Basé sur votre description des années problématiques
-
-        Returns:
-            List[Dict]: Liste des certifications récupérées
-        """
-        self.logger.info("=== RÉCUPÉRATION DES PAGES MANQUANTES ===")
-
-        # On retente les années RÉCENTES, celles où un 500 ponctuel prive d'une
-        # publication fraîche. L'ancienne heuristique « année sous 50 % de la
-        # moyenne » désignait systématiquement les années 90 : elles sont
-        # LÉGITIMEMENT peu fournies (le marché certifiait moins), pas victimes
-        # d'un scrape incomplet — un compte bas ne mesure pas un échec, et une
-        # moyenne tirée vers le haut par les années récentes ne faisait que
-        # re-scraper les vieilles à chaque run, pour rien.
-        current_year = datetime.now().year
-        problematic_years = [current_year, current_year - 1, current_year - 2]
-        self.logger.info(f"Tentative sur les années récentes: {problematic_years}")
-
-        all_recovered = []
-        categories = ["albums", "singles"]
-
-        for year in problematic_years:
-            for category in categories:
-                self.logger.info(f"Tentative de récupération: {year}/{category}")
-
-                # Délai plus long pour les pages problématiques
-                time.sleep(random.uniform(5, 10))
-
-                try:
-                    all_recovered.extend(self._lire_page(year, category, avec_retry=True))
-
-                except (
-                    requests.RequestException,
-                    AttributeError,
-                    KeyError,
-                    IndexError,
-                    TypeError,
-                    ValueError,
-                ) as e:
-                    self.logger.error(f"❌ Erreur lors de la récupération {year}/{category}: {e}")
-                    continue
-
-        self.logger.info(f"Total pages manquantes récupérées: {len(all_recovered)} certifications")
-        return all_recovered
-
     def run_manual_update(self, years_back=2) -> bool:
         """Lance une mise à jour manuelle. Rend False si le run a échoué.
 
@@ -981,12 +956,7 @@ class UltratopUpdater:
         self._demarrer_run()
 
         try:
-            # Tenter d'abord de récupérer les pages manquantes
-            new_certifications = self.retry_missing_pages()
-
-            # Mise à jour des années récentes
-            recent_certifications = self.update_recent_years(years_back)
-            new_certifications.extend(recent_certifications)
+            new_certifications = self.update_recent_years(years_back)
 
             # Sauvegarde
             self.save_updated_database(new_certifications)
@@ -998,62 +968,15 @@ class UltratopUpdater:
             self.logger.exception("Erreur lors de la mise à jour")
             return False
 
-    def run_scheduled_update(self) -> bool:
-        """Lance une mise à jour programmée (mensuelle). Rend False si échec."""
-        self.logger.info("=== MISE À JOUR PROGRAMMÉE ===")
-        self._demarrer_run()
-
-        try:
-            # Tenter d'abord de récupérer les pages manquantes
-            new_certifications = self.retry_missing_pages()
-
-            # Mise à jour de l'année en cours uniquement
-            current_year_certifications = self.update_current_year()
-            new_certifications.extend(current_year_certifications)
-
-            # Sauvegarde
-            self.save_updated_database(new_certifications)
-
-            self.logger.info("=== FIN DE LA MISE À JOUR PROGRAMMÉE ===")
-            return self._run_reussi()
-
-        except Exception:
-            self.logger.exception("Erreur lors de la mise à jour programmée")
-            return False
-
-    def schedule_monthly_updates(self, day_of_month=1, hour=3):
-        """
-        Programme les mises à jour mensuelles
-
-        Args:
-            day_of_month: Jour du mois pour la mise à jour (défaut: 1er)
-            hour: Heure de la mise à jour (défaut: 3h du matin)
-        """
-        # Configuration du job mensuel
-        schedule.every().month.at(f"{hour:02d}:00").do(self.run_scheduled_update)
-
-        self.logger.info(
-            f"Mise à jour mensuelle programmée pour le {day_of_month} de chaque mois à {hour}h"
-        )
-        self._running = True
-
-        # Boucle d'exécution — arrêtée via self._running = False ou KeyboardInterrupt
-        try:
-            while self._running:
-                schedule.run_pending()
-                time.sleep(3600)  # Vérification toutes les heures
-        except KeyboardInterrupt:
-            self.logger.info("Mise à jour mensuelle arrêtée")
-
 
 def main():
     """Fonction principale avec interface en ligne de commande"""
     parser = argparse.ArgumentParser(description="Mise à jour des certifications Ultratop")
     parser.add_argument(
         "--mode",
-        choices=["manual", "scheduled", "once"],
+        choices=["manual", "once"],
         default="manual",
-        help="Mode de mise à jour: manual (interactif), scheduled (programmé), once (une fois)",
+        help="Mode de mise à jour: manual (interactif), once (une fois)",
     )
     parser.add_argument(
         "--years-back",
@@ -1123,11 +1046,10 @@ def main():
         safe_print("1. Mise à jour de l'année en cours uniquement")
         safe_print("2. Mise à jour des 2 dernières années")
         safe_print("3. Mise à jour personnalisée (choisir le nombre d'années)")
-        safe_print("4. Programmer les mises à jour mensuelles")
-        safe_print("5. Quitter")
+        safe_print("4. Quitter")
 
         while True:
-            choice = input("\nVotre choix (1-5): ").strip()
+            choice = input("\nVotre choix (1-4): ").strip()
 
             if choice == "1":
                 new_certs = updater.update_current_year()
@@ -1145,36 +1067,11 @@ def main():
                     safe_print("Nombre invalide")
 
             elif choice == "4":
-                safe_print("\nConfiguration des mises à jour mensuelles:")
-                day = input("Jour du mois (1-28) [défaut: 1]: ").strip() or "1"
-                hour = input("Heure (0-23) [défaut: 3]: ").strip() or "3"
-
-                try:
-                    day = int(day)
-                    hour = int(hour)
-                    safe_print(f"\nLancement des mises à jour mensuelles (jour {day} à {hour}h)")
-                    safe_print("Appuyez sur Ctrl+C pour arrêter")
-                    updater.schedule_monthly_updates(day, hour)
-                except ValueError:
-                    safe_print("Valeurs invalides")
-                except KeyboardInterrupt:
-                    safe_print("\nArrêt des mises à jour programmées")
-
-            elif choice == "5":
                 safe_print("Au revoir!")
                 break
 
             else:
                 safe_print("Choix invalide")
-
-    elif args.mode == "scheduled":
-        # Mode programmé (pour cron ou service système)
-        safe_print("Lancement des mises à jour programmées mensuelles")
-        safe_print("Appuyez sur Ctrl+C pour arrêter")
-        try:
-            updater.schedule_monthly_updates()
-        except KeyboardInterrupt:
-            safe_print("\nArrêt des mises à jour programmées")
 
     elif args.mode == "once":
         # Mode une seule fois (pour cron ou scripts). Le code de sortie REMONTE

@@ -38,6 +38,7 @@ from src.gui_qt.pont import en_fond
 from src.gui_qt.theme import TOKENS
 from src.presentation import certifs as presentation
 from src.services import certifs as service
+from src.services import certifs_maintenance as maintenance
 
 _COLONNES = ("Base", "État", "Dernière MàJ globale", "Récup. artiste", "Certifs", "Trous", "")
 
@@ -68,7 +69,7 @@ class FenetreCertifs(QDialog):
         #: () -> [(source, freshness)] — `all_certification_sources()` en vrai.
         self.etats = etats or _etats_reels
         #: source -> `periodes_manquantes` de son brut.
-        self.lire_trous = trous or _trous_reels
+        self.lire_trous = trous or maintenance.trous
         self.trous: dict[str, dict] = {}
         self.setWindowTitle("Certifications")
         self.resize(1080, 640)
@@ -315,16 +316,3 @@ def _etats_reels() -> list[tuple[str, dict]]:
     from src.enrichment.cert_source import all_certification_sources
 
     return [(s.name, s.freshness()) for s in all_certification_sources()]
-
-
-def _trous_reels(source: str) -> dict:
-    from pathlib import Path
-
-    from src.config import DATA_PATH
-    from src.utils.cert_trous import BRUTS_PAR_SOURCE, periodes_manquantes
-
-    dossier, fichier = BRUTS_PAR_SOURCE[source]
-    chemin = Path(DATA_PATH) / "certifications" / dossier / fichier
-    if not chemin.exists():
-        return {"erreur": "fichier brut introuvable"}
-    return periodes_manquantes(chemin, source)

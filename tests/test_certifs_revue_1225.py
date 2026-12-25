@@ -277,3 +277,36 @@ class TestCertifDeLInviteDUnRemix:
     @pytest.mark.parametrize("titre", ["Bad Blood [Remix] [Mixed]", "Bad Blood (Live)"])
     def test_ni_un_extrait_ni_une_autre_version(self, titre):
         assert self._poser(titre=titre) == []
+
+
+class TestCertifDuRemixAuMemeCredit:
+    """« GOOSEBUMPS » (BPI) de TRAVIS SCOTT & HVME : le SNEP certifie le remix sous son
+    titre, au même crédit (simulé sur la base le 2026-12-25 : 3 certifs, 1 fiche)."""
+
+    def _poser(self, *certifs, titre="Goosebumps (Remix)"):
+        travis = Artist(name="Travis Scott")
+        remix, original = (
+            Track(title=t, artist=travis, release_date=d)
+            for t, d in ((titre, "2021-01-15"), ("goosebumps", "2016-09-02"))
+        )
+        lignes = [(c, t, "single", "2020-07-03") for c, t in certifs]
+        apply_certifications(travis, [remix, original], _matcher(*lignes))
+        return [
+            {(e["artist_name"], e["title"]) for e in t.certs.reelles} for t in (remix, original)
+        ]
+
+    NUE = ("TRAVIS SCOTT & HVME", "GOOSEBUMPS")
+
+    def test_elle_va_au_remix(self):
+        remix, original = self._poser(self.NUE, ("TRAVIS SCOTT & HVME", "GOOSEBUMPS (REMIX)"))
+        assert self.NUE in remix and self.NUE not in original
+
+    def test_sans_certif_du_remix_au_meme_credit_rien(self):
+        """« Congratulations » de POST MALONE & QUAVO n'est pas au remix avec Future."""
+        assert self.NUE not in self._poser(self.NUE)[0]
+        autre = ("TRAVIS SCOTT & UN AUTRE", "GOOSEBUMPS (REMIX)")
+        assert self.NUE not in self._poser(self.NUE, autre)[0]
+
+    def test_un_seul_interprete_ne_distingue_rien(self):
+        seul = ("TRAVIS SCOTT", "GOOSEBUMPS")
+        assert seul not in self._poser(seul, ("TRAVIS SCOTT", "GOOSEBUMPS (REMIX)"))[0]

@@ -25,7 +25,7 @@ from src.utils.dates import parse_flexible, sorties_proches
 from src.utils.duree_youtube import segment_de_dj_mix
 from src.utils.logger import get_logger
 from src.utils.participation import Participation, participation
-from src.utils.title_matching import names_match_as_words
+from src.utils.title_matching import names_match_as_words, normalize_name
 from src.utils.version_descriptors import (
     meme_version_certifiee,
     porte_un_remix,
@@ -468,6 +468,35 @@ def _certifs_du_remix_de_l_invite(matcher, cherche, extra, track, noms, tracks) 
     ]
 
 
+def _certifs_du_remix_au_meme_credit(matcher, trouvees, track) -> list[dict]:
+    """Les certifs au titre NU d'un remix qu'un organisme certifie déjà SOUS SON TITRE,
+    au même crédit exact : « GOOSEBUMPS (REMIX) » (SNEP) et « GOOSEBUMPS » (BPI), toutes
+    deux de TRAVIS SCOTT & HVME. Le crédit réunit deux interprètes au moins : celui d'un
+    seul est aussi celui de l'original. `trouvees` : les certifs déjà au titre du remix."""
+    if not porte_un_remix(track.title) or segment_de_dj_mix(track.title, track.album):
+        return []
+    nu = socle_du_titre(track.title)
+    credits_du_remix = {
+        cle_du_credit(m.get("artist_name")): m.get("artist_name")
+        for m in trouvees
+        if porte_un_remix(m.get("title"))
+        and cle(socle_du_titre(m.get("title"))) == cle(nu)
+        and len(cle_du_credit(m.get("artist_name"))) > 1
+    }
+    rendu = []
+    for noms, credit in credits_du_remix.items():
+        for m in matcher.get_track_certifications(credit, nu, juge=equivalents_ou_numerotes):
+            meme = cle(m.get("title")) == cle(nu) and cle_du_credit(m.get("artist_name")) == noms
+            if meme and m not in rendu:
+                rendu.append(m)
+    return rendu
+
+
+def cle_du_credit(credit: str | None) -> frozenset[str]:
+    """PUR. Les interprètes en tête du crédit, sans leur ordre."""
+    return frozenset(normalize_name(n) for n in interpretes_en_tete(credit))
+
+
 def _poser_plus_haute(track: Track) -> None:
     """Champs dérivés de la plus haute certification RÉELLE (jamais un écho)."""
     reelles = track.certs.reelles
@@ -810,6 +839,7 @@ def apply_certifications(
                 if cherche
                 else []
             )
+            du_remix += _certifs_du_remix_au_meme_credit(matcher, matches, track)
             matches += [m for m in du_remix if m not in matches]
             ajoutees = len(matches) > n_du_matcher
             matches = [

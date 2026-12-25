@@ -480,7 +480,7 @@ class TestFraicheurDesTotaux:
             assert _run(dm, self._scraper())["albums_totalises"] == 1, source
 
     def test_ordre_jamais_totalise_puis_le_plus_ancien(self):
-        from src.utils.update_spotify_streams import albums_a_totaliser
+        from src.utils.totaux_albums_spotify import albums_a_totaliser
 
         now = datetime(2026, 10, 31)
         totaux = {

@@ -31,6 +31,7 @@ from __future__ import annotations
 import re
 
 from src.utils.concordance_paroles import jugeable, paroles_de_reference, recouvrement_bigrammes
+from src.utils.lyrics_sync import en_ordre
 from src.utils.seuils_durees import AUTRE_VERSION_S, MEME_ENREGISTREMENT_S, MEME_FICHIER_S
 from src.utils.sources_par_id import TEMOINS_DE_L_AUDIO
 from src.utils.version_descriptors import edition_de_diffusion, meme_socle, titres_confondus
@@ -47,7 +48,9 @@ _RADIO_EDIT = re.compile(r"\bradio\s+(?:edit|version|mix)\b", re.IGNORECASE)
 
 
 def _cle(lrc: str | None) -> str:
-    return "\n".join(ligne.strip() for ligne in (lrc or "").strip().splitlines() if ligne.strip())
+    # La colonne porte le LRC remis en ordre, la source le brut : une même clé.
+    lignes = en_ordre(lrc or "").strip().splitlines()
+    return "\n".join(ligne.strip() for ligne in lignes if ligne.strip())
 
 
 def _confirme(track, lrc: str) -> bool:

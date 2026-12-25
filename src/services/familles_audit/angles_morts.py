@@ -13,8 +13,10 @@ from src.services.panneau.modele import RUN
 #: Un total de disque sous une seule de ses pistes : lus à deux dates, les compteurs
 #: s'écartent un peu sans que rien soit faux.
 MARGE_DU_TOTAL = 1.1
-#: Une page Genius que l'étape Crédits n'a pas encore vue à cet âge ne le sera plus seule.
-PAGE_NON_LUE_JOURS = 30
+#: Une page Genius que l'étape Crédits n'a pas encore vue à cet âge ne le sera plus seule :
+#: la discographie qui l'a créée s'est arrêtée avant de planifier son run (30 jours
+#: jusqu'au 2026-12-25 : 28 pages vues sur 226). La veille lance alors leurs crédits.
+PAGE_NON_LUE_JOURS = 7
 
 
 def totaux_sous_une_piste(c, pistes) -> list[Cas]:

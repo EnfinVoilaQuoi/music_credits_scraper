@@ -11,6 +11,7 @@ from src.enrichment.observation import Observation
 from src.persistence.binding import date_bind
 from src.persistence.schema import tracks
 from src.utils.corrections_fiches import refus_de_la_fiche
+from src.utils.dates import parse_flexible
 from src.utils.depot.commun import (
     CHAMP_COMPTEURS_YTM,
     COMPTEUR_SANS_VIDEO,
@@ -112,6 +113,10 @@ class DepotStreams:
         """
         try:
             with self._ecrire() as conn:  # chantier A : recalcul en fin de transaction
+                if source == "kworb" and self._somme_d_une_page_partielle(
+                    conn, track_id, streams, updated_at
+                ):
+                    return True
                 # seen_at = fraîcheur de la source VERBATIM (chemin text() de
                 # `_upsert_observations`) : date « Last updated » pour Kworb,
                 # instant du scrape pour Spotify.
@@ -146,6 +151,35 @@ class DepotStreams:
         except SQLAlchemyError as e:
             logger.error(f"Erreur record_spotify_streams (track_id={track_id}): {e}")
             return False
+
+    #: Une somme Kworb plus basse ne remplace pas celle d'une autre page d'artiste lue
+    #: depuis moins de tant de jours, si elle n'est inférieure que de cette part.
+    PAGE_PARTIELLE_JOURS = 14
+    PAGE_PARTIELLE_RAPPORT = 1.25
+
+    def _somme_d_une_page_partielle(self, conn, track_id: int, streams, lu_le) -> bool:
+        """La page Kworb de l'invité ne liste parfois qu'un des deux envois du morceau
+        (« In the Morning » : 267 M chez Drake, 279 M chez J. Cole) : la somme de la
+        fiche, commune aux lignes sœurs, dépendait de l'artiste passé en dernier (revue
+        du 2026-12-25, P2). Un compteur ne baisse pas : la plus haute reste. Bornée en
+        temps et en écart, pour qu'une attribution corrigée finisse par passer."""
+        connue = conn.execute(
+            text(
+                "SELECT o.value, o.seen_at FROM observations o JOIN tracks t ON t.id = o.track_id "
+                "WHERE o.track_id = :t AND o.field = 'spotify_streams' AND o.source = 'kworb' "
+                "AND EXISTS (SELECT 1 FROM tracks s WHERE s.genius_id = t.genius_id "
+                "AND s.artist_id <> t.artist_id)"
+            ),
+            {"t": track_id},
+        ).first()
+        vue = parse_flexible(connue.seen_at) if connue else None
+        if vue is None or not streams:
+            return False
+        avant = int(connue.value)
+        if not streams < avant <= streams * self.PAGE_PARTIELLE_RAPPORT:
+            return False
+        jours = ((parse_flexible(lu_le) or datetime.now()) - vue).days
+        return jours <= self.PAGE_PARTIELLE_JOURS
 
     #: Au-delà, une lecture d'historique est purgée (au passage d'une nouvelle). Trois
     #: ans (décision utilisateur 2026-12-24, 180 jours avant) : une lecture perdue ne se

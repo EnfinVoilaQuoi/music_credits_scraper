@@ -72,7 +72,9 @@ class TestAlbumAuTitreVoisin:
 
     LIGNE = ("CABALLERO & JEANJASS", "HIGH & FINES HERBES", "album", "2020-04-10")
 
-    def _porteurs(self, titre, edition, sortie="2023-07-05", siennes=(7, 8, 9), du_vrai=6):
+    def _porteurs(
+        self, titre, edition, sortie="2023-07-05", siennes=(7, 8, 9), du_vrai=6, declaree=None
+    ):
         editions = [
             cp.EditionDuProjet(1, 10, "High & Fines Herbes", None, "own", None, "2020-04-10"),
             cp.EditionDuProjet(2, 20, edition, None, "own", None, sortie),
@@ -84,7 +86,8 @@ class TestAlbumAuTitreVoisin:
             natures={10: "album", 20: "album"},
             pistes={10: set(range(1, du_vrai + 1)), 20: set(siennes)},
         )
-        out = cp.rapprocher(_matcher(self.LIGNE), d)
+        ligne = (*self.LIGNE[:3], declaree or self.LIGNE[3])
+        out = cp.rapprocher(_matcher(ligne), d)
         return {p for p, certs in out.propres.items() if certs}
 
     VOLUME_2 = ("High & Fines Herbes Volume 2", "High & Fines Herbes - Édition 420")
@@ -108,6 +111,15 @@ class TestAlbumAuTitreVoisin:
     def test_un_doublon_de_projet_n_est_pas_un_autre_disque(self):
         """*808s & Heartbreak* en deux projets, le plus ancien à une fiche."""
         assert self._porteurs("High & Fines Herbes", "High & Fines Herbes", du_vrai=1) == {10, 20}
+
+    def test_au_meme_titre_la_plus_proche_de_la_date_l_emporte(self):
+        """La BPI date *FUTURE* de janvier 2018 : ni 2013 ni 2017, mais l'album de 2017."""
+        nom = "High & Fines Herbes"
+        assert self._porteurs(nom, nom, sortie="2017-04-10", declaree="2021-03-05") == {10}
+        # Moins de deux ans d'écart entre les deux : rien ne tranche.
+        assert self._porteurs(nom, nom, sortie="2019-04-10", declaree="2021-03-05") == {10, 20}
+        # Un titre voisin n'a pas ce droit : la sortie déclarée doit désigner l'autre.
+        assert self._porteurs(*self.VOLUME_2, declaree="2016-01-01") == {10, 20}
 
 
 class TestPlaceEnLettreGrecque:

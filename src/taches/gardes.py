@@ -379,6 +379,24 @@ def retirer_le_code_fige(racine: Path, dossier: Path) -> str | None:
     return None
 
 
+#: Le nom que le superviseur donne au code figé d'une session.
+_NOM_DE_FIGE = re.compile(r"lot-\d{8}_\d{6}")
+
+
+def retirer_les_figes_abandonnes(racine: Path) -> list[str]:
+    """Les codes figés de sessions tuées avant leur retrait (panne, redémarrage) : leur
+    jonction mène au vrai `data/`, qu'un effacement à la main emporterait (revue du
+    2026-12-25, R8). Appelé quand aucune autre session ne tourne ; un dossier non
+    retiré est rendu en clair. Rend ce qui a été fait, une ligne par dossier."""
+    dits = []
+    for dossier in sorted((racine / DOSSIER_FIGES).glob("lot-*")):
+        if not _NOM_DE_FIGE.fullmatch(dossier.name) or not dossier.is_dir():
+            continue
+        reste = retirer_le_code_fige(racine, dossier)
+        dits.append(reste or f"{dossier.name} retiré")
+    return dits
+
+
 def modifications_hors_du_fige(racine: Path) -> list[str]:
     """Les fichiers suivis modifiés et non commités : absents du code figé."""
     sortie = _git(racine, "status", "--porcelain", "--untracked-files=no")

@@ -19,6 +19,7 @@ from src.utils.depot.commun import (
 )
 from src.utils.logger import get_logger
 from src.utils.track_soeurs import effacer_chez_les_soeurs
+from src.utils.vues_comptees import SQL_PORTEUSES, videos_d_un_autre_morceau
 
 logger = get_logger(__name__)
 
@@ -417,20 +418,20 @@ class DepotStreams:
         aid = conn.execute(
             text("SELECT artist_id FROM tracks WHERE id = :t"), {"t": track_id}
         ).scalar()
-        # Les vidéos PROPRES à la fiche (aucune autre fiche de l'artiste ne les
-        # porte), mesurées ou non.
-        propres = dict(
-            conn.execute(
-                text("""
-            SELECT v.video_id, v.views FROM track_videos v
-            WHERE v.track_id = :t AND NOT EXISTS (
-                SELECT 1 FROM track_videos o JOIN tracks t ON t.id = o.track_id
-                WHERE o.video_id = v.video_id AND o.track_id != :t
-                  AND t.artist_id = :aid
-            )"""),
-                {"t": track_id, "aid": aid},
-            ).all()
-        )
+        # Les vidéos PROPRES à la fiche (aucun autre morceau ne les porte), mesurées
+        # ou non.
+        porteuses = conn.execute(
+            text(SQL_PORTEUSES.format(filtre="AND v.track_id = :t")), {"t": track_id}
+        ).mappings()
+        partagees = videos_d_un_autre_morceau(porteuses)
+        propres = {
+            vid: vues
+            for vid, vues in conn.execute(
+                text("SELECT video_id, views FROM track_videos WHERE track_id = :t"),
+                {"t": track_id},
+            )
+            if vid not in partagees
+        }
         exclues = self._videos_exclues(conn, track_id, aid)
         total = total_ytm(propres, self._compteurs_ytm(conn, track_id), exclues)
         if total is not None:

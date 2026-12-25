@@ -28,12 +28,16 @@ compter. Sans faits de pose (inconnus), on ne conclut pas : elle compte.
 
 from __future__ import annotations
 
+from difflib import SequenceMatcher
 from types import SimpleNamespace
 
 from src.utils.cles_revue import cle_du_cas
+from src.utils.compteurs_partages import titres_parents
 from src.utils.contenants import video_de_disque
 from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.sources_par_id import TEMOINS_HORS_VIDEO
+from src.utils.title_matching import normalize_title
+from src.utils.version_descriptors import titres_equivalents
 from src.utils.video_nommee import video_nomme
 
 DETECTEUR = "video_etrangere"
@@ -150,6 +154,55 @@ def vue_comptee(
     if video_nomme(fiche, video):
         return True
     return cle_du_cas(fiche, {"video_id": video_id, "titre": titre}) in valides
+
+
+#: Les AUTRES fiches qui portent une vidéo de la fiche (`{filtre}` : `v.track_id = …`
+#: ou rien), chez l'artiste de la fiche et chez ceux de ses lignes sœurs. `chez_lui` :
+#: dans la discographie de l'artiste de la fiche.
+SQL_PORTEUSES = (
+    "SELECT v.track_id, v.video_id, t.title AS titre, t.duration AS duree, "
+    "o.title AS autre_titre, o.duration AS autre_duree, o.artist_id = t.artist_id AS chez_lui "
+    "FROM track_videos v JOIN tracks t ON t.id = v.track_id "
+    "JOIN track_videos w ON w.video_id = v.video_id AND w.track_id != v.track_id "
+    "JOIN tracks o ON o.id = w.track_id "
+    "WHERE (o.artist_id = t.artist_id OR (t.genius_id IS NOT NULL "
+    "AND o.genius_id IS NOT t.genius_id AND o.artist_id IN "
+    "(SELECT s.artist_id FROM tracks s WHERE s.genius_id = t.genius_id))) {filtre}"
+)
+
+#: Ressemblance des titres à partir de laquelle deux pages sont la même chanson. Mesuré
+#: le 2026-12-25 sur les 25 partages vus d'une seule sœur : 0,83 et plus pour les doubles
+#: pages (« Juste Un Mic » / « Avec juste un mic »), 0,54 et moins pour les autres.
+MEME_CHANSON = 0.8
+
+
+def _meme_chanson(p) -> bool:
+    """PUR. L'autre porteuse est-elle une seconde page de la MÊME chanson ? Elle ne fait
+    pas un clip double : ses vues restent (« De larmes et de sang » / « … de sangs »)."""
+    a, b = normalize_title(p["titre"] or ""), normalize_title(p["autre_titre"] or "")
+    if titres_equivalents(p["titre"], p["autre_titre"]):
+        return True
+    if SequenceMatcher(None, a, b).ratio() >= MEME_CHANSON:
+        return True
+    durees = p["duree"], p["autre_duree"]
+    return (
+        titres_parents(p["titre"], p["autre_titre"])
+        and all(durees)
+        and abs(durees[0] - durees[1]) <= MEME_FICHIER_S
+    )
+
+
+def videos_d_un_autre_morceau(porteuses) -> set[str]:
+    """PUR. `video_id` que la fiche partage avec un AUTRE morceau (`SQL_PORTEUSES`) : ses
+    vues ne comptent sur aucun des deux, l'album les prend (`clips_doubles`).
+
+    Le partage se juge chez l'artiste ET chez ceux des lignes sœurs : jugé chez
+    l'artiste seul, le même morceau valait 9 423 vues chez Vald et 4 435 294 chez
+    Tunisiano, qui n'a pas « Poisson », l'autre morceau du clip (« Taga » ; 20 pages,
+    33 M de vues, décision utilisateur 2026-12-25). Une seconde page de la même chanson
+    ne compte comme un partage que dans la discographie de l'artiste, où les vues
+    entreraient deux fois dans ses totaux."""
+    return {p["video_id"] for p in porteuses if p["chez_lui"] or not _meme_chanson(p)}
 
 
 def videos_exclues(fiche, videos, valides) -> set[str]:

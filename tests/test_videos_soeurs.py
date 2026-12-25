@@ -3,7 +3,7 @@
 `track_videos` n'était unie que par `save_track`, sans le relevé ni les refus :
 45 familles à jeux différents (« Mr No » chez Caballero, pas chez JeanJass), une
 même vidéo à des vues différentes selon la ligne (2026-11-06). Le jugement des
-vues et le partage dans la discographie de l'artiste restent par ligne.
+vues reste par ligne ; le partage se juge chez les artistes de toutes les sœurs.
 """
 
 import pytest
@@ -181,21 +181,63 @@ class TestRefusEtRetrait:
             assert set(_videos(data_manager, t.id)) == {"BBBBBBBBBBB"}
 
 
-class TestParLigne:
-    def test_le_partage_reste_propre_a_l_artiste(self, data_manager, soeurs):
-        """« Bethléem / Goût du beurre » : la vidéo arrive chez les deux sœurs,
-        elle ne compte pas chez l'artiste qui la porte aussi sur une autre fiche."""
+class TestPartage:
+    """Le partage d'une vidéo se juge chez les artistes de TOUTES les lignes sœurs
+    (P6, décision utilisateur 2026-12-25) : 20 pages valaient un total différent
+    selon la ligne, aux mêmes vidéos."""
+
+    VIDEO = TrackVideo(video_id="AAAAAAAAAAA", source="ytm_album", views=500)
+
+    def _partager(self, dm, soeurs, titre):
         caballero, jeanjass = soeurs
-        autre = _ligne(data_manager, "Caballero", titre="Goût du beurre", genius_id=9999)
-        video = TrackVideo(video_id="AAAAAAAAAAA", source="ytm_album", views=500)
-        data_manager.record_track_videos(autre.id, [video])
-        data_manager.record_track_videos(jeanjass.id, [video])
+        autre = _ligne(dm, "Caballero", titre=titre, genius_id=9999)
+        dm.record_track_videos(autre.id, [self.VIDEO])
+        dm.record_track_videos(jeanjass.id, [self.VIDEO])
+        for t in (caballero, jeanjass, autre):
+            dm.recalculer_vues_ytm(t.id)
+        return [_ytm(dm, t.id) for t in (caballero, jeanjass, autre)]
 
-        assert set(_videos(data_manager, caballero.id)) == {"AAAAAAAAAAA"}
-        assert not _ytm(data_manager, caballero.id)
-        assert not _ytm(data_manager, autre.id)
-        assert _ytm(data_manager, jeanjass.id) == 500
+    def test_un_clip_double_ne_compte_chez_aucune_soeur(self, data_manager, soeurs):
+        """« Taga » : 9 423 vues chez Vald, 4 435 294 chez Tunisiano, à qui manque
+        « Poisson », l'autre morceau du clip."""
+        assert self._partager(data_manager, soeurs, "Bethléem") == [None, None, None]
 
+    def test_une_seconde_page_de_la_chanson_garde_les_vues_de_la_soeur(self, data_manager, soeurs):
+        """« De larmes et de sang » / « … de sangs » : pas un clip double, mais une page
+        à fusionner. Les vues ne comptent pas deux fois chez l'artiste qui a les deux."""
+        assert self._partager(data_manager, soeurs, "160 Rime") == [None, 500, None]
+
+    def test_l_audit_a_le_meme_juge(self, data_manager, soeurs):
+        import sqlite3
+        from contextlib import closing
+
+        from src.services.familles_audit.streams import streams
+
+        self._partager(data_manager, soeurs, "Bethléem")
+        propre = TrackVideo(video_id="BBBBBBBBBBB", source="ytm_album", views=100)
+        data_manager.record_track_videos(soeurs[1].id, [propre])
+
+        def incoherentes():
+            with closing(sqlite3.connect(data_manager.db_path)) as c:
+                c.row_factory = sqlite3.Row
+                par = {}
+                for t in c.execute(
+                    "SELECT t.*, a.name AS artiste FROM tracks t JOIN artists a "
+                    "ON a.id = t.artist_id"
+                ):
+                    par.setdefault(t["artist_id"], []).append(dict(t))
+                return {k.pistes[0] for k in streams(c, par) if k.famille == "ytm_incoherent"}
+
+        assert [_ytm(data_manager, t.id) for t in soeurs] == [100, 100]
+        assert incoherentes() == set()
+        with data_manager.engine.begin() as conn:
+            conn.execute(
+                text("UPDATE tracks SET ytm_streams = 600 WHERE genius_id = :g"), {"g": _GENIUS}
+            )
+        assert incoherentes() == {t.id for t in soeurs}
+
+
+class TestParLigne:
     def test_idempotent(self, data_manager, soeurs):
         from src.utils.track_soeurs import unir_videos
 

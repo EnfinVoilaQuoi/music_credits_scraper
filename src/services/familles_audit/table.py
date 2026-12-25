@@ -40,7 +40,7 @@ FAMILLES = {
     "compteur_sur_version": "compteur partagé compté sur une version, refusé à l'original",
     # ── Hors critère (natures `RUN` et `INFORMATION`) ──
     "total_sous_une_piste": "total Spotify d'un disque sous le compteur d'une seule de ses pistes",
-    "page_jamais_lue": "page Genius en base depuis plus de 30 jours, jamais lue",
+    "page_jamais_lue": "page Genius en base depuis plus de 7 jours, jamais lue",
     "meme_enregistrement": "titres non équivalents, paroles à ≥ 90 %, autre durée (version non nommée)",
     "colonne_sans_provenance": "durée, date, ISRC ou LRC en colonne sans aucune observation",
     "id_spotify_sans_compteur": "ID Spotify posé, aucun compteur (plafond de pages du run)",

@@ -300,6 +300,10 @@ def _ecart_a_la_sortie(editions, declaree: str | None) -> int | None:
     return min(ecarts, default=None)
 
 
+#: Deux disques au MÊME titre, dont aucun n'est à la date déclarée : la certif va au
+#: plus proche, s'il l'est de tant de jours de plus que l'autre.
+_PLUS_PROCHE_JOURS = 2 * 365
+
 #: Un projet d'au moins tant de fiches est un disque entier, pas l'ombre d'un doublon.
 _FICHES_D_UN_DISQUE = 5
 
@@ -314,7 +318,11 @@ def _d_une_autre_sortie(norm, p: int, k: tuple, pids, out, d: DonneesArtiste) ->
     en est loin et n'a aucune fiche en commun ; et son titre ne le dit pas réédition.
     Simulé sur la base : *8 Mile (Expanded Edition)*, *Busta Flex* 20ᵉ anniversaire et
     *Mauvais œil (Réédition)* la gardent, comme *808s & Heartbreak*, rangé en deux
-    projets dont le plus ancien n'a qu'une fiche."""
+    projets dont le plus ancien n'a qu'une fiche.
+
+    Au MÊME titre, être le plus proche suffit (décision utilisateur 2026-12-25) : la
+    BPI date *FUTURE* du 2018-01-12, à onze mois de l'album de 2017 et à cinq ans de
+    la mixtape de 2013, qui portait la même certif."""
     from src.utils.version_descriptors import meme_disque_edition
 
     entree = out.propres[p][k]
@@ -338,7 +346,13 @@ def _d_une_autre_sortie(norm, p: int, k: tuple, pids, out, d: DonneesArtiste) ->
         a_la_date = ecart(q)
         if (
             a_la_date is not None
-            and a_la_date <= _SORTIE_DECLAREE_JOURS
+            and (
+                a_la_date <= _SORTIE_DECLAREE_JOURS
+                or (
+                    norm(nom or "") == norm(d.titres.get(q) or "")
+                    and sien - a_la_date > _PLUS_PROCHE_JOURS
+                )
+            )
             and len(autres) >= _FICHES_D_UN_DISQUE
             and not siennes & autres
         ):

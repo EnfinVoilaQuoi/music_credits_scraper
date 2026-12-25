@@ -25,7 +25,7 @@ from typing import Any
 
 from src.utils.bpm_vote import BPM_SOURCE_RANK, reconcile_bpm, sanitize_bpm
 from src.utils.logger import get_logger
-from src.utils.lyrics_sync import compare_synced
+from src.utils.lyrics_sync import RECUL_FAUTIF_S, compare_synced, en_ordre, recul_du_minutage
 from src.utils.seuils_durees import AUTRE_VERSION_S, MEME_ENREGISTREMENT_S, MEME_FICHIER_S
 from src.utils.sources_par_id import CATALOGUES
 
@@ -749,6 +749,10 @@ def _reconcile_lyrics_synced(
     Étendu au LRC YouTube Music le 2026-11-11 (décision utilisateur, simulée :
     13 colonnes sur 5 165 ; « Le fil » de Lord Esperanza portait le LRC de sa
     « Version originale », 172 s contre 185 s chez quatre catalogues).
+
+    Un minutage qui RECULE (revue du 2026-12-25, P11) : les lignes sont remises dans
+    l'ordre (`lyrics_sync.en_ordre`, deux voix qui se chevauchent) ; au-delà de
+    `RECUL_FAUTIF_S`, le LRC cède à celui de l'autre source. L'observation garde le brut.
     """
     from src.utils.concordance_paroles import lrc_dementi
     from src.utils.lrc_garde import (
@@ -796,14 +800,14 @@ def _reconcile_lyrics_synced(
         and not lrc_dementi(paroles, o.value, track_duration)
         and not trop_long(o)
     }
-    lrclib = by_source.get("lrclib")
-    ytm = by_source.get("ytmusic")
-    if lrclib is not None or ytm is not None:
-        verdict = compare_synced(
-            lrclib.value if lrclib is not None else None,
-            ytm.value if ytm is not None else None,
-            track_duration,
-        )
+    croisees = [s for s in ("lrclib", "ytmusic") if s in by_source]
+    if croisees:
+        # Une ligne minutée ailleurs dans le morceau : l'autre source, s'il y en a une.
+        suivies = [
+            s for s in croisees if recul_du_minutage(by_source[s].value) <= RECUL_FAUTIF_S
+        ] or croisees
+        textes = {s: en_ordre(by_source[s].value) for s in suivies}
+        verdict = compare_synced(textes.get("lrclib"), textes.get("ytmusic"), track_duration)
         if verdict is None:
             return None
         return Resolution(
@@ -813,10 +817,10 @@ def _reconcile_lyrics_synced(
     if deezer is not None:
         # Lu par l'ID du morceau, sans recherche (2026-12-24) : jamais croisé,
         # il ne sert que si LRCLIB et YTM n'ont rien.
-        return Resolution(LYRICS_SYNCED_FIELD, deezer.value, "Deezer", 1.0)
+        return Resolution(LYRICS_SYNCED_FIELD, en_ordre(deezer.value), "Deezer", 1.0)
     mxm = by_source.get("musixmatch")
     if mxm is not None:
-        return Resolution(LYRICS_SYNCED_FIELD, mxm.value, "Musixmatch", 1.0)
+        return Resolution(LYRICS_SYNCED_FIELD, en_ordre(mxm.value), "Musixmatch", 1.0)
     calage = by_source.get("calage")
     if calage is not None:
         # Paroles Genius calées sur l'audio par `scripts/caler_paroles.py`

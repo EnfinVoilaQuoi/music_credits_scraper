@@ -149,3 +149,42 @@ class TestJumeaux:
         (a, b), ctx = _paire("Purple Hills", "Purple Pills")
         assert jumeaux([a, b], {}) == {}
         assert jumeaux([a, b], ctx.lectures_web) == {"S1": {"S2"}, "S2": {"S1"}}
+
+
+class TestPageKworbPartielle:
+    """« In the Morning » : 279 M chez J. Cole, 267 chez Drake, dont la page ne liste
+    qu'un des deux envois (revue du 2026-12-25, P2)."""
+
+    def _soeurs(self, dm, *noms):
+        ids = []
+        for nom in noms:
+            artiste = Artist(name=nom)
+            dm.save_artist(artiste)
+            t = Track(title="In the Morning", artist=artiste, genius_id=2414)
+            ids.append(dm.save_track(t))
+        return ids
+
+    def _streams(self, dm, *tids):
+        return [dm.get_stream_observation_values("kworb").get(t) for t in tids]
+
+    def test_la_somme_la_plus_complete_reste(self, data_manager):
+        cole, drake = self._soeurs(data_manager, "J. Cole", "Drake")
+        data_manager.record_spotify_streams(cole, 279, "kworb", "2026-12-21", daily_streams=9)
+        assert data_manager.record_spotify_streams(drake, 267, "kworb", "2026-12-22")
+        assert self._streams(data_manager, cole, drake) == [279, 279]
+        data_manager.record_spotify_streams(drake, 280, "kworb", "2026-12-23")
+        assert self._streams(data_manager, cole, drake) == [280, 280]
+
+    def test_une_correction_finit_par_passer(self, data_manager):
+        cole, drake = self._soeurs(data_manager, "J. Cole", "Drake")
+        data_manager.record_spotify_streams(cole, 279, "kworb", "2026-12-01")
+        data_manager.record_spotify_streams(drake, 267, "kworb", "2026-12-20")
+        assert self._streams(data_manager, cole) == [267]  # trop vieille pour tenir
+        data_manager.record_spotify_streams(drake, 90, "kworb", "2026-12-21")
+        assert self._streams(data_manager, cole) == [90]  # trop loin : un autre compte
+
+    def test_une_fiche_seule_suit_sa_page(self, data_manager):
+        (cole,) = self._soeurs(data_manager, "J. Cole")
+        data_manager.record_spotify_streams(cole, 279, "kworb", "2026-12-21")
+        data_manager.record_spotify_streams(cole, 267, "kworb", "2026-12-22")
+        assert self._streams(data_manager, cole) == [267]

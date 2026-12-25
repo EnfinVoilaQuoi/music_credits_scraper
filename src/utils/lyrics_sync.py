@@ -40,6 +40,34 @@ def parse_lrc(lrc: str) -> list[tuple[float, str]]:
     return out
 
 
+#: Un minutage qui recule de plus que ça n'est pas un arrondi (deux voix notées à
+#: quelques centièmes l'une de l'autre).
+RECUL_MAX_S = 1.0
+#: Au-delà, ce ne sont plus deux voix qui se chevauchent : une ligne est minutée
+#: ailleurs dans le morceau (« Complexion », 263 s puis 202 s).
+RECUL_FAUTIF_S = 10.0
+
+
+def recul_du_minutage(lrc: str | None) -> float:
+    """PUR. Le plus grand retour en arrière d'une ligne à la suivante, en secondes."""
+    temps = [t for t, _ in parse_lrc(lrc or "")]
+    return max((a - b for a, b in zip(temps, temps[1:], strict=False)), default=0.0)
+
+
+def en_ordre(lrc: str) -> str:
+    """PUR. Le LRC, ses lignes remises dans l'ordre du temps s'il recule de plus de
+    `RECUL_MAX_S` (revue du 2026-12-25, P11) : LRCLIB note parfois la seconde voix
+    après la première. Une ligne sans minutage reste derrière celle qu'elle suit."""
+    if recul_du_minutage(lrc) <= RECUL_MAX_S:
+        return lrc
+    temps, lignes = float("-inf"), []
+    for ligne in lrc.splitlines():
+        if lue := parse_lrc(ligne):
+            temps = lue[0][0]
+        lignes.append((temps, ligne))
+    return "\n".join(ligne for _t, ligne in sorted(lignes, key=lambda x: x[0]))
+
+
 def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9 ]", " ", (s or "").lower())
     # collapse espaces fait dans l'appelant

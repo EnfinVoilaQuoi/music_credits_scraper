@@ -1,7 +1,7 @@
 """Les familles tirées de ce que l'audit ne voyait pas (revue du 2026-12-25, M)."""
 
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
@@ -74,7 +74,8 @@ def test_une_page_oubliee_se_voit(data_manager, isha):
         _fiche(data_manager, isha, t, genius_id=i) for i, t in enumerate("ABCD", 1)
     )
     _sql(data_manager, "UPDATE tracks SET created_at = '2026-01-01 00:00:00'")
-    _sql(data_manager, "UPDATE tracks SET created_at = '2999-01-01' WHERE id = :i", i=neuve.id)
+    hier = str(datetime.now() - timedelta(days=5))
+    _sql(data_manager, "UPDATE tracks SET created_at = :j WHERE id = :i", i=neuve.id, j=hier)
     _sql(data_manager, "UPDATE tracks SET lyrics_scraped_at = '2026-02-01' WHERE id = :i", i=lue.id)
     (cas,) = _cas(data_manager, am.pages_jamais_lues, {desactivee.id})
     assert cas.pistes == [oubliee.id] and cas.nature == RUN

@@ -54,7 +54,7 @@ def _juger_lrc(track, ctx):
     if not track.lyrics.synced:
         return None
     ref = paroles_de_reference(track.lyrics.text, track.lyrics.source)
-    if lrc_dementi(ref, track.lyrics.synced) or len(mots(ref)) < MOTS_MIN_DOUTE:
+    if lrc_dementi(ref, track.lyrics.synced, track.duration) or len(mots(ref)) < MOTS_MIN_DOUTE:
         return None
     source = track.lyrics.synced_source
     trouve = _lrc_autre_candidat(track, ctx) if ctx is not None else None

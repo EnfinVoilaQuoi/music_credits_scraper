@@ -113,6 +113,52 @@ class TestLrcDUnEnregistrementPlusLong:
         extrait = "Massif, âme de destruction massive\nMachine, c'est plus dur que tu l'imagines"
         assert not cp.lrc_dementi(extrait, LRC_G5, 10)
 
+    def test_le_morceau_entier_sur_son_quart(self):
+        """Lorenzo « Charizard (1/4) », 38 s : le LRC de « Charizard » entier contient
+        ses paroles, et ses autres mots sont ceux de tout le genre (P4, 2026-12-25)."""
+        quart = "\n".join(_phrases(_MOTS))
+        reste = _phrases(_MOTS[1::2] + _MOTS[::2]) + _phrases(_MOTS[::-1])
+        lignes = enumerate([*_phrases(_MOTS), *reste, *_phrases(_MOTS[2::3] * 3)])
+        entier = "\n".join(f"[00:{i:02d}.00]{p}" for i, p in lignes) + "\n[02:30.43]Okay"
+        assert cp.part_du_lrc_dans_les_paroles(quart, entier) >= cp.SEUIL_FAUX
+        assert cp.lrc_dementi(quart, entier, 38)
+        assert not cp.lrc_dementi(quart, entier, 154)
+        assert not cp.lrc_dementi(quart, entier, None)
+
+
+#: 36 mots distincts.
+_MOTS = [a + b for a in ("bar", "col", "dur") for b in ("ton", "mie", "sol", "vent")] + [
+    a + b
+    for a in ("fin", "gar", "lun", "mer")
+    for b in ("rouge", "pale", "noir", "vert", "gris", "bleu")
+]
+
+
+def _phrases(mots):
+    """Trois mots par ligne."""
+    return [" ".join(mots[i : i + 3]) for i in range(0, len(mots) - 2, 3)]
+
+
+class TestLrcTropPauvre:
+    """P3 (2026-12-25) : sous 8 mots, un LRC n'était jamais démenti."""
+
+    PAROLES = "\n".join(_phrases(_MOTS))
+
+    def test_une_ligne_d_un_autre_morceau(self):
+        """Lucio Bukowski « Je voyage » et « Mon Ultime Rempart », la même phrase."""
+        etranger = "[00:00.01]If I can see it in your-, if I can see it"
+        assert cp.recouvrement(self.PAROLES, etranger) is None
+        assert cp.lrc_dementi(self.PAROLES, etranger)
+
+    def test_un_bout_de_ses_propres_paroles_reste(self):
+        assert not cp.lrc_dementi(self.PAROLES, "[00:10.00]Barton barmie barsol, oh yeah")
+
+    def test_ce_qui_ne_se_juge_pas_reste(self):
+        # Deux mots, une écriture non latine, ou des paroles trop courtes.
+        assert not cp.lrc_dementi(self.PAROLES, "[00:10.00]Oh yeah")
+        assert not cp.lrc_dementi(self.PAROLES, "[00:10.00]君と僕の間に誰も入れやしない")
+        assert not cp.lrc_dementi("Instrumental, trois mots", "[00:10.00]Lace me up, lace me up")
+
 
 #: Deux morceaux d'un même artiste, même vocabulaire, AUCUNE phrase commune : les
 #: mots isolés les confondent (tranche 0,4-0,6), les bigrammes non.

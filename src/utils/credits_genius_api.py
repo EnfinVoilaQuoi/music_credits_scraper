@@ -28,6 +28,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from src.models.track import Credit, CreditRole
+from src.utils.credit_normalize import role_et_libelle
 from src.utils.credit_roles import LIBELLES_HORS_CREDITS, map_role, valeur_vide
 from src.utils.title_matching import normalize_name
 
@@ -88,7 +89,7 @@ def personnes_du_detail(song: dict) -> list[tuple[str, str, int | None]]:
 
 def credits_du_detail(song: dict) -> list[Credit]:
     """Les crédits d'une réponse `GET /songs/{id}` (clé `song`), dédoublonnés
-    par (nom, rôle) comme ceux du scrape, chacun avec l'ID Genius de la
+    par (nom, rôle et libellé) comme ceux du scrape, chacun avec l'ID Genius de la
     personne (e74)."""
     vus: set[tuple[str, str]] = set()
     credits = []
@@ -97,7 +98,7 @@ def credits_du_detail(song: dict) -> list[Credit]:
         if len(nom) < 2 or valeur_vide(nom):
             continue
         c = _credit(nom, libelle, gid)
-        cle = (nom.lower(), c.role.value)
+        cle = (nom.lower(), role_et_libelle(c))
         if cle not in vus:
             vus.add(cle)
             credits.append(c)

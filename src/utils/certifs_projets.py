@@ -111,6 +111,8 @@ class EditionDuProjet:
     scope: str
     #: Qui signe le disque quand le crédit manque (album Genius, principal).
     hote: str | None = None
+    #: Sa sortie (« 2020-04-10 », « 2020 »), telle que la base la porte.
+    sortie: str | None = None
 
 
 @dataclass
@@ -271,12 +273,81 @@ def rapprocher(matcher, d: DonneesArtiste) -> CertifsDesProjets:
                 entree = _entree(matcher, i)
                 hote.setdefault(cle(entree), entree)
         out.hote[pid] = hote
-    _gardes(out, d)
+    _gardes(norm, out, d)
     return out
 
 
-def _gardes(out: CertifsDesProjets, d: DonneesArtiste) -> None:
-    """G1 puis G3 (décision utilisateur 2026-12-08)."""
+#: La sortie que l'organisme déclare désigne un projet à ce délai près (jours)…
+_SORTIE_DECLAREE_JOURS = 60
+#: … et dément celui dont aucune édition n'est à moins de tant.
+_AUTRE_SORTIE_JOURS = 300
+
+
+def _ecart_a_la_sortie(editions, declaree: str | None) -> int | None:
+    """Jours entre la sortie déclarée et l'édition du projet la plus proche ; None si
+    l'une des deux n'est pas datée au jour."""
+    from datetime import date
+
+    def lire(jour) -> date | None:
+        try:
+            return date.fromisoformat(str(jour or "")[:10])
+        except ValueError:
+            return None
+
+    if (voulue := lire(declaree)) is None:
+        return None
+    ecarts = [abs((voulue - j).days) for e in editions if (j := lire(e.sortie))]
+    return min(ecarts, default=None)
+
+
+#: Un projet d'au moins tant de fiches est un disque entier, pas l'ombre d'un doublon.
+_FICHES_D_UN_DISQUE = 5
+
+
+def _d_une_autre_sortie(norm, p: int, k: tuple, pids, out, d: DonneesArtiste) -> bool:
+    """G4 (2026-12-25, Q2) : la certif est celle d'un AUTRE disque au titre voisin.
+    L'Or de *High & Fines Herbes* (sortie déclarée 2020-04-10) allait aussi au
+    *Volume 2* de 2023, dont une édition s'appelle « High & Fines Herbes - Édition
+    420 » (62 fiches), et l'album de Future de 2017 certifiait celui de 2013.
+
+    Exigé : un autre projet porteur, disque ENTIER, sort à la date déclarée ; celui-ci
+    en est loin et n'a aucune fiche en commun ; et son titre ne le dit pas réédition.
+    Simulé sur la base : *8 Mile (Expanded Edition)*, *Busta Flex* 20ᵉ anniversaire et
+    *Mauvais œil (Réédition)* la gardent, comme *808s & Heartbreak*, rangé en deux
+    projets dont le plus ancien n'a qu'une fiche."""
+    from src.utils.version_descriptors import meme_disque_edition
+
+    entree = out.propres[p][k]
+    declaree, titre = entree.get("release_date"), entree.get("title")
+
+    def ecart(projet: int) -> int | None:
+        return _ecart_a_la_sortie([e for e in d.editions if e.projet_id == projet], declaree)
+
+    sien = ecart(p)
+    if sien is None or sien <= _AUTRE_SORTIE_JOURS:
+        return False
+    nom = d.titres.get(p)
+    if any(
+        norm(nom or "") != norm(t) and meme_disque_edition(nom, t)
+        for t in titres_de_la_certif(titre)
+    ):
+        return False
+    siennes = d.pistes.get(p, set())
+    for q in pids - {p}:
+        autres = d.pistes.get(q, set())
+        a_la_date = ecart(q)
+        if (
+            a_la_date is not None
+            and a_la_date <= _SORTIE_DECLAREE_JOURS
+            and len(autres) >= _FICHES_D_UN_DISQUE
+            and not siennes & autres
+        ):
+            return True
+    return False
+
+
+def _gardes(norm, out: CertifsDesProjets, d: DonneesArtiste) -> None:
+    """G1 puis G3 (décision utilisateur 2026-12-08), puis G4 (`_d_une_autre_sortie`)."""
     porteurs: dict[tuple, set[int]] = defaultdict(set)
     for pid, certs in out.propres.items():
         for k in certs:
@@ -290,6 +361,10 @@ def _gardes(out: CertifsDesProjets, d: DonneesArtiste) -> None:
             if d.natures.get(p) in ("single", "ep") and albums - {p}:
                 a_retirer.add((p, k))
                 out.retirees.append((p, k, "G1"))
+                continue
+            if _d_une_autre_sortie(norm, p, k, pids, out, d):
+                a_retirer.add((p, k))
+                out.retirees.append((p, k, "G4"))
                 continue
             fiches = d.pistes.get(p, set())
             for q in pids - {p}:
@@ -370,9 +445,9 @@ def charger(
         valeurs = [v for v in valeurs if v]
         return Counter(valeurs).most_common(1)[0][0] if valeurs else None
 
-    for rid, pid, titre, credit, scope in conn.execute(
+    for rid, pid, titre, credit, scope, sortie in conn.execute(
         text(
-            "SELECT id, projet_id, title, credited_artist_name, scope FROM releases "
+            "SELECT id, projet_id, title, credited_artist_name, scope, release_date FROM releases "
             "WHERE artist_id = :a AND status = 'confirmed' AND projet_id IS NOT NULL"
         ),
         {"a": artist_id},
@@ -381,7 +456,8 @@ def charger(
         hote = majoritaire(album_artist.get(t) for t in fiches) or majoritaire(
             principal.get(t) for t in fiches
         )
-        d.editions.append(EditionDuProjet(rid, pid, titre, credit, scope, hote))
+        jour = str(sortie)[:10] if sortie else None
+        d.editions.append(EditionDuProjet(rid, pid, titre, credit, scope, hote, jour))
     return d
 
 

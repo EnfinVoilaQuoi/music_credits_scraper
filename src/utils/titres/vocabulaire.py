@@ -85,7 +85,11 @@ _MOTS_COMPOSES = (
     # se fondaient dans l'original (« Menace de mort (Instru) » rattachée en
     # édition de « Menace de mort »). « Instru » en FIN seulement : « (instru :
     # Fonky Flav') » nomme le beatmaker d'un clip chanté (1995).
-    (re.compile(r"\bac{1,2}ap{1,2}el{1,2}as?\b"), "acapella"),
+    # « (A Capella) », en deux mots : la graphie française (K3, 2026-12-25).
+    (re.compile(r"\ba\s?c{1,2}ap{1,2}el{1,2}as?\b"), "acapella"),
+    # « (Maquette) » : la démo, en français (Keny Arkana, Rim'K).
+    (re.compile(r"\bmaquette\b"), "demo"),
+    (re.compile(r"\bchoppednotslopped\b"), "chopped"),
     (re.compile(r"\binstrus?\s*$"), "instrumental"),
 )
 

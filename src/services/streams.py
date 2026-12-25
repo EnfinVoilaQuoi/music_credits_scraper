@@ -455,6 +455,11 @@ def build_summary(results: dict, *, spotify_full_crawl: bool) -> str:
                     f"   • {r['sans_stream']} morceau(x) à ID sans stream visité(s) "
                     "(sous le plancher Kworb)"
                 )
+            if r.get("ids_remplaces"):
+                lines.append(
+                    f"   • 🔁 {r['ids_remplaces']} ID(s) Spotify plus servi(s), remplacé(s) par "
+                    "la parution d'aujourd'hui (même ISRC)"
+                )
             if r.get("ids_resolus"):
                 lines.append(
                     f"   • 🆔 {r['ids_resolus']} ID(s) Spotify trouvé(s) sur les pages album "

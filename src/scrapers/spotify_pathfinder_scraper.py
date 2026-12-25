@@ -83,16 +83,19 @@ class SpotifyPathfinderScraper:
         None si la piste n'existe pas. Sans compteur, Spotify n'en affiche pas :
         un constat (`sans_compteur`), comme l'en-tête lu sans compteur. Une piste
         INDISPONIBLE sert « 0 », et une piste sous le seuil d'affichage aussi : le
-        même constat, pas une mesure (253 fiches à 0 stream, 2026-12-22)."""
+        même constat, pas une mesure (253 fiches à 0 stream, 2026-12-22). Son
+        compteur, s'il n'est pas nul, est celui de l'enregistrement (« All The
+        Stars », 3,3 milliards) : écarté, il figeait la fiche (2026-12-25)."""
         piste = await sess.piste(track_id)
         if piste is None:
             return None
         secondes = _secondes(piste)
-        compteur = None if piste.jouable is False else piste.compteur or None
+        compteur = piste.compteur or None
         return {
             "playcounts": {track_id: compteur} if compteur else {},
             "durations": {track_id: secondes} if secondes else {},
             "sans_compteur": compteur is None,
+            "indisponible": piste.jouable is False,
         }
 
     async def afetch_album(self, sess: SpotifyPathfinder, album_id: str) -> dict | None:

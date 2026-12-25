@@ -704,10 +704,19 @@ def _record(
     reconnaît un morceau que par son ID Spotify, jamais par le nom affiché — les
     recommandations d'une page appartiennent souvent à quelqu'un d'autre.
 
+    Seul l'ID PRINCIPAL dit le compteur de la fiche, comme sa durée
+    (`_declarer_durees`) : la source n'a qu'UNE valeur, et la page d'une ÉDITION
+    lue en dernier la remplaçait (« Elevators (ONP 86 Edit) », 5,0 M → 50 862 ;
+    311 fiches exposées, 2026-12-25). La lecture d'une édition va à l'historique,
+    sous SON ID.
+
     Aucun `daily_streams` : Spotify ne publie aucun chiffre quotidien, et en
     écrire un effacerait celui de Kworb, seule source à en donner.
     """
     seen_at = datetime.now()
+    principaux = data_manager.get_principal_spotify_ids(
+        tid for sid in playcounts for tid, _owner in id_map.get(sid) or []
+    )
     for spotify_id, streams in playcounts.items():
         releves[spotify_id] = streams
         if not streams:
@@ -720,7 +729,10 @@ def _record(
         # existe une fois par artiste crédité (`UNIQUE(title, artist_id)`), et
         # n'en servir qu'une laissait l'autre éternellement sans observation —
         # donc éternellement « périmée », donc revisitée à chaque run.
-        for track_id, owner_id in lignes:
+        siennes = [(tid, owner) for tid, owner in lignes if principaux.get(tid) == spotify_id]
+        if not siennes:
+            data_manager.noter_lecture_edition(spotify_id, streams, _SOURCE, seen_at)
+        for track_id, owner_id in siennes:
             data_manager.record_spotify_streams(track_id, streams, _SOURCE, seen_at)
             if owner_id == artist.id:
                 result["recorded"] += 1

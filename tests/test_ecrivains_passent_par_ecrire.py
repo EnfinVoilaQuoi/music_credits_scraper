@@ -72,6 +72,7 @@ EXCEPTIONS: dict[str, str] = {
     "reclasser_credits": _CREDITS + " (reclassement par lots)",
     "reclasser_credits_d_album": _CREDITS_ALBUM,
     "remplacer_credits": _CREDITS + " (rôles rejoués, rattrapage par lots)",
+    "noter_lecture_edition": "historique des compteurs : aucune colonne de fiche n'en dépend",
     # ── Données propres à la ligne ──
     # (Titre, album repère et interprète principal n'en sont PLUS, 2026-10-29 :
     # la durée lit le titre, le total YTM et les streams lisent titre, album et

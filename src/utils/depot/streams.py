@@ -151,6 +151,17 @@ class DepotStreams:
     #: rattrape pas, et les courbes d'évolution des streams en auront besoin.
     LECTURES_COMPTEURS_JOURS = 3 * 365
 
+    def noter_lecture_edition(self, spotify_id: str, valeur: int, source: str, lu_le=None) -> bool:
+        """Le compteur lu sur l'ID d'une ÉDITION : à l'historique seulement, sous cet
+        ID — il ne dit pas le compteur de la fiche (`update_spotify_streams._record`)."""
+        try:
+            with self.engine.begin() as conn:
+                self._noter_lecture_compteur(conn, spotify_id, source, valeur, None, lu_le)
+            return True
+        except SQLAlchemyError as e:
+            logger.error(f"Erreur noter_lecture_edition ({spotify_id}): {e}")
+            return False
+
     @staticmethod
     def _noter_lecture_compteur(
         conn, spotify_id, source: str, valeur, quotidien, lu_le=None

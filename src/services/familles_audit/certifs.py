@@ -23,7 +23,9 @@ def certifs(pistes) -> list[Cas]:
     from src.utils.cert_titres import cle
     from src.utils.certification_enricher import (
         certif_du_generique,
+        cle_du_credit,
         credite_l_invite,
+        credits_du_remix,
         titre_nu_du_remix_de_l_invite,
     )
 
@@ -41,7 +43,8 @@ def certifs(pistes) -> list[Cas]:
         if not t["certifications"] or t["certifications"] in ("[]", ""):
             continue
         version = porte_une_version(t["title"])
-        for e in json.loads(t["certifications"]):
+        portees = json.loads(t["certifications"])
+        for e in portees:
             if e.get("echo"):
                 continue
             ct = e.get("title") or ""
@@ -61,6 +64,9 @@ def certifs(pistes) -> list[Cas]:
                 famille = "certif_plus_long"
             elif version and not porte_une_version(ct) and meme_socle(t["title"], ct):
                 if du_remix_de_l_invite(t, ct, e.get("artist_name")):
+                    continue
+                # « GOOSEBUMPS » au crédit exact de « GOOSEBUMPS (REMIX) » (2026-12-25).
+                if cle_du_credit(e.get("artist_name")) in credits_du_remix(t["title"], portees):
                     continue
                 famille = "certif_version"
             else:

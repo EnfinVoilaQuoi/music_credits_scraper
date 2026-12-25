@@ -286,6 +286,7 @@ def test_fiche_sept_onglets(qtbot):
 @pytest.fixture
 def fenetre(qtbot, data_manager, tmp_path, monkeypatch):
     from src.gui_qt.fenetre import FenetrePrincipale
+    from src.gui_qt.panneaux import Panneaux
     from src.services.panneau.detecteurs import analyse
     from src.utils.deleted_tracks_manager import DeletedTracksManager
     from src.utils.disabled_tracks_manager import DisabledTracksManager
@@ -294,7 +295,7 @@ def fenetre(qtbot, data_manager, tmp_path, monkeypatch):
     # dans un test.
     monkeypatch.setattr(analyse, "fiches_actives", lambda artiste: list(artiste.tracks or []))
     # Ni les bases de certifs réelles (pastille au démarrage).
-    monkeypatch.setattr(FenetrePrincipale, "_compter_certifs", lambda self: None)
+    monkeypatch.setattr(Panneaux, "compter_certifs", lambda self: None)
     # Ni la vraie file des tâches : une file à part, sans superviseur (cliente).
     monkeypatch.setattr(FileTaches, "ouvrir", classmethod(_file_de_test(tmp_path)))
 
@@ -327,7 +328,9 @@ def _file_de_test(tmp_path):
 
 def _charger(qtbot, f, nom="Isha"):
     f.charger(nom)
-    qtbot.waitUntil(lambda: f.chargement is not None and f.recherche.isEnabled(), timeout=10_000)
+    qtbot.waitUntil(
+        lambda: f.chargement is not None and f.barre.recherche.isEnabled(), timeout=10_000
+    )
 
 
 def test_fenetre_charge_un_artiste(qtbot, fenetre):
@@ -336,7 +339,7 @@ def test_fenetre_charge_un_artiste(qtbot, fenetre):
     assert fenetre.cartouche.titres.text().startswith("3 titres")
     assert fenetre.pied.compteurs[filtres.ChampPied.CREDITS].text() == "Crédits (2/3)"
     assert fenetre.pied.selection.text() == "0 titre sélectionné (0/3)"
-    assert all(b.isEnabled() for b in fenetre.boutons_flux.values())
+    assert all(b.isEnabled() for b in fenetre.flux.boutons.values())
     assert fenetre.reglages.value("artiste") == "Isha"
 
 
@@ -345,20 +348,20 @@ def test_options_de_discographie_memorisees(qtbot, fenetre, monkeypatch):
 
     _charger(qtbot, fenetre)
     _repondre_oui(monkeypatch)
-    fenetre._sur_flux("disco", "Discographie")
-    actions = fenetre._actions_portee["disco"]
+    fenetre.runs.demander_flux("disco", "Discographie")
+    actions = fenetre.flux.actions_portee["disco"]
     actions["maj"].setChecked(True)
     actions["images"].setChecked(False)
-    assert "mise à jour rapide" in fenetre.boutons_flux["disco"].toolTip()
-    fenetre._sur_flux("disco", "Discographie")
+    assert "mise à jour rapide" in fenetre.flux.boutons["disco"].toolTip()
+    fenetre.runs.demander_flux("disco", "Discographie")
     assert [t.args for t in fenetre.file.sections()["attente"]] == [
         ("disco", "Isha"),
         ("disco", "Isha", "--maj", "--no-images"),
     ]
     autre = FenetrePrincipale(fenetre.runtime, fenetre.reglages)
     qtbot.addWidget(autre)
-    assert autre.options_disco["maj"] and not autre.options_disco["images"]
-    assert autre.options_disco["features"]
+    assert autre.flux.options_disco["maj"] and not autre.flux.options_disco["images"]
+    assert autre.flux.options_disco["features"]
 
 
 # ── gestes sur un morceau (G10 de la revue du 2026-12-22) ────────────────────
@@ -542,10 +545,10 @@ def test_clic_sur_un_compteur_filtre_les_manquants(qtbot, fenetre):
 
 def test_recherche_et_categories(qtbot, fenetre):
     _charger(qtbot, fenetre)
-    fenetre.recherche_table.setText("ailleurs")
+    fenetre.flux.recherche_table.setText("ailleurs")
     assert fenetre.proxy.rowCount() == 1
-    fenetre.recherche_table.clear()
-    fenetre._actions_filtre["principal"].setChecked(False)
+    fenetre.flux.recherche_table.clear()
+    fenetre.flux.menu_filtre.cases["principal"].setChecked(False)
     assert fenetre.proxy.rowCount() == 0
 
 
@@ -573,21 +576,21 @@ def test_artiste_absent_propose_l_ajout(qtbot, fenetre, monkeypatch):
 
 
 def test_auto_completion_insere_le_nom_seul(qtbot, fenetre):
-    from src.gui_qt.fenetre import ROLE_NOM
+    from src.gui_qt.barre_artiste import ROLE_NOM
 
-    qtbot.waitUntil(lambda: bool(fenetre.artistes), timeout=10_000)
-    fenetre._completer("is")
-    item = fenetre._modele_completion.item(0)
+    qtbot.waitUntil(lambda: bool(fenetre.barre.artistes), timeout=10_000)
+    fenetre.barre.completer("is")
+    item = fenetre.barre._modele_completion.item(0)
     assert item.data(ROLE_NOM) == "Isha"
     assert item.text().startswith("Isha") and "titre" in item.text()
-    assert fenetre.completion.completionRole() == ROLE_NOM
+    assert fenetre.barre.completion.completionRole() == ROLE_NOM
 
 
 # ── barres des maquettes du 2026-11-21 ───────────────────────────────────────
 
 
 def test_barre_des_flux_sans_bouton_certifs(fenetre):
-    assert list(fenetre.boutons_flux) == [
+    assert list(fenetre.flux.boutons) == [
         "cycle",
         "disco",
         "identite",
@@ -595,12 +598,12 @@ def test_barre_des_flux_sans_bouton_certifs(fenetre):
         "enrich",
         "streams",
     ]
-    assert all(b.menu() is not None for b in fenetre.boutons_flux.values())
+    assert all(b.menu() is not None for b in fenetre.flux.boutons.values())
 
 
 def test_titres_uniques_retire_les_versions(qtbot, fenetre):
     _charger(qtbot, fenetre)
-    a = fenetre._actions_filtre["version_alt"]
+    a = fenetre.flux.menu_filtre.cases["version_alt"]
     assert a.text() == "Titres uniques" and not a.isChecked()
     a.setChecked(True)
     assert fenetre.proxy.filtre.version_alt is False
@@ -610,7 +613,7 @@ def test_titres_uniques_retire_les_versions(qtbot, fenetre):
 
 def test_titres_studio_retire_les_lives(qtbot, fenetre):
     _charger(qtbot, fenetre)
-    a = fenetre._actions_filtre["hors_studio"]
+    a = fenetre.flux.menu_filtre.cases["hors_studio"]
     assert a.text() == "Titres studio" and not a.isChecked()
     a.setChecked(True)
     assert fenetre.proxy.filtre.hors_studio is False
@@ -621,11 +624,11 @@ def test_titres_studio_retire_les_lives(qtbot, fenetre):
 def test_portee_memorisee(fenetre):
     from src.gui_qt.fenetre import FenetrePrincipale
 
-    fenetre._actions_portee["credits"]["selection"].setChecked(True)
-    fenetre._actions_portee["credits"]["tout"].setChecked(True)
-    assert not fenetre._actions_portee["credits"]["manquants"].isChecked()
+    fenetre.flux.actions_portee["credits"]["selection"].setChecked(True)
+    fenetre.flux.actions_portee["credits"]["tout"].setChecked(True)
+    assert not fenetre.flux.actions_portee["credits"]["manquants"].isChecked()
     autre = FenetrePrincipale(fenetre.runtime, fenetre.reglages)
-    assert autre.portees["credits"].selection and autre.portees["credits"].tout
+    assert autre.flux.portees["credits"].selection and autre.flux.portees["credits"].tout
     autre.close()
 
 
@@ -635,8 +638,8 @@ def test_titres_selectionnes_sans_coche_ne_lance_rien(qtbot, fenetre, monkeypatc
     _charger(qtbot, fenetre)
     messages = []
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: messages.append(a[2]))
-    fenetre._actions_portee["credits"]["selection"].setChecked(True)
-    fenetre.boutons_flux["credits"].click()
+    fenetre.flux.actions_portee["credits"]["selection"].setChecked(True)
+    fenetre.flux.boutons["credits"].click()
     assert messages and "Aucun titre sélectionné" in messages[0]
     assert not fenetre.taches.occupe
 
@@ -654,13 +657,17 @@ def test_pastille(qtbot):
 
 def test_vue_album(qtbot, fenetre):
     _charger(qtbot, fenetre)
-    fenetre.b_album.click()
-    assert fenetre.en_vue_album and fenetre.b_album.isChecked() and not fenetre.b_titre.isChecked()
+    fenetre.flux.b_album.click()
+    assert (
+        fenetre.en_vue_album
+        and fenetre.flux.b_album.isChecked()
+        and not fenetre.flux.b_titre.isChecked()
+    )
     qtbot.waitUntil(lambda: fenetre.projets is not None, timeout=10_000)
     titres = [a.titre for a in fenetre.vue_albums.albums]
     assert titres  # les 3 titres de test, sans parution : dans « Singles »
     assert fenetre.reglages.value("vue") == "album"
-    fenetre.b_titre.click()
+    fenetre.flux.b_titre.click()
     assert not fenetre.en_vue_album
 
 
@@ -685,8 +692,8 @@ def formations(qtbot, fenetre):
 
 
 def test_pastille_formations(qtbot, formations):
-    formations._compter_formations()
-    qtbot.waitUntil(lambda: formations.b_formations.pastille == "!", timeout=10_000)
+    formations.panneaux.compter_formations()
+    qtbot.waitUntil(lambda: formations.barre.b_formations.pastille == "!", timeout=10_000)
 
 
 def test_confirmer_refuser_retablir(qtbot, formations):
@@ -736,12 +743,12 @@ def test_fenetre_artistes_supprime_apres_sauvegarde(qtbot, fenetre, monkeypatch)
     from src.gui_qt.artistes import FenetreArtistes
 
     _charger(qtbot, fenetre)
-    qtbot.waitUntil(lambda: bool(fenetre.artistes), timeout=10_000)
+    qtbot.waitUntil(lambda: bool(fenetre.barre.artistes), timeout=10_000)
     assert fenetre._pourcentages()["Isha"].endswith("%")
     sauvegardes = []
     d = FenetreArtistes(
         fenetre.runtime,
-        fenetre.artistes,
+        fenetre.barre.artistes,
         fenetre._pourcentages(),
         lambda nom: sauvegardes.append(nom) or "copie.db",
     )
@@ -761,13 +768,13 @@ def test_suppression_sans_sauvegarde_ne_fait_rien(qtbot, fenetre, monkeypatch, r
 
     from src.gui_qt.artistes import FenetreArtistes
 
-    qtbot.waitUntil(lambda: bool(fenetre.artistes), timeout=10_000)
+    qtbot.waitUntil(lambda: bool(fenetre.barre.artistes), timeout=10_000)
 
     def sauvegarder(nom):
         if ratee == "leve":
             raise SauvegardeImpossible("disque plein")
 
-    d = FenetreArtistes(fenetre.runtime, fenetre.artistes, {}, sauvegarder)
+    d = FenetreArtistes(fenetre.runtime, fenetre.barre.artistes, {}, sauvegarder)
     qtbot.addWidget(d)
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(QMessageBox, "critical", lambda *a, **k: None)
@@ -782,9 +789,9 @@ def test_aucun_artiste_supprime_pendant_un_run(qtbot, fenetre, monkeypatch):
     from src.gui_qt.artistes import FenetreArtistes
 
     sauvegardes = []
-    qtbot.waitUntil(lambda: bool(fenetre.artistes), timeout=10_000)
+    qtbot.waitUntil(lambda: bool(fenetre.barre.artistes), timeout=10_000)
     d = FenetreArtistes(
-        fenetre.runtime, fenetre.artistes, {}, sauvegardes.append, occupe=lambda: True
+        fenetre.runtime, fenetre.barre.artistes, {}, sauvegardes.append, occupe=lambda: True
     )
     qtbot.addWidget(d)
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
@@ -862,30 +869,30 @@ def test_les_boutons_mettent_en_file_et_suivent_le_run(qtbot, fenetre, monkeypat
     details = []
     monkeypatch.setattr(QMessageBox, "setDetailedText", lambda self, texte: details.append(texte))
     relus = []
-    monkeypatch.setattr(fenetre, "_recharger", relus.append)
-    fenetre.boutons_flux["enrich"].click()
-    fenetre.boutons_flux["streams"].click()
+    monkeypatch.setattr(fenetre.chargeur, "recharger", relus.append)
+    fenetre.flux.boutons["enrich"].click()
+    fenetre.flux.boutons["streams"].click()
     stockage = fenetre.file.stockage
     enrich, streams = stockage.lister()
     assert enrich.args == ("enrich", "Isha", "--artiste-entier")
     assert enrich.titre == "Données Tech. — Isha"
     assert streams.args == ("streams", "Isha", "--artiste-entier")
-    assert fenetre.b_file.pastille == "2"
-    fenetre.boutons_flux["enrich"].click()  # même demande : pas de doublon
+    assert fenetre.barre.b_file.pastille == "2"
+    fenetre.flux.boutons["enrich"].click()  # même demande : pas de doublon
     assert len(stockage.lister()) == 2 and "déjà en file" in infos[0]
 
-    fenetre._ouvrir_centre()
-    textes = fenetre._centre.textes()
+    fenetre.runs.ouvrir_centre()
+    textes = fenetre.runs.centre.textes()
     assert any("EN ATTENTE" in t for t in textes) and any(
         "Données Tech. — Isha" in t for t in textes
     )
-    assert "aucun superviseur" in fenetre._centre.statut.text()
+    assert "aucun superviseur" in fenetre.runs.centre.statut.text()
 
     # Le superviseur (simulé) lance le run, qui publie sa progression.
     stockage.changer_etat(enrich.id, taches_modele.Etat.EN_COURS, debut=datetime.now())
     stockage.noter_progression(enrich.id, 5, 10, "Morceau 5", "ReccoBeats")
     fenetre.file.relire()
-    b = fenetre.boutons_flux["enrich"]
+    b = fenetre.flux.boutons["enrich"]
     assert b.en_cours and b.isEnabled() and "ReccoBeats" in b.toolTip()
     stockage.noter_progression(enrich.id, 6, 10, "Morceau 6", "SongBPM")
     fenetre.file.relire()  # étape suivante : la table se relit pendant le run
@@ -908,8 +915,8 @@ def test_les_boutons_mettent_en_file_et_suivent_le_run(qtbot, fenetre, monkeypat
         "──── enrich ────\nBPM : 3 remplis\nTonalité : 2\n\n"
         "──── Audit des données ────\nrien de neuf"
     ]
-    assert fenetre.b_file.pastille == "1"
-    fenetre._centre.close()
+    assert fenetre.barre.b_file.pastille == "1"
+    fenetre.runs.centre.close()
 
 
 def test_un_bouton_annule_ne_met_rien_en_file(qtbot, fenetre, monkeypatch):
@@ -917,7 +924,7 @@ def test_un_bouton_annule_ne_met_rien_en_file(qtbot, fenetre, monkeypatch):
 
     _charger(qtbot, fenetre)
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
-    fenetre.boutons_flux["cycle"].click()
+    fenetre.flux.boutons["cycle"].click()
     assert fenetre.file.stockage.lister() == []
 
 
@@ -989,8 +996,9 @@ def test_centre_replie_une_categorie_et_garde_le_separateur(qtbot, fenetre, tmp_
 def test_bandeau_de_rattrapage(qtbot, data_manager, tmp_path, monkeypatch):
     from src.gui_qt.fenetre import FenetrePrincipale
     from src.gui_qt.file_taches import Rattrapage
+    from src.gui_qt.panneaux import Panneaux
 
-    monkeypatch.setattr(FenetrePrincipale, "_compter_certifs", lambda self: None)
+    monkeypatch.setattr(Panneaux, "compter_certifs", lambda self: None)
     stockage = Stockage(tmp_path / "taches.db")
     attendue = stockage.ajouter(
         taches_modele.Tache(args=("streams", "X", "--fiches", "1"), titre="Streams X")
@@ -1004,12 +1012,12 @@ def test_bandeau_de_rattrapage(qtbot, data_manager, tmp_path, monkeypatch):
     runtime = SimpleNamespace(data_manager=data_manager, disabled=None)
     f = FenetrePrincipale(runtime, reglages, file)
     qtbot.addWidget(f)
-    assert f.bandeau.isVisibleTo(f)
-    assert f.b_file.pastille == "1"  # dès l'ouverture
-    assert "1 tâche en file" in f.bandeau_texte.text()
-    assert "1 interrompue" in f.bandeau_texte.text()
-    f.b_rattraper.click()
-    assert not f.bandeau.isVisibleTo(f)
+    assert f.runs.bandeau.isVisibleTo(f)
+    assert f.barre.b_file.pastille == "1"  # dès l'ouverture
+    assert "1 tâche en file" in f.runs.bandeau.texte.text()
+    assert "1 interrompue" in f.runs.bandeau.texte.text()
+    f.runs.bandeau.b_rattraper.click()
+    assert not f.runs.bandeau.isVisibleTo(f)
     titres = [t.titre for t in file.sections()["attente"]]
     assert titres == ["Crédits Y", "Streams X"]  # l'interrompue remise EN TÊTE
     assert attendue.id in {t.id for t in file.sections()["attente"]}
@@ -1049,10 +1057,10 @@ def test_fermer_pendant_un_run_attend_la_fin(qtbot, fenetre, monkeypatch):
     fenetre.show()
     assert not fenetre.close()  # la fermeture attend
     assert hote.fermetures == [Fermeture.APRES_COURANTE]
-    assert not fenetre.isVisible() and fenetre._attente_fermeture.isVisible()
+    assert not fenetre.isVisible() and fenetre.fermeture.attente.isVisible()
     hote.fini.set()
-    qtbot.waitUntil(lambda: fenetre._fermeture_prete, timeout=5_000)
-    assert not fenetre._attente_fermeture.isVisible()
+    qtbot.waitUntil(lambda: fenetre.fermeture.prete, timeout=5_000)
+    assert not fenetre.fermeture.attente.isVisible()
 
 
 def test_fermer_sans_run_ne_demande_rien(qtbot, fenetre):
@@ -1192,7 +1200,7 @@ def carte(qtbot, fenetre, monkeypatch):
         fenetre.chargement.artist,
         lambda: [],
         lambda s: {},
-        mettre_en_file=fenetre.mettre_en_file,
+        mettre_en_file=fenetre.runs.mettre_en_file,
         debug=True,
     )
     qtbot.addWidget(d)
@@ -1210,9 +1218,9 @@ def test_le_mode_debug_montre_la_maintenance(qtbot, fenetre, monkeypatch):
     from src.gui_qt import certifs
 
     monkeypatch.setattr(certifs, "_etats_reels", lambda: [])
-    assert not fenetre.debug
-    fenetre.entrees_menu["Debug"].setChecked(True)
-    assert fenetre.debug
+    assert not fenetre.barre.debug
+    fenetre.barre.entrees_menu["Debug"].setChecked(True)
+    assert fenetre.barre.debug
     for debug in (True, False):
         d = certifs.FenetreCertifs(fenetre.runtime, fenetre.taches, debug=debug)
         qtbot.addWidget(d)
@@ -1292,7 +1300,7 @@ def test_maj_des_certifs_mise_en_file(qtbot, fenetre, monkeypatch):
         fenetre.chargement.artist,
         lambda: [],
         lambda s: {},
-        mettre_en_file=fenetre.mettre_en_file,
+        mettre_en_file=fenetre.runs.mettre_en_file,
     )
     qtbot.addWidget(d)
     d.mettre_a_jour("SNEP")
@@ -1329,14 +1337,14 @@ def test_fermer_sans_run_attend_que_la_session_soit_rangee(qtbot, fenetre):
     fenetre.show()
     fenetre.close()
     assert hote.fermetures == [Fermeture.APRES_COURANTE]
-    attente = fenetre._attente_fermeture
-    assert attente.isVisible() and not fenetre._fermeture_prete
+    attente = fenetre.fermeture.attente
+    assert attente.isVisible() and not fenetre.fermeture.prete
     for fermer in (attente.close, attente.reject):  # la croix, Échap : elle se réduit
         fermer()
         assert attente.isVisible() and attente.isMinimized()
     hote.sup.session = None
     hote.fini.set()
-    qtbot.waitUntil(lambda: fenetre._fermeture_prete, timeout=3000)
+    qtbot.waitUntil(lambda: fenetre.fermeture.prete, timeout=3000)
 
 
 def test_la_file_detruite_avant_la_fenetre_des_certifs(qtbot, fenetre, monkeypatch):
@@ -1346,13 +1354,13 @@ def test_la_file_detruite_avant_la_fenetre_des_certifs(qtbot, fenetre, monkeypat
     from src.gui_qt import certifs
 
     monkeypatch.setattr(certifs, "_etats_reels", lambda: [])
-    fenetre._ouvrir_certifs()
+    fenetre.panneaux.ouvrir_certifs()
     d = fenetre.findChild(certifs.FenetreCertifs)
     stockage = fenetre.file.stockage
     fenetre.file.fermer_minuterie()
     sip.delete(fenetre.file)
     sip.delete(d)  # une exception ici fait échouer le test (pytest-qt)
-    fenetre.file = FileTaches(stockage, None)  # pour la fermeture de la fixture
+    fenetre.fermeture.file = FileTaches(stockage, None)  # pour la fermeture de la fixture
 
 
 def test_une_tache_planifiee_ne_retient_pas_la_file(qtbot, tmp_path):
@@ -1386,7 +1394,7 @@ def test_un_run_de_regle_ne_dit_que_ce_qui_est_a_regarder(
 
     vues = []
     monkeypatch.setattr(QMessageBox, "show", lambda self: vues.append(self))
-    fenetre._sur_fin_tache(
+    fenetre.runs.sur_fin(
         taches_modele.Tache(
             args=("streams", "X", "--fiches", "1"),
             titre="Streams X",
@@ -1550,7 +1558,7 @@ def test_une_relecture_en_retard_ne_ramene_pas_l_ancien_artiste(qtbot, fenetre):
     d_isha = fenetre.chargement
     fenetre.charger("Autre")
     qtbot.waitUntil(lambda: fenetre.chargement.artist.name == "Autre", timeout=10_000)
-    fenetre._sur_chargement(d_isha, "Isha", garder=True)
+    fenetre.chargeur._recevoir(d_isha, "Isha", 99, relecture=True)
     assert fenetre.chargement.artist.name == "Autre" and "Autre" in fenetre.windowTitle()
 
 
@@ -1565,3 +1573,15 @@ def test_un_run_en_pause_fini_en_hausse_n_est_pas_refait(qtbot, fenetre):
     fenetre.file.stockage.changer_etat(run.id, taches_modele.Etat.EN_HAUSSE, code=4)
     fenetre.file.relire()
     assert fenetre.file.stockage.lister([taches_modele.Etat.EN_ATTENTE]) == []
+
+
+def test_le_compte_rendu_d_un_geste_survit_a_la_relecture(qtbot, fenetre):
+    """2026-12-26 : la relecture qui suit le geste vidait la barre d'état, son compte
+    rendu (« 8 s ») disparaissait aussitôt."""
+    _charger(qtbot, fenetre)
+    arrives = []
+    fenetre.chargeur.arrive.connect(lambda c, relecture: arrives.append(relecture))
+    fenetre.gestes.dit.emit("Titre corrigé")
+    fenetre.gestes.modifie.emit()
+    qtbot.waitUntil(lambda: arrives == [True], timeout=10_000)
+    assert fenetre.statusBar().currentMessage() == "Titre corrigé"

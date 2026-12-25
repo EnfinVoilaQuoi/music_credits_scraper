@@ -615,16 +615,15 @@ def appliquer(runtime: Runtime, artist: Artist) -> BilanCertifs:
         bilan.interrompu("aucun morceau chargé")
         return bilan
     _rematcher(runtime.data_manager, artist, bilan)
-    # Une certification d'un autre titre, datée avant la sortie, est retirée
-    # seule (preuve formelle, journalisée) ; la mémoire empêche le prochain
-    # rematch de la reposer.
+    # Toutes les règles du panneau passent ici, pas seulement celles des certifs : une
+    # certification d'un autre titre retirée, mais aussi un verdict « indécidable ».
     from src.services import revue_auto
 
     bilan.corrections = revue_auto.corriger_apres_run(runtime.data_manager, artist).appliquees
     bilan.rapport = f"{bilan.certifies} morceau(x) certifié(s) pour {artist.name}."
     if bilan.corrections:
         bilan.rapport += (
-            f"\n⚡ {len(bilan.corrections)} rattachement(s) d'un autre titre retiré(s) "
+            f"\n⚡ {len(bilan.corrections)} correction(s) automatique(s) "
             "— détail et « ↩ Rétablir » dans « À trancher »."
         )
     return bilan

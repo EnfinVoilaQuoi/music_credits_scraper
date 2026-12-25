@@ -476,20 +476,27 @@ def _certifs_du_remix_au_meme_credit(matcher, trouvees, track) -> list[dict]:
     if not porte_un_remix(track.title) or segment_de_dj_mix(track.title, track.album):
         return []
     nu = socle_du_titre(track.title)
-    credits_du_remix = {
-        cle_du_credit(m.get("artist_name")): m.get("artist_name")
-        for m in trouvees
-        if porte_un_remix(m.get("title"))
-        and cle(socle_du_titre(m.get("title"))) == cle(nu)
-        and len(cle_du_credit(m.get("artist_name"))) > 1
-    }
     rendu = []
-    for noms, credit in credits_du_remix.items():
+    for noms, credit in credits_du_remix(track.title, trouvees).items():
         for m in matcher.get_track_certifications(credit, nu, juge=equivalents_ou_numerotes):
             meme = cle(m.get("title")) == cle(nu) and cle_du_credit(m.get("artist_name")) == noms
             if meme and m not in rendu:
                 rendu.append(m)
     return rendu
+
+
+def credits_du_remix(titre: str | None, certifs) -> dict[frozenset[str], str]:
+    """PUR. Les crédits, à deux interprètes au moins, sous lesquels un organisme certifie
+    le remix `titre` SOUS SON TITRE. Une certif au titre nu, à l'un de ces crédits, est du
+    remix : la pose et l'audit lisent la même règle."""
+    nu = cle(socle_du_titre(titre))
+    return {
+        cle_du_credit(m.get("artist_name")): m.get("artist_name")
+        for m in certifs
+        if porte_un_remix(m.get("title"))
+        and cle(socle_du_titre(m.get("title"))) == nu
+        and len(cle_du_credit(m.get("artist_name"))) > 1
+    }
 
 
 def cle_du_credit(credit: str | None) -> frozenset[str]:

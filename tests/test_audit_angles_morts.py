@@ -1,5 +1,6 @@
 """Les familles tirées de ce que l'audit ne voyait pas (revue du 2026-12-25, M)."""
 
+import json
 from contextlib import closing
 from datetime import date, datetime, timedelta
 
@@ -169,3 +170,30 @@ def test_l_audit_admet_la_certif_de_l_invite_au_remix(data_manager):
     assert certifier("TAYLOR SWIFT FT KENDRICK LAMAR") == []
     assert certifier("TAYLOR SWIFT") == ["certif_version"]
     assert certifier("TAYLOR SWIFT FT KENDRICK LAMAR", "Un Autre") == ["certif_version"]
+
+
+def test_l_audit_admet_la_certif_nue_au_credit_exact_du_remix(data_manager):
+    """« GOOSEBUMPS » (BPI) au crédit de « GOOSEBUMPS (REMIX) » (SNEP) : la pose la donne
+    au remix (2026-12-25), l'audit en faisait trois erreurs dès la première application."""
+    travis = artiste_en_base(data_manager, "Travis Scott")
+
+    def familles(*credits):
+        certifs = [
+            {"title": titre, "artist_name": credit, "body": "BPI"} for titre, credit in credits
+        ]
+        _sql(data_manager, "DELETE FROM tracks")
+        t = _fiche(data_manager, travis, "Goosebumps (Remix)")
+        _sql(
+            data_manager,
+            "UPDATE tracks SET certifications = :c WHERE id = :i",
+            c=json.dumps(certifs),
+            i=t.id,
+        )
+        with closing(au._connexion(data_manager.db_path)) as c:
+            return [x.famille for x in au.certifs(au._pistes(c, None))]
+
+    remix = ("GOOSEBUMPS (REMIX)", "TRAVIS SCOTT & HVME")
+    assert familles(remix, ("GOOSEBUMPS", "TRAVIS SCOTT & HVME")) == []
+    # Au crédit de l'original, ou sans certif qui nomme le remix : toujours une erreur.
+    assert familles(remix, ("GOOSEBUMPS", "TRAVIS SCOTT")) == ["certif_version"]
+    assert familles(("GOOSEBUMPS", "TRAVIS SCOTT & HVME")) == ["certif_version"]

@@ -175,6 +175,17 @@ class BoutonPastille(QToolButton):
         p.end()
 
 
+def bouton_icone(nom: str, infobulle: str, *, actif: bool = True) -> QToolButton:
+    b = QToolButton()
+    b.setIcon(icones.icone(nom, TOKENS["accent"], 24))
+    b.setIconSize(b.iconSize().expandedTo(b.iconSize()))
+    b.setToolTip(infobulle)
+    b.setAccessibleName(infobulle)
+    b.setMinimumSize(44, 44)
+    b.setEnabled(actif)
+    return b
+
+
 class BoutonFlux(BoutonPastille):
     """Un bouton de flux À FLÈCHE (maquettes du 2026-11-21) : la partie gauche
     lance le run, la flèche ouvre le menu de portée. Pendant son run, il devient

@@ -48,7 +48,7 @@ LECTURES = {
 EXCEPTIONS = {
     ("app.py", "main", "engine"): "branche le compteur d'usage des sources",
     ("app.py", "main", "fermer"): "fermeture du processus",
-    ("fenetre.py", "_ouvrir_sante", "engine"): "la santé des sources, en lecture",
+    ("panneaux.py", "ouvrir_sante", "engine"): "la santé des sources, en lecture",
     ("certifs.py", "corps", "appliquer"): (
         "voie sans file des tâches (tests) : l'app met `certifs apply` en file"
     ),

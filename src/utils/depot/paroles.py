@@ -142,6 +142,7 @@ class DepotParoles:
                     if ligne is None:
                         return
                     texte, source_texte, duree, colonne = ligne
+                    duree = _clean_duration(duree)
                     paroles = paroles_de_reference(texte, source_texte)
                     obs = conn.execute(
                         text(
@@ -150,17 +151,17 @@ class DepotParoles:
                         ),
                         {"id": tid},
                     ).all()
-                    dementies = [i for i, _s, v in obs if lrc_dementi(paroles, v)]
+                    dementies = [i for i, _s, v in obs if lrc_dementi(paroles, v, duree)]
                     for i in dementies:
                         conn.execute(text("DELETE FROM observations WHERE id = :i"), {"i": i})
                     bilan[0] += len(dementies)
                     restantes = [
                         Observation("lyrics_synced", v, s) for i, s, v in obs if i not in dementies
                     ]
-                    res = _reconcile_lyrics_synced(restantes, _clean_duration(duree), paroles)
+                    res = _reconcile_lyrics_synced(restantes, duree, paroles)
                     if res is not None:
                         valeur, source, conf = res.value, res.source, res.confidence
-                    elif colonne and (dementies or lrc_dementi(paroles, colonne)):
+                    elif colonne and (dementies or lrc_dementi(paroles, colonne, duree)):
                         valeur = source = conf = None
                     else:
                         return

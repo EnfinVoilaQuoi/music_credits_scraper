@@ -54,6 +54,16 @@ MOTS_MIN = 8
 #: clip, LRC juste de 3 min 02) ; au-delà de la durée + 5 s seulement, ces
 #: deux-là tombaient à tort.
 RAPPORT_DEBORDEMENT = 1.5
+#: … ou dont moins de cette part des PAIRES de mots sont dans les paroles. Les mots
+#: isolés sont communs à tout un genre : « Charizard (1/4) », 38 s, gardait le LRC de
+#: « Charizard » entier (150 s, 0,43 à 0,63 des mots). Simulé sur la base le
+#: 2026-12-25 : 22 fiches au-delà de 1,5 fois leur durée, 18 LRC retirés, tous faux.
+SEUIL_PAIRES_DEBORDEMENT = 0.45
+#: Un LRC trop PAUVRE pour `MOTS_MIN` (un refrain, une ligne) se juge quand même quand
+#: les paroles sont longues : au moins tant de paires, aucune dans les paroles.
+PAIRES_MIN_PAUVRE = 3
+#: Mots distincts des paroles à partir desquels zéro paire commune est une preuve.
+MOTS_MIN_FACE_AU_PAUVRE = 30
 
 _ENTETE = re.compile(r"\[[^\]]*\]")
 _MOT = re.compile(r"[a-z0-9']+")
@@ -129,17 +139,34 @@ def lrc_dementi(paroles: str | None, lrc: str | None, duree=None) -> bool:
     puis le couplet, 70 s). Avec la `duree` de la fiche (2026-11-22) : un LRC
     dont les mots sont surtout étrangers aux paroles (moins de 0,4 des mots
     du LRC dans les paroles) ET qui court au-delà de `RAPPORT_DEBORDEMENT` fois
-    la durée de la fiche est démenti — deux indices faibles d'accord, quand
+    la durée de la fiche est démenti (ou moins de 0,45 de ses paires) — deux indices faibles d'accord, quand
     une durée isolée ne tranche pas seule (`lrc_garde.limite_du_lrc`)."""
     score = recouvrement(paroles, lrc)
     if score is None:
-        return False
+        return _pauvre_et_etranger(paroles, lrc)
     if score < SEUIL_FAUX:
         return True
     paires = recouvrement_bigrammes(paroles, lrc)
     if paires is not None and paires < SEUIL_FAUX_BIGRAMMES:
         return True
     return _deborde_en_etranger(paroles, lrc, duree)
+
+
+def _pauvre_et_etranger(paroles: str | None, lrc: str | None) -> bool:
+    """PUR. Un LRC de quelques mots dont AUCUNE paire n'est dans des paroles longues :
+    Lucio Bukowski « Je voyage » et « Mon Ultime Rempart » portaient la même phrase
+    anglaise, Vald ×4 une ligne d'un autre morceau (16 pages, 2026-12-25). Un LRC en
+    écriture non latine n'a pas de paire : rien ne se conclut."""
+    if len(mots(paroles)) < MOTS_MIN_FACE_AU_PAUVRE:
+        return False
+    paires = bigrammes(lrc)
+    return len(paires) >= PAIRES_MIN_PAUVRE and not paires & bigrammes(paroles)
+
+
+def _part_des_paires(paroles: str | None, lrc: str | None) -> float:
+    """Part des paires de mots du LRC que portent les paroles."""
+    siennes = bigrammes(lrc)
+    return len(siennes & bigrammes(paroles)) / len(siennes) if siennes else 1.0
 
 
 def _deborde_en_etranger(paroles: str | None, lrc: str | None, duree) -> bool:
@@ -150,7 +177,13 @@ def _deborde_en_etranger(paroles: str | None, lrc: str | None, duree) -> bool:
     if not limite or limite <= 0:
         return False
     part = part_du_lrc_dans_les_paroles(paroles, lrc)
-    if part is None or part >= SEUIL_FAUX:
+    if part is None:
+        return False
+    if part >= SEUIL_FAUX and (
+        # Des paroles Genius PARTIELLES n'ont pas les paires du LRC complet.
+        len(mots(paroles)) < MOTS_MIN_FACE_AU_PAUVRE
+        or _part_des_paires(paroles, lrc) >= SEUIL_PAIRES_DEBORDEMENT
+    ):
         return False
     from src.utils.lrc_garde import fin_du_lrc
 

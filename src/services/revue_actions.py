@@ -612,276 +612,371 @@ def _actions_noter_en_edition(cas: Cas) -> list[Action]:
     return actions
 
 
+def _pour_video_partagee(cas: Cas) -> list[Action]:
+    # Entre pages homonymes, la vidéo est à l'UNE d'elles : la retirer de
+    # toutes serait faux.
+    if cas.preuves.get("homonymes"):
+        return []
+    return [
+        Action(
+            "rejeter_video_partagee",
+            "✖️ Retirer de ces fiches",
+            _rejeter_video_partagee,
+            f"Retirer cette vidéo de {len(cas.preuves.get('track_ids') or [])} fiche(s) ? "
+            "Ses vues ne seront plus comptées pour elles.",
+        )
+    ]
+
+
+def _pour_video(cas: Cas) -> list[Action]:
+    return [
+        Action(
+            "rejeter_video",
+            "✖️ Rejeter la vidéo",
+            _rejeter_video,
+            "Rejeter cette vidéo ? Ses vues ne seront plus comptées pour ce morceau.",
+        )
+    ]
+
+
+def _pour_id_spotify_propose(cas: Cas) -> list[Action]:
+    refuser = Action("refuser_id", "✖️ Refuser", _refuser_id_propose)
+    if cas.preuves.get("spotify_id_fiche"):
+        return [refuser]
+    return [
+        Action(
+            "poser_id",
+            "✔️ Poser l'ID",
+            _poser_id_propose,
+            f"Poser l'ID {cas.preuves['spotify_id_propose']} sur cette fiche ?",
+            reseau=True,
+        ),
+        refuser,
+    ]
+
+
+def _pour_compteur_partage(cas: Cas) -> list[Action]:
+    return [
+        Action(
+            "partager_compteur",
+            "🧮 Compter sur l'autre fiche",
+            _partager_compteur,
+            "Ne plus compter ce compteur Spotify sur cette fiche ? L'ID reste ; le "
+            "compteur ne compte que sur l'autre.",
+        ),
+        Action(
+            "retirer_spotify",
+            "✖️ Retirer l'ID Spotify",
+            _retirer_spotify,
+            f"Retirer l'ID {cas.preuves['spotify_id']} ? Les streams et mesures qui en "
+            "découlent partent avec lui, et il ne sera plus reposé.",
+        ),
+    ]
+
+
+def _pour_compteur_separe(cas: Cas) -> list[Action]:
+    return [Action("recompter", "🧮 Compter ici", _recompter)]
+
+
+def _pour_id_spotify(cas: Cas) -> list[Action] | None:
+    if not cas.preuves.get("spotify_id"):
+        return None
+    return [
+        Action(
+            "retirer_spotify",
+            "✖️ Retirer l'ID Spotify",
+            _retirer_spotify,
+            f"Retirer l'ID {cas.preuves['spotify_id']} ? Les streams et mesures qui en "
+            "découlent partent avec lui, et il ne sera plus reposé.",
+        )
+    ]
+
+
+def _pour_discogs_contredit(cas: Cas) -> list[Action]:
+    return [
+        Action(
+            "discogs_musicbrainz",
+            f"Page {cas.preuves['musicbrainz']} (MusicBrainz)",
+            _choisir_discogs("musicbrainz"),
+        ),
+        Action(
+            "discogs_disques",
+            f"Page {cas.preuves['disques']} (disques)",
+            _choisir_discogs("disques"),
+        ),
+    ]
+
+
+def _pour_id_deezer(cas: Cas) -> list[Action] | None:
+    if not cas.preuves.get("deezer_id"):
+        return None
+    return [
+        Action(
+            "delier_deezer",
+            "✂️ Délier Deezer",
+            _delier_deezer,
+            f"Retirer l'ID Deezer {cas.preuves['deezer_id']} ? L'ISRC, la durée et les "
+            "mesures qui en découlent partent avec lui.",
+        )
+    ]
+
+
+def _pour_songbpm(cas: Cas) -> list[Action]:
+    return [
+        Action(
+            "retirer_songbpm",
+            "✖️ Retirer SongBPM",
+            _retirer_songbpm,
+            "Retirer BPM, tonalité et durée donnés par SongBPM pour ce morceau ?",
+        )
+    ]
+
+
+def _pour_mesures(cas: Cas) -> list[Action]:
+    sources = sorted((cas.preuves.get("bpm") or cas.preuves.get("tonalites") or {}).keys())
+    return [
+        Action(
+            f"ecarter_{s}",
+            f"✖️ Écarter {s}",
+            _ecarter_source(s),
+            f"Retirer BPM et tonalité mesurés par {s} pour ce morceau ?",
+        )
+        for s in sources
+    ]
+
+
+def _pour_meme_enregistrement(cas: Cas) -> list[Action]:
+    fusion = Action(
+        "fusionner",
+        "🔀 Fusionner…",
+        _renvoi("fusion", _fiche, _autre_fiche),
+        resout=False,
+    )
+    return [fusion, *_actions_noter_en_edition(cas)]
+
+
+def _pour_doublon(cas: Cas) -> list[Action]:
+    d = cas.detecteur
+    fusion = Action(
+        "fusionner",
+        "🔀 Fusionner…",
+        _renvoi("fusion", _fiche, _autre_fiche),
+        resout=False,
+    )
+    if d == "doublon_lrc":
+        # Pas le même morceau après examen : c'est alors le LRC qui est faux.
+        return [fusion, _action_retirer_lrc()]
+    return [fusion]
+
+
+def _pour_meme_projet(cas: Cas) -> list[Action]:
+    return [
+        Action(
+            "meme_projet",
+            "💽 Même projet",
+            _reunir_le_projet,
+            "Réunir ces éditions en un seul projet ? Leurs streams d'album et leur "
+            "nature seront ceux d'un même disque.",
+        )
+    ]
+
+
+def _pour_profils_genius(cas: Cas) -> list[Action] | None:
+    if cas.preuves.get("profil_non_lu"):
+        return None
+    return [
+        Action(
+            "meme_personne",
+            "👤 Même personne",
+            _profils_genius(MEME),
+            "Ces deux profils Genius sont-ils une même personne ? Ses crédits se "
+            "réuniront (graphe du studio, graphies, participation).",
+        ),
+        Action("deux_personnes", "≠ Deux personnes", _profils_genius(DEUX)),
+    ]
+
+
+def _pour_page_remplacante(cas: Cas) -> list[Action]:
+    return [
+        Action(
+            f"rattacher_page_{gid}",
+            f"🔗 Page de {artiste} (#{gid})",
+            _rattacher_page(gid),
+            "Rattacher cette page à la fiche ? Les crédits et paroles lus sur "
+            "l'ancienne page seront effacés, puis relus.",
+            reseau=True,
+        )
+        for gid, artiste in cas.preuves["pages"]
+    ]
+
+
+def _pour_hors_du_disque(cas: Cas) -> list[Action]:
+    return [
+        Action(
+            "sortir_du_disque",
+            "💿 Sortir du disque",
+            _sortir_du_disque,
+            f"Sortir cette fiche de « {cas.preuves['parution']} » ? Elle n'y sera plus "
+            "rangée, même si sa page Genius l'y range encore.",
+        )
+    ]
+
+
+def _pour_liens_proposes(cas: Cas) -> list[Action]:
+    refuser = Action("refuser_lien", "✖️ Refuser", _statut_lien("refused"))
+    if cas.preuves.get("kind") == "alias":
+        return [Action("confirmer_lien", "✔️ Confirmer", _statut_lien("confirmed")), refuser]
+    # Une formation demande sa nature (groupe / collectif) : la fenêtre Groupes.
+    return [Action("groupes", "👥 Arbitrer…", _renvoi("groupes"), resout=False), refuser]
+
+
+def _pour_lrc(cas: Cas) -> list[Action]:
+    return [_action_retirer_lrc()]
+
+
+def _pour_paroles_autre_fiche(cas: Cas) -> list[Action]:
+    # Les paroles de secours (et le LRC YTM qui les accompagne), ou le LRC
+    # seul : les deux gestes existants (2026-10-30).
+    textes = cas.preuves.get("textes") or []
+    actions = []
+    if any(t.startswith("paroles") for t in textes):
+        actions.append(
+            Action(
+                "refuser_paroles",
+                "✖️ Retirer ces paroles",
+                lambda c, k: refuser_paroles_ytm(c.data_manager, _fiche(c, k)),
+                "Retirer ces paroles de secours ? Elles ne seront plus reprises.",
+            )
+        )
+    if any(t.startswith("LRC") for t in textes):
+        actions.append(_action_retirer_lrc())
+    return actions
+
+
+def _pour_certif(cas: Cas) -> list[Action] | None:
+    if not cas.preuves.get("certification"):
+        return None
+    return [
+        Action(
+            "retirer_certif",
+            "✖️ Retirer la certification",
+            _retirer_certif,
+            "Retirer cette certification de ce morceau ? Elle ne lui sera plus rattachée.",
+        )
+    ]
+
+
+def _pour_kworb_a_confirmer(cas: Cas) -> list[Action]:
+    return [
+        Action("kworb_meme", "✔️ Même morceau", _kworb_meme_morceau),
+        Action("kworb_autre", "✖️ Autre morceau", _kworb_autre_morceau),
+    ]
+
+
+def _pour_kworb_proposition(cas: Cas) -> list[Action]:
+    from src.services import kworb_decisions
+
+    propose = cas.preuves.get("proposition")
+    return [
+        Action(
+            f"kworb_{v}",
+            ("★ " if v == propose else "") + kworb_decisions.LIBELLES[v],
+            _kworb_decision(v),
+            reseau=v in ("collab", "tiers"),
+        )
+        for v in kworb_decisions.voies_possibles(cas.preuves)
+    ]
+
+
+def _pour_ecart_deezer(cas: Cas) -> list[Action] | None:
+    d = cas.detecteur
+    if not cas.preuves.get("ecart"):
+        return None
+    libelles = {
+        "deezer_link_candidate": "🔗 Rattacher",
+        "deezer_link_review": "✂️ Délier",
+    }
+    libelle = libelles.get(d, "✚ Créer la fiche")
+    ecart = cas.preuves["ecart"]
+    en_plus = []
+    if d not in libelles and (ecart.get("piste") or {}).get("isrc"):
+        # La création s'y refuse (« l'ISRC d'une fiche peut être faux ») :
+        # c'est à l'humain de dire que c'est bien le même enregistrement.
+        en_plus.append(
+            Action(
+                "deezer_rattacher_isrc",
+                "🔗 Rattacher à la fiche du même ISRC",
+                _deezer_rattacher_isrc,
+                f"Rattacher « {cas.morceau} » à la fiche qui porte déjà son ISRC ?",
+            )
+        )
+    if d == "deezer_version" and ecart.get("socle_id"):
+        en_plus.append(
+            Action(
+                "deezer_edition",
+                "📎 Édition du morceau d'origine",
+                _deezer_edition,
+                f"Noter « {cas.morceau} » comme ÉDITION de son morceau d'origine (sa "
+                "durée gardée à part), sans créer de fiche ?",
+            )
+        )
+    return en_plus + [
+        Action(
+            "deezer_appliquer",
+            libelle,
+            _deezer_appliquer,
+            f"{libelle.split(' ', 1)[1]} « {cas.morceau} » ?",
+            reseau=d not in libelles,  # une fiche créée relit la piste chez Deezer
+        ),
+        Action("ecarts_deezer", "💿 Écarts Deezer…", _renvoi("ecarts_deezer"), resout=False),
+    ]
+
+
+def _pour_deezer(cas: Cas) -> list[Action]:
+    return [Action("ecarts_deezer", "💿 Écarts Deezer…", _renvoi("ecarts_deezer"), resout=False)]
+
+
+#: Par détecteur, ce qui propose ses actions : le PREMIER qui en rend. `None` veut dire
+#: « ces preuves ne sont pas les miennes » (un ID de catalogue partagé est de Spotify ou
+#: de Deezer), et passe la main.
+_PROPOSITIONS: dict[str, tuple[Callable[[Cas], list[Action] | None], ...]] = {
+    "video_partagee": (_pour_video_partagee,),
+    **dict.fromkeys(
+        ("video_etrangere", "recherche_perimee", "video_trop_longue", "video_morte"),
+        (_pour_video,),
+    ),
+    "id_spotify_propose": (_pour_id_spotify_propose,),
+    "compteur_partage": (_pour_compteur_partage,),
+    "compteur_separe": (_pour_compteur_separe,),
+    **dict.fromkeys(_CODES_ID_SPOTIFY, (_pour_id_spotify,)),
+    "discogs_contredit": (_pour_discogs_contredit,),
+    "duree_deezer": (_pour_id_deezer,),
+    "id_catalogue_partage": (_pour_id_spotify, _pour_id_deezer),
+    **dict.fromkeys(_CODES_SONGBPM, (_pour_songbpm,)),
+    **dict.fromkeys(("bpm", "tonalite"), (_pour_mesures,)),
+    **dict.fromkeys(_CODES_DOUBLON, (_pour_doublon,)),
+    "meme_enregistrement": (_pour_meme_enregistrement,),
+    "meme_projet": (_pour_meme_projet,),
+    "profils_genius": (_pour_profils_genius,),
+    "page_remplacante": (_pour_page_remplacante,),
+    "hors_du_disque": (_pour_hors_du_disque,),
+    "liens_proposes": (_pour_liens_proposes,),
+    **dict.fromkeys(("lrc_douteux", "lrc_autre_fiche", "lrc_original", "lrc_live"), (_pour_lrc,)),
+    "paroles_autre_fiche": (_pour_paroles_autre_fiche,),
+    **dict.fromkeys(("certif_date", "certif_autre_titre"), (_pour_certif,)),
+    "kworb_a_confirmer": (_pour_kworb_a_confirmer,),
+    "kworb_proposition": (_pour_kworb_proposition,),
+}
+#: Les détecteurs `deezer_*`, un par nature d'écart (`services/ecarts_deezer`).
+_PROPOSITIONS_DEEZER = (_pour_ecart_deezer, _pour_deezer)
+
+
 def actions_pour(cas: Cas) -> list[Action]:
     """Les actions proposées pour un cas (hors « ✓ Normal », toujours là)."""
-    d = cas.detecteur
-    if d == "video_partagee":
-        # Entre pages homonymes, la vidéo est à l'UNE d'elles : la retirer de
-        # toutes serait faux.
-        if cas.preuves.get("homonymes"):
-            return []
-        return [
-            Action(
-                "rejeter_video_partagee",
-                "✖️ Retirer de ces fiches",
-                _rejeter_video_partagee,
-                f"Retirer cette vidéo de {len(cas.preuves.get('track_ids') or [])} fiche(s) ? "
-                "Ses vues ne seront plus comptées pour elles.",
-            )
-        ]
-    if d in ("video_etrangere", "recherche_perimee", "video_trop_longue", "video_morte"):
-        return [
-            Action(
-                "rejeter_video",
-                "✖️ Rejeter la vidéo",
-                _rejeter_video,
-                "Rejeter cette vidéo ? Ses vues ne seront plus comptées pour ce morceau.",
-            )
-        ]
-    if d == "id_spotify_propose":
-        refuser = Action("refuser_id", "✖️ Refuser", _refuser_id_propose)
-        if cas.preuves.get("spotify_id_fiche"):
-            return [refuser]
-        return [
-            Action(
-                "poser_id",
-                "✔️ Poser l'ID",
-                _poser_id_propose,
-                f"Poser l'ID {cas.preuves['spotify_id_propose']} sur cette fiche ?",
-                reseau=True,
-            ),
-            refuser,
-        ]
-    if d == "compteur_partage":
-        return [
-            Action(
-                "partager_compteur",
-                "🧮 Compter sur l'autre fiche",
-                _partager_compteur,
-                "Ne plus compter ce compteur Spotify sur cette fiche ? L'ID reste ; le "
-                "compteur ne compte que sur l'autre.",
-            ),
-            Action(
-                "retirer_spotify",
-                "✖️ Retirer l'ID Spotify",
-                _retirer_spotify,
-                f"Retirer l'ID {cas.preuves['spotify_id']} ? Les streams et mesures qui en "
-                "découlent partent avec lui, et il ne sera plus reposé.",
-            ),
-        ]
-    if d == "compteur_separe":
-        return [Action("recompter", "🧮 Compter ici", _recompter)]
-    if d in _CODES_ID_SPOTIFY and cas.preuves.get("spotify_id"):
-        return [
-            Action(
-                "retirer_spotify",
-                "✖️ Retirer l'ID Spotify",
-                _retirer_spotify,
-                f"Retirer l'ID {cas.preuves['spotify_id']} ? Les streams et mesures qui en "
-                "découlent partent avec lui, et il ne sera plus reposé.",
-            )
-        ]
-    if d == "discogs_contredit":
-        return [
-            Action(
-                "discogs_musicbrainz",
-                f"Page {cas.preuves['musicbrainz']} (MusicBrainz)",
-                _choisir_discogs("musicbrainz"),
-            ),
-            Action(
-                "discogs_disques",
-                f"Page {cas.preuves['disques']} (disques)",
-                _choisir_discogs("disques"),
-            ),
-        ]
-    if d in ("duree_deezer", "id_catalogue_partage") and cas.preuves.get("deezer_id"):
-        return [
-            Action(
-                "delier_deezer",
-                "✂️ Délier Deezer",
-                _delier_deezer,
-                f"Retirer l'ID Deezer {cas.preuves['deezer_id']} ? L'ISRC, la durée et les "
-                "mesures qui en découlent partent avec lui.",
-            )
-        ]
-    if d in _CODES_SONGBPM:
-        return [
-            Action(
-                "retirer_songbpm",
-                "✖️ Retirer SongBPM",
-                _retirer_songbpm,
-                "Retirer BPM, tonalité et durée donnés par SongBPM pour ce morceau ?",
-            )
-        ]
-    if d in ("bpm", "tonalite"):
-        sources = sorted((cas.preuves.get("bpm") or cas.preuves.get("tonalites") or {}).keys())
-        return [
-            Action(
-                f"ecarter_{s}",
-                f"✖️ Écarter {s}",
-                _ecarter_source(s),
-                f"Retirer BPM et tonalité mesurés par {s} pour ce morceau ?",
-            )
-            for s in sources
-        ]
-    if d == "meme_enregistrement":
-        fusion = Action(
-            "fusionner",
-            "🔀 Fusionner…",
-            _renvoi("fusion", _fiche, _autre_fiche),
-            resout=False,
-        )
-        return [fusion, *_actions_noter_en_edition(cas)]
-    if d in _CODES_DOUBLON:
-        fusion = Action(
-            "fusionner",
-            "🔀 Fusionner…",
-            _renvoi("fusion", _fiche, _autre_fiche),
-            resout=False,
-        )
-        if d == "doublon_lrc":
-            # Pas le même morceau après examen : c'est alors le LRC qui est faux.
-            return [fusion, _action_retirer_lrc()]
-        return [fusion]
-    if d == "meme_projet":
-        return [
-            Action(
-                "meme_projet",
-                "💽 Même projet",
-                _reunir_le_projet,
-                "Réunir ces éditions en un seul projet ? Leurs streams d'album et leur "
-                "nature seront ceux d'un même disque.",
-            )
-        ]
-    if d == "profils_genius" and not cas.preuves.get("profil_non_lu"):
-        return [
-            Action(
-                "meme_personne",
-                "👤 Même personne",
-                _profils_genius(MEME),
-                "Ces deux profils Genius sont-ils une même personne ? Ses crédits se "
-                "réuniront (graphe du studio, graphies, participation).",
-            ),
-            Action("deux_personnes", "≠ Deux personnes", _profils_genius(DEUX)),
-        ]
-    if d == "page_remplacante":
-        return [
-            Action(
-                f"rattacher_page_{gid}",
-                f"🔗 Page de {artiste} (#{gid})",
-                _rattacher_page(gid),
-                "Rattacher cette page à la fiche ? Les crédits et paroles lus sur "
-                "l'ancienne page seront effacés, puis relus.",
-                reseau=True,
-            )
-            for gid, artiste in cas.preuves["pages"]
-        ]
-    if d == "hors_du_disque":
-        return [
-            Action(
-                "sortir_du_disque",
-                "💿 Sortir du disque",
-                _sortir_du_disque,
-                f"Sortir cette fiche de « {cas.preuves['parution']} » ? Elle n'y sera plus "
-                "rangée, même si sa page Genius l'y range encore.",
-            )
-        ]
-    if d == "liens_proposes":
-        refuser = Action("refuser_lien", "✖️ Refuser", _statut_lien("refused"))
-        if cas.preuves.get("kind") == "alias":
-            return [Action("confirmer_lien", "✔️ Confirmer", _statut_lien("confirmed")), refuser]
-        # Une formation demande sa nature (groupe / collectif) : la fenêtre Groupes.
-        return [Action("groupes", "👥 Arbitrer…", _renvoi("groupes"), resout=False), refuser]
-    if d in ("lrc_douteux", "lrc_autre_fiche", "lrc_original", "lrc_live"):
-        return [_action_retirer_lrc()]
-    if d == "paroles_autre_fiche":
-        # Les paroles de secours (et le LRC YTM qui les accompagne), ou le LRC
-        # seul : les deux gestes existants (2026-10-30).
-        textes = cas.preuves.get("textes") or []
-        actions = []
-        if any(t.startswith("paroles") for t in textes):
-            actions.append(
-                Action(
-                    "refuser_paroles",
-                    "✖️ Retirer ces paroles",
-                    lambda c, k: refuser_paroles_ytm(c.data_manager, _fiche(c, k)),
-                    "Retirer ces paroles de secours ? Elles ne seront plus reprises.",
-                )
-            )
-        if any(t.startswith("LRC") for t in textes):
-            actions.append(_action_retirer_lrc())
-        return actions
-    if d in ("certif_date", "certif_autre_titre") and cas.preuves.get("certification"):
-        return [
-            Action(
-                "retirer_certif",
-                "✖️ Retirer la certification",
-                _retirer_certif,
-                "Retirer cette certification de ce morceau ? Elle ne lui sera plus rattachée.",
-            )
-        ]
-    if d == "kworb_a_confirmer":
-        return [
-            Action("kworb_meme", "✔️ Même morceau", _kworb_meme_morceau),
-            Action("kworb_autre", "✖️ Autre morceau", _kworb_autre_morceau),
-        ]
-    if d == "kworb_proposition":
-        from src.services import kworb_decisions
-
-        propose = cas.preuves.get("proposition")
-        return [
-            Action(
-                f"kworb_{v}",
-                ("★ " if v == propose else "") + kworb_decisions.LIBELLES[v],
-                _kworb_decision(v),
-                reseau=v in ("collab", "tiers"),
-            )
-            for v in kworb_decisions.voies_possibles(cas.preuves)
-        ]
-    if d.startswith("deezer_") and cas.preuves.get("ecart"):
-        libelles = {
-            "deezer_link_candidate": "🔗 Rattacher",
-            "deezer_link_review": "✂️ Délier",
-        }
-        libelle = libelles.get(d, "✚ Créer la fiche")
-        ecart = cas.preuves["ecart"]
-        en_plus = []
-        if d not in libelles and (ecart.get("piste") or {}).get("isrc"):
-            # La création s'y refuse (« l'ISRC d'une fiche peut être faux ») :
-            # c'est à l'humain de dire que c'est bien le même enregistrement.
-            en_plus.append(
-                Action(
-                    "deezer_rattacher_isrc",
-                    "🔗 Rattacher à la fiche du même ISRC",
-                    _deezer_rattacher_isrc,
-                    f"Rattacher « {cas.morceau} » à la fiche qui porte déjà son ISRC ?",
-                )
-            )
-        if d == "deezer_version" and ecart.get("socle_id"):
-            en_plus.append(
-                Action(
-                    "deezer_edition",
-                    "📎 Édition du morceau d'origine",
-                    _deezer_edition,
-                    f"Noter « {cas.morceau} » comme ÉDITION de son morceau d'origine (sa "
-                    "durée gardée à part), sans créer de fiche ?",
-                )
-            )
-        return en_plus + [
-            Action(
-                "deezer_appliquer",
-                libelle,
-                _deezer_appliquer,
-                f"{libelle.split(' ', 1)[1]} « {cas.morceau} » ?",
-                reseau=d not in libelles,  # une fiche créée relit la piste chez Deezer
-            ),
-            Action("ecarts_deezer", "💿 Écarts Deezer…", _renvoi("ecarts_deezer"), resout=False),
-        ]
-    if d.startswith("deezer_"):
-        return [
-            Action("ecarts_deezer", "💿 Écarts Deezer…", _renvoi("ecarts_deezer"), resout=False)
-        ]
-    return []
+    propositions = _PROPOSITIONS.get(cas.detecteur, ())
+    if cas.detecteur.startswith("deezer_"):
+        propositions += _PROPOSITIONS_DEEZER
+    return next((a for f in propositions if (a := f(cas)) is not None), [])
 
 
 #: Le ✖ de la fiche : (geste du panneau, preuve qui porte la donnée visée).

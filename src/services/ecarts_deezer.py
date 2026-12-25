@@ -1080,12 +1080,14 @@ def page_propre_a_la_version(genius: dict | None, socle: Track | None) -> dict |
 
 def accrocher_genius(ecarts: list[Ecart], artist, genius_api) -> None:
     """Cherche la page Genius de chaque écart (artiste principal + titre
-    normalisé identiques, hit UNIQUE) ; sans hit sûr, rien n'est accroché."""
+    normalisé identiques, hit UNIQUE) ; sans hit sûr, rien n'est accroché. Un
+    titre GÉNÉRIQUE n'est pas cherché : le hit ne dit pas son disque, et la page
+    « Outro » trouvée est celle d'un autre (K1, 2026-12-25)."""
     if genius_api is None:
         return
     cible = normalize_name(artist.name)
     for e in ecarts:
-        if e.nature == "apparition":
+        if e.nature == "apparition" or titre_generique(e.titre):
             continue
         try:
             hits = genius_api.search_songs(f"{artist.name} {e.piste.title_short or e.titre}")
@@ -1858,6 +1860,20 @@ def _contributeurs(e: Ecart, lire_piste) -> tuple[list[tuple[int, str]], bool]:
     return lus, detail is None and e.album.nb_tracks != 1
 
 
+def _rendre_la_page_d_une_autre(track: Track, base: list[Track]) -> bool:
+    """Retire de la fiche neuve une page Genius qu'une fiche de `base` porte déjà ;
+    vrai si elle l'a retirée. `save_track` retrouve une fiche par sa page : la piste
+    s'écrivait SUR l'autre enregistrement (l'« Outro » de *Sexe Violence Rap et
+    Flooze Vol2* sur celle de *Busta Flex*, 163 s contre 69, réparée puis réécrite,
+    2026-12-24). La recherche par le titre ne dit pas de quel disque est la page."""
+    if track.genius_id is None:
+        return False
+    if not any(str(t.genius_id) == str(track.genius_id) for t in base if t.genius_id):
+        return False
+    track.genius_id = track.genius_url = None
+    return True
+
+
 def _titre_libre(track: Track, e: Ecart, base: list[Track]) -> bool:
     """Donne à la fiche neuve un titre qu'aucune autre n'a, au nom de son disque s'il
     le faut. False : une autre fiche du disque l'a déjà."""
@@ -1917,6 +1933,7 @@ def _creer_la_fiche(
         # le juge de l'héritage le trouve, la fiche naît reliée (2026-11-25).
         e.socle = version_heritage.socle_parmi(e.titre, base)
     track = _ligne(artist, e, contributeurs)
+    page_prise = _rendre_la_page_d_une_autre(track, base)
     if not _titre_libre(track, e, base):
         return [f"« {track.title} » : une autre fiche du disque a ce titre — rien créé"]
     if e.socle is not None:
@@ -1941,7 +1958,7 @@ def _creer_la_fiche(
     _reprendre_la_variante_kworb(dm, e, track)
     compte = (
         f"« {track.title} » créé ({LIBELLES[e.nature]}"
-        + (", page Genius accrochée" if e.genius else "")
+        + (", page Genius accrochée" if e.genius and not page_prise else "")
         + ")"
     )
     logger.info(compte)

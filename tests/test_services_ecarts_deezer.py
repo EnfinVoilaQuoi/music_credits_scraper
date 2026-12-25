@@ -1376,3 +1376,38 @@ def test_une_fiche_neuve_prend_un_titre_libre():
     assert not ed._titre_libre(Track(title="Outro"), e, base)
     page = Track(title="Outro", genius_id=5)
     assert ed._titre_libre(page, e, base) and page.title == "Outro"
+
+
+def test_une_page_genius_d_une_autre_fiche_ne_fait_pas_ecrire_dessus(data_manager):
+    """L'« Outro » de *Sexe Violence Rap et Flooze Vol2* s'accrochait à la page de
+    celle de *Busta Flex* et s'écrivait dessus : 163 s au lieu de 69 (K1,
+    2026-12-24, refaite deux jours après sa réparation)."""
+    artiste = Artist(name="Nous")
+    artiste.id = data_manager.save_artist(artiste)
+    ancienne = Track(title="Outro", artist=artiste, album="Balafrés", genius_id=378638)
+    ancienne.isrc, ancienne.duration, ancienne.deezer_id = "FR0001", 69, 1
+    ancienne.id = data_manager.save_track(ancienne)
+    p = dataclasses.replace(_piste(2, "Outro", isrc="FR0002"), duration=163)
+    e = ed.Ecart("absent", _album(7, "Pacman", [p]), p, genius={"id": 378638, "url": "u"})
+
+    (compte,) = ed.creer_lignes(data_manager, artiste, [e])
+
+    fiches = {t.title: t for t in data_manager.get_artist_tracks(artiste.id)}
+    assert set(fiches) == {"Outro", "Outro (Pacman)"}
+    assert (fiches["Outro"].duration, fiches["Outro"].isrc) == (69, "FR0001")
+    assert fiches["Outro (Pacman)"].genius_id is None
+    assert fiches["Outro (Pacman)"].duration == 163
+    assert "page Genius" not in compte
+
+
+def test_un_titre_generique_ne_cherche_pas_sa_page_genius():
+    """La recherche ne dit pas de quel disque est la page « Outro » qu'elle rend."""
+
+    class _Api:
+        def search_songs(self, _requete):
+            raise AssertionError("cherché")
+
+    p = _piste(9, "Outro")
+    e = ed.Ecart("absent", _album(7, "Pacman", [p]), p)
+    ed.accrocher_genius([e], Artist(name="Nous"), _Api())
+    assert e.genius is None

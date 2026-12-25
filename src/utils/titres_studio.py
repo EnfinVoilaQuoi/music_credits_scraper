@@ -6,7 +6,9 @@ Un titre studio est un enregistrement qui a sa propre mesure (BPM, tonalité) :
   fiche de l'artiste) ; un remix ou une acoustique de studio en est un ;
 - une VERSION instrumentale n'en est pas un quand son morceau est en base — même
   mesure, il compterait deux fois. Un morceau instrumental en est un, comme
-  l'instrumentale d'un morceau absent : c'est la seule mesure qu'on en a.
+  l'instrumentale d'un morceau absent : c'est la seule mesure qu'on en a ;
+- le SEGMENT d'un DJ mix n'en est jamais un, même sans son morceau en base (décision
+  utilisateur 2026-12-25) : un passage au tempo du DJ, pas un enregistrement.
 
 Juge unique du filtre « Titres studio » (GUI Qt) et de la heatmap du studio. Les
 featurings et les inédits ne sont pas jugés ici : l'appelant les filtre. Un
@@ -18,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from src.utils.duree_youtube import segment_de_dj_mix
 from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.version_descriptors import (
     cle_de_socle,
@@ -103,7 +106,11 @@ def titres_hors_studio(tracks: Iterable) -> set[int]:
     TOUTES les fiches de l'artiste, featurings compris — l'original d'une
     version peut en être un. Par objet : une fiche neuve n'a pas d'identifiant."""
     tracks = list(tracks)
-    candidats = [t for t in tracks if not prise_de_concert(t.title)]
+    candidats = [
+        t
+        for t in tracks
+        if not prise_de_concert(t.title) and not segment_de_dj_mix(t.title, t.album)
+    ]
     cles = {c for t in candidats if not version_instrumentale(t.title) and (c := _cle(t.title))}
     studio = [t for t in candidats if not _live_final_d_un_morceau(t.title, cles)]
     originaux = [t for t in studio if not version_instrumentale(t.title)]

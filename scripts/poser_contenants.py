@@ -14,10 +14,12 @@ existera.
     python scripts/poser_contenants.py --artiste Flynt --contenant 9716 --contenus 1250 1251
     python scripts/poser_contenants.py --regle [--artiste Flynt ...]   # règle des titres joints
     python scripts/poser_contenants.py --artiste Ye --contenant 7207 --contenus 7090 --delier
+    python scripts/poser_contenants.py --extraits [--artiste Drake ...]  # segments de DJ mix
     python scripts/poser_contenants.py ... --apply                      # backup + écriture
 
 `--regle` : les titres « A + B » / « A / B » dont chaque partie a UNE fiche chez
 l'artiste (`contenants.proposer_contenus`) — sans `--apply`, la simulation.
+`--extraits` : la relation `extrait_de` des segments de DJ mix (`utils.extraits`).
 """
 
 import argparse
@@ -135,12 +137,32 @@ def par_la_regle(dm, artistes: list[str], apply: bool) -> int:
     return 0
 
 
+def les_extraits(dm, artistes: list[str], apply: bool) -> int:
+    """`extrait_de` : chaque segment de DJ mix vers les morceaux qu'il passe."""
+    if apply:
+        from src.utils.database_backup import get_backup_manager
+
+        print(f"💾 Backup : {get_backup_manager().create_backup('before_extraits_dj_mix')}")
+    segments = liens = 0
+    for a in dm.artistes_de_la_base():
+        if artistes and a.name not in artistes:
+            continue
+        fiches = dm.get_artist_tracks(a.id)
+        for t, neuves in liens_contenus.lier_extraits(dm, a.name, fiches, apply=apply):
+            segments += 1
+            liens += len(neuves)
+            print(f"{a.name} — {_decrire(t)} ← " + " + ".join(r["title"] for r in neuves))
+    print(f"\n{segments} segment(s), {liens} lien(s)" + ("" if apply else " (à blanc)"))
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artiste", action="append", default=[], help="nom (répétable)")
     parser.add_argument("--contenant", type=int, help="track_id du medley")
     parser.add_argument("--contenus", type=int, nargs="+", help="track_id des fiches contenues")
     parser.add_argument("--regle", action="store_true", help="règle des titres joints")
+    parser.add_argument("--extraits", action="store_true", help="segments de DJ mix")
     parser.add_argument(
         "--delier", action="store_true", help="retirer le lien et le refuser (au lieu de poser)"
     )
@@ -150,6 +172,8 @@ def main() -> int:
     from src.utils.data_manager import DataManager
 
     dm = DataManager()
+    if args.extraits:
+        return les_extraits(dm, args.artiste, args.apply)
     if args.regle:
         return par_la_regle(dm, args.artiste, args.apply)
     if not (args.contenant and args.contenus and len(args.artiste) == 1):

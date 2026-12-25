@@ -291,6 +291,8 @@ _RELATIONS = (
     ("remix_of", "Remix de", "Remix", "vinyl"),
     ("version_of", "Version de", "Versions", "vinyl"),
     ("translation_fr", "Traduction FR", "Traductions", "language"),
+    # Le segment d'un DJ mix vers les morceaux qu'il passe (`utils.extraits`).
+    ("extrait_de", "Extrait de", "Extraits de", "disc"),
     # Un medley vers chaque fiche qu'il enchaîne (`utils.contenants`).
     ("contient", "Contient", "Contient", "disc"),
     # Le même lien dans l'autre sens, calculé (`contenants_par_contenu`).

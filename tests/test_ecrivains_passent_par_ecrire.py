@@ -13,6 +13,10 @@ Ce crible interdit le MOTIF : toute méthode qui ouvre elle-même une transactio
 d'exceptions, chacune avec sa raison. Une méthode qui reçoit `conn` écrit dans
 la transaction de son appelant : elle n'est pas concernée.
 
+Il ne contrôle PAS que la fiche est marquée (`_toucher`) : une écriture sous
+`_ecrire` qui ne marque rien ne recalcule rien, et seul l'invariant
+`colonne_verdict` de l'audit le verrait.
+
 Ce que `_ecrire` ne fait PAS : propager une colonne partagée aux sœurs (c'est
 `synchroniser_soeurs`, dans `save_track`) ni la retirer chez elles
 (`effacer_chez_les_soeurs`, explicite).
@@ -27,7 +31,9 @@ _PARUTIONS = (
     "aucun verdict n'en dépend"
 )
 _ALBUMS = "projets (e68 : streams et nature du disque) : aucune colonne de fiche"
-_CREDITS = "table `credits` : aucune colonne dérivée n'en dépend"
+#: Une exception près : les invités entrent dans le choix des vidéos comptées
+#: (`DepotVideos._videos_exclues`). 3 000 totaux recalculés, 0 écart (S7, 2026-12-25).
+_CREDITS = "table `credits` : aucune colonne dérivée n'en dépend, invités et vues à part"
 _CREDITS_ALBUM = (
     "tables `genius_album_*` (crédits d'album, clé = ID d'album Genius) : aucune "
     "colonne de fiche, aucun verdict n'en dépend"

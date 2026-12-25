@@ -17,7 +17,11 @@ logger = get_logger(__name__)
 #: Familles « à faire par un run » → l'étape qui les règle, sans la forcer. Les
 #: autres (`colonne_sans_provenance`, `disque_homonyme`) demandent une relecture
 #: forcée ou un script : pas d'office.
-ETAPE_DE_LA_FAMILLE = {"id_spotify_sans_compteur": "streams", "revue:credits_api": "credits"}
+ETAPE_DE_LA_FAMILLE = {
+    "id_spotify_sans_compteur": "streams",
+    "revue:credits_api": "credits",
+    "page_jamais_lue": "credits",
+}
 
 
 def certifs_perimees() -> list[str]:

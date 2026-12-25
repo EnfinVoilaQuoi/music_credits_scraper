@@ -7,6 +7,13 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
+from src.services.familles_audit.angles_morts import (
+    compteurs_chez_une_version,
+    dates_futures_dementies,
+    isrc_dementis,
+    pages_jamais_lues,
+    totaux_sous_une_piste,
+)
 from src.services.familles_audit.certifs import certifs, certifs_non_reliees, magasin_des_certifs
 from src.services.familles_audit.credits import (
     credit_graphie,
@@ -204,6 +211,15 @@ def auditer(
                 "video_morte_sans_preuve", lambda: videos_mortes_sans_preuve(c, pistes)
             )
             audit.cas += etape("date_ancienne", lambda: dates_anciennes(c, pistes))
+            audit.cas += etape("total_sous_une_piste", lambda: totaux_sous_une_piste(c, pistes))
+            audit.cas += etape(
+                "page_jamais_lue", lambda: pages_jamais_lues(c, pistes, pages_desactivees(pistes))
+            )
+            audit.cas += etape("date_future_dementie", lambda: dates_futures_dementies(pistes))
+            audit.cas += etape("isrc_dementi", lambda: isrc_dementis(c, pistes))
+            audit.cas += etape(
+                "compteur_sur_version", lambda: compteurs_chez_une_version(c, pistes)
+            )
             audit.cas += etape("editions_separees", lambda: editions_separees(c, pistes))
             if not noms:
                 # Tout le brut Genius (~6 s) : base entière seulement.

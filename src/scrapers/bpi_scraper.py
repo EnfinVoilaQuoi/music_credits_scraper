@@ -315,23 +315,24 @@ def parse_annuaire(html: str) -> list[tuple[int, str]]:
     return sorties
 
 
-def verifier_fenetre(lignes: list[dict], debut: str, fin: str, obs) -> None:
+def verifier_fenetre(lignes: list[dict], debut: str, fin: str, obs) -> bool:
     """La fenêtre demandée est-elle celle qu'on a obtenue ?
 
     Calque de `riaa_scraper_v2._verifier_fenetre`, et pour la même raison : là-bas
     l'interrupteur de date avait changé de nom sans que rien ne s'en aperçoive,
     parce qu'aucun invariant ne reliait la requête au résultat. Un débordement
     partiel se signale (bornes incluses ou non, on ne tranche pas) ; TOUTES les
-    lignes hors fenêtre ne s'expliquent que par un filtre qui ne filtre plus.
+    lignes hors fenêtre ne s'expliquent que par un filtre qui ne filtre plus : False,
+    la période demandée n'a pas été lue.
     """
     if not (debut and fin):
-        return
+        return True
     dates = [ligne["certification_date"] for ligne in lignes if ligne.get("certification_date")]
     if not dates:
-        return
+        return True
     hors = [d for d in dates if d < debut or d > fin]
     if not hors:
-        return
+        return True
     exemples = ", ".join(sorted(hors)[:3])
     if len(hors) == len(dates):
         logger.error(
@@ -340,11 +341,12 @@ def verifier_fenetre(lignes: list[dict], debut: str, fin: str, obs) -> None:
             "la date de certification."
         )
         obs.fail(IssueKind.PARSE, "fenêtre de dates non respectée")
-    else:
-        logger.warning(
-            f"BPI : {len(hors)}/{len(dates)} certification(s) hors fenêtre "
-            f"{debut}→{fin} (ex. {exemples})"
-        )
+        return False
+    logger.warning(
+        f"BPI : {len(hors)}/{len(dates)} certification(s) hors fenêtre "
+        f"{debut}→{fin} (ex. {exemples})"
+    )
+    return True
 
 
 def parse_verifie(html: str, obs, entetes_connus: Sequence[str] = ()) -> list[dict]:
@@ -711,7 +713,8 @@ class BpiScraper:
             if not lignes:
                 obs.absent(f"aucune certification entre {debut} et {fin}")
                 return []
-            verifier_fenetre(lignes, debut, fin, obs)
+            if not verifier_fenetre(lignes, debut, fin, obs):
+                self.lecture_echouee = True
             if get_details:
                 lignes = await self._avec_paliers(lignes, obs)
             logger.info(f"BPI : {len(lignes)} certification(s) entre {debut} et {fin}")

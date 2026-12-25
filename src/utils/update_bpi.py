@@ -209,6 +209,16 @@ class Collecte(NamedTuple):
 
     lignes: list[dict]
     tronque: bool
+    #: Une page n'a pas pu être lue, ou les lignes rendues ne sont pas celles de la
+    #: fenêtre demandée : ce qui suit manque peut-être (Q3, 2026-12-25).
+    illisible: bool = False
+
+    @property
+    def manque(self) -> str:
+        """Ce qui rend la lecture incomplète, ou une chaîne vide."""
+        if self.illisible:
+            return "une page n'a pas pu être lue"
+        return "plafond atteint" if self.tronque else ""
 
 
 def _collecte(travail) -> Collecte:
@@ -222,7 +232,8 @@ def _collecte(travail) -> Collecte:
     async def _run():
         scraper = BpiScraper()
         try:
-            return Collecte(await travail(scraper), scraper.tronque)
+            lignes = await travail(scraper)
+            return Collecte(lignes, scraper.tronque, scraper.lecture_echouee)
         finally:
             await scraper.aclose()
 
@@ -346,7 +357,9 @@ def fetch_periode(debut: str, fin: str, *, amorce: bool = False) -> bool:
     print(f"✅ {len(lignes)} vue(s), {ajoutees} ajoutée(s) (clean : {total})")
     if collecte.tronque:
         _dire_troncature("Balayage de la période")
-    motif = f"{debut} → {fin} : plafond atteint" if collecte.tronque else ""
+    if collecte.illisible:
+        print("⚠️  Une page n'a pas pu être lue : la période reste à relire")
+    motif = f"{debut} → {fin} : {collecte.manque}" if collecte.manque else ""
     return _depot().clore_lecture("SCRAPE", motif, periode=(d0, d1), amorce=amorce)
 
 
@@ -413,6 +426,9 @@ def full_sweep(get_details: bool = True) -> bool:
     if collecte.tronque:
         _dire_troncature("Balayage COMPLET")
         return _depot().clore_lecture("GLOBAL", "plafond de pagination atteint — corpus tronqué")
+    if collecte.illisible:
+        print("⚠️  Balayage COUPÉ : une page n'a pas pu être lue — le corpus est incomplet")
+        return _depot().clore_lecture("GLOBAL", collecte.manque)
     _depot().clore_lecture("GLOBAL")  # efface un éventuel motif précédent
     print(f"✅ Balayage terminé — {total_ecrit} ligne(s) dans le clean")
     return True

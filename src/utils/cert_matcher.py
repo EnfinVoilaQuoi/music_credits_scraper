@@ -35,6 +35,7 @@ from src.utils.cert_normalize import (
     riaa_level,
 )
 from src.utils.cert_normalize import normalize_text as _normalize_text
+from src.utils.cert_titres import place_grecque
 from src.utils.logger import get_logger
 from src.utils.title_matching import either_contains_as_words, normalize_name
 
@@ -90,6 +91,9 @@ _CAT_MAP = {
     "videos": "video",
     "vidéo": "video",
     "video": "video",
+    # RIAA : un EP. Rangé à part, il n'allait à aucun projet (Q8, 2026-12-25).
+    "shortformalbum": "album",
+    "short form album": "album",
     # BPI : le site écrit « Music DVDs » (au pluriel) pour ce que les trois
     # autres sources appellent une vidéo.
     "music dvds": "video",
@@ -149,6 +153,15 @@ class CertMatcher:
             f"({self.df['body'].value_counts().to_dict() if not self.df.empty else {}})"
         )
 
+    def _norm_credit(self, credit: str) -> str:
+        """Le crédit d'un organisme (ou le nom cherché), « / » lu comme une
+        séparation : `normalize_text` l'ôte, et « RIHANNA/KANYE WEST/MCCARTNEY »
+        devenait un seul mot où « KANYE WEST » ne se trouvait plus — 149 certifs BPI
+        manquaient sur 90 fiches, l'audit cherchant par la même clé (Q1,
+        2026-12-25). `normalize_text` ne change pas : elle fait la clé
+        d'accumulation des corpus nettoyés."""
+        return " / ".join(n for p in (credit or "").split("/") if (n := self._norm(p)))
+
     # ------------------------------------------------------------------ chargement
     def _load_all(self) -> pd.DataFrame:
         rows: list[dict] = []
@@ -196,7 +209,7 @@ class CertMatcher:
             title = str(r.get("title", "")).strip()
             rows.append(
                 {
-                    "artist_clean": self._norm(artist),
+                    "artist_clean": self._norm_credit(artist),
                     "title_clean": self._norm(title),
                     "cat": _norm_cat(r.get("category", "")),
                     "level": str(r.get("certification", "")).strip(),
@@ -229,7 +242,7 @@ class CertMatcher:
             title = str(r.get("title", "")).strip()
             rows.append(
                 {
-                    "artist_clean": self._norm(artist),
+                    "artist_clean": self._norm_credit(artist),
                     "title_clean": self._norm(title),
                     "cat": _norm_cat(r.get("category", "")),
                     "level": str(r.get("certification_level", "")).strip(),
@@ -269,7 +282,7 @@ class CertMatcher:
             title = str(r.get("title", "")).strip()
             rows.append(
                 {
-                    "artist_clean": self._norm(artist),
+                    "artist_clean": self._norm_credit(artist),
                     "title_clean": self._norm(title),
                     "cat": _norm_cat(r.get("category", "")),
                     "level": str(r.get("certification_level", "")).strip(),
@@ -329,7 +342,7 @@ class CertMatcher:
             latin = programme == PROGRAMME_LATIN
             rows.append(
                 {
-                    "artist_clean": self._norm(artist),
+                    "artist_clean": self._norm_credit(artist),
                     "title_clean": self._norm(title),
                     "cat": _norm_cat(col(r, "format_type", "format")),
                     "level": level,
@@ -480,9 +493,9 @@ class CertMatcher:
         (`_indices_par_le_juge`).
         """
         t = self._norm(title)
-        candidates = [self._norm(artist)]
+        candidates = [self._norm_credit(artist)]
         for x in extra_artists or []:
-            nx = self._norm(x)
+            nx = self._norm_credit(x)
             if nx and nx not in candidates:
                 candidates.append(nx)
 
@@ -563,11 +576,16 @@ class CertMatcher:
         vus: set = set()
         juges: dict[str, bool] = {}
         for nom in noms:
-            a = self._norm(nom)
+            a = self._norm_credit(nom)
             if not a:
                 continue
             df = self._sous_ensemble_artiste(a)
-            df = df[(df["cat"] != "album") & df["title_clean"].str[:1].isin(initiales)]
+            titres = df["title_clean"]
+            possibles = titres.str[:1].isin(initiales)
+            if place_grecque(titre):
+                # La SNEP écrit la place en lettre latine (« C. MOSAÏQUE SOLITAIRE »).
+                possibles |= titres.str.match(r"[A-Z] ") & titres.str[2:3].isin(initiales)
+            df = df[(df["cat"] != "album") & possibles]
             for i, titre_certif in zip(df.index, df["title"], strict=True):
                 if i in vus:
                     continue
@@ -594,7 +612,7 @@ class CertMatcher:
             return self.df.iloc[0:0]
         if not any(ch.isalnum() for ch in nom):
             return self.df[self.df["artist_name"].str.contains(nom, regex=False)]
-        a = self._norm(nom)
+        a = self._norm_credit(nom)
         return self._sous_ensemble_artiste(a) if a else self.df.iloc[0:0]
 
     def get_artist_certifications(self, artist: str) -> list[dict[str, Any]]:

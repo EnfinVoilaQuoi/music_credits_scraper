@@ -241,7 +241,10 @@ def appliquer(args) -> int:
         dm.upsert_observations(
             f["id"],
             [
-                Observation("lyrics_synced", lrc, "calage", seen_at=now),
+                # Le score se garde : un seuil revu rejuge les LRC posés (P10).
+                Observation(
+                    "lyrics_synced", lrc, "calage", confidence=round(f["score"], 3), seen_at=now
+                ),
                 Observation(CHAMP_DUREE_AUDIO, round(f["duree_audio"]), "calage", seen_at=now),
             ],
         )

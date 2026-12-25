@@ -401,6 +401,7 @@ def regrouper_en_base(
     bilan = BilanProjets(a_trancher=regroupement.a_trancher, vides_purgees=bilan_vides)
     pris: set[int] = set()
     nouveau: dict[int, int] = {}
+    ytm_a_refaire: set[int] = set()
     # Les plus gros groupes choisissent leur ID d'abord : un projet qui se
     # scinde garde son ID pour la part la plus grande.
     for ids in sorted(regroupement.projets, key=lambda g: (-len(g), g)):
@@ -442,12 +443,15 @@ def regrouper_en_base(
                     text("UPDATE releases SET projet_id = :p WHERE id = :r"), {"p": pid, "r": i}
                 )
                 bilan.deplacees += 1
+                if actuel.get(i) in existants:
+                    ytm_a_refaire |= {pid, actuel[i]}
     # Parutions qui ne sont plus confirmées : sans projet.
     for rid in actuel:
         if rid not in par_id:
             conn.execute(text("UPDATE releases SET projet_id = NULL WHERE id = :r"), {"r": rid})
             bilan.deplacees += 1
     certifs_en_base = _table_existe(conn, "projet_certifications")
+    legataires: set[int] = set()
     for pid in sorted(existants.keys() - pris):
         heritier = None
         if donnees:
@@ -455,6 +459,7 @@ def regrouper_en_base(
             if heritiers:
                 heritier = max(set(heritiers), key=heritiers.count)
                 _leguer(conn, pid, heritier)
+                legataires.add(heritier)
                 # Une édition dont le total n'était que sur son projet ne compte
                 # pas dans la somme : jamais moins que ce qui a été légué.
                 _sommer_ytm(conn, heritier, au_moins=True)
@@ -469,6 +474,11 @@ def regrouper_en_base(
         conn.execute(text("DELETE FROM projets WHERE id = :p"), {"p": pid})
         bilan.retires += 1
     if donnees:
+        # Un projet scindé laissait la somme de TOUTES les éditions à l'ancien, et
+        # rien au nouveau (Josman *HHHH²*, 37,9 M pour 1,5 ; J6, 2026-12-25). Les
+        # deux projets restent : celui qui disparaît a légué le sien.
+        for pid in sorted(p for p in ytm_a_refaire if p in pris):
+            _sommer_ytm(conn, pid, au_moins=pid in legataires)
         recalculer_natures(conn, pris, maintenant=maintenant)
     if certifs_en_base and (bilan.deplacees or bilan.retires or bilan.crees):
         # Le legs garde les certifs ; leur juste répartition (G1, G3, projet

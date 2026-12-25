@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from src.services.panneau.modele import DECISION, INFORMATION
-from src.utils.seuils_durees import MEME_ENREGISTREMENT_S, MEME_FICHIER_S
+from src.utils.seuils_durees import AUTRE_VERSION_S, MEME_ENREGISTREMENT_S, MEME_FICHIER_S
 from src.utils.sources_par_id import TEMOINS_HORS_VIDEO
 from src.utils.title_matching import cle_album, contains_as_words, normalize_name, normalize_title
 from src.utils.version_descriptors import (
@@ -16,6 +16,7 @@ from src.utils.version_descriptors import (
     titre_d_original,
 )
 from src.utils.video_nommee import _FREESTYLE_RE, _mots, _place_de_l_artiste, video_nomme
+from src.utils.vote_durees import famille
 
 # ── Vidéos, streams, dates ──────────────────────────────────────────────────
 
@@ -367,6 +368,8 @@ def video_partagee(ctx):
         # (démo, freestyle, édition) lui revient, quels que soient les autres
         # témoins (décision utilisateur 2026-11-22 : jamais à la démo).
         principale = versions_de_la_page_principale(fiches, vue)
+        if principale is not None and _audio_dementi(principale[0], vue):
+            principale = None
         if principale is not None:
             gagnante, autres = principale
             temoin = "page principale, les autres porteuses en sont des versions"
@@ -508,6 +511,22 @@ def _video_nomme_le_sous_titre(q, v) -> bool:
         if mots and sum(m in vus for m in mots) / len(mots) >= _PART_DU_SOUS_TITRE:
             return True
     return False
+
+
+def _audio_dementi(track, v) -> bool:
+    """PUR. La décision du 2026-11-22 donne le CLIP à la page principale ; une piste
+    audio, elle, a la durée du morceau. Deux catalogues de la page qui la démentent
+    disent que c'est l'enregistrement de l'autre (Future « All The Time », 153 s, a
+    reçu les 237 s d'« All the Time (Original) » ; L5, 2026-12-25)."""
+    if v.kind != "audio" or not v.duration:
+        return False
+    observees = track.durations_observees or {}
+    voix: dict[str, bool] = {}
+    for source in (*TEMOINS_HORS_VIDEO, "discogs"):
+        if duree := observees.get(source):
+            loin = abs(int(duree) - int(v.duration)) > AUTRE_VERSION_S
+            voix[famille(source)] = voix.get(famille(source), True) and loin
+    return len(voix) >= 2 and all(voix.values())
 
 
 def versions_de_la_page_principale(fiches, v):

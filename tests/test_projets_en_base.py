@@ -725,3 +725,25 @@ def test_regrouper_ne_lit_pas_projet_par_projet(data_manager):
     peu = requetes()
     ajouter(4, 40)
     assert requetes() == peu
+
+
+def test_un_projet_scinde_rend_a_chacun_son_total_ytm(data_manager):
+    """J6 (2026-12-25) : séparés, *HHHH²* gardait les 37,9 M des deux disques."""
+    dm = data_manager
+    _base(dm)
+    dm.regrouper_projets(1)
+    ensemble = _projets(dm)
+    assert ensemble[10] == ensemble[11]
+    for rid, vues in ((10, 100), (11, 40)):
+        _sql(dm, "UPDATE releases SET ytm_streams = ? WHERE id = ?", vues, rid)
+    _sql(dm, "UPDATE projets SET ytm_streams = 140 WHERE id = ?", ensemble[10])
+    # La seconde parution se révèle un autre disque : autre titre, autres pistes.
+    _sql(dm, "UPDATE releases SET title = 'Split', release_date = '2015-03-18' WHERE id = 11")
+    _sql(dm, "DELETE FROM release_tracks WHERE release_id = 11")
+    _sql(dm, "INSERT INTO release_tracks (release_id, track_id) VALUES (11, 20)")
+    dm.regrouper_projets(1)
+    apart = _projets(dm)
+    assert apart[10] != apart[11]
+    with dm.engine.connect() as conn:
+        totaux = dict(conn.exec_driver_sql("SELECT id, ytm_streams FROM projets").fetchall())
+    assert (totaux[apart[10]], totaux[apart[11]]) == (100, 40)

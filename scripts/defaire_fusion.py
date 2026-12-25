@@ -14,6 +14,7 @@ une fusion plus ancienne ne se défait que depuis une sauvegarde.
 """
 
 import argparse
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -80,7 +81,7 @@ def defaire(dm, chemin: Path, *, apply: bool, malgre_ecarts: bool) -> int:
             retirees = oublier_fusion(
                 conn, absorbee.get("genius_id"), absorbee.get("title"), absorbee.get("album")
             )
-    except SQLAlchemyError as e:
+    except (SQLAlchemyError, sqlite3.Error) as e:
         print(f"❌ Rien n'est défait : {e}")
         return 1
     # Consigne écrite avec la fusion (2026-12-24) : rendue avec le journal.

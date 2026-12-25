@@ -103,7 +103,13 @@ class DepotVideos:
         valides = {
             r[0]
             for r in conn.execute(
-                select(revue_verdicts.c.cle).where(portee, revue_verdicts.c.detecteur == DETECTEUR)
+                # « Normal » seulement, comme `cles_validees` et l'audit : un
+                # « indécidable » ne dit pas que la vidéo est la sienne (J1).
+                select(revue_verdicts.c.cle).where(
+                    portee,
+                    revue_verdicts.c.detecteur == DETECTEUR,
+                    revue_verdicts.c.verdict == "normal",
+                )
             )
         }
         return videos_exclues(fiche, videos, valides)

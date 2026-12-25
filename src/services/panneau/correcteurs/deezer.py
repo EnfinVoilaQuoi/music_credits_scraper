@@ -25,6 +25,7 @@ from src.services.panneau.regles.deezer_fiches import (
     fiches_de_l_isrc,
     generique_du_disque_le_plus_ancien,
 )
+from src.utils import photo_fiches
 
 
 def _deezer_appliquer(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
@@ -35,8 +36,13 @@ def _deezer_appliquer(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
     ctx = _contexte_action(dm, artiste)
     piste = cas.preuves["ecart"]["piste"]
     avant = dm.dernier_id_de_fiche()
-    compte_rendu = revue_actions._deezer_appliquer(ctx, cas)
-    if compte_rendu.endswith(ecarts_deezer.SANS_EFFET):
+    compte_rendu, photo = _photographie(
+        dm, [cas.track_id], lambda: revue_actions._deezer_appliquer(ctx, cas)
+    )
+    if ecarts_deezer.a_verifier(compte_rendu):
+        # Rien n'est écrit et personne n'a tranché : le cas reste ouvert (L6).
+        raise LookupError(compte_rendu)
+    if ecarts_deezer.sans_effet(compte_rendu):
         # Rien n'a changé : journalisé comme une correction, le cas revenait à
         # chaque run (« Bad Boys de Marseille, Pt. 2 », 8 fois, 2026-12-22).
         _marquer_normal(dm, artiste.id, cas)
@@ -46,6 +52,7 @@ def _deezer_appliquer(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]:
             "type": "lien_deezer",
             "track_id": cas.track_id,
             "ecart": cas.preuves["ecart"],
+            "photo": photo,
         }
     # La fiche CRÉÉE, ou None : la piste pouvait être déjà en base. « Rétablir »
     # ne supprime que celle-là (`_fiche_a_supprimer`).
@@ -71,12 +78,12 @@ def _deezer_rattacher_isrc(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]
     ctx = _contexte_action(dm, artiste)
     isrc = str(cas.preuves["ecart"]["piste"].get("isrc") or "").upper()
     fiche = next((t for t in ctx.tracks.values() if t.isrc and str(t.isrc).upper() == isrc), None)
-    compte_rendu = revue_actions._deezer_rattacher_isrc(ctx, cas)
     annulation = {
         "type": "lien_deezer",
         "track_id": fiche.id if fiche else None,
         "ecart": cas.preuves["ecart"],
     }
+    vises = [annulation["track_id"]]
     if fiche is None:
         # Rattachée aux fiches des MEMBRES (réédition de leurs albums solo
         # créditée à la formation) : chaque lien se défait chez son membre.
@@ -84,7 +91,11 @@ def _deezer_rattacher_isrc(dm, _track, cas: Cas, *, artiste) -> tuple[str, dict]
             {"artist_id": membre.id, "track_id": t.id}
             for membre, t in revue_actions.fiches_des_membres_a_l_isrc(dm, artiste, isrc)
         ]
-    return compte_rendu, annulation
+        vises = [m["track_id"] for m in annulation["membres"]]
+    compte_rendu, annulation["photo"] = _photographie(
+        dm, vises, lambda: revue_actions._deezer_rattacher_isrc(ctx, cas)
+    )
+    return _lie(compte_rendu), annulation
 
 
 def _fiche_designee(dm, artiste, cible_id: int | None):
@@ -219,8 +230,37 @@ def _rattacher_a(dm, artiste, preuve: dict, fiche, matched_by: str) -> tuple[str
     ctx = _contexte_action(dm, artiste)
     ecart = ecarts_deezer.ecart_depuis(preuve, ctx.tracks)
     ecart.nature, ecart.existing_track, ecart.matched_by = "link", fiche, matched_by
-    compte_rendu = ecarts_deezer.creer_une_ligne(dm, artiste, ecart)
-    return compte_rendu, {"type": "lien_deezer", "track_id": fiche.id, "ecart": preuve}
+    compte_rendu, photo = _photographie(
+        dm, [fiche.id], lambda: ecarts_deezer.creer_une_ligne(dm, artiste, ecart)
+    )
+    return _lie(compte_rendu), {
+        "type": "lien_deezer",
+        "track_id": fiche.id,
+        "ecart": preuve,
+        "photo": photo,
+    }
+
+
+def _photographie(dm, vises, geste) -> tuple[str, dict]:
+    """Le compte rendu de `geste` et ce qu'il a changé aux fiches `vises` et à leurs
+    sœurs. Un lien ne se défait que par là : `delier` retirait aussi l'ID, l'ISRC et
+    les mesures d'AVANT le geste (Damso « INTRO », L2 de la revue du 2026-12-25)."""
+    vises = {t for t in vises if t is not None}
+    if not vises:
+        return geste(), {}
+    ids, avant = dm.photographier_fiches(vises)
+    compte_rendu = geste()
+    _, apres = dm.photographier_fiches(vises, ids)
+    return compte_rendu, photo_fiches.difference(avant, apres)
+
+
+def _lie(compte_rendu: str) -> str:
+    """Le compte rendu d'un rattachement ; lève s'il n'a rien rattaché (L6)."""
+    from src.services import ecarts_deezer
+
+    if ecarts_deezer.a_verifier(compte_rendu):
+        raise LookupError(compte_rendu)
+    return compte_rendu
 
 
 def _deezer_edition(
@@ -347,6 +387,8 @@ def _defaire_fiche_deezer(r: Retablissement) -> str:
 
 def _defaire_lien_deezer(r: Retablissement) -> str:
     dm, artiste, annulation = r.dm, r.artiste, r.annulation
+    if r.photo is not None:
+        return _defaire_lien_par_la_photo(r)
     if annulation.get("membres"):
         return " ; ".join(
             _delier_lien_deezer(dm, *_fiche_du_membre(dm, m), annulation["ecart"])
@@ -356,6 +398,26 @@ def _defaire_lien_deezer(r: Retablissement) -> str:
     if fiche is None:
         raise LookupError("la fiche rattachée n'est plus dans la discographie")
     return _delier_lien_deezer(dm, artiste, fiche, annulation["ecart"])
+
+
+def _defaire_lien_par_la_photo(r: Retablissement) -> str:
+    """La fiche telle qu'avant le lien. La page est refusée, sauf si la fiche la
+    portait déjà avant : c'est l'ID d'avant qui revient, pas une erreur."""
+    from src.utils.corrections_fiches import memoriser_deezer_refuse
+
+    dm, annulation = r.dm, r.annulation
+    dm.reposer_photo(r.photo)
+    did = int(annulation["ecart"]["piste"]["id"])
+    liens = annulation.get("membres") or [
+        {"artist_id": r.artiste.id, "track_id": annulation["track_id"]}
+    ]
+    refusees = 0
+    for lien in liens:
+        _artiste, fiche = _fiche_du_membre(dm, lien)
+        connues = {fiche.deezer_id, *(e.get("deezer_id") for e in dm.get_track_editions(fiche.id))}
+        if did not in {int(c) for c in connues if c is not None}:
+            refusees += bool(memoriser_deezer_refuse(fiche, did))
+    return f"lien Deezer {did} défait" + (", page refusée" if refusees else "")
 
 
 def _defaire_edition_deezer(r: Retablissement) -> str:

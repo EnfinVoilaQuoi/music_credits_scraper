@@ -485,7 +485,8 @@ def _match_existing(
         return by_deezer_id[piste.id], "deezer_id"
     if piste.isrc:
         for track in by_isrc.get(piste.isrc.upper(), []):
-            if normalize_title(track.title) == title_key:
+            # Une piste DÉLIÉE à la main ne revient pas non plus par l'ISRC (S3).
+            if normalize_title(track.title) == title_key and piste.id not in deezer_refuses(track):
                 return track, "isrc"
     candidats = _candidats_au_titre(piste, title_key, by_title, by_compact, album)
     # Une piste DÉLIÉE à la main ne revient pas sur cette fiche.
@@ -575,7 +576,8 @@ def _departager(
 ) -> tuple[Track, str]:
     """La fiche retenue parmi celles du titre, et sa preuve : le disque pour un titre
     générique, puis la durée, qui ne sert qu'à contredire."""
-    generique = bool(set(title_key.split()) & MOTS_DE_MEME_MORCEAU)
+    # « Interlude 2 » : `normalize_title` colle le numéro, le mot seul ne suffit pas (S2).
+    generique = bool(set(title_key.split()) & MOTS_DE_MEME_MORCEAU) or titre_generique(piste.title)
     if generique and album is not None:
         siens = [
             t
@@ -601,7 +603,7 @@ def _departager(
             return a_duree[0], "title_duration"
         if datees and len(datees) == len(candidats):
             return datees[0], "title_duration_conflict"
-    if set(title_key.split()) & MOTS_DE_MEME_MORCEAU:
+    if generique:
         return candidats[0], "title_generique"
     if len(candidats) > 1:
         # Doublon intra-artiste (Josman « BOSS »/« Boss ») : désigner l'un des
@@ -1370,6 +1372,18 @@ def detecter(runtime, artist, *, deezer_id: int, should_stop=None, genius_api=No
 
 #: Fin du compte rendu d'un geste qui n'a RIEN changé (relu par `revue_auto`).
 SANS_EFFET = "— rien"
+
+
+def sans_effet(compte: str) -> bool:
+    """PUR. Le compte rendu d'une ligne qui n'a RIEN écrit, la piste étant connue.
+    « rattaché à « … », rien créé » a écrit le lien, lui."""
+    return compte.endswith((SANS_EFFET, "— rien créé"))
+
+
+def a_verifier(compte: str) -> bool:
+    """PUR. Rien d'écrit, et la question reste entière : ISRC porté par un autre
+    titre, rattachement refusé. Passait pour une correction faite (L6, 2026-12-25)."""
+    return compte.endswith(("rien créé, à vérifier", "rattachement impossible"))
 
 
 def _deja_en_base(e: Ecart, base: list[Track]) -> tuple[Track | None, str | None]:

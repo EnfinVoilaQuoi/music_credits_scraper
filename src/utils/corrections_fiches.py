@@ -223,7 +223,7 @@ def _lignes_de(conn, nature: str, table: str, artiste, genius_id, titre, album) 
     lignes = (
         conn.execute(
             text(
-                "SELECT genius_id, artiste, titre, album, valeur, detail"
+                "SELECT genius_id, artiste, titre, album, valeur, detail, decide_le"
                 f"{', origine' if table == 'refus' else ''} FROM {table} "
                 "WHERE nature = :n AND (artiste = :a OR genius_id = :g)"
             ),
@@ -420,6 +420,80 @@ def origine_du_refus(track, nature: str, valeur) -> str | None:
     pour ne plus dire « retiré à la main » d'un refus automatique."""
     cle = _cle(nature, valeur)
     return next((r.get("origine") for r in _lignes(track, nature) if r["valeur"] == cle), None)
+
+
+def leguer_refus(conn, keep_id: int, delete_id: int) -> int:
+    """À une fusion, les refus d'identifiant et de vidéo faits À LA MAIN sur la
+    fiche absorbée passent à la gardée : sous la désignation de l'absorbée, plus
+    aucune fiche ne les lisait (Everlast « Put Your Lights On », 2026-12-24 : trois
+    ID du live refusés, perdus ; J2 de la revue du 2026-12-25). Sauf la valeur que
+    la gardée porte : « cet ID est à l'autre fiche » n'a plus d'objet. Le refus
+    d'une RÈGLE se rejuge seul. Rend le nombre légué."""
+    from sqlalchemy import text
+
+    def fiche(track_id):
+        return (
+            conn.execute(
+                text(
+                    "SELECT t.*, a.name AS artiste FROM tracks t "
+                    "JOIN artists a ON a.id = t.artist_id WHERE t.id = :t"
+                ),
+                {"t": track_id},
+            )
+            .mappings()
+            .first()
+        )
+
+    gardee, absorbee = fiche(keep_id), fiche(delete_id)
+    if gardee is None or absorbee is None:
+        return 0
+    portees = {
+        (nature, _cle(nature, gardee[colonne]))
+        for colonne, nature in NATURE_DU_REFUS_D_IDENTITE.items()
+        if gardee[colonne] not in (None, "")
+    }
+    for nature, colonne, table in (
+        ("id_spotify", "spotify_id", "track_spotify_ids"),
+        ("video", "video_id", "track_videos"),
+    ):
+        portees |= {
+            (nature, _cle(nature, r[0]))
+            for r in conn.execute(
+                text(f"SELECT {colonne} FROM {table} WHERE track_id = :t"),  # noqa: S608
+                {"t": keep_id},
+            )
+        }
+    designation = (
+        {"genius_id": gardee["genius_id"]}
+        if gardee["genius_id"]
+        else {"titre": gardee["title"], "album": gardee["album"]}
+    )
+    legues = 0
+    for nature in (*NATURE_DU_REFUS_D_IDENTITE.values(), "video"):
+        for r in _lignes_de(
+            conn,
+            nature,
+            "refus",
+            absorbee["artiste"],
+            absorbee["genius_id"],
+            absorbee["title"],
+            absorbee["album"],
+        ):
+            if (r.get("origine") or "").startswith("regle:") or (nature, r["valeur"]) in portees:
+                continue
+            legues += _inserer(
+                designation,
+                gardee["artiste"],
+                gardee["title"],
+                gardee["album"],
+                nature,
+                r["valeur"],
+                r["decide_le"],
+                conn=conn,
+                origine=r.get("origine"),
+                detail=json.loads(r["detail"]) if r["detail"] else None,
+            )
+    return legues
 
 
 def refus_videos_a_la_fusion(conn, keep_id: int, delete_id: int) -> set[str]:

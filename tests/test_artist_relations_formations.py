@@ -186,9 +186,10 @@ class TestPropagationDeLaNature:
 
 
 class TestSuppressionArtiste:
-    def test_supprimer_un_artiste_emporte_ses_liens_DANS_LES_DEUX_SENS(self, data_manager):
+    def test_supprimer_un_artiste_ne_laisse_aucun_renvoi_vers_lui(self, data_manager):
         """Sinon la discographie réunie d'un coéquipier irait chercher un
-        artiste qui n'existe plus."""
+        artiste qui n'existe plus. Le lien, lui, reste chez le coéquipier : sa clé
+        est le nom, sa nature a pu être choisie à la main (J5, 2026-12-25)."""
         _artiste(data_manager, "IAM")
         shurikn = _artiste(data_manager, "Shurik'N")
         data_manager.record_artist_relations(shurikn.id, [_rel("IAM", formation="groupe")])
@@ -196,8 +197,14 @@ class TestSuppressionArtiste:
         data_manager.delete_artist("IAM")
 
         with data_manager.engine.connect() as conn:
-            assert conn.exec_driver_sql("SELECT COUNT(*) FROM artist_relations").scalar() == 0
+            renvois = conn.exec_driver_sql(
+                "SELECT artist_id, related_name, related_artist_id FROM artist_relations"
+            ).fetchall()
+        assert renvois == [(shurikn.id, "IAM", None)]
         assert data_manager.ids_discographie_reunie(shurikn.id) == [shurikn.id]
+        # Repris à neuf, le groupe rapporte ses morceaux sans rien reconfirmer.
+        iam = _artiste(data_manager, "IAM")
+        assert data_manager.ids_discographie_reunie(shurikn.id) == [shurikn.id, iam.id]
 
     def test_supprimer_un_artiste_emporte_les_videos_de_ses_morceaux(self, data_manager):
         """e20 : même absence de cascade FK, mêmes orphelines."""

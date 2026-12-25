@@ -8,7 +8,11 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.enrichment.observation import Observation
-from src.utils.corrections_fiches import consigner_fusion, refus_videos_a_la_fusion
+from src.utils.corrections_fiches import (
+    consigner_fusion,
+    leguer_refus,
+    refus_videos_a_la_fusion,
+)
 from src.utils.credit_sources import fondre_graphies_en_base, unir_confirmations_en_base
 from src.utils.credits_genius_api import purger_provisoires_couverts
 from src.utils.dates import SOURCES_DATEES_PAR_EDITION, la_plus_ancienne
@@ -432,7 +436,15 @@ class DepotFusion:
     #: d'un radio edit, son ISRC, sa date, le minutage de ses paroles. Gardées
     #: dans la ligne d'édition, JAMAIS versées sur l'original (elles y
     #: gagneraient l'arbitrage quand l'original n'a pas la même source).
-    _CHAMPS_D_EDITION = ("duration", "isrc", "release_date", "lyrics_synced")
+    #: `lrc_duree_audio` accompagne le LRC : laissée, elle se collait au LRC de
+    #: l'original (« Purple Coming In », 262 s pour 195 ; J3, 2026-12-25).
+    _CHAMPS_D_EDITION = (
+        "duration",
+        "isrc",
+        "release_date",
+        "lyrics_synced",
+        "lrc_duree_audio",
+    )
 
     def _absorber_en_edition(self, conn, keep_id: int, delete_id: int, edition: dict) -> None:
         """L'absorbée devient l'édition `edition` (libellé et colonnes de
@@ -836,6 +848,10 @@ class DepotFusion:
                         "(garder la page, ou la noter en édition)"
                     )
                 refuses = self._identites_refusees_a_la_fusion(conn, keep_id, delete_id)
+                if edition is None:
+                    # Même enregistrement : ce qui a été refusé à la main à l'une
+                    # l'est à l'autre (J2). Une édition garde ses refus pour elle.
+                    leguer_refus(conn, keep_id, delete_id)
                 self._fusionner_identite(conn, keep_id, delete_id, refuses)
                 transferred = self._fusionner_credits(conn, keep_id, delete_id)
                 self._oublier_les_recherches(conn, delete_id)

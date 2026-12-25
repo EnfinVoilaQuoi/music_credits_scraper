@@ -26,6 +26,7 @@ from src.utils.video_nommee import (
     _place_de_l_artiste,
     video_nomme,
 )
+from src.utils.vote_durees import famille
 
 #: Vues YouTube au-delà desquelles un écart avec Spotify devient suspect, et
 #: rapport qui le rend anormal (Booba « Cruella » : 5,5 M contre 316 k).
@@ -166,8 +167,12 @@ def recherche_dementie(track, ctx=None):
     if not track.videos:
         return None
     observees = track.durations_observees or {}
-    catalogues = sorted(int(d) for s in TEMOINS_HORS_VIDEO if (d := observees.get(s)))
-    if len(catalogues) < 2 or catalogues[-1] - catalogues[0] > MEME_ENREGISTREMENT_S:
+    temoins = {s: int(d) for s in TEMOINS_HORS_VIDEO if (d := observees.get(s))}
+    catalogues = sorted(temoins.values())
+    # ReccoBeats relaie Spotify : une seule voix (S5).
+    if len({famille(s) for s in temoins}) < 2 or (
+        catalogues[-1] - catalogues[0] > MEME_ENREGISTREMENT_S
+    ):
         return None
     proprietaires = _proprietaires_des_videos(ctx) if ctx is not None else {}
     for v in sorted(track.videos, key=lambda x: -(x.views or 0)):

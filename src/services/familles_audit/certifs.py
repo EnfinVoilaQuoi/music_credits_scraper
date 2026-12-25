@@ -44,6 +44,7 @@ def certifs(pistes) -> list[Cas]:
             continue
         version = porte_une_version(t["title"])
         portees = json.loads(t["certifications"])
+        cas += _en_double(t, portees)
         for e in portees:
             if e.get("echo"):
                 continue
@@ -82,6 +83,17 @@ def certifs(pistes) -> list[Cas]:
             nature = INFORMATION if certif_du_morceau(t["title"], ct) else ERREUR
             cas.append(Cas(famille, t["artiste"], [t["id"]], lib, nature))
     return cas
+
+
+def _en_double(t, portees) -> list[Cas]:
+    """Le même événement deux fois : même organisme, titre, crédit, palier et date."""
+    champs = ("body", "title", "artist_name", "certification", "certification_date")
+    vus = collections.Counter(tuple(e.get(k) for k in champs) for e in portees if not e.get("echo"))
+    return [
+        Cas("certif_en_double", t["artiste"], [t["id"]], f"{_lib(t)} ← {cle[0]} «{cle[1]}» ×{n}")
+        for cle, n in vus.items()
+        if n > 1
+    ]
 
 
 def _forme(t) -> SimpleNamespace:

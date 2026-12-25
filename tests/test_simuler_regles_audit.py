@@ -119,7 +119,17 @@ class TestCatalogueDuBrut:
                 (
                     "deezer",
                     "https://api.deezer.com/album/10/tracks?limit=100",
-                    {"data": [{"id": 1, "title": "Bubble Prod", "isrc": "FR1"}]},
+                    {
+                        "data": [
+                            {
+                                "id": 1,
+                                "title": "Bubble Prod",
+                                "isrc": "FR1",
+                                "disk_number": 2,
+                                "track_position": 7,
+                            }
+                        ]
+                    },
                 ),
                 (
                     "deezer",
@@ -141,7 +151,8 @@ class TestCatalogueDuBrut:
         )
         cat = sim.CatalogueDuBrut(b)
         b.close()
-        assert cat.albums == {"10": [{"id": "1", "title": "Bubble Prod", "isrc": "FR1"}]}
+        piste = {"id": "1", "title": "Bubble Prod", "isrc": "FR1", "disque": 2, "numero": 7}
+        assert cat.albums == {"10": [piste]}
         assert cat.pistes == {"2": {"album_id": "20", "album_title": "Tulum"}}
         assert cat.itunes["44003344761"][0] == {"55"}
 

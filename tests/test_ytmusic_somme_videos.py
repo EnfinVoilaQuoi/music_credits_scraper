@@ -354,21 +354,12 @@ class TestSelectionDeMorceaux:
         assert result["identity"]["ytm_titles"] == 2
         assert result["matched"] == 2  # les deux titres sont bien reconnus
 
-    def test_aucun_total_dalbum_sous_selection(self, sans_recherche):
-        """Il s'additionne sur tous les morceaux du disque, dont les compteurs ne
-        sont plus demandés : l'écrire donnerait un total amputé."""
+    def test_sous_selection_le_total_compte_aussi_les_autres(self, sans_recherche):
+        """Il lit les fiches de la BASE : le morceau non coché y garde ses vues. Sauter
+        l'écriture laissait l'ancien total (1 860 périmés, 2026-12-26)."""
         dm = FakeDM(self._tracks())
+        dm._tracks[1].streams.ytm_streams = 800  # lu par un run précédent
         mod.update_ytmusic_streams(_ARTIST, dm, api=self._api(), track_ids={1})
-        assert dm.album_writes == []
-
-    def test_les_actifs_ne_sont_pas_une_selection(self, sans_recherche):
-        """Une page désactivée fait passer l'ensemble des ACTIFS par `track_ids` :
-        les totaux d'album s'écrivent quand même (2026-12-22 : 71 artistes n'en
-        recevaient plus aucun)."""
-        dm = FakeDM(self._tracks())
-        mod.update_ytmusic_streams(
-            _ARTIST, dm, api=self._api(), track_ids={1, 2}, totaux_d_album=True
-        )
         assert dm.album_writes == [("Alb", 1300)]
 
     def test_sans_selection_rien_ne_change(self, sans_recherche):

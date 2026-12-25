@@ -8,11 +8,15 @@ from datetime import datetime
 from pathlib import Path
 
 from src.services.familles_audit.angles_morts import (
+    auditeurs_qui_sautent,
     compteurs_chez_une_version,
+    compteurs_qui_sautent,
     dates_futures_dementies,
     isrc_dementis,
     pages_jamais_lues,
+    pistes_sans_numero,
     totaux_sous_une_piste,
+    totaux_ytm_perimes,
 )
 from src.services.familles_audit.certifs import certifs, certifs_non_reliees, magasin_des_certifs
 from src.services.familles_audit.credits import (
@@ -212,6 +216,10 @@ def auditer(
             )
             audit.cas += etape("date_ancienne", lambda: dates_anciennes(c, pistes))
             audit.cas += etape("total_sous_une_piste", lambda: totaux_sous_une_piste(c, pistes))
+            audit.cas += etape("total_ytm_perime", lambda: totaux_ytm_perimes(dm.engine, pistes))
+            audit.cas += etape("piste_sans_numero", lambda: pistes_sans_numero(dm.engine, pistes))
+            audit.cas += etape("compteur_saute", lambda: compteurs_qui_sautent(c, pistes))
+            audit.cas += etape("auditeurs_sautent", lambda: auditeurs_qui_sautent(c, pistes))
             audit.cas += etape(
                 "page_jamais_lue", lambda: pages_jamais_lues(c, pistes, pages_desactivees(pistes))
             )

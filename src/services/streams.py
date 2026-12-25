@@ -149,7 +149,6 @@ def run(
                         artist,
                         dm,
                         track_ids=ids,
-                        totaux_d_album=artiste_entier,
                         stop_requested=hooks.should_stop,
                     )
                     if results["ytm"].get("interrompu"):

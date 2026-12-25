@@ -7,8 +7,7 @@ Relus dans le brut, sans réseau. Un total n'est réécrit que si le brut redonn
 EXACTEMENT le total faux de la base : c'est la preuve qu'on relit la même lecture ;
 sinon le projet est signalé, un run `streams` le refera.
 
-YouTube Music : aucun total ne s'écrivait plus pour un artiste à page désactivée.
-Recalculés depuis les fiches (`totaux_albums_ytm`), comme en fin de run.
+YouTube Music : recalculés depuis les fiches (`utils.totaux_ytm`), comme en fin de run.
 
     python scripts/recalculer_totaux_albums.py                  # à blanc
     python scripts/recalculer_totaux_albums.py --artiste Kanye  # un artiste (sous-chaîne)
@@ -20,11 +19,14 @@ Chaque total garde la date de sa LECTURE, pas celle du calcul.
 """
 
 import argparse
+import collections
 import json
 import sys
 from pathlib import Path
 
 from sqlalchemy import text
+
+from src.utils.totaux_ytm import remettre_a_jour, totaux_perimes
 
 
 def totaux_faux(compositions: dict[str, dict]) -> set[int]:
@@ -123,44 +125,22 @@ def spotify(dm, artistes: dict[int, str], apply: bool) -> None:
 
 
 def ytm(dm, artistes: dict[int, str], apply: bool) -> None:
-    from src.utils.streams_calculator import totaux_albums_ytm
-    from src.utils.title_matching import cle_album
-
+    """Le même calcul qu'en fin de run (`utils.totaux_ytm`), limité à ces artistes."""
     print("\n== YouTube Music : totaux recalculés depuis les fiches")
-    changes = 0
-    for aid, nom in artistes.items():
-        fiches = dm.get_artist_tracks(aid)
-        with dm.engine.connect() as conn:
-            en_base = {
-                cle_album(t): n
-                for t, n in conn.execute(
-                    text(
-                        "SELECT r.title, r.ytm_streams FROM releases r JOIN projets p "
-                        "ON p.id = r.projet_id WHERE p.artist_id = :a ORDER BY r.ytm_streams"
-                    ),
-                    {"a": aid},
-                )
-            }
-        dates: dict[str, object] = {}
-        for t in fiches:
-            if t.album and t.streams.ytm_streams_updated:
-                cle = cle_album(t.album)
-                dates[cle] = max(dates.get(cle) or "", str(t.streams.ytm_streams_updated))
-        neufs = haut = bas = 0
-        for cle, (titres, total) in totaux_albums_ytm(fiches).items():
-            if total <= 0 or cle not in en_base or en_base[cle] == total:
-                continue
-            avant = en_base[cle]
-            neufs += avant is None
-            haut += avant is not None and total > avant
-            bas += avant is not None and total < avant
-            if apply:
-                for titre in sorted(titres):
-                    dm.update_album_ytm_streams(aid, titre, total, updated_at=dates.get(cle))
-        if neufs or haut or bas:
-            changes += neufs + haut + bas
-            print(f"  {nom} : {neufs} sans total, {haut} en hausse, {bas} en baisse")
-    print(f"  {changes} total(aux) à écrire")
+    with dm.engine.connect() as conn:
+        perimes = totaux_perimes(conn, artistes)
+    par_artiste = collections.defaultdict(list)
+    for p in perimes:
+        par_artiste[artistes[p.artist_id]].append(p)
+    for nom, siens in sorted(par_artiste.items()):
+        neufs = sum(p.en_base is None for p in siens)
+        haut = sum(p.en_base is not None and p.total > p.en_base for p in siens)
+        print(
+            f"  {nom} : {neufs} sans total, {haut} en hausse, {len(siens) - neufs - haut} en baisse"
+        )
+    print(f"  {len(perimes)} total(aux) à écrire")
+    if apply:
+        remettre_a_jour(dm.engine, artistes)
 
 
 def main() -> int:

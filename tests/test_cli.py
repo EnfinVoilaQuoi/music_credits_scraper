@@ -152,6 +152,8 @@ def sans_effets(monkeypatch, tmp_path):
     monkeypatch.setattr(cli, "_fermer", lambda runtime: None)
     monkeypatch.setattr(cli, "_installer_ctrl_c", lambda: None)
     monkeypatch.setattr(cli.usage_repository, "attach", lambda engine: None)
+    rt.disques = []
+    monkeypatch.setattr(cli, "_remettre_les_disques_a_jour", rt.disques.append)
     # L'audit de fin de run lit une vraie base : neutralisé ici, testé à part.
     from src.services import audit
 
@@ -226,6 +228,7 @@ class TestAuditDeFin:
         sans_effets.hausse, sans_effets.avait_reference = {"id_partage": (2, 3)}, True
         assert cli.main(["enrich", "S"]) == cli.EN_HAUSSE
         assert "id_partage : 2 → 3" in capsys.readouterr().out
+        assert sans_effets.disques == [sans_effets]  # totaux et numéros, avant l'audit
 
     def test_premier_audit_ne_change_pas_le_code(self, sans_effets, monkeypatch):
         """Sans référence, les invariants non nuls ne sont pas imputés au run."""

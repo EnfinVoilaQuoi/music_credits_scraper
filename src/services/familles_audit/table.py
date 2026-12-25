@@ -38,8 +38,14 @@ FAMILLES = {
     "date_future_dementie": "sortie datée dans le futur d'un morceau déjà écouté sur Spotify",
     "isrc_dementi": "ISRC de la fiche ≠ celui de sa page Deezer",
     "compteur_sur_version": "compteur partagé compté sur une version, refusé à l'original",
+    "compteur_saute": "compteur Spotify multiplié par neuf, ou divisé par cinq, d'une lecture à l'autre",
+    "auditeurs_sautent": "auditeurs mensuels triplés, ou tombés au tiers, d'une lecture à l'autre",
+    "certif_en_double": "même certification deux fois sur une fiche",
     # ── Hors critère (natures `RUN` et `INFORMATION`) ──
     "total_sous_une_piste": "total Spotify d'un disque sous le compteur d'une seule de ses pistes",
+    "total_ytm_perime": "total YouTube Music d'un disque ≠ somme de ses fiches (à refaire en fin "
+    "de run)",
+    "piste_sans_numero": "piste sans numéro, que la liste Deezer du disque donne",
     "page_jamais_lue": "page Genius en base depuis plus de 7 jours, jamais lue",
     "meme_enregistrement": "titres non équivalents, paroles à ≥ 90 %, autre durée (version non nommée)",
     "colonne_sans_provenance": "durée, date, ISRC ou LRC en colonne sans aucune observation",
@@ -98,6 +104,8 @@ FAMILLES_DECISION: tuple[str, ...] = (
 #: s'affichaient à 0 sans paraître ailleurs (1 319 cas cachés le 2026-11-09).
 FAMILLES_HORS_CRITERE = (
     "total_sous_une_piste",
+    "total_ytm_perime",
+    "piste_sans_numero",
     "page_jamais_lue",
     "meme_enregistrement",
     "hors_du_disque",

@@ -108,3 +108,13 @@ def test_la_certif_du_disque_passe_avant_celle_d_un_titre():
     (sans,) = albums.construire([projet(1, "P", [1, 2])], ls)
     assert sans.valeurs["certif"] == albums.fmt.certification_emoji("Or")
     assert a.tri["certif"] > sans.tri["certif"]
+
+
+def test_une_somme_partielle_se_dit():
+    """R9 (2026-12-25) : Booba *Autopsie Vol. 3*, 5 compteurs sur 21, lus comme un total."""
+    ls = lignes(morceau(1, "A", sp=100), morceau(2, "B", sp=None), morceau(3, "C", sp=None))
+    (a,) = albums.construire([projet(1, "P", [1, 2, 3])], ls)
+    assert a.valeurs["streams"] == "≥ 100"
+    assert "somme de 1 morceau sur 3" in a.infobulles["streams"]
+    (a,) = albums.construire([projet(1, "P", [1, 2, 3], sp=500, yt=5)], ls)
+    assert a.valeurs["streams"] == "505"

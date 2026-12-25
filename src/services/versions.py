@@ -18,6 +18,7 @@ from src.models import Credit, CreditRole
 from src.models.track import _PRODUCER_ROLES
 from src.utils.logger import get_logger
 from src.utils.title_matching import names_match_as_words
+from src.utils.version_heritage import SOURCE as HERITAGE
 from src.utils.version_heritage import (
     IndexSocles,
     credits_herites_perimes,
@@ -26,6 +27,7 @@ from src.utils.version_heritage import (
     extrait_sans_les_paroles,
     famille_de,
     heriter,
+    mesures_heritees_perimees,
     remixeurs_du_titre,
     socle_de_version,
 )
@@ -76,6 +78,9 @@ def heriter_versions(dm, tracks) -> int:
             version.lyrics.present = False
             version.lyrics.source = None
             version.lyrics.scraped_at = None
+        mesures = mesures_heritees_perimees(version, socle) if version.id is not None else ()
+        for champ in mesures:
+            dm.delete_observations(version.id, champ, sources=(HERITAGE,))
         recu = not heriter(version, socle).vide
         if recu:
             dm.save_track(version)
@@ -86,7 +91,7 @@ def heriter_versions(dm, tracks) -> int:
             logger.info(
                 f"↩ « {version.title} » : {retires} crédit(s) hérité(s) sans source retiré(s)"
             )
-        if recu or perimes or extrait:
+        if recu or perimes or extrait or mesures:
             n += 1
     if n:
         logger.info(f"↩ Héritage appliqué à {n} fiche(s) de version")

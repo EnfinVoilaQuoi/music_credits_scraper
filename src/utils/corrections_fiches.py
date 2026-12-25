@@ -1342,6 +1342,15 @@ def videos_refusees(track) -> set[str]:
     return {r["valeur"] for r in _lignes(track, "video")}
 
 
+#: Origine du refus que pose la règle « lien mort » du panneau.
+ORIGINE_VIDEO_MORTE = "regle:video_morte"
+
+
+def videos_mortes_retirees(track) -> set[str]:
+    """Liens retirés parce que YouTube n'a plus la vidéo (`regle:video_morte`)."""
+    return {r["valeur"] for r in _lignes(track, "video") if r["origine"] == ORIGINE_VIDEO_MORTE}
+
+
 def videos_refusees_des_lignes(conn, track_ids: list[int]) -> dict[int, set[str]]:
     """`{track_id: vidéos refusées}` lus DANS la transaction de l'appelant
     (`track_soeurs.unir_videos`)."""

@@ -184,6 +184,9 @@ class Settings(BaseSettings):
     # peu de titres communs avec la base, ou ratio faible SANS album commun.
     ytm_identity_min_matched: int = 2  # plancher de titres YTM communs avec la base
     ytm_identity_min_ratio: float = 0.3  # part min des titres YTM retrouvés en base
+    #: Streams Spotify à partir desquels un clip au lien mort se fait chercher une
+    #: remplaçante (`update_ytmusic._chercher_les_remplacantes`) : une requête par fiche.
+    youtube_remplacante_min_streams: int = 1_000_000
     #: Un disque ancien du canal ne change pas de pistes : relu au bout de ce délai.
     ytm_disque_relecture_jours: int = 90
 

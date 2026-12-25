@@ -47,6 +47,8 @@ def recherche_de_ligne(value) -> dict | None:
         "titre": str(faits["titre"]),
         "artistes": [str(a) for a in artistes] if isinstance(artistes, list) else [],
         "album": _clean(faits.get("album")),
+        # Trouvée comme clip (`update_ytmusic.est_clip_cherche`) : ne dit pas la durée.
+        **({"clip": True} if faits.get("clip") else {}),
     }
 
 

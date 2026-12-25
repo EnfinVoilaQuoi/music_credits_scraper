@@ -111,6 +111,7 @@ def _recherche_en_json(recherche: dict | None) -> str | None:
             "titre": recherche["titre"],
             "artistes": list(recherche.get("artistes") or []),
             "album": recherche.get("album"),
+            **({"clip": True} if recherche.get("clip") else {}),
         },
         ensure_ascii=False,
     )

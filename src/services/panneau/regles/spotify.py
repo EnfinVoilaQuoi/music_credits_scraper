@@ -395,6 +395,7 @@ def _garde_du_compteur(track, autre, ctx, preuve: str) -> Arbitrage | None:
         for t in (track, autre)
         if any(o.field == "spotify_streams" and o.source == "kworb" for o in ctx.obs.get(t.id, ()))
     }
+
     def compte(t) -> bool:
         noms = (t.artist.name,) if t.artist else ()
         return compte_comme_sien(participation(t, noms, t.groupes_artiste))

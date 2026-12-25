@@ -562,7 +562,12 @@ def test_forget_discography_observation_ne_touche_qu_a_la_valeur_montree(data_ma
     assert _colonnes(data_manager, track.id)["duration"] is None  # plus aucune source
 
 
-def test_delier_laisse_l_album_repere(data_manager):
+def test_delier_laisse_l_album_repere_mais_retire_la_page(data_manager):
+    """Le disque reste (geste humain, vue Albums) ; la page contestée part avec ce
+    qu'elle a écrit et se refuse. Avant : rien ne partait, et le cas se fermait
+    (L1 de la revue du 2026-12-25, 43 des 58 liens à revoir)."""
+    from src.utils.corrections_fiches import deezer_refuses
+
     artist = _artist(data_manager)
     track = _track(data_manager, artist, album="Album")
     album = _album(84, "Album", [_piste(78, track.title, duration=240)], artist)
@@ -578,9 +583,11 @@ def test_delier_laisse_l_album_repere(data_manager):
         liens_connus=data_manager.get_deezer_release_links(artist.id),
     )
     comptes = ed.creer_lignes(data_manager, artist, ecarts)
-    assert "album repère" in comptes[0]
+    assert "album repère" in comptes[0] and "id Deezer 78 retiré" in comptes[0]
     assert [r["title"] for r in data_manager.get_track_releases(track.id)] == ["Album"]
-    assert _colonnes(data_manager, track.id)["deezer_id"] == 78
+    assert _colonnes(data_manager, track.id)["deezer_id"] is None
+    assert ("duration", "deezer") not in _observations(data_manager, track.id)
+    assert 78 in {int(i) for i in deezer_refuses(relue)}
 
 
 def test_un_lien_connu_qui_n_a_rien_donne_est_repropose(data_manager):

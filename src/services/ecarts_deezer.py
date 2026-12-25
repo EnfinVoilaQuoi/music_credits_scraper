@@ -1764,23 +1764,26 @@ def delier(dm, artist, e: Ecart, *, oublier_la_duree: bool = True) -> str:
 
     Le lien part ; si l'id Deezer de la fiche est celui de cette piste, il
     part avec tout ce qu'il a écrit (`clear_track_deezer_id` : observations
-    deezer, colonnes ré-arbitrées). L'album REPÈRE n'est jamais réécrit ici
-    (`needs_replacement`) : c'est un geste humain, dans la vue Albums.
+    deezer, colonnes ré-arbitrées). La page est refusée dans tous les cas.
+
+    L'album REPÈRE n'est jamais réécrit ici (`needs_replacement`) : le disque
+    reste à la fiche, c'est un geste humain, dans la vue Albums. Mais la page
+    contestée part quand même : le geste s'arrêtait là, laissait l'ID, l'ISRC et
+    la durée, et le cas se fermait (43 des 58 liens à revoir du 2026-12-25).
     """
     track = e.existing_track
     release_id = dm.get_release_id_for_deezer_album(artist.id, e.album.id)
-    if release_id is None:
-        return f"« {e.titre} » : parution « {e.album.title} » introuvable — rien"
-    statut = dm.unlink_track_from_release(release_id, track.id)
-    if statut == "needs_replacement":
-        return (
-            f"« {e.titre} » : « {e.album.title} » est son album repère — "
-            "à traiter dans la vue Albums (choisir un autre repère)"
-        )
-    if statut != "removed":
-        return f"« {e.titre} » : lien avec « {e.album.title} » déjà absent"
+    statut = (
+        dm.unlink_track_from_release(release_id, track.id) if release_id is not None else "missing"
+    )
     memoriser_deezer_refuse(track, e.piste.id)
-    compte = f"« {e.titre} » délié de « {e.album.title} »"
+    compte = {
+        "removed": f"« {e.titre} » délié de « {e.album.title} »",
+        "needs_replacement": (
+            f"« {e.titre} » : page Deezer {e.piste.id} refusée ; « {e.album.title} » reste son "
+            "album repère (à changer dans la vue Albums)"
+        ),
+    }.get(statut, f"« {e.titre} » : page Deezer {e.piste.id} refusée, aucun lien de parution")
     if track.deezer_id is not None and int(track.deezer_id) == int(e.piste.id):
         rapport = dm.clear_track_deezer_id(track.id, e.piste.id)
         track.deezer_id = None

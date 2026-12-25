@@ -10,6 +10,7 @@ from collections.abc import Callable
 from src.services.panneau.detecteurs.doublons import _titre_sans_feat
 from src.services.panneau.modele import ECART_FICHIER_S, ECART_VERSION_S, Arbitrage
 from src.services.panneau.regles.durees import _durees
+from src.utils.seuils_durees import MEME_ENREGISTREMENT_S
 from src.utils.sources_par_id import CATALOGUES
 from src.utils.version_descriptors import titre_d_original, titre_generique
 from src.utils.vote_durees import FRAGILES, famille
@@ -135,8 +136,8 @@ def politique_id_propose(lire: Callable, gate: Callable) -> Callable:
     tranché : `_autre_id_du_meme_enregistrement`). `lire(sid)` rend l'identité de la page embed
     (None : jamais lue, non jugé) ; `gate(track, sid)` est le gate d'identité
     STRICT (artiste, durée, version, titre). Refusé par le gate : refuser
-    l'ID, sauf si deux catalogues confirment la durée de l'ID et que le refus
-    n'est pas celui d'un homonyme prouvé par l'URI. Accepté ET une durée
+    l'ID, sauf si deux catalogues (un seul quand Deezer la dément) confirment la
+    durée de l'ID et que le refus n'est pas celui d'un homonyme prouvé par l'URI. Accepté ET une durée
     INDÉPENDANTE (un catalogue lu par un autre identifiant) confirme à 2 s la durée de l'ID : poser l'ID. Accepté sans
     durée indépendante : l'humain."""
 
@@ -170,8 +171,18 @@ def politique_id_propose(lire: Callable, gate: Callable) -> Callable:
             # deux catalogues indépendants confirment celle de Spotify, c'est la
             # colonne (souvent une autre édition Deezer) qui dément, pas l'ID —
             # Kanye « Comfy » : Spotify 212 s, YTM 212, ReccoBeats 211, Deezer
-            # 206 en colonne (2026-10-21). L'humain tranche.
-            if len(_familles_qui_confirment(durees, identite.get("duration"))) >= 2:
+            # 206 en colonne (2026-10-21). L'humain tranche. UN suffit quand
+            # c'est Deezer qui dément (L3, 2026-12-25) : une voix contre deux, et
+            # le refus est définitif (Logic « In Retrospect » : Spotify 288, YTM
+            # 289, Deezer 301).
+            confirment = _familles_qui_confirment(durees, identite.get("duration"))
+            deezer = durees.get("deezer")
+            deezer_dement = bool(
+                deezer
+                and identite.get("duration")
+                and abs(deezer - identite["duration"]) > MEME_ENREGISTREMENT_S
+            )
+            if len(confirment) >= 2 or (confirment and deezer_dement):
                 return None
             return Arbitrage(
                 "le gate d'identité refuse l'ID : refuser",

@@ -196,6 +196,16 @@ def planifier(conn: sqlite3.Connection, contenu: dict) -> PlanDeRetour:
             plan.bloquants.append(f"{table} #{ligne['rowid']} : place reprise depuis la fusion")
         else:
             plan.ecarts.append(ligne)
+        if table == "tracks" and apres is None and avant.get("genius_id"):
+            # La page a été recréée depuis : la rendre en ferait deux fiches (J4).
+            recreee = conn.execute(
+                "SELECT id FROM tracks WHERE artist_id = ? AND genius_id = ? AND id != ?",
+                (avant.get("artist_id"), avant["genius_id"], ligne["rowid"]),
+            ).fetchone()
+            if recreee and recreee[0] != contenu["gardee"]:
+                plan.bloquants.append(
+                    f"page Genius {avant['genius_id']} : recréée depuis (fiche #{recreee[0]})"
+                )
     return plan
 
 

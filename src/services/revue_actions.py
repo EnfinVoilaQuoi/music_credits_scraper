@@ -147,6 +147,12 @@ def _delier_deezer(ctx: ContexteAction, cas: Cas) -> str:
     track = _fiche(ctx, cas)
     did = cas.preuves["deezer_id"]
     rapport = ctx.data_manager.clear_track_deezer_id(track.id, int(did))
+    # L'objet en mémoire suit : sauvé avant son rechargement, il reposait l'ID et
+    # l'ISRC qu'on vient de retirer (J7, 2026-12-25).
+    if track.deezer_id is not None and int(track.deezer_id) == int(did):
+        track.deezer_id = track.deezer_url = None
+    if rapport["isrc_efface"]:
+        track.isrc = None
     # Mémorisé : ni les écarts Deezer ni le provider ne la reposent.
     memoriser_deezer_refuse(track, int(did))
     return (

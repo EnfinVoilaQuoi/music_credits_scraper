@@ -510,14 +510,18 @@ class ArtistRepository:
                     text("DELETE FROM tracks WHERE artist_id = :aid"), {"aid": artist_id}
                 ).rowcount
 
-                # 3b. Supprimer les liens de formation (e22), DANS LES DEUX SENS :
-                # l'artiste supprimé est aussi cité comme `related_artist_id`
-                # chez ses coéquipiers, dont la discographie réunie irait alors
-                # chercher un artiste qui n'existe plus.
+                # 3b. SES liens de formation (e22) partent. Chez ses coéquipiers,
+                # `related_artist_id` n'est qu'un cache du NOM : il se vide, et le
+                # lien reste avec la nature choisie à la main (J5, 2026-12-25 :
+                # reprendre IAM à neuf effaçait « Akhenaton membre d'IAM »).
+                conn.execute(
+                    text("DELETE FROM artist_relations WHERE artist_id = :aid"),
+                    {"aid": artist_id},
+                )
                 conn.execute(
                     text(
-                        "DELETE FROM artist_relations "
-                        "WHERE artist_id = :aid OR related_artist_id = :aid"
+                        "UPDATE artist_relations SET related_artist_id = NULL "
+                        "WHERE related_artist_id = :aid"
                     ),
                     {"aid": artist_id},
                 )

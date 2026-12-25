@@ -18,7 +18,13 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from src.models import Track
 from src.persistence.schema import artists, tracks
-from src.utils.corrections_fiches import comptes_ailleurs, credits_refuses_des_lignes
+from src.utils.corrections_fiches import (
+    NATURE_DU_REFUS_D_IDENTITE,
+    cle_de_refus,
+    comptes_ailleurs,
+    credits_refuses_des_lignes,
+    refus_de_la_fiche,
+)
 from src.utils.credit_normalize import cle_de_doublon
 from src.utils.credit_sources import fondre_graphies, retirer_source, retirer_source_en_base
 from src.utils.credits_genius_api import sans_provisoires_couverts
@@ -173,7 +179,7 @@ class TrackRepository(
         "SELECT id, is_featuring, primary_artist_name, "
         "lyrics, has_lyrics, lyrics_scraped_at, "
         # Les colonnes d'IDENTITÉ, pour comparer avant d'écrire.
-        "genius_id, spotify_id, isrc, discogs_id, deezer_id, album FROM tracks "
+        "genius_id, spotify_id, isrc, discogs_id, deezer_id, apple_music_id, album FROM tracks "
     )
 
     def _fiche_existante(self, conn, track: Track):
@@ -227,6 +233,21 @@ class TrackRepository(
                 "rattachement refusé plutôt que deviné"
             )
         return lignes[0] if lignes else None
+
+    @staticmethod
+    def _oublier_les_ids_refuses(conn, track: Track, existante) -> None:
+        """Un objet lu AVANT le retrait d'un identifiant ne le repose pas : la
+        colonne vide se remplissait sans lire `refus` (✖ sur l'ID Deezer dans Qt,
+        puis saisie d'un BPM avant le rechargement ; J7, 2026-12-25)."""
+        for colonne, nature in NATURE_DU_REFUS_D_IDENTITE.items():
+            valeur = vars(track).get(colonne)
+            if valeur in (None, "") or existante[colonne] not in (None, ""):
+                continue
+            if cle_de_refus(nature, valeur) in refus_de_la_fiche(conn, track.id, nature):
+                logger.info(f"🚫 {colonne} {valeur} refusé pour « {track.title} » — non reposé")
+                setattr(track, colonne, None)
+                if colonne == "deezer_id":
+                    track.deezer_url = None
 
     def save_track(self, track: Track) -> int:
         """Sauvegarde ou met à jour un morceau.
@@ -308,6 +329,7 @@ class TrackRepository(
                         en_base = retirer_source(en_base, source)
                     track.credits = unir_credits(en_base, track.credits)
                 self._signaler_identites_concurrentes(track, existing_track)
+                self._oublier_les_ids_refuses(conn, track, existing_track)
                 if track.is_featuring is None:
                     # L'objet reflète ce que la base garde (COALESCE ci-dessous).
                     track.is_featuring = bool(existing_track["is_featuring"])

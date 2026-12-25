@@ -2249,7 +2249,7 @@ def observations_a_retirer(lu: Lecture, decision: Decision, lus_kworb: dict[int,
         for t in index.by_id.values()
         if t.id not in decision.compteurs
         and t.id in lus_kworb
-        and autre_upload_que_la_fiche(t, "", lus_kworb[t.id], lu.ids_page, lu.lus_web)
+        and _autre_upload(t, "", lus_kworb[t.id], lu, decision)
     }
     return sorted(refusees - set(decision.compteurs))
 

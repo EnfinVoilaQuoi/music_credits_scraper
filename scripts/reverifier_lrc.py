@@ -37,7 +37,7 @@ def candidates(dm: DataManager, artiste: str | None) -> list[dict]:
     with dm.engine.connect() as conn:
         lignes = conn.execute(
             text(
-                "SELECT t.id, t.title, a.name, t.lyrics, t.lyrics_source, t.lyrics_synced, "
+                "SELECT t.id, t.title, a.name, t.duration, t.lyrics, t.lyrics_source, t.lyrics_synced, "
                 "o.source, o.value FROM tracks t JOIN artists a ON a.id = t.artist_id "
                 "LEFT JOIN observations o ON o.track_id = t.id AND o.field = 'lyrics_synced' "
                 f"WHERE (t.lyrics_synced IS NOT NULL OR o.id IS NOT NULL) {filtre}"
@@ -45,10 +45,10 @@ def candidates(dm: DataManager, artiste: str | None) -> list[dict]:
             {"nom": artiste},
         ).all()
     fiches: dict[int, dict] = {}
-    for tid, titre, nom, texte, source_texte, colonne, source, valeur in lignes:
+    for tid, titre, nom, duree, texte, source_texte, colonne, source, valeur in lignes:
         paroles = paroles_de_reference(texte, source_texte)
         for lrc, origine in ((valeur, source), (colonne, "colonne")):
-            if lrc and lrc_dementi(paroles, lrc):
+            if lrc and lrc_dementi(paroles, lrc, duree):
                 f = fiches.setdefault(
                     tid, {"id": tid, "titre": titre, "artiste": nom, "dementis": {}}
                 )
@@ -57,6 +57,11 @@ def candidates(dm: DataManager, artiste: str | None) -> list[dict]:
                     recouvrement_bigrammes(paroles, lrc),
                 )
     return sorted(fiches.values(), key=lambda f: (f["artiste"], f["titre"]))
+
+
+def _pourcent(part: float | None) -> str:
+    """Un texte trop pauvre n'a pas de recouvrement mesurable (None)."""
+    return "?" if part is None else f"{part:.0%}"
 
 
 def main() -> int:
@@ -69,7 +74,7 @@ def main() -> int:
     fiches = candidates(dm, args.artiste)
     for f in fiches:
         detail = ", ".join(
-            f"{o} {m:.0%} mots / {b:.0%} bigrammes" if b is not None else f"{o} {m:.0%} mots"
+            f"{o} {_pourcent(m)} mots / {_pourcent(b)} bigrammes"
             for o, (m, b) in f["dementis"].items()
         )
         print(f"  {f['artiste'][:18]:18} {f['titre'][:50]:50} {detail}")

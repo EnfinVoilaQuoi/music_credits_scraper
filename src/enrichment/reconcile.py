@@ -821,7 +821,8 @@ def _reconcile_lyrics_synced(
     if calage is not None:
         # Paroles Genius calées sur l'audio par `scripts/caler_paroles.py`
         # (2026-12-24) : une ESTIMATION, elle cède à tout LRC publié.
-        return Resolution(LYRICS_SYNCED_FIELD, calage.value, "Calage audio", 1.0)
+        note = calage.confidence if calage.confidence is not None else 1.0
+        return Resolution(LYRICS_SYNCED_FIELD, calage.value, "Calage audio", note)
     if any(o.source in _SOURCES_LRC for o in observations):
         # Des sources ont répondu et les paroles (ou la durée confirmée) les
         # DÉMENTENT toutes : le verdict est « pas de LRC » — sans lui la colonne

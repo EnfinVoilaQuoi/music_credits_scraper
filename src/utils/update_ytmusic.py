@@ -1333,6 +1333,9 @@ def _decider(run: RunYtm) -> Decisions:
 
     partagees = videos_partagees(run.vues)
     _signaler_les_partages(run, partagees)
+    # Un run ciblé ne range que ses fiches : la vidéo que porte aussi une autre page
+    # de la discographie y paraissait propre, et donnait sa durée (P8, 2026-12-25).
+    partagees |= _portees_ailleurs(run)
     for track_id, vids in run.videos.items():
         for video_id, video in vids.items():
             if video.recherche:
@@ -1340,6 +1343,22 @@ def _decider(run: RunYtm) -> Decisions:
     decisions.compteurs = _compter(run, partagees, sources, recherches)
     decisions.durees = _juger_les_durees(run, partagees, sources, recherches)
     return decisions
+
+
+def _portees_ailleurs(run: RunYtm) -> set[str]:
+    """Les vidéos de ce run qu'une fiche d'une AUTRE page, hors du run, porte aussi."""
+    pages = {t.id: t.genius_id or -t.id for t in run.fiches if t.id}
+    siennes: dict[str, set] = {}
+    for track_id, vids in run.vues.items():
+        for video_id in vids:
+            siennes.setdefault(video_id, set()).add(pages.get(track_id, -track_id))
+    return {
+        v.video_id
+        for t in run.fiches
+        if t.id and t.id not in run.vues
+        for v in (t.videos or [])
+        if v.video_id in siennes and pages[t.id] not in siennes[v.video_id]
+    }
 
 
 def _oter(run: RunYtm, track_id: int, video_id: str) -> None:

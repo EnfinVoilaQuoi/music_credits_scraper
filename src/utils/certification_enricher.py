@@ -22,6 +22,7 @@ from src.utils.cert_titres import (
 )
 from src.utils.corrections_fiches import certifs_refusees, cle_certif
 from src.utils.dates import parse_flexible, sorties_proches
+from src.utils.duree_youtube import segment_de_dj_mix
 from src.utils.logger import get_logger
 from src.utils.participation import Participation, participation
 from src.utils.title_matching import names_match_as_words
@@ -386,6 +387,30 @@ def _credite_l_original_seul(match: dict, interpretes: list[str]) -> bool:
     return bool(noms) and all(any(names_match_as_words(i, n) for i in interpretes) for n in noms)
 
 
+#: Écart de sortie (jours) au-delà duquel un interprète inconnu désigne un autre
+#: enregistrement : le remix de HVME (2020) sur « goosebumps » (2016).
+_AUTRE_ENREGISTREMENT_JOURS = 365
+
+
+def d_un_autre_enregistrement(match: dict, track: Track, noms) -> bool:
+    """PUR. Le crédit nomme en tête un interprète que la fiche ne connaît pas ET
+    l'organisme déclare une sortie à plus d'un an de la sienne : la certif du remix
+    « TRAVIS SCOTT & HVME » allait à l'original (Q7, 2026-12-25, 6 certifs sur 2
+    fiches). Les deux preuves : 32 crédits posés à raison nomment quelqu'un que la
+    fiche ne connaît pas."""
+    declaree = parse_flexible(match.get("release_date"))
+    sortie = parse_flexible(track.release_date)
+    if declaree is None or sortie is None:
+        return False
+    if abs((declaree.date() - sortie.date()).days) <= _AUTRE_ENREGISTREMENT_JOURS:
+        return False
+    connus = [n for n in (*noms, track.primary_artist_name, *(c.name for c in track.credits)) if n]
+    return any(
+        not any(names_match_as_words(n, tete) or names_match_as_words(tete, n) for n in connus)
+        for tete in interpretes_en_tete(match.get("artist_name"))
+    )
+
+
 def _poser_plus_haute(track: Track) -> None:
     """Champs dérivés de la plus haute certification RÉELLE (jamais un écho)."""
     reelles = track.certs.reelles
@@ -730,7 +755,12 @@ def apply_certifications(
                     or certif_du_generique(track.title, track.album, track.release_date, m)
                 )
                 and not remix_d_un_autre(track.title, m.get("title"), m.get("artist_name"))
+                and not d_un_autre_enregistrement(m, track, (artist.name, *alias, *formations))
             ]
+            if segment_de_dj_mix(track.title, track.album):
+                # Le passage d'un DJ mix n'est pas le morceau certifié (« How Many
+                # Drinks? [Mixed] », 2023, prenait la certif de 2012 ; Q7).
+                matches = [m for m in matches if segment_de_dj_mix(m.get("title"), None)]
             if porte_une_version(track.title):
                 # Une VERSION ne prend pas les certifs de l'original : le
                 # rapprochement par titre tronqué donnait « DOUBLE PONEY » à

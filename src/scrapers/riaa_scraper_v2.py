@@ -606,6 +606,12 @@ class RIAAScraperV2:
                     )
             clicks += 1
             if not await _attendre_croissance(page, before):
+                # Le bouton est toujours là : la suite existe, elle n'a pas répondu.
+                # Passée pour la fin de la liste, elle avançait le repère (Q4).
+                self.tronque = True
+                logger.warning(
+                    f"RIAA : « Show More » sans réponse après {before} ligne(s) (résultat TRONQUÉ)"
+                )
                 break
         if clicks >= _MAX_LOAD_MORE:
             self.tronque = True
@@ -657,8 +663,9 @@ class RIAAScraperV2:
 _MAX_LOAD_MORE = 200
 
 
-async def _attendre_croissance(page, before: int, tentatives: int = 4) -> bool:
-    """Attend que le tableau grandisse après un clic. False si rien ne bouge."""
+async def _attendre_croissance(page, before: int, tentatives: int = 50) -> bool:
+    """Attend que le tableau grandisse après un clic, une minute au plus : sur une
+    longue liste, le site a mis de 41 à 253 s à répondre. False si rien ne bouge."""
     for _ in range(tentatives):
         await page.wait_for_timeout(1200)
         if len(await page.query_selector_all("tr.table_award_row")) > before:

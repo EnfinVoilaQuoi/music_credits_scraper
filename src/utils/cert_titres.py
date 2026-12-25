@@ -57,6 +57,29 @@ _NUMERO_FINAL = re.compile(r"\s+(\d{1,3}|II|III|IV|V|VI|VII|VIII|IX|X)$")
 _ROMAINS = {"II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6, "VII": 7, "VIII": 8, "IX": 9, "X": 10}
 
 
+#: La PLACE d'une piste en lettre grecque devant son titre (*Ipséité* de Damso, que
+#: Genius numérote de « Α. » à « Ω. »), et la lettre latine que la SNEP met à la place.
+_PLACE_GRECQUE = re.compile(r"^\s*[Α-Ωα-ω]\s*\.?\s+(?=\S)")
+_PLACE_LATINE = re.compile(r"^\s*[A-Z]\s*\.\s+(?=\S)")
+
+
+def place_grecque(titre: str | None) -> bool:
+    return bool(_PLACE_GRECQUE.match(titre or ""))
+
+
+def _sans_place(titre_fiche, titre_certif) -> tuple:
+    """Les deux titres sans la place de la piste, quand la fiche en porte une en lettre
+    grecque : « Γ. Mosaïque solitaire » / SNEP « C. MOSAÏQUE SOLITAIRE » (Q5,
+    2026-12-25 : 11 certifs perdues, dont 5 Diamants). Sans lettre grecque, rien :
+    « A. » peut faire partie du titre."""
+    if not place_grecque(titre_fiche):
+        return titre_fiche, titre_certif
+    return (
+        _PLACE_GRECQUE.sub("", titre_fiche),
+        _PLACE_LATINE.sub("", _PLACE_GRECQUE.sub("", titre_certif or "")),
+    )
+
+
 def _numero_final(k: str) -> int | None:
     """Le numéro final d'une clé, romain lu en chiffres (« … II » → 2)."""
     m = _NUMERO_FINAL.search(k)
@@ -112,6 +135,7 @@ def equivalents_ou_numerotes(titre_fiche: str | None, titre_certif: str | None) 
     """Le juge du PRÉ-FILTRE du matcher (`_indices_par_le_juge`) : l'équivalence
     des titres, plus le même numéro final — sans lui, la pose ne voyait jamais
     la certif que son juge admet (`certif_non_reliee`, Eminem 2026-11-26)."""
+    titre_fiche, titre_certif = _sans_place(titre_fiche, titre_certif)
     return titres_equivalents(titre_fiche, titre_certif) or meme_numero_final(
         titre_fiche, titre_certif
     )
@@ -131,6 +155,7 @@ def remix_d_un_autre(titre_fiche: str | None, titre_certif: str | None, credit: 
 
 
 def certif_du_morceau(titre_fiche: str | None, titre_certif: str | None) -> bool:
+    titre_fiche, titre_certif = _sans_place(titre_fiche, titre_certif)
     f, c = cle(titre_fiche), cle(titre_certif)
     if not f or not c:
         return f == c

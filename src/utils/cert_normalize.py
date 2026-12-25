@@ -823,7 +823,8 @@ _NIVEAU_RIAA_RE = re.compile(r"^(?:(\d+)\s*x\s*)?(?:multi-?\s*)?([A-Za-zÀ-ÿ]+)
 #: validateur acceptait un niveau qui n'existe pas (attrapé par ses tests).
 #: « 3x Diamante » existe chez les latins (Maná *Oye mi amor*, 2026-03-04) : il
 #: était inconnu du vocabulaire, donc sans unités (2026-10-11).
-_PALIERS_MULTIPLIABLES = {"platinum", "platino", "diamante"}
+#: « 2x Diamond » : *God's Plan* de Drake, 2026-10-23.
+_PALIERS_MULTIPLIABLES = {"platinum", "platino", "diamante", "diamond"}
 
 
 def _decoder_niveau_riaa(level: str) -> tuple[int, tuple] | None:

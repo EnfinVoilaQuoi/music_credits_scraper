@@ -197,7 +197,7 @@ class TestSeuilsDEpoque:
 
 
 class TestMultiplicateur:
-    """Le « Nx » ne s'applique qu'au palier PLATINE de chaque échelle.
+    """Le « Nx » ne s'applique qu'aux paliers platine et diamant de chaque échelle.
 
     Défaut attrapé par les tests du validateur le 2026-09-06 : le commentaire
     disait déjà « 4x Gold n'existe pas », mais le code multipliait n'importe quel
@@ -205,10 +205,14 @@ class TestMultiplicateur:
     acceptait un niveau qui n'existe pas.
     """
 
-    @pytest.mark.parametrize("niveau", ["4x Gold", "3x Gold", "2x Diamond", "2x Oro"])
+    @pytest.mark.parametrize("niveau", ["4x Gold", "3x Gold", "2x Oro"])
     def test_un_multiple_hors_platine_nest_pas_un_niveau(self, niveau):
         assert riaa_units(niveau) is None
         assert riaa_level(niveau) == niveau  # recopié, pas interprété
+
+    def test_deux_diamants(self):
+        """La RIAA l'écrit depuis Drake « God's Plan » (2026-10-23)."""
+        assert riaa_units("2x Diamond") == 2 * riaa_units("Diamond") == 20_000_000
 
     @pytest.mark.parametrize(
         ("niveau", "unites"),

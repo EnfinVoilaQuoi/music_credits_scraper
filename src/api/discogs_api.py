@@ -246,6 +246,7 @@ class DiscogsClient:
 
             # Analyser les premiers résultats (max 5)
             checked_count = 0
+            illisible: HTTPError | None = None
             for i, release in enumerate(results, 1):
                 if checked_count >= 5:
                     break
@@ -288,12 +289,24 @@ class DiscogsClient:
 
                 except json.JSONDecodeError:
                     raise  # réponse VIDE : le transport, pas ce candidat
+                except HTTPError as e:
+                    # Bridé (429) : on s'arrête, la pause suit. Un disque en panne
+                    # (5xx) laisse sa chance au suivant, mais « absent » ne se dit
+                    # plus : 22 fiches datées ainsi en neuf jours (N1, 2026-12-25).
+                    if e.status_code == 429:
+                        raise
+                    if e.status_code != 404:
+                        illisible = e
+                    logger.warning(f"Discogs : disque du résultat #{i} illisible ({e})")
+                    continue
                 # release.* est lazy-loadé par discogs_client → accès = fetch réseau
                 # possible (DiscogsAPIError). Best-effort par candidat : on continue.
                 except (DiscogsAPIError, AttributeError, TypeError, ValueError, KeyError) as e:
                     logger.debug(f"Erreur analyse résultat #{i}: {e}")
                     continue
 
+            if illisible is not None:
+                raise illisible
             logger.info(f"∅ Aucune correspondance exacte trouvée sur Discogs pour '{track_title}'")
             log_api("Discogs", f"search/{track_title} (aucune correspondance)", True)
             obs.absent(
@@ -449,6 +462,8 @@ class DiscogsClient:
 
         except json.JSONDecodeError:
             raise  # réponse vide : c'est au transport de conclure
+        except HTTPError:
+            raise  # disque bridé ou en panne : l'appelant conclut, pas « sans ce titre »
         except (DiscogsAPIError, AttributeError, TypeError, KeyError, ValueError) as e:
             logger.warning(f"Erreur extraction track depuis release: {e}")
             return None
@@ -513,6 +528,8 @@ class DiscogsClient:
             logger.info(f"✅ {len(credits)} crédit(s) extrait(s) de Discogs")
             return credits
 
+        except HTTPError:
+            raise  # « aucun crédit » ne se dit que d'un disque lu
         except (DiscogsAPIError, AttributeError, TypeError, KeyError) as e:
             logger.warning(f"⚠️ Erreur extraction crédits Discogs: {e}")
             return []

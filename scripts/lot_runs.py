@@ -186,7 +186,11 @@ def main(
         verrou.prendre()
     except SuperviseurDejaLance as e:
         en_file()
-        print(f"Un superviseur tourne déjà ({e}) : le lot est dans sa file (`taches liste`)")
+        print(
+            f"Un superviseur tourne déjà ({e}) : le lot est dans sa file (`taches liste`), rien "
+            "n'est encore fait. Ses réglages valent, pas ceux de ce lot (--code, --delai, "
+            "--sans-verdicts, --sortie, --arreter-si-fige)."
+        )
         return 0
     processus = dep.processus()
     autres = autres_ecrivains(processus, {psutil.Process().pid})

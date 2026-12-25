@@ -124,6 +124,7 @@ class ReccoBeatsIntegratedClient:
                 logger.error(f"❌ Erreur {response.status_code}: {response.text[:200]}")
         except (httpx.HTTPError, ValueError) as e:
             logger.error(f"❌ Exception ReccoBeats: {e}")
+            source_usage.note_failure(_SOURCE, e)  # illisible n'est pas « inconnu » (N3)
 
         return None
 
@@ -402,6 +403,7 @@ class ReccoBeatsIntegratedClient:
             return self._best_isrc_hit(response.json().get("content", []))
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
             logger.error(f"❌ Exception ReccoBeats ISRC: {e}")
+            source_usage.note_failure(_SOURCE, e)  # illisible n'est pas « inconnu » (N3)
             return None
 
     async def get_track_info_by_isrc_async(

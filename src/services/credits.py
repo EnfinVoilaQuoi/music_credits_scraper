@@ -899,7 +899,7 @@ def _passe_synchro(p: _Passage, avant: dict[int, dict], synchro_obtenue: dict[in
         p.bilan.sync = cpt
     except Exception:
         logger.exception("Passe synchro (timestamps) échouée")
-        p.bilan.erreurs.append("synchro")
+        p.bilan.manque("synchro")
     finally:
         if provider is not None:
             try:
@@ -1106,7 +1106,7 @@ def _remplacer_les_pages_mortes(runtime, artist, tracks, mortes, hooks, bilan) -
         faits = chercher_remplacantes(runtime, artist, mortes, hooks.should_stop).rattachees
     except Exception:
         logger.exception("Recherche des pages Genius remplaçantes échouée")
-        bilan.erreurs.append("pages remplaçantes")
+        bilan.manque("pages remplaçantes")
         return
     if faits:
         artist.tracks = runtime.data_manager.get_artist_tracks(artist.id)
@@ -1143,7 +1143,7 @@ def _phase_albums(
         )
     except Exception:
         logger.exception("Phase des crédits d'album Genius échouée")
-        bilan.erreurs.append("crédits d'album")
+        bilan.manque("crédits d'album")
 
 
 def _client_genius_api(runtime: Runtime):
@@ -1169,7 +1169,7 @@ def _sauver(
         if _enregistrer(runtime, artist, t):
             bilan.sauves += 1
         else:
-            bilan.erreurs.append(f"save {t.title}")
+            bilan.manque(f"save {t.title}")
     return bilan
 
 

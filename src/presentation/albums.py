@@ -77,6 +77,27 @@ def _rang_certif(ligne: LigneMorceau) -> int:
     return -int(ligne.tri.get("certif") or -99)
 
 
+def _certif(certifications: list[dict] | None, meilleure) -> tuple[str, int, str]:
+    """`(cellule, rang, infobulle)`. La certification du DISQUE d'abord : la cellule
+    ne lisait que ses morceaux (IAM *Yasuke*, Or, vide ; 62 disques sur 194 montraient
+    le palier d'un titre ; R4, 2026-12-25). Celle d'un titre reste dans l'infobulle."""
+    titre = (
+        f"{meilleure.infobulles.get('certif', '')} — « {meilleure.track.title} »"
+        if meilleure
+        else ""
+    )
+    if not certifications:
+        if meilleure is None:
+            return "", 99, ""
+        return meilleure.valeurs.get("certif", ""), _rang_certif(meilleure), titre
+    du_disque = min(certifications, key=lambda c: fmt.rang_certif(c.get("certification")))
+    niveau = du_disque.get("certification", "")
+    infobulle = f"{du_disque.get('body') or ''} {niveau} — le disque".strip()
+    if titre:
+        infobulle += f"\nMeilleur titre : {titre}"
+    return fmt.certification_emoji(niveau), fmt.rang_certif(niveau), infobulle
+
+
 def _label(lignes: list[LigneMorceau]) -> str:
     compte = Counter(
         c.name
@@ -113,6 +134,7 @@ def _remplir(
     n_editions: int = 0,
     spotify: int | None = None,
     ytm: int | None = None,
+    certifications: list[dict] | None = None,
 ) -> LigneAlbum:
     lignes = a.lignes
     n = len(lignes)
@@ -129,6 +151,7 @@ def _remplir(
     # 98 = écho d'une version, 99 = aucune : ni l'un ni l'autre ne comptent.
     certifiees = [ligne for ligne in lignes if _rang_certif(ligne) < 98]
     meilleure = min(certifiees, key=_rang_certif, default=None)
+    certif_txt, certif_rang, certif_info = _certif(certifications, meilleure)
     streams_txt, streams_total, seule, streams_info = _streams(lignes, spotify, ytm)
     heures, reste = divmod(duree, 3600)
     duree_txt = (f"{heures}h{reste // 60:02d}" if heures else fmt.duree(duree)) if duree else ""
@@ -140,7 +163,7 @@ def _remplir(
         "credits": str(credits),
         "paroles": f"{paroles}/{n}",
         "duree": duree_txt,
-        "certif": meilleure.valeurs.get("certif", "") if meilleure else "",
+        "certif": certif_txt,
         "editions": str(n_editions) if n_editions else "",
         "label": _label(lignes),
         "streams": streams_txt,
@@ -153,18 +176,14 @@ def _remplir(
         "credits": credits,
         "paroles": paroles / n if n else 0,
         "duree": duree,
-        "certif": -(_rang_certif(meilleure) if meilleure else 99),
+        "certif": -certif_rang,
         "editions": n_editions,
         "label": a.valeurs["label"].casefold(),
         "streams": streams_total,
     }
     a.infobulles = {
         "streams": streams_info,
-        "certif": (
-            f"{meilleure.infobulles.get('certif', '')} — « {meilleure.track.title} »"
-            if meilleure
-            else ""
-        ),
+        "certif": certif_info,
     }
     a.streams_seule = seule
     return a
@@ -196,6 +215,7 @@ def construire(projets: Iterable[dict], lignes: Iterable[LigneMorceau]) -> list[
             n_editions=len(editions),
             spotify=p.get("spotify_streams"),
             ytm=p.get("ytm_streams"),
+            certifications=p.get("certifications"),
         )
         if len(editions) > 1:
             for e in editions:

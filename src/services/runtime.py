@@ -372,6 +372,13 @@ class Bilan:
         """Un défaut de PLUS : l'étape n'est pas complète, le motif déjà posé reste."""
         self.interrompu(motif if self.complete or not self.motif else f"{self.motif} ; {motif}")
 
+    def manque(self, motif: str) -> None:
+        """Une erreur qui laisse des données non lues ou non écrites : l'étape finit
+        « partielle » (code 2), pour que la file et le cycle ne la croient pas
+        faite. 13 runs « ok » de décembre ne l'étaient pas (R1, 2026-12-25)."""
+        self.erreurs.append(motif)
+        self.signaler(motif)
+
 
 def conclure_sans_morceau(
     bilan: Bilan, artist: Artist, track_ids: Iterable[int] | None = None

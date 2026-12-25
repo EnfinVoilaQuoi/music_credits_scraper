@@ -377,7 +377,14 @@ class GeniusAPI:
                     reponse = self.genius.artist_songs(
                         genius_id, sort="release_date", per_page=50, page=page
                     )
-            except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+            # `AssertionError` : ce que `lyricsgenius` lève sur un 5xx (N5).
+            except (
+                requests.RequestException,
+                ValueError,
+                KeyError,
+                TypeError,
+                AssertionError,
+            ) as e:
                 logger.warning(
                     f"Liste Genius de l'artiste {genius_id} illisible (page {page}): {e}"
                 )
@@ -921,10 +928,12 @@ class GeniusAPI:
                         album = lu
                     else:
                         obs.parse_error("réponse sans fiche d'album")
-            except requests.RequestException as e:
-                logger.warning(f"Fiche d'album Genius {album_id} : {e}")
+            # `ValueError` d'abord : le JSON illisible de `requests` hérite des deux, et
+            # l'album passait pour introuvable (404), jamais relu (N3, 2026-12-25).
             except (ValueError, AttributeError) as e:
                 obs.parse_error(f"réponse inexploitable : {e}")
+            except requests.RequestException as e:
+                logger.warning(f"Fiche d'album Genius {album_id} : {e}")
         if album is None:
             source_usage.exiger_reponse(obs)
         return album

@@ -92,3 +92,19 @@ def test_regroupements_en_fin_et_projets_du_plus_recent():
 def test_projet_sans_titre_charge_ignore():
     res = albums.construire([projet(1, "Autre", [99])], lignes(morceau(1, "A")))
     assert [a.titre for a in res] == [albums.SINGLES]
+
+
+def test_la_certif_du_disque_passe_avant_celle_d_un_titre():
+    """R4 (2026-12-25) : IAM *Yasuke*, Or, cellule vide ; un titre Or cachait le
+    Platine de *L'école du micro d'argent*."""
+    titre = morceau(1, "A")
+    titre.certs.entries = [{"certification": "Or", "body": "SNEP", "title": "A"}]
+    ls = lignes(titre, morceau(2, "B"))
+    disque = [{"certification": n, "body": "SNEP"} for n in ("Or", "Platine")]
+    (a,) = albums.construire([{**projet(1, "P", [1, 2]), "certifications": disque}], ls)
+    assert a.valeurs["certif"] == albums.fmt.certification_emoji("Platine")
+    assert a.infobulles["certif"].startswith("SNEP Platine — le disque")
+    assert "« A »" in a.infobulles["certif"]
+    (sans,) = albums.construire([projet(1, "P", [1, 2])], ls)
+    assert sans.valeurs["certif"] == albums.fmt.certification_emoji("Or")
+    assert a.tri["certif"] > sans.tri["certif"]

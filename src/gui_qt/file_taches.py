@@ -245,7 +245,8 @@ class FileTaches(QObject):
                 self._prevues.clear()
                 if t.id in self._en_pause:
                     self._en_pause.discard(t.id)
-                    if t.etat is not Etat.OK:
+                    # En hausse : le run est allé au bout, l'audit seul monte (R8).
+                    if t.etat not in (Etat.OK, Etat.EN_HAUSSE):
                         self._remettre_en_tete(t)
                         continue  # en pause, pas finie
                 if t.etat is not Etat.ANNULEE:

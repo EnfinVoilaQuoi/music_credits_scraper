@@ -169,7 +169,7 @@ def run(
                         bilan.erreurs.append("YouTube Music : aucun canal lisible")
                     if results["ytm"].get("albums_brides"):
                         # Partiel, pas en échec : relancer plus tard suffit.
-                        bilan.erreurs.append(
+                        bilan.manque(
                             f"YouTube Music bridé : {len(results['ytm']['albums_brides'])} "
                             "album(s) non lu(s) — relancer plus tard"
                         )
@@ -184,7 +184,7 @@ def run(
                             )
                         except Exception:
                             logger.exception("Vues clips échouées")
-                            bilan.erreurs.append("vues vidéos")
+                            bilan.manque("vues vidéos")
                 except Exception as e:
                     logger.exception("YouTube Music en échec")
                     results["ytm"] = {"error": str(e) or type(e).__name__}

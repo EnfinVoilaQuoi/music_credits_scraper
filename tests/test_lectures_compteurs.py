@@ -144,3 +144,12 @@ def test_le_format_est_celui_de_compteurs_partages_lectures(data_manager):
     historique = data_manager.historique_compteurs(_SID)
     assert historique == [(4_000_000, lu)]
     assert cp.meme_compteur(historique, historique, None)
+
+
+def test_la_lecture_d_une_edition_se_range_sous_son_id(data_manager):
+    """Elle était rangée sous l'ID principal de la fiche (« Ok Ok pt 2 » : 4,1 M puis
+    35,7 M sous le même ID, 2026-11-14)."""
+    assert data_manager.noter_lecture_edition("EDITION", 50_862, "spotify_web")
+    with data_manager.engine.connect() as conn:
+        lues = conn.execute(text("SELECT spotify_id, source, valeur FROM lectures_compteurs")).all()
+    assert [tuple(r) for r in lues] == [("EDITION", "spotify_web", 50_862)]

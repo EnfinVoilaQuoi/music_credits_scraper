@@ -32,6 +32,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from src.scrapers.kworb_scraper import KworbScraper
 from src.utils import corrections_fiches, spotify_identity
+from src.utils.compteurs_partages import compteurs_sans_doublon
 from src.utils.discogs_identity import nom_sans_suffixe
 from src.utils.logger import get_logger
 from src.utils.seuils_durees import AUTRE_VERSION_S, MEME_FICHIER_S
@@ -866,13 +867,14 @@ def _recevable(fiche, sid, lire_identite) -> bool:
 
 
 def _avec_memoire(lire_identite):
-    """Le même lecteur, qui ne relit pas une page `/embed/` déjà lue dans ce run :
-    plusieurs juges interrogent la même ligne. Un échec (None) se redemande."""
+    """Le même lecteur, qui ne relit pas une page `/embed/` déjà lue : ni dans ce run
+    (plusieurs juges interrogent la même ligne), ni au BRUT, d'un run d'avant. Un
+    échec (None) se redemande."""
     lues: dict[str, dict] = {}
 
     def lire(sid: str) -> dict | None:
         if sid not in lues:
-            identite = lire_identite(sid)
+            identite = _identite_embed(sid, lire_identite)
             if identite is None:
                 return None
             lues[sid] = identite
@@ -881,17 +883,36 @@ def _avec_memoire(lire_identite):
     return lire
 
 
-def _identite_embed(sid: str, lire_identite) -> dict | None:
-    """L'identité d'un ID lue à sa page `/embed/` : la dernière lecture gardée
-    dans le BRUT d'abord (zéro réseau, rejeu compris), sinon le lecteur."""
+def _page_embed_gardee(sid: str) -> str | None:
+    """La dernière page `/embed/` d'un ID gardée au BRUT, hors réponses bridées."""
     from src.persistence import brut
-    from src.scrapers.spotify_id_scraper_v2 import SpotifyIDScraper
 
     for lu in brut.lectures("spotify_embed", f"https://open.spotify.com/embed/track/{sid}"):
         if not brut.bridee(lu["statut"], lu["corps"]):
-            texte = lu["corps"].decode("utf-8", "replace")
-            return SpotifyIDScraper._identite_depuis_embed(texte)
-    return lire_identite(sid)
+            return lu["corps"].decode("utf-8", "replace")
+    return None
+
+
+def _identite_embed(sid: str, lire_identite) -> dict | None:
+    """L'identité d'un ID lue à sa page `/embed/` : la dernière lecture gardée
+    dans le BRUT d'abord (zéro réseau, rejeu compris), sinon le lecteur."""
+    from src.scrapers.spotify_id_scraper_v2 import SpotifyIDScraper
+
+    page = _page_embed_gardee(sid)
+    return lire_identite(sid) if page is None else SpotifyIDScraper._identite_depuis_embed(page)
+
+
+def _en_notant_les_muettes(lire_identite, muettes: set[str]):
+    """Le même lecteur, qui note dans `muettes` les ID dont la page n'a PAS répondu.
+    Une page qui répond sans morceau (ID disparu) est une réponse, pas un silence."""
+
+    def lire(sid: str) -> dict | None:
+        identite = lire_identite(sid)
+        if identite is None and _page_embed_gardee(sid) is None:
+            muettes.add(sid)
+        return identite
+
+    return lire
 
 
 #: Au-delà, la ligne n'est pas l'enregistrement de la fiche (même seuil que
@@ -1774,6 +1795,9 @@ class Decision:
     sans_fiche: list[tuple] = field(default_factory=list)
     #: Fiches dont un compteur a déjà été redemandé.
     relues: set[int] = field(default_factory=set)
+    #: ID de lignes en litige dont la page n'a pas répondu : personne ne sait si la
+    #: ligne est à la fiche.
+    muettes: set[str] = field(default_factory=set)
 
 
 def _bilan_vide() -> dict:
@@ -1805,6 +1829,8 @@ def _bilan_vide() -> dict:
         #: fiche, ID à déplacer (`scripts/deplacer_ids_spotify.py`).
         "ids_mal_places": [],  # [(id, fiche porteuse, fiche au bon titre)]
         "multi_lignes": [],  # [(titre, n lignes, n comptées, total)]
+        #: Titres au compteur LAISSÉ : une de leurs lignes n'a pas pu être identifiée.
+        "abstentions": [],
         "lignes_ecartees": [],  # [(titre kworb, streams, titre base)] : autre enregistrement
         # Le même contenu, par FICHE, pour le panneau « À trancher » (2026-09-27) :
         # [{detecteur, track, morceau, motif, preuves, impact}] — `services/streams`
@@ -2108,13 +2134,16 @@ def _decider_ligne(
     logger.debug(f"✅ Match ({via}): '{entry['title']}' → {entry['streams']:,} streams")
 
 
-def _rendre_aux_autres_fiches(lignes: dict[int, list[dict]], lu: Lecture) -> dict[int, list[dict]]:
+def _rendre_aux_autres_fiches(
+    lignes: dict[int, list[dict]], lu: Lecture, decision: Decision
+) -> dict[int, list[dict]]:
     """Les lignes dont la durée désigne une AUTRE fiche du même morceau souche
     passent à elle (`lignes_d_une_autre_fiche`)."""
+    lire = _en_notant_les_muettes(lu.lire_identite, decision.muettes)
     for track_id, siennes in list(lignes.items()):
         track = lu.index.by_id[track_id]
         gardees, deplacees = lignes_d_une_autre_fiche(
-            siennes, track, lu.index.tracks, lu.lire_identite, lu.annees_de
+            siennes, track, lu.index.tracks, lire, lu.annees_de
         )
         for ligne, autre in deplacees:
             logger.info(
@@ -2130,8 +2159,23 @@ def _decider_compteur(
     track, lignes: list[dict], lu: Lecture, decision: Decision, result: dict
 ) -> None:
     """Le compteur d'UNE fiche : ses lignes, moins celles d'un autre
-    enregistrement, sommées (`sommer_editions`)."""
-    retenues, ecartees = _departager_homonymes(lignes, track, lu.lire_identite)
+    enregistrement, sommées (`sommer_editions`). Une ligne en litige dont la page
+    Spotify n'a pas répondu : aucun compteur ce run, l'ancien reste (absent ≠
+    échec ; Everlast « Weakness », 1,89 M au lieu de 0,54, 2026-12-24)."""
+    lire = _en_notant_les_muettes(lu.lire_identite, decision.muettes)
+    retenues, ecartees = _departager_homonymes(lignes, track, lire)
+    connus = {track.spotify_id, *(e.spotify_id for e in track.spotify_id_entries or ())}
+    if any(
+        x.get("spotify_id") in decision.muettes - connus
+        and not lien_tranche(x, track, lu.decisions)
+        for x in lignes
+    ):
+        result["abstentions"].append(track.title)
+        logger.warning(
+            f"⚠️ « {track.title} » : une ligne Kworb en litige n'a pas pu être identifiée "
+            "(page Spotify muette) — compteur laissé tel quel ce run"
+        )
+        return
     # Une ligne dont le lien est tranché à la main reste à la fiche
     # (Kanye « Marvin & Chardonnay (10th Anniversary) », confirmée le
     # 2026-10-12, écartée à chaque run jusqu'au 2026-10-31).
@@ -2171,7 +2215,7 @@ def _decider_comptage(lu: Lecture, result: dict) -> Decision:
     lignes: dict[int, list[dict]] = {}
     for entry in lu.entries:
         _decider_ligne(entry, lu, lignes, decision, result)
-    for track_id, siennes in _rendre_aux_autres_fiches(lignes, lu).items():
+    for track_id, siennes in _rendre_aux_autres_fiches(lignes, lu, decision).items():
         _decider_compteur(lu.index.by_id[track_id], siennes, lu, decision, result)
     return decision
 
@@ -2249,8 +2293,8 @@ def _compter_sans_fiche(lu: Lecture, decision: Decision, result: dict) -> None:
             )
 
 
-def _editions_des_albums(entries, tracks, compteurs: dict[int, dict]) -> list[tuple[int, dict]]:
-    """PUR. `[(morceaux en base, {title, streams, daily, ids})]`, un par disque.
+def _editions_des_albums(entries, tracks) -> list[dict]:
+    """PUR. `[{title, ids, fiches}]`, un par disque : `fiches`, celles rangées sur lui.
 
     Les lignes d'album de Kworb ne servent qu'à nommer le disque et à collecter
     les IDs de ses éditions.
@@ -2264,24 +2308,13 @@ def _editions_des_albums(entries, tracks, compteurs: dict[int, dict]) -> list[tu
     titres que la réédition reprend, et la somme des deux lignes donnait
     99 206 484 pour un total réel de 50 342 979.
     """
-    # Albums connus en base : titre normalisé → nb de morceaux dessus ; et les
-    # streams de ces MORCEAUX, tels que ce run les compte. C'est la seule somme
-    # juste : chaque enregistrement y compte UNE fois, quel que soit le nombre
-    # d'éditions qui le portent.
-    n_morceaux: dict[str, int] = defaultdict(int)
-    par_album = defaultdict(lambda: {"streams": 0, "daily": None})
+    # Albums connus en base : titre normalisé → morceaux dessus.
+    fiches: dict[str, set[int]] = defaultdict(set)
     for track in tracks:
-        if not getattr(track, "album", None):
-            continue
-        cle = _normalize_title(track.album)
-        n_morceaux[cle] += 1
-        piste = compteurs.get(track.id)
-        if piste:
-            cumul = par_album[cle]
-            cumul["streams"] += piste["streams"]
-            cumul["daily"] = somme_connue((cumul["daily"], piste["daily"]))
+        if track.album:
+            fiches[_normalize_title(track.album)].add(track.id)
 
-    editions = defaultdict(lambda: {"title": None, "streams": 0, "daily": 0, "ids": []})
+    editions = defaultdict(lambda: {"title": None, "ids": [], "fiches": set()})
     for entry in entries:
         brut = _normalize_title(entry["title"])
         # Une ligne « … (Bonus) » est une ÉDITION d'un album connu, pas un
@@ -2290,26 +2323,43 @@ def _editions_des_albums(entries, tracks, compteurs: dict[int, dict]) -> list[tu
         # d'édition se perdait — le scrape Spotify ne pouvait alors plus la
         # totaliser (constaté sur « DOM PERIGNON CRYING (Bonus) », dont
         # l'album ressortait ~10 % sous son vrai total).
-        cle = base_album_key(brut, n_morceaux) or brut
+        cle = base_album_key(brut, fiches) or brut
         disque = editions[cle]
         if disque["title"] is None or brut == cle:
             disque["title"] = entry["title"]
         if entry.get("spotify_id"):
             disque["ids"].append(entry["spotify_id"])
     for cle, disque in editions.items():
-        disque["streams"] = par_album.get(cle, {}).get("streams", 0)
-        disque["daily"] = par_album.get(cle, {}).get("daily")
-    return [(n_morceaux.get(cle, 0), disque) for cle, disque in editions.items()]
+        disque["fiches"] = set(fiches.get(cle, ()))
+    return list(editions.values())
 
 
-def _decider_albums(entries, tracks, compteurs: dict[int, dict], projet_de, result) -> list[dict]:
-    """TEMPS 2 des albums : un total par PROJET. Deux titres d'album d'un même
-    projet (« Stamina, » / « Stamina, memento ») comptent des fiches disjointes,
-    ils se somment ; écrits l'un après l'autre, le dernier effaçait l'autre
-    (2026-11-25). `projet_de(titre, ids)` : lecteur du projet d'un album."""
+def _total_du_disque(fiches, compteurs: dict[int, dict]) -> dict:
+    """PUR. `{streams, daily}` : chaque enregistrement du disque compte UNE fois,
+    quel que soit le nombre d'éditions qui le portent (deux fiches au compteur égal
+    à l'unité sont le même : `compteurs_sans_doublon`)."""
+    pistes = [compteurs[tid] for tid in sorted(fiches) if tid in compteurs]
+    return {
+        "streams": sum(compteurs_sans_doublon([p["streams"] or 0 for p in pistes])),
+        "daily": somme_connue(p["daily"] for p in pistes),
+    }
+
+
+def _decider_albums(
+    entries, tracks, compteurs: dict[int, dict], projet_de, pistes_du_projet, result
+) -> list[dict]:
+    """TEMPS 2 des albums : un total par PROJET, celui de ses PISTES. La colonne
+    `album` d'une fiche ne nomme qu'un de ses disques : deux interludes restés seuls
+    sur *Cosmopolitanie* en faisaient le total, 702 363 pour ~170 M (M3 de la revue
+    du 2026-12-25). Deux titres d'album d'un même projet (« Stamina, » / « Stamina,
+    memento ») réunissent leurs fiches ; écrits l'un après l'autre, le dernier
+    effaçait l'autre (2026-11-25). `projet_de(titre, ids)` : lecteur du projet d'un
+    album ; `pistes_du_projet(projet)` : `{fiche: {streams, daily}}` de ses disques,
+    aux compteurs en colonne."""
     albums: list[dict] = []
     par_projet: dict[int, dict] = {}
-    for n_tracks, disque in _editions_des_albums(entries, tracks, compteurs):
+    for disque in _editions_des_albums(entries, tracks):
+        n_tracks = len(disque["fiches"])
         if n_tracks < 2:
             # Simple apparition (ex. XX5 de Dinos avec 1 feat) — les streams
             # du morceau sont déjà comptés au niveau track. Les projets
@@ -2319,22 +2369,28 @@ def _decider_albums(entries, tracks, compteurs: dict[int, dict], projet_de, resu
                 f"⏭️ Album écarté (apparition, {n_tracks} morceau en base): '{disque['title']}'"
             )
             continue
-        if not disque["streams"]:
-            # Aucun morceau de cet album n'a de compteur ce run : écrire 0
-            # effacerait un total valide par une valeur qui n'en est pas une.
-            logger.info(f"⏭️ Album sans morceau chiffré, total inchangé : '{disque['title']}'")
-            continue
         projet = projet_de(disque["title"], ",".join(disque["ids"]) or None)
         vu = par_projet.get(projet) if projet is not None else None
         if vu is None:
+            disque["projet"] = projet
             albums.append(disque)
             if projet is not None:
                 par_projet[projet] = disque
             continue
-        vu["streams"] += disque["streams"]
-        vu["daily"] = somme_connue((vu["daily"], disque["daily"]))
+        vu["fiches"] |= disque["fiches"]
         vu["ids"] += [i for i in disque["ids"] if i not in vu["ids"]]
-    return albums
+
+    chiffres = []
+    for disque in albums:
+        pistes = pistes_du_projet(disque["projet"]) if disque["projet"] is not None else {}
+        disque |= _total_du_disque(disque["fiches"] | set(pistes), {**compteurs, **pistes})
+        if disque["streams"]:
+            chiffres.append(disque)
+        else:
+            # Aucun morceau de cet album n'a de compteur : écrire 0 effacerait un
+            # total valide par une valeur qui n'en est pas une.
+            logger.info(f"⏭️ Album sans morceau chiffré, total inchangé : '{disque['title']}'")
+    return chiffres
 
 
 # ── Écrire ────────────────────────────────────────────────────────────────────
@@ -2476,7 +2532,12 @@ def _compter_les_albums(
 
     if page and page["entries"]:
         albums = _decider_albums(
-            page["entries"], lu.index.tracks, decision.compteurs, projet_de, result
+            page["entries"],
+            lu.index.tracks,
+            decision.compteurs,
+            projet_de,
+            data_manager.compteurs_du_projet,
+            result,
         )
         vus_le = page["last_updated"] or lu.kworb_date
         _ecrire_albums(data_manager, artist, albums, vus_le, result)

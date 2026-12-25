@@ -189,7 +189,7 @@ def test_deux_pistes_au_meme_compteur_comptent_une_fois():
 
 
 def test_compteurs_sans_doublon():
-    from src.utils.update_spotify_streams import COMPTEUR_PARTAGE_MIN, compteurs_sans_doublon
+    from src.utils.compteurs_partages import COMPTEUR_PARTAGE_MIN, compteurs_sans_doublon
 
     n = COMPTEUR_PARTAGE_MIN
     assert compteurs_sans_doublon([n, n + 1, n, n]) == [n, n + 1]

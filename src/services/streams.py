@@ -210,6 +210,8 @@ def _dire_l_echec(bilan: Bilan, label: str, resultat: dict | None) -> None:
     en échec se disaient « complet » (2026-12-22). Un artiste sans ID Spotify n'est
     pas une panne : dit, l'étape reste complète."""
     motif = (resultat or {}).get("error") or (resultat or {}).get("aborted")
+    if not motif and (laisses := (resultat or {}).get("abstentions")):
+        motif = f"{len(laisses)} compteur(s) laissé(s), page Spotify muette"
     if not motif:
         return
     if resultat.get("sans_identite"):

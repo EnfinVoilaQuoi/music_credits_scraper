@@ -113,7 +113,7 @@ def streams(c, par) -> list[Cas]:
                     Cas("streams_double", g[0]["artiste"], [t["id"] for t in g], libelle, nature)
                 )
     ids = {t["id"]: t for ts in par.values() for t in ts}
-    vids = collections.defaultdict(list)
+    vids: dict[int, dict] = collections.defaultdict(dict)
     exclues = collections.defaultdict(set)
     # Règle des vues comptées (`utils.vues_comptees`) : un lien Genius qui
     # ne nomme pas le morceau ne compte pas, sauf « ✓ Normal ». Le verdict d'une
@@ -177,18 +177,19 @@ def streams(c, par) -> list[Cas]:
                 r["duration"],
             ):
                 exclues[r["track_id"]].add(r["video_id"])
-            # Par ARTISTE : les lignes sœurs (même enregistrement chez l'invité)
-            # partagent leurs vidéos par construction, ce n'est pas un double compte.
-            vids[(ids[r["track_id"]]["artist_id"], r["video_id"])].append(
-                (r["track_id"], r["views"])
-            )
+            vids[r["track_id"]][r["video_id"]] = r["views"]
     # Le total attendu : LE calcul de la colonne (`track_repository.total_ytm`),
-    # sur les vidéos PROPRES (une vidéo portée par plusieurs fiches d'un artiste
-    # n'est comptée par aucune) et les compteurs sans mesure exacte du run YTM.
-    propres = collections.defaultdict(dict)
-    for (_, vid), liste in vids.items():
-        if len(liste) == 1:
-            propres[liste[0][0]][vid] = liste[0][1]
+    # sur les vidéos PROPRES (`vues_comptees.videos_d_un_autre_morceau`, juge de la
+    # colonne) et les compteurs sans mesure exacte du run YTM.
+    porteuses = collections.defaultdict(list)
+    for r in c.execute(vues_comptees.SQL_PORTEUSES.format(filtre="")):
+        if r["track_id"] in ids:
+            porteuses[r["track_id"]].append(r)
+    partagees = {tid: vues_comptees.videos_d_un_autre_morceau(p) for tid, p in porteuses.items()}
+    propres = {
+        tid: {vid: vues for vid, vues in siennes.items() if vid not in partagees.get(tid, ())}
+        for tid, siennes in vids.items()
+    }
     compteurs = {
         r["track_id"]: lire_compteurs_ytm(r["value"], r["track_id"])
         for r in c.execute(

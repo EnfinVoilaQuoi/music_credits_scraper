@@ -34,6 +34,7 @@ class _Enregistreur:
         self.variantes = []
         self.ids = []
         self.oublis = []
+        self.albums = []
 
     def get_artist_tracks(self, artist_id):
         return self._dm.get_artist_tracks(artist_id)
@@ -49,6 +50,9 @@ class _Enregistreur:
 
     def projet_d_album(self, artist_id, titre, spotify_album_ids=None):
         return self._dm.projet_d_album(artist_id, titre, spotify_album_ids)
+
+    def compteurs_du_projet(self, projet_id):
+        return self._dm.compteurs_du_projet(projet_id)
 
     def record_track_edition(self, track_id, label, **champs):
         return True
@@ -77,7 +81,8 @@ class _Enregistreur:
     def update_artist_kworb_totals(self, artist_id, **kwargs):
         return True
 
-    def upsert_album(self, *a, **kw):
+    def upsert_album(self, artist_id, title, streams, *a, **kw):
+        self.albums.append((title, streams))
         return True
 
 

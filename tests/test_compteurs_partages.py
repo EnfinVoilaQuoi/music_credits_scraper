@@ -111,16 +111,36 @@ class TestVersionProche:
 
 
 class TestPageDuCompteur:
-    def test_kworb_d_abord(self):
+    def test_l_original_avant_kworb(self):
+        """Décision utilisateur 2026-12-25 : « HUMBLE. » était vide, ses 3 milliards
+        comptés sur le DJ mix que Kworb avait rattaché."""
+        for nue, version in (
+            ("HUMBLE.", "HUMBLE. (Mixed) [Trap Invasion 3]"),
+            ("All The Stars", 'All The Stars (From "Black Panther: The Album")'),
+            ("My Life", "My Life (Clean Radio Edit)"),
+            ("Neva End", "Neva End (Remix)"),
+            ("Neva End (feat. X)", "Neva End - Remix"),
+        ):
+            orig, autre = _f(nue, 1), _f(version, 2)
+            assert page_du_compteur([autre, orig], {2}) == ("original des versions", orig), nue
+
+    def test_kworb_quand_l_artiste_n_est_que_sur_la_version(self):
         """« Back Like That » : Kworb rattache le remix, où Kanye est."""
         orig, remix = _f("Back Like That", 1), _f("Back Like That (Remix)", 2)
-        assert page_du_compteur([orig, remix], {2}) == ("rattachée par Kworb", remix)
+        choix = page_du_compteur([orig, remix], {2}, lambda p: p is remix)
+        assert choix == ("rattachée par Kworb", remix)
+
+    def test_kworb_quand_aucune_n_est_l_original(self):
+        """Deux versions, ou deux titres nus : l'ordre d'avant."""
+        for ta, tb in (("Yea Yea (Original Remix)", "Yea Yea (Remix)"), ("Eazy", "Eazy")):
+            a, b = _f(ta, 1), _f(tb, 2)
+            assert page_du_compteur([a, b], {2}) == ("rattachée par Kworb", b)
 
     def test_l_original(self):
         a, b = _f("Keep My Spirit Alive pt 2", 1), _f("Keep My Spirit Alive", 2)
         assert page_du_compteur([a, b], set()) == ("titre de l'original", b)
         c, d = _f("Coldest Winter (Bobby Alt Drum Mix)", 1), _f("Coldest Winter", 2)
-        assert page_du_compteur([c, d], set()) == ("titre de l'original", d)
+        assert page_du_compteur([c, d], set()) == ("original des versions", d)
 
     def test_avec_paroles_avant_l_instrumental(self):
         instru = _f("The Corner (Instrumental)", 1)
@@ -205,6 +225,8 @@ class TestPolitique:
 
     def test_chacun_son_titre_compteur_partage(self):
         a, b, ctx, cas = self._paire("Back Like That", "Back Like That (Remix)", paroles=0.18)
+        # L'original est à Ghostface, Kanye n'est que sur le remix.
+        a.primary_artist_name, a.secondary_role = "Ghostface Killah", "Producer"
         servis = {"SA": {"name": "Back Like That"}, "SB": {"name": "Back Like That - Remix"}}
         ctx.obs = {2: [SimpleNamespace(field="spotify_streams", source="kworb")]}
         juger = pol.politique_compteur_partage(servis.get)

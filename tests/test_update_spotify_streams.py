@@ -100,6 +100,11 @@ class _DataManager:
 
     def update_track_spotify_id(self, track_id, spotify_id, source="kworb"):
         self.id_calls = getattr(self, "id_calls", []) + [(track_id, spotify_id, source)]
+        self.principaux = {**getattr(self, "principaux", {}), track_id: spotify_id}
+        return True
+
+    def noter_lecture_edition(self, spotify_id, valeur, source, lu_le=None):
+        self.editions_lues = [*getattr(self, "editions_lues", []), (spotify_id, valeur)]
         return True
 
 
@@ -935,6 +940,10 @@ def test_une_edition_secondaire_ne_donne_pas_sa_duree():
     )
     result = _run(dm, scraper)
     assert dm.duration_calls == [] and result["durees"] == 0
+    # Ni son compteur (P5, 2026-12-25) : « Elevators (ONP 86 Edit) » passait de 5,0 M
+    # à 50 862. La lecture reste à l'historique, sous l'ID de l'édition.
+    assert dm.streams_calls == [] and result["recorded"] == 0
+    assert dm.editions_lues == [(_ID_A, 100)]
 
 
 class TestJumeaux:

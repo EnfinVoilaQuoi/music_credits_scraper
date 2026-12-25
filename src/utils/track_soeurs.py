@@ -804,9 +804,8 @@ def unir_videos(conn, ids: list[int]) -> int:
     que la recherche a vu si elle ne l'a pas.
 
     Ce qui reste PAR LIGNE, et c'est voulu : le jugement des vues
-    (`vues_comptees`) et le partage dans la discographie de l'artiste
-    (`_recalculer_vues_ytm`) — « Bethléem / Goût du beurre » est partagée chez
-    Caballero, elle n'y compte sur aucune fiche.
+    (`vues_comptees`). Le partage d'un clip double (« Bethléem / Goût du beurre »)
+    se juge chez les artistes de toutes les sœurs (`videos_d_un_autre_morceau`).
 
     Les RETRAITS passent par `effacer_chez_les_soeurs` (`forget_track_video`) ;
     garde : crible `test_retraits_d_observations`. Idempotent. Rend le nombre de

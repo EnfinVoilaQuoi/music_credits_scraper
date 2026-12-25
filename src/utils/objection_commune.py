@@ -67,7 +67,10 @@ def objection(
     """Le motif qui dément la fiche (`titre`, `album`), ou None.
 
     - **DJ mix** : le segment (« … [Mixed] », disque « … (DJ Mix) ») d'une fiche
-      qui n'en est pas un — sa durée est celle du passage retenu ;
+      qui n'en est pas un — sa durée est celle du passage retenu — et l'inverse :
+      « HUMBLE. (Mixed) [Trap Invasion 3] » prenait l'ID et les 3 milliards
+      d'écoutes de « HUMBLE. » (K2, 2026-12-25). Le disque de la fiche servi tel
+      quel reste le sien, même sans la mention ;
     - **remixeur** : la fiche est un remix nu, la plateforme nomme un remixeur qui
       n'est aucun des `artistes` de la fiche (sans eux, pas jugé) ;
     - **live** : la piste d'un album live (`live` : MusicBrainz le dit) face à une
@@ -75,6 +78,13 @@ def objection(
     """
     if segment_de_dj_mix(titre_servi, disque_servi) and not segment_de_dj_mix(titre, album):
         return f"DJ mix : « {titre_servi} » du disque « {disque_servi or '?'} »"
+    if (
+        titre_servi
+        and segment_de_dj_mix(titre, album)
+        and not segment_de_dj_mix(titre_servi, disque_servi)
+        and not (album and disque_servi and meme_disque(disque_servi, album))
+    ):
+        return f"« {titre_servi} » est le morceau entier, la fiche un segment de DJ mix"
     artistes = tuple(a for a in artistes if a)
     remixeur = remixeur_etranger(titre, titre_servi, artistes) if artistes else None
     if remixeur:

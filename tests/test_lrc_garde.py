@@ -627,3 +627,32 @@ class TestExtraitDeDjMix:
         assert not sans_timestamps(morceau)
         assert not est_manquant(segment, Manque.TIMESTAMPS)
         assert est_manquant(morceau, Manque.TIMESTAMPS)
+
+
+class TestMinutageQuiRecule:
+    """Revue du 2026-12-25 (P11) : 15 morceaux, tous LRCLIB."""
+
+    def _lrc(self, *temps):
+        return "\n".join(f"[{t // 60:02d}:{t % 60:02d}.00] ligne {i}" for i, t in enumerate(temps))
+
+    def _verdict(self, duree=200, **lrc):
+        return verdict_lrc([Observation("lyrics_synced", v, s) for s, v in lrc.items()], duree)
+
+    def test_deux_voix_se_remettent_en_ordre(self):
+        res = self._verdict(lrclib=self._lrc(10, 52, 48, 60))
+        assert [x[4:6] for x in res.value.splitlines()] == ["10", "48", "52", "00"]
+        assert res.value.splitlines()[1].endswith("ligne 2") and res.source == "LRCLIB"
+
+    def test_une_ligne_minutee_ailleurs_cede_a_l_autre_source(self):
+        """« Complexion » : 263 s puis 202 s chez LRCLIB, juste chez YouTube Music."""
+        faux, juste = self._lrc(10, 190, 60, 195), self._lrc(10, 50, 60, 150)
+        res = self._verdict(lrclib=faux, ytmusic=juste)
+        assert (res.source, res.value) == ("YouTube Music", juste)
+
+    def test_sans_autre_source_il_est_remis_en_ordre(self):
+        res = self._verdict(lrclib=self._lrc(10, 190, 60, 195))
+        assert [x.split()[-1] for x in res.value.splitlines()] == ["0", "2", "1", "3"]
+
+    def test_un_lrc_en_ordre_reste_tel_quel(self):
+        brut = "[ti:Titre]\n[00:10.00] a\n[00:09.50] b\n"  # un arrondi, pas un recul
+        assert self._verdict(lrclib=brut).value == brut

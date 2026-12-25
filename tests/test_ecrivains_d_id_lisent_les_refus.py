@@ -38,7 +38,7 @@ EXCEPTIONS = {
     ("src/utils/data_manager.py", "record_pending"): "écrit ce que l'objet a gardé",
     # Le gate est passé par une fonction appelée, injectée ou voisine.
     ("src/services/spotify_parutions.py", "relier_par_parution"): "`valider` injecté (gate)",
-    ("src/utils/update_spotify_streams.py", "_totaliser_albums"): "`resoudre_ids_par_album`",
+    ("src/utils/update_spotify_streams.py", "_noter_l_album"): "`resoudre_ids_par_album`",
     ("src/enrichment/providers/spotify_id.py", "enrich_async"): (
         "`_get_unique_spotify_id_async` (gate)"
     ),

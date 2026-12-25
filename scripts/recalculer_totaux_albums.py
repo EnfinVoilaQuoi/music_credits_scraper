@@ -1,10 +1,11 @@
 """Recalcule hors ligne les totaux d'album que deux défauts avaient faussés.
 
 Spotify : deux pistes au même compteur (« Ms. Jackson » et « … - Radio Mix »)
-s'additionnaient (`compteurs_sans_doublon`, 2026-12-22). Relus dans le brut, sans
-réseau. Un total n'est réécrit que si le brut redonne EXACTEMENT le total faux de
-la base : c'est la preuve qu'on relit la même lecture ; sinon le projet est
-signalé, un run `streams` le refera.
+s'additionnaient (`compteurs_sans_doublon`, 2026-12-22) ; deux morceaux au même
+titre d'une édition comptaient une fois (`enregistrements_distincts`, 2026-12-25).
+Relus dans le brut, sans réseau. Un total n'est réécrit que si le brut redonne
+EXACTEMENT le total faux de la base : c'est la preuve qu'on relit la même lecture ;
+sinon le projet est signalé, un run `streams` le refera.
 
 YouTube Music : aucun total ne s'écrivait plus pour un artiste à page désactivée.
 Recalculés depuis les fiches (`totaux_albums_ytm`), comme en fin de run.
@@ -26,24 +27,21 @@ from pathlib import Path
 from sqlalchemy import text
 
 
-def total_relu(compositions: dict[str, list]) -> tuple[int, int, dict[str, int]]:
-    """PUR. `(total d'avant, total juste, {album: total})` des pistes de chaque
-    édition (`{album: [(titre, compteur)]}`), comme `_totaliser_albums`."""
+def totaux_faux(compositions: dict[str, dict]) -> set[int]:
+    """PUR. Ce que donnaient les deux défauts sur ces éditions : un titre = un
+    morceau, puis (avant le 2026-12-22) chaque compteur partagé additionné."""
+    from src.utils.compteurs_partages import compteurs_sans_doublon
     from src.utils.title_matching import normalize_title
-    from src.utils.update_spotify_streams import compteurs_sans_doublon
 
     par_titre: dict[str, int] = {}
-    for pistes in compositions.values():
-        for titre, n in pistes:
-            par_titre.setdefault(normalize_title(titre), n)
-    return (
-        sum(par_titre.values()),
-        sum(compteurs_sans_doublon(list(par_titre.values()))),
-        {a: sum(compteurs_sans_doublon([n for _, n in p])) for a, p in compositions.items()},
-    )
+    for album in compositions.values():
+        for track_id, titre in album["tracks"]:
+            par_titre.setdefault(normalize_title(titre), album["playcounts"][track_id])
+    comptes = list(par_titre.values())
+    return {sum(comptes), sum(compteurs_sans_doublon(comptes))}
 
 
-def _composition(album_id: str) -> list | None:
+def _composition(album_id: str) -> dict | None:
     """Les pistes lisibles de l'album dans sa dernière lecture au brut, ou None."""
     from src.api import spotify_pathfinder as sp
     from src.persistence import brut
@@ -64,13 +62,18 @@ def _composition(album_id: str) -> list | None:
     pistes = [p for p in page[0] if p.jouable is not False]
     if any(p.compteur is None for p in pistes):
         return None
-    return [(p.titre, p.compteur) for p in pistes]
+    return {
+        "tracks": [(p.id, p.titre) for p in pistes],
+        "playcounts": {p.id: p.compteur for p in pistes},
+        "durations": {p.id: p.duree_s for p in pistes},
+    }
 
 
 def spotify(dm, artistes: dict[int, str], apply: bool) -> None:
     from src.utils.projets_en_base import poser_streams_spotify
+    from src.utils.totaux_albums_spotify import total_du_disque
 
-    print("\n== Spotify : pistes au même compteur comptées deux fois")
+    print("\n== Spotify : pistes au même compteur mal comptées")
     with dm.engine.connect() as conn:
         projets = conn.execute(
             text(
@@ -93,26 +96,28 @@ def spotify(dm, artistes: dict[int, str], apply: bool) -> None:
         if len(compositions) != len(editions):
             continue
         lus += 1
-        avant, juste, detail = total_relu(compositions)
-        if avant == juste:
+        compteurs = {k: n for c in compositions.values() for k, n in c["playcounts"].items()}
+        total = total_du_disque(compositions, compteurs)
+        faux = totaux_faux(compositions) - {total.streams}
+        if not faux or base == total.streams:
             continue
         libelle = f"{artistes[aid]} — {titre}"
-        if avant != base:
-            print(f"  ⏭ {libelle} : {base:,} en base, {avant:,} au brut — à refaire par un run")
+        if base not in faux:
+            print(f"  ⏭ {libelle} : {base:,} en base, {max(faux):,} au brut — à refaire par un run")
             continue
         corriges += 1
-        print(f"  {libelle} : {base:,} → {juste:,}")
+        print(f"  {libelle} : {base:,} → {total.streams:,}")
         if apply:
             with dm.engine.begin() as conn:
                 poser_streams_spotify(
                     conn,
                     pid,
-                    streams=juste,
+                    streams=total.streams,
                     daily_streams=None,
                     spotify_album_ids=ids,
                     updated_at=quand,
                     source="spotify_web",
-                    editions_json=json.dumps(detail),
+                    editions_json=json.dumps(total.editions),
                 )
     print(f"  {lus} projet(s) relus au brut, {corriges} corrigé(s)")
 

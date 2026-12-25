@@ -530,6 +530,21 @@ class TestCodeFige:
         assert "disque trop plein" in capsys.readouterr().out
         assert not list((depot / gardes.DOSSIER_FIGES).glob("*"))  # le code figé est retiré
 
+    def test_le_fige_d_une_session_tuee_part_au_lot_suivant(self, tmp_path, monkeypatch):
+        """Revue du 2026-12-25 (R8) : sa jonction menait encore au vrai `data/`."""
+        depot, git = _depot_git(tmp_path)
+        orphelin, _ = gardes.figer_le_code(depot, "lot-20261201_030000")
+        git("worktree", "add", "-b", "lot-a-moi", ".claude/worktrees/lot-a-moi")
+        dep = _dep(processus=lambda: [(999_999, "python -m src.cli streams Laylow")])
+        sup = Superviseur(Stockage(depot / "data" / "taches.db"), Reglages(depot), dep)
+        sup.sortie = tmp_path
+        sup._retirer_les_figes_abandonnes()
+        assert orphelin.exists()  # un run de cette session tourne peut-être encore dedans
+        assert self._main(depot, tmp_path, monkeypatch, dep=_dep()) == 0
+        assert not orphelin.exists() and (depot / ".claude/worktrees/lot-a-moi").exists()
+        assert (depot / "data" / "music_credits.db").read_bytes() == b"base"
+        assert "interrompue" in (tmp_path / "s" / "lot.log").read_text(encoding="utf-8")
+
     def test_le_lot_tourne_sur_le_fige_et_le_retire(self, tmp_path, monkeypatch):
         depot, _ = _depot_git(tmp_path)
         lances, sauvees = [], []

@@ -35,7 +35,7 @@ Trois règles encadrent la récolte, sans lesquelles elle fabrique des faux :
 """
 
 import json
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from src.concurrency import async_loop
 from src.config import settings
@@ -48,17 +48,25 @@ from src.scrapers.spotify_pathfinder_scraper import (
     scraper_des_streams,
     trouve_l_album_par_piste,
 )
-from src.utils.compteurs_partages import compteurs_sans_doublon, jumeaux
+from src.utils.compteurs_partages import jumeaux
 from src.utils.logger import get_logger
 from src.utils.remplacants_spotify import remplacer_ids_bloques
-from src.utils.title_matching import base_album_key, normalize_title
+from src.utils.title_matching import normalize_title
+from src.utils.totaux_albums_spotify import SOURCE as _SOURCE
+from src.utils.totaux_albums_spotify import (
+    Disques,
+    Total,
+    albums_a_totaliser,
+    disques_connus,
+    enregistrements_distincts,
+    est_frais,
+    parse_seen_at,
+    projets_a_rattacher,
+    total_du_disque,
+    tracklist_tronquee,
+)
 
 logger = get_logger(__name__)
-
-#: Provenance écrite dans les observations. Même `field` que Kworb
-#: (`spotify_streams`), source différente : la clé d'upsert étant
-#: `(track_id, field, source)`, les deux coexistent et deviennent comparables.
-_SOURCE = "spotify_web"
 
 #: La passe des albums s'arrête après autant d'albums refusés DE SUITE faute de
 #: budget (2026-11-10). Chaque refus coûte la page de l'album, relue au run
@@ -66,25 +74,6 @@ _SOURCE = "spotify_web"
 #: (Kery James, ~90 s). Trois et non un : un single ou un album déjà récolté
 #: passe encore après un gros album refusé (« La sans pitax », même journal).
 _REFUS_DE_BUDGET_DE_SUITE = 3
-
-
-def _parse_seen_at(raw) -> datetime | None:
-    """`seen_at` d'une observation — rendu BRUT par le repository (string ou
-    datetime selon le chemin d'écriture). Illisible ⇒ traité comme périmé :
-    mieux vaut repayer une page que sauter un morceau sur une date douteuse."""
-    if isinstance(raw, datetime):
-        return raw
-    if not raw:
-        return None
-    try:
-        return datetime.fromisoformat(str(raw))
-    except ValueError:
-        return None
-
-
-def _is_fresh(raw, now: datetime, max_age_days: int) -> bool:
-    seen = _parse_seen_at(raw)
-    return seen is not None and (now - seen) < timedelta(days=max_age_days)
 
 
 class _ConstatsSansCompteur:
@@ -496,18 +485,8 @@ async def _crawl(
             budget -= await paires.suivre([spotify_id, *data["playcounts"]])
 
         # ── Passe C : les totaux d'album ────────────────────────────────
-        budget = await _totaliser_albums(
-            sess,
-            scraper,
-            artist,
-            data_manager,
-            page["albums"],
-            releves,
-            budget,
-            stop_requested,
-            result,
-            id_map=id_map,
-        )
+        passe = PasseDesAlbums(sess, scraper, artist, data_manager, releves, result, id_map)
+        budget = await passe.totaliser(page["albums"], budget, stop_requested)
         await paires.suivre(releves)
 
     return result
@@ -527,7 +506,7 @@ def file_sans_stream(
         if t.spotify_id
         and not t.streams.spotify_streams
         and t.spotify_id not in releves
-        and not _is_fresh(seen_dates.get(t.id), now, max_age)
+        and not est_frais(seen_dates.get(t.id), now, max_age)
         and not (tait and tait(t))
     ]
 
@@ -654,7 +633,7 @@ def _build_queue(
         if not track.spotify_id or track.spotify_id in releves:
             continue
         raw = seen_dates.get(track.id)
-        if _is_fresh(raw, now, max_age):
+        if est_frais(raw, now, max_age):
             continue
         if tait and tait(track):
             continue  # lue sans compteur, constat encore valable (2026-11-15)
@@ -665,7 +644,7 @@ def _build_queue(
         candidates.append(
             (
                 bool(track.streams.spotify_streams),
-                _parse_seen_at(raw) or datetime.min,
+                parse_seen_at(raw) or datetime.min,
                 track.spotify_id,
             )
         )
@@ -815,353 +794,262 @@ def resoudre_ids_par_album(album: dict, artiste_nom: str, fiches: list, deja_pri
     return trouves
 
 
-def projets_a_rattacher(
-    projets: list[dict], noms, formations, connus: dict, vers: dict, groupes: dict
-) -> dict[str, list[str]]:
-    """PUR. `{clé du disque: [ID Spotify de ses pistes]}` des projets dont la
-    passe des albums cherchera l'album par une piste (2026-11-23) : signés par
-    l'artiste (`signe_son_disque` sur le crédit de leurs éditions — `scope='own'`
-    ne dit que l'interprète de la PISTE : sa piste sur *Rap 2007* est « own »),
-    hors singles (leur total est celui de leur piste), connus de la base sous un
-    de leurs titres, et sans édition déjà reliée."""
-    from src.utils.participation import signe_son_disque
+class PasseDesAlbums:
+    """Les totaux d'album d'un artiste : la somme des ENREGISTREMENTS DISTINCTS de
+    chaque disque connu de la base (règles : `totaux_albums_spotify`).
 
-    rattacher: dict[str, list[str]] = {}
-    for projet in projets:
-        if projet.get("nature") == "single" or not projet.get("pistes"):
-            continue
-        if not signe_son_disque(projet.get("signatures") or [], noms, formations):
-            continue
-        cles = [normalize_title(t or "") for t in projet.get("titres") or []]
-        cle = next((vers.get(c, c) for c in cles if vers.get(c, c) in connus), None)
-        if cle is None or groupes.get(cle) or cle in rattacher:
-            continue
-        rattacher[cle] = list(projet["pistes"])
-    return rattacher
+    Pour chaque disque, trois temps : LIRE ses pages (`_lire_editions`,
+    `_lire_les_manquants`), DÉCIDER s'il se totalise (`_se_totalise`,
+    `total_du_disque`), ÉCRIRE son total (`_ecrire_le_total`). Ce qu'une page apprend
+    en passant (compteurs, durées et ID de fiches) s'écrit dès sa lecture : un
+    blocage de Spotify au milieu d'un disque ne le perd pas.
 
-
-def albums_a_totaliser(groupes: dict, totaux: dict, now: datetime) -> list[str]:
-    """PUR. Les albums dont le total se recalcule à ce run, dans l'ordre où le
-    budget de pages les servira (2026-10-31). `totaux` : `{clé: (source,
-    date)}` du total en base.
-
-    · Un total `spotify_web` de moins de `spotify_web_freshness_days` n'est pas
-      refait : la même péremption que les pages titre. Sans elle, chaque run
-      rouvrait les pages de TOUS les albums connus — Médine : 120 pages pour
-      12 compteurs relevés et 2 totaux, 13 compteurs seulement étaient périmés.
-    · D'abord les albums jamais totalisés par Spotify, puis du plus ancien au
-      plus récent : un album abandonné faute de budget (« le total, ou rien »)
-      passe en tête au run suivant au lieu d'être recommencé derrière les autres.
+    **Le total, ou rien** : si le budget de pages ne couvre pas les pistes
+    manquantes, on n'écrit pas, l'album attendra le prochain run.
     """
-    max_age = settings.spotify_web_freshness_days
 
-    def deja_totalise(cle) -> bool:
-        return (totaux.get(cle) or (None, None))[0] == _SOURCE
+    def __init__(self, sess, scraper, artist, data_manager, releves: dict, result: dict, id_map):
+        self.sess = sess
+        self.scraper = scraper
+        self.artist = artist
+        self.data_manager = data_manager
+        self.releves = releves  # {ID Spotify: compteur} lus pendant le run
+        self.result = result
+        self.id_map = id_map  # None : aucune fiche n'est écrite
+        self.budget = 0
+        self.disques = Disques()
+        #: `{clé: [ID de pistes]}` des projets dont l'album se cherche par une piste.
+        self.par_piste: dict[str, list[str]] = {}
+        #: Fiches SANS ID de chaque disque : sa page album les nomme (6B).
+        self.sans_id: dict[str, list] = {}
+        self.resolus: list[str] = []
+        # Compteurs déjà écrits sur les fiches : ceux des passes A et B, puis ceux
+        # que cette passe écrit en route.
+        self.ecrits: set[str] = set(releves)
+        self._ids_artiste: set[str] | None = None
 
-    restants = [
-        c for c in groupes if not (deja_totalise(c) and _is_fresh(totaux[c][1], now, max_age))
-    ]
-
-    def anciennete(cle):
-        if not deja_totalise(cle):
-            return (False, datetime.min)
-        return (True, _parse_seen_at(totaux[cle][1]) or datetime.min)
-
-    return sorted(restants, key=anciennete)
-
-
-async def _totaliser_albums(
-    sess,
-    scraper,
-    artist,
-    data_manager,
-    albums_spotify: dict,
-    releves: dict,
-    budget: int,
-    stop_requested,
-    result: dict,
-    id_map: dict | None = None,
-) -> int:
-    """Totaux d'album — la somme des ENREGISTREMENTS DISTINCTS du disque.
-
-    Deux décisions se superposent ici, et elles ne disent pas la même chose.
-
-    **Toutes les pistes, pas seulement celles de l'artiste** (arbitrage
-    utilisateur) : un album de duo (Limsa d'Aulnay × ISHA) ou de groupe (L'Or du
-    Commun pour Swing) EST l'album de l'artiste, tous ses morceaux le concernent.
-    La convention de Kworb — ne sommer que sa part — rend une donnée incomplète,
-    et ces albums sont la majorité du corpus.
-
-    **Mais surtout : pas la somme des éditions.** Mesuré le 2026-09-05 sur
-    « Bitume Caviar (vol.1) » — l'originale fait 11 pistes, la réédition 15 (elle
-    ajoute un « Disque 2 » de 4 inédits). Les deux n'ont **aucun `track_id`
-    commun**, et pourtant « Clio 4 », présent sur les deux, y affiche le même
-    compteur. Spotify compte par ENREGISTREMENT, pas par identifiant : une
-    réédition ne repart pas de zéro. Additionner les éditions compterait donc
-    deux fois les 11 titres partagés (+81 % sur ce disque), alors que le bon
-    total est celui des 15 enregistrements distincts. L'identité d'un
-    enregistrement passe par son TITRE, seul lien entre deux éditions.
-
-    Deux garde-fous, sans lesquels cette passe ferait plus de mal que de bien :
-
-    · **On ne totalise QUE des albums déjà en base.** Spotify complète la
-      discographie, il ne l'invente pas : une compilation extérieure portant un
-      titre de l'artiste n'est pas son album. Le filtre s'appuie sur le titre lu
-      dans la page ARTISTE — donc avant d'ouvrir quoi que ce soit.
-    · **Le total, ou rien.** Une somme partielle est un nombre faux qui a l'air
-      juste. Si le budget de pages ne couvre pas les pistes manquantes, on
-      n'écrit pas — l'album attendra le prochain run.
-
-    Retourne le budget de pages restant.
-    """
-    connus: dict[str, str] = {}
-    groupes: dict[str, list[str]] = {}
-    totaux: dict[str, tuple] = {}
-    # Un disque = un PROJET (e68), rendu sous chacun de ses titres d'édition :
-    # le premier titre le représente, les autres y renvoient — sinon le même
-    # disque était lu et totalisé une fois par titre.
-    representant: dict[int, str] = {}
-    vers: dict[str, str] = {}
-    for album in data_manager.get_albums_for_artist(artist.id):
-        if not album.get("title"):
-            continue
-        cle = normalize_title(album["title"])
-        projet = album.get("projet_id")
-        if projet is not None:
-            rep = representant.setdefault(projet, cle)
-            if rep != cle:
-                vers[cle] = rep
-                continue
-        connus[cle] = album["title"]
-        totaux[cle] = (album.get("spotify_streams_source"), album.get("spotify_streams_updated"))
-        # Éditions DÉJÀ connues de la base — Kworb en voit que la page artiste
-        # ne liste pas : celle-ci ne montre qu'une vingtaine d'albums, et une
-        # réédition confidentielle n'y figure pas. Sans cette amorce, son total
-        # restait amputé sans que rien ne le signale (constaté sur « DOM
-        # PERIGNON CRYING », ~10 % sous son vrai total).
-        connues = [
-            i.strip() for i in (album.get("spotify_album_ids") or "").split(",") if i.strip()
-        ]
-        if connues:
-            groupes[cle] = connues
-
-    # Puis les entrées de la page artiste, qui peuvent en révéler d'autres.
-    for album_id, titre in albums_spotify.items():
-        cle = base_album_key(normalize_title(titre or ""), set(connus) | set(vers))
-        cle = vers.get(cle, cle)
-        if cle and album_id not in groupes.setdefault(cle, []):
-            groupes[cle].append(album_id)
-
-    # Projets que ni la base ni la page artiste ne relient à un album Spotify
-    # (2026-11-23) : leur album se trouve par une de leurs pistes, au premier
-    # passage, puis ses ID restent au projet (`upsert_album`).
-    par_piste: dict[str, list[str]] = {}
-    if budget > 0 and trouve_l_album_par_piste(scraper):
-        par_piste = projets_a_rattacher(
-            data_manager.projets_sans_album_spotify(artist.id),
-            data_manager.noms_de_lartiste(artist.id, artist.name),
-            data_manager.noms_des_formations(artist.id),
-            connus,
-            vers,
-            groupes,
-        )
-        for cle in par_piste:
-            groupes.setdefault(cle, [])
-    ids_artiste: set[str] | None = None
-
-    # Fiches SANS ID de chaque album connu : la page album les nomme (6B).
-    sans_id: dict[str, list] = {}
-    if id_map is not None:
-        for t in data_manager.get_artist_tracks(artist.id):
-            if t.album and not t.spotify_id and not t.secondary_role:
-                cle_t = normalize_title(t.album)
-                sans_id.setdefault(vers.get(cle_t, cle_t), []).append(t)
-    resolus: list[str] = []
-    refus_de_suite = 0
-    # Compteurs déjà écrits sur les fiches : ceux des passes A et B, puis ceux
-    # que cette passe écrit en route.
-    ecrits: set[str] = set(releves)
-
-    a_totaliser = albums_a_totaliser(groupes, totaux, datetime.now())
-    for i, cle in enumerate(a_totaliser):
-        editions = groupes[cle]
-        if stop_requested and stop_requested():
-            break
-        if budget <= 0:
-            result["albums_reportes"] += len(a_totaliser) - i
-            break
-        trouve_par_piste = not editions and cle in par_piste
-        if trouve_par_piste:
-            pris = {a for c, eds in groupes.items() if c != cle for a in eds}
-            for sid in dict.fromkeys(par_piste[cle][:1] + par_piste[cle][-1:]):
-                if budget <= 0:
-                    break
-                album_id = await scraper.afetch_album_de_piste(sess, sid)
-                budget -= 1
-                result["pages"] += 1
-                # Un album déjà relié à un AUTRE projet n'est pas celui-ci.
-                if album_id and album_id not in pris and album_id not in editions:
-                    editions.append(album_id)
-            if not editions:
-                continue
-        if refus_de_suite >= _REFUS_DE_BUDGET_DE_SUITE:
-            logger.info(
-                f"{refus_de_suite} albums de suite hors budget ({budget} page(s) restantes) — "
-                "la passe des albums reprendra au prochain run"
-            )
-            result["albums_reportes"] += len(a_totaliser) - i
-            break
-
-        compositions = {}
-        tronquee = False
-        for album_id in editions:
-            if budget <= 0:
+    async def totaliser(self, albums_spotify: dict, budget: int, stop_requested=None) -> int:
+        """Totalise les disques de la base ; rend le budget de pages restant."""
+        self.budget = budget
+        self._preparer(albums_spotify)
+        a_lire = albums_a_totaliser(self.disques.editions, self.disques.totaux, datetime.now())
+        refus_de_suite = 0
+        for i, cle in enumerate(a_lire):
+            if stop_requested and stop_requested():
                 break
-            album = await scraper.afetch_album(sess, album_id)
-            budget -= 1
-            result["pages"] += 1
+            if self.budget <= 0:
+                self.result["albums_reportes"] += len(a_lire) - i
+                break
+            trouve_par_piste = not self.disques.editions[cle] and cle in self.par_piste
+            if trouve_par_piste and not await self._trouver_par_piste(cle):
+                continue
+            if refus_de_suite >= _REFUS_DE_BUDGET_DE_SUITE:
+                logger.info(
+                    f"{refus_de_suite} albums de suite hors budget ({self.budget} page(s) "
+                    "restantes) — la passe des albums reprendra au prochain run"
+                )
+                self.result["albums_reportes"] += len(a_lire) - i
+                break
+            compositions = await self._lire_editions(cle)
+            if not self._se_totalise(cle, compositions, trouve_par_piste):
+                continue
+            manquants = [
+                tid for tid in enregistrements_distincts(compositions) if tid not in self.releves
+            ]
+            if len(manquants) > self.budget:
+                logger.info(
+                    f"Album '{self.disques.titres[cle]}' : {len(manquants)} piste(s) manquante(s) "
+                    f"pour {self.budget} page(s) de budget — total NON écrit (le prochain run "
+                    "reprendra)"
+                )
+                refus_de_suite += 1
+                self.result["albums_reportes"] += 1
+                continue
+            refus_de_suite = 0
+            await self._lire_les_manquants(manquants)
+            total = total_du_disque(compositions, self.releves)
+            if total is None:
+                logger.warning(
+                    f"Album '{self.disques.titres[cle]}' : piste illisible — total NON écrit"
+                )
+                continue
+            self._ecrire_le_total(cle, compositions, total)
+        self._ecrire_les_ids_resolus()
+        return self.budget
+
+    def _preparer(self, albums_spotify: dict) -> None:
+        """Les disques à lire, d'après la base et la page de l'artiste."""
+        dm, artist = self.data_manager, self.artist
+        self.disques = disques_connus(dm.get_albums_for_artist(artist.id), albums_spotify)
+        # Projets que ni la base ni la page artiste ne relient à un album Spotify
+        # (2026-11-23) : leur album se trouve par une de leurs pistes, au premier
+        # passage, puis ses ID restent au projet (`upsert_album`).
+        if self.budget > 0 and trouve_l_album_par_piste(self.scraper):
+            self.par_piste = projets_a_rattacher(
+                dm.projets_sans_album_spotify(artist.id),
+                dm.noms_de_lartiste(artist.id, artist.name),
+                dm.noms_des_formations(artist.id),
+                self.disques.titres,
+                self.disques.renvois,
+                self.disques.editions,
+            )
+            for cle in self.par_piste:
+                self.disques.editions.setdefault(cle, [])
+        if self.id_map is not None:
+            for t in dm.get_artist_tracks(artist.id):
+                if t.album and not t.spotify_id and not t.secondary_role:
+                    self.sans_id.setdefault(self.disques.cle(t.album), []).append(t)
+
+    # ── Lire ──────────────────────────────────────────────────────────────
+    def _payer_une_page(self) -> None:
+        self.budget -= 1
+        self.result["pages"] += 1
+
+    async def _trouver_par_piste(self, cle: str) -> bool:
+        """Cherche l'album d'un projet par sa première et sa dernière piste."""
+        editions = self.disques.editions[cle]
+        pris = self.disques.ailleurs(cle)
+        pistes = self.par_piste[cle]
+        for sid in dict.fromkeys(pistes[:1] + pistes[-1:]):
+            if self.budget <= 0:
+                break
+            album_id = await self.scraper.afetch_album_de_piste(self.sess, sid)
+            self._payer_une_page()
+            # Un album déjà relié à un AUTRE projet n'est pas celui-ci.
+            if album_id and album_id not in pris and album_id not in editions:
+                editions.append(album_id)
+        return bool(editions)
+
+    async def _lire_editions(self, cle: str) -> dict[str, dict]:
+        """`{ID d'album: composition}` des éditions lues, dans la limite du budget."""
+        compositions = {}
+        for album_id in self.disques.editions[cle]:
+            if self.budget <= 0:
+                break
+            album = await self.scraper.afetch_album(self.sess, album_id)
+            self._payer_une_page()
             if album:
                 compositions[album_id] = album
-                # Les requêtes internes servent le compteur de CHAQUE piste avec
-                # la composition (`spotify_pathfinder_scraper`, 2026-11-20) : le
-                # total ne paie plus une page par piste. La page web n'en a aucun.
-                releves.update(album.get("playcounts") or {})
-                if id_map is not None:
-                    for fiche, sid in resoudre_ids_par_album(
-                        album, artist.name, sans_id.get(cle, []), id_map.__contains__
-                    ):
-                        if data_manager.update_track_spotify_id(fiche.id, sid, source=_SOURCE):
-                            id_map[sid] = [(fiche.id, artist.id)]
-                            sans_id[cle].remove(fiche)
-                            resolus.append(sid)
-                            result["ids_resolus"] += 1
-                            logger.info(
-                                f"🆔 « {fiche.title} » : ID Spotify {sid} trouvé sur la page "
-                                f"de l'album « {connus[cle]} »"
-                            )
-                    _declarer_durees(album.get("durations"), data_manager, id_map, result)
-                    _noter_compteurs_lus(
-                        album.get("playcounts"), artist, data_manager, id_map, ecrits, result
-                    )
-                # Tracklist VIRTUALISÉE : si la page annonce plus de pistes
-                # qu'elle n'en a rendues, on ne sait pas ce qui manque. Sommer
-                # ce qu'on voit donnerait un total plausible et FAUX — le pire
-                # des résultats, puisqu'il ne se signale pas. Mesuré le
-                # 2026-09-05 : la même page a rendu 15 pistes puis 7.
-                # Une ligne rendue SANS lien (piste indisponible sur Spotify,
-                # sans compteur nulle part) n'est pas une ligne manquante : le
-                # total est celui des pistes lisibles (décision utilisateur
-                # 2026-11-10), sinon l'album était rouvert à chaque run sans
-                # jamais être totalisé.
-                annonce = album.get("announced")
-                rendues = len(album["tracks"]) + (album.get("indisponibles") or 0)
-                if annonce is not None and rendues < annonce:
-                    tronquee = True
-        if trouve_par_piste and compositions:
-            if ids_artiste is None:
-                ids_artiste = {artist.spotify_id} | data_manager.ids_spotify_connus(artist.id)
-                ids_artiste.discard(None)
-            etrangers = [
-                a
-                for a, comp in compositions.items()
-                if part_de_l_artiste(comp, ids_artiste) < PART_MIN_DE_L_ARTISTE
-            ]
-            if etrangers:
-                logger.info(
-                    f"Album '{connus[cle]}' : l'album Spotify de sa piste ({', '.join(etrangers)}) "
-                    "ne crédite pas l'artiste sur la plupart de ses pistes (compilation ?) — ignoré"
-                )
-                groupes[cle] = []
-                continue
-            # Chaque fiche du projet doit être une piste des éditions trouvées : une
-            # autre parution plus petite (le single d'une de ses pistes) donnerait
-            # un total faux qui a l'air juste (« The Ballad of Rooster Jenkins »,
-            # simulé le 2026-11-23 : 286 k pour un album à plusieurs millions).
-            lues = {tid for comp in compositions.values() for tid in comp["track_ids"]}
-            hors = [s for s in par_piste[cle] if s not in lues]
-            if hors:
-                logger.info(
-                    f"Album '{connus[cle]}' : {len(hors)} fiche(s) du projet absente(s) des "
-                    "éditions trouvées par piste — total NON écrit (le total, ou rien)"
-                )
-                continue
-        if len(compositions) != len(editions) or tronquee:
-            logger.warning(f"Album '{connus[cle]}' : composition incomplète — total NON écrit")
-            continue
+                self._noter_l_album(cle, album)
+        return compositions
 
-        # Un enregistrement = un TITRE. La première édition qui le porte fournit
-        # l'ID à visiter ; les autres portent le même compteur.
-        par_enregistrement: dict[str, str] = {}
-        for album in compositions.values():
-            for track_id, titre_piste in album["tracks"]:
-                par_enregistrement.setdefault(normalize_title(titre_piste), track_id)
-
-        manquants = [tid for tid in par_enregistrement.values() if tid not in releves]
-        if len(manquants) > budget:
-            logger.info(
-                f"Album '{connus[cle]}' : {len(manquants)} piste(s) manquante(s) pour "
-                f"{budget} page(s) de budget — total NON écrit (le prochain run reprendra)"
-            )
-            refus_de_suite += 1
-            result["albums_reportes"] += 1
-            continue
-        refus_de_suite = 0
-
+    async def _lire_les_manquants(self, manquants: list[str]) -> None:
+        """Les pistes dont aucune page n'a encore dit le compteur."""
         for track_id in manquants:
-            data = await scraper.afetch_track(sess, track_id)
-            budget -= 1
-            result["pages"] += 1
+            data = await self.scraper.afetch_track(self.sess, track_id)
+            self._payer_une_page()
             if data:
-                releves.update(data["playcounts"])
-                if id_map is not None:
-                    _declarer_durees(data.get("durations"), data_manager, id_map, result)
-                    _noter_compteurs_lus(
-                        data["playcounts"], artist, data_manager, id_map, ecrits, result
+                self._noter_les_compteurs(data["playcounts"], data.get("durations"))
+
+    def _noter_l_album(self, cle: str, album: dict) -> None:
+        """Ce qu'une page d'album apprend sur les fiches. Les requêtes internes
+        servent le compteur de CHAQUE piste avec la composition
+        (`spotify_pathfinder_scraper`, 2026-11-20) : le total ne paie plus une page
+        par piste. La page web n'en a aucun."""
+        if self.id_map is not None:
+            fiches = self.sans_id.get(cle, [])
+            for fiche, sid in resoudre_ids_par_album(
+                album, self.artist.name, fiches, self.id_map.__contains__
+            ):
+                if self.data_manager.update_track_spotify_id(fiche.id, sid, source=_SOURCE):
+                    self.id_map[sid] = [(fiche.id, self.artist.id)]
+                    fiches.remove(fiche)
+                    self.resolus.append(sid)
+                    self.result["ids_resolus"] += 1
+                    logger.info(
+                        f"🆔 « {fiche.title} » : ID Spotify {sid} trouvé sur la page "
+                        f"de l'album « {self.disques.titres[cle]} »"
                     )
+        self._noter_les_compteurs(album.get("playcounts"), album.get("durations"))
 
-        if any(tid not in releves for tid in par_enregistrement.values()):
-            logger.warning(f"Album '{connus[cle]}' : piste illisible — total NON écrit")
-            continue
-
-        comptes = compteurs_sans_doublon([releves[tid] for tid in par_enregistrement.values()])
-        total = sum(comptes)
-        # Détail PAR ÉDITION conservé à part : c'est une donnée en soi, et sans
-        # elle on ne pourrait plus reconstituer ce que chaque pressage a fait.
-        detail = {
-            album_id: sum(
-                compteurs_sans_doublon(
-                    [releves[tid] for tid, _ in album["tracks"] if tid in releves]
-                )
+    def _noter_les_compteurs(self, compteurs: dict | None, durees: dict | None) -> None:
+        self.releves.update(compteurs or {})
+        if self.id_map is not None:
+            _declarer_durees(durees, self.data_manager, self.id_map, self.result)
+            _noter_compteurs_lus(
+                compteurs, self.artist, self.data_manager, self.id_map, self.ecrits, self.result
             )
-            for album_id, album in compositions.items()
-        }
-        data_manager.upsert_album(
-            artist.id,
-            connus[cle],
-            total,
+
+    # ── Décider ───────────────────────────────────────────────────────────
+    def _se_totalise(self, cle: str, compositions: dict, trouve_par_piste: bool) -> bool:
+        """Ce qui a été lu est-il bien le disque, et en entier ?"""
+        titre = self.disques.titres[cle]
+        if trouve_par_piste and compositions and not self._est_le_disque(cle, compositions):
+            return False
+        if len(compositions) != len(self.disques.editions[cle]) or any(
+            tracklist_tronquee(album) for album in compositions.values()
+        ):
+            logger.warning(f"Album '{titre}' : composition incomplète — total NON écrit")
+            return False
+        return True
+
+    def _est_le_disque(self, cle: str, compositions: dict) -> bool:
+        """Un album trouvé par une piste est-il celui du projet ?"""
+        titre = self.disques.titres[cle]
+        if self._ids_artiste is None:
+            self._ids_artiste = {self.artist.spotify_id} | self.data_manager.ids_spotify_connus(
+                self.artist.id
+            )
+            self._ids_artiste.discard(None)
+        etrangers = [
+            a
+            for a, comp in compositions.items()
+            if part_de_l_artiste(comp, self._ids_artiste) < PART_MIN_DE_L_ARTISTE
+        ]
+        if etrangers:
+            logger.info(
+                f"Album '{titre}' : l'album Spotify de sa piste ({', '.join(etrangers)}) "
+                "ne crédite pas l'artiste sur la plupart de ses pistes (compilation ?) — ignoré"
+            )
+            self.disques.editions[cle] = []
+            return False
+        # Chaque fiche du projet doit être une piste des éditions trouvées : une
+        # autre parution plus petite (le single d'une de ses pistes) donnerait
+        # un total faux qui a l'air juste (« The Ballad of Rooster Jenkins »,
+        # simulé le 2026-11-23 : 286 k pour un album à plusieurs millions).
+        lues = {tid for comp in compositions.values() for tid in comp["track_ids"]}
+        hors = [s for s in self.par_piste[cle] if s not in lues]
+        if hors:
+            logger.info(
+                f"Album '{titre}' : {len(hors)} fiche(s) du projet absente(s) des "
+                "éditions trouvées par piste — total NON écrit (le total, ou rien)"
+            )
+            return False
+        return True
+
+    # ── Écrire ────────────────────────────────────────────────────────────
+    def _ecrire_le_total(self, cle: str, compositions: dict, total: Total) -> None:
+        titre = self.disques.titres[cle]
+        self.data_manager.upsert_album(
+            self.artist.id,
+            titre,
+            total.streams,
             None,  # Spotify ne publie aucun quotidien ; `upsert_album` préserve.
             spotify_album_ids=",".join(compositions),
             updated_at=datetime.now(),
             source=_SOURCE,
-            editions_json=json.dumps(detail),
+            editions_json=json.dumps(total.editions),
         )
-        result["albums_totalises"] += 1
-        detail_txt = (
-            f" ({len(compositions)} éditions, {sum(len(a['tracks']) for a in compositions.values())}"
-            f" lignes dédupliquées)"
-            if len(compositions) > 1
-            else ""
-        )
+        self.result["albums_totalises"] += 1
+        detail = ""
+        if len(compositions) > 1:
+            lignes = sum(len(a["tracks"]) for a in compositions.values())
+            detail = f" ({len(compositions)} éditions, {lignes} lignes dédupliquées)"
         indisponibles = sum(a.get("indisponibles") or 0 for a in compositions.values())
         if indisponibles:
-            detail_txt += f" — {indisponibles} ligne(s) indisponible(s) sur Spotify, hors total"
+            detail += f" — {indisponibles} ligne(s) indisponible(s) sur Spotify, hors total"
         logger.info(
-            f"Album '{connus[cle]}' : {total:,} streams sur "
-            f"{len(comptes)} enregistrements{detail_txt}".replace(",", " ")
+            f"Album '{titre}' : {total.streams:,} streams sur "
+            f"{total.enregistrements} enregistrements{detail}".replace(",", " ")
         )
-    # Les streams des IDs résolus, quand la passe les a lus (pistes visitées
-    # pour un total) ; sinon le prochain run les visite (file par péremption).
-    lus = {sid: releves[sid] for sid in resolus if sid in releves and sid not in ecrits}
-    if lus and id_map is not None:
-        _record(lus, artist, data_manager, id_map, {}, result)
-    return budget
+
+    def _ecrire_les_ids_resolus(self) -> None:
+        """Les streams des IDs résolus, quand la passe les a lus (pistes visitées
+        pour un total) ; sinon le prochain run les visite (file par péremption)."""
+        lus = {
+            sid: self.releves[sid]
+            for sid in self.resolus
+            if sid in self.releves and sid not in self.ecrits
+        }
+        if lus:
+            _record(lus, self.artist, self.data_manager, self.id_map, {}, self.result)

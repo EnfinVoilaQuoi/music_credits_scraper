@@ -9,7 +9,7 @@ ont écrit, sur un échantillon tiré au hasard :
 - artistes : auditeurs mensuels en base contre `afetch_artist` ;
 - albums totalisés par `spotify_web` : le total recalculé sur leurs éditions
   (`projets.spotify_album_ids`) avec les compteurs de `afetch_album`, dédupliqués par TITRE
-  comme `_totaliser_albums`, contre le total en base.
+  comme `PasseDesAlbums`, contre le total en base.
 
 N'écrit RIEN en base (ouverte en lecture seule ; une COPIE de préférence,
 `scripts/copie_base.py`) ; le brut des requêtes va dans `--brut` (un fichier à soi),
@@ -34,8 +34,7 @@ from pathlib import Path
 from src.observability.issues import SansReponse
 from src.persistence import brut
 from src.scrapers.spotify_pathfinder_scraper import SpotifyPathfinderScraper
-from src.utils.title_matching import normalize_title
-from src.utils.update_spotify_streams import compteurs_sans_doublon
+from src.utils.totaux_albums_spotify import total_du_disque
 
 GRAINE = 20261120
 
@@ -134,15 +133,11 @@ async def _simuler(pistes, artistes, albums) -> dict:
                 compositions[album_id] = album
             recalcule = None
             if not manque:
-                # Même déduplication que `_totaliser_albums` : un enregistrement = un titre.
-                par_titre: dict[str, int | None] = {}
-                for album in compositions.values():
-                    for track_id, titre_piste in album["tracks"]:
-                        par_titre.setdefault(
-                            normalize_title(titre_piste), album["playcounts"].get(track_id)
-                        )
-                if all(v is not None for v in par_titre.values()):
-                    recalcule = sum(compteurs_sans_doublon(list(par_titre.values())))
+                compteurs = {
+                    k: n for a in compositions.values() for k, n in a["playcounts"].items()
+                }
+                total = total_du_disque(compositions, compteurs)
+                recalcule = total and total.streams
             res["albums"].append(
                 {
                     "titre": titre,

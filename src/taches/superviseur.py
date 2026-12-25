@@ -125,6 +125,7 @@ class Dependances:
     activite: Callable[[Path, Path], float] | None = None  # (data, journal) → date
     figer: Callable[[Path, str], tuple[Path, str]] = gardes.figer_le_code
     retirer: Callable[[Path, Path], str | None] = gardes.retirer_le_code_fige
+    nettoyer: Callable[[Path], list[str]] = gardes.retirer_les_figes_abandonnes
     hors_du_fige: Callable[[Path], list[str]] = gardes.modifications_hors_du_fige
     controler: Callable[[Path, list[str] | None, Callable[[], bool]], str | None] = (
         gardes.controler_verdicts
@@ -405,6 +406,7 @@ class Superviseur:
                 vivant = self.code == self.r.racine.resolve()
                 self._noter(f"CODE : {'le code vivant du dépôt' if vivant else self.code}")
             elif self.r.figer:
+                self._retirer_les_figes_abandonnes()
                 hors = self.dep.hors_du_fige(self.r.racine)
                 self.fige, self.commit = self.dep.figer(self.r.racine, f"lot-{self.session}")
                 self.code = self.fige
@@ -424,6 +426,14 @@ class Superviseur:
             self._noter(f"⚠ Navigateur : {navigateur}")
         self._noter(f"Pour arrêter : {self.sortie / gardes.FICHIER_ARRET}")
         return True
+
+    def _retirer_les_figes_abandonnes(self) -> None:
+        """Le superviseur est seul (verrou de la file), mais un run orphelin d'une
+        session tuée peut vivre encore dans son code figé : on attend qu'il finisse."""
+        miens = {self.pid, *self.dep.lanceurs(self.pid)}
+        if not gardes.autres_ecrivains(self.dep.processus(), miens):
+            for dit in self.dep.nettoyer(self.r.racine):
+                self._noter(f"Code figé d'une session interrompue : {dit}")
 
     def _verdicts_a_jour(self, a_lancer: list[Tache]) -> bool:
         """Avant un écrivain (jamais quand un autre écrivain tient la base : le

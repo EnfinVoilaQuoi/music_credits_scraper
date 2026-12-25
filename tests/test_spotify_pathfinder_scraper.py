@@ -156,7 +156,7 @@ class TestMemeInterfaceQueLesPages:
 
 # ── Le total d'album sans une page par piste ──────────────────────────────────
 def test_le_total_d_album_ne_rouvre_aucune_piste():
-    """Avec les compteurs servis par la requête d'album, `_totaliser_albums`
+    """Avec les compteurs servis par la requête d'album, `PasseDesAlbums`
     n'a plus de pistes manquantes : zéro page titre pour le total."""
     dm = _DataManager()
     album = {
@@ -213,7 +213,7 @@ def test_les_compteurs_de_l_album_vont_aussi_aux_fiches():
     """2026-12-06 : la passe des albums lisait le compteur de chaque piste et ne
     s'en servait que pour le total. Une fiche connue reçoit désormais le sien ;
     une piste hors base n'écrit rien, une fiche déjà lue ce run n'est pas réécrite."""
-    from src.utils.update_spotify_streams import _totaliser_albums
+    from src.utils.update_spotify_streams import PasseDesAlbums
 
     dm = _DataManager()
     album = {
@@ -240,18 +240,9 @@ def test_les_compteurs_de_l_album_vont_aussi_aux_fiches():
     }
     releves = {_ID_B: 200}  # lu par la passe titre, déjà écrit
     asyncio.run(
-        _totaliser_albums(
-            scraper,
-            scraper,
-            _Artist(),
-            dm,
-            {"album00000000000000000x": "Mon Album"},
-            releves,
-            100,
-            None,
-            result,
-            id_map=dm.get_track_ids_by_spotify_id(),
-        )
+        PasseDesAlbums(
+            scraper, scraper, _Artist(), dm, releves, result, dm.get_track_ids_by_spotify_id()
+        ).totaliser({"album00000000000000000x": "Mon Album"}, 100)
     )
     assert [(c["track_id"], c["streams"]) for c in dm.streams_calls] == [(10, 100)]
     assert dm.album_calls[0]["streams"] == 600 and result["recorded"] == 1
@@ -466,7 +457,7 @@ class TestBilan:
 
 
 # ── Albums que la page artiste ne cite pas : trouvés par une de leurs pistes ──
-from src.utils.update_spotify_streams import projets_a_rattacher  # noqa: E402
+from src.utils.totaux_albums_spotify import projets_a_rattacher  # noqa: E402
 
 _ARTISTE_SPOTIFY = "artist00000000000000000"[:22]
 
@@ -546,7 +537,7 @@ def _piste_d_album(id_, compteur, artiste_id, place):
 
 
 def _run_albums(pistes_album):
-    from src.utils.update_spotify_streams import _totaliser_albums, resultat_vide
+    from src.utils.update_spotify_streams import PasseDesAlbums, resultat_vide
 
     dm = _DataManagerProjets([_projet("Guernica", pistes=("p1", "p2"))])
     client = _FauxClient(
@@ -559,9 +550,7 @@ def _run_albums(pistes_album):
     artiste = _Artist()
     artiste.spotify_id = _ARTISTE_SPOTIFY
     asyncio.run(
-        _totaliser_albums(
-            client, _scraper(client), artiste, dm, {}, {}, 100, None, result, id_map={}
-        )
+        PasseDesAlbums(client, _scraper(client), artiste, dm, {}, result, {}).totaliser({}, 100)
     )
     return dm, client, result
 

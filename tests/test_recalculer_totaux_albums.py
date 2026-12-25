@@ -9,14 +9,31 @@ script = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(script)
 
 
-def test_le_total_faux_se_retrouve_et_le_juste_ne_compte_qu_une_fois():
-    compositions = {
-        "standard": [("Dior", 50_000), ("Intro", 12)],
-        "deluxe": [("Dior", 50_000), ("Dior - Bonus", 50_000), ("Intro", 12)],
+def _album(*pistes):
+    """Une édition : (titre, compteur, durée), l'ID d'une piste étant son rang."""
+    return {
+        "tracks": [(f"{i}{t}", t) for i, (t, _n, _d) in enumerate(pistes)],
+        "playcounts": {f"{i}{t}": n for i, (t, n, _d) in enumerate(pistes)},
+        "durations": {f"{i}{t}": d for i, (t, _n, d) in enumerate(pistes)},
     }
-    avant, juste, detail = script.total_relu(compositions)
-    assert (avant, juste) == (100_012, 50_012)
-    assert detail == {"standard": 50_012, "deluxe": 50_012}
+
+
+_DIOR = _album(("Dior", 50_000, 200), ("Dior - Bonus", 50_000, 200))
+
+
+def test_les_totaux_faux_des_deux_defauts():
+    """Un compteur partagé additionné deux fois ; deux interludes comptés une fois."""
+    assert script.totaux_faux({"a": _DIOR}) == {100_000, 50_000}
+    deux = _album(("Interlude", 12, 40), ("Interlude", 30, 60))
+    assert script.totaux_faux({"a": deux}) == {12}
+
+
+def test_deux_morceaux_au_meme_titre_se_recomptent(data_manager, monkeypatch):
+    deux = _album(("Interlude", 12, 40), ("Interlude", 30, 60))
+    monkeypatch.setattr(script, "_composition", lambda _id: deux)
+    aid = _projet(data_manager, 12)
+    script.spotify(data_manager, {aid: "A"}, apply=True)
+    assert _lire(data_manager)[0] == 42
 
 
 def _projet(dm, total):
@@ -47,9 +64,7 @@ def _lire(dm):
 
 
 def test_un_total_que_le_brut_ne_redonne_pas_n_est_pas_touche(data_manager, monkeypatch, capsys):
-    monkeypatch.setattr(
-        script, "_composition", lambda _id: [("Dior", 50_000), ("Dior - Bonus", 50_000)]
-    )
+    monkeypatch.setattr(script, "_composition", lambda _id: _DIOR)
     aid = _projet(data_manager, 90_000)  # une autre lecture que celle du brut
     script.spotify(data_manager, {aid: "A"}, apply=True)
     assert _lire(data_manager)[0] == 90_000 and "à refaire" in capsys.readouterr().out
@@ -91,9 +106,7 @@ def test_un_total_ytm_se_recalcule_a_la_date_du_releve(data_manager):
 
 
 def test_le_total_corrige_garde_la_date_de_sa_lecture(data_manager, monkeypatch):
-    monkeypatch.setattr(
-        script, "_composition", lambda _id: [("Dior", 50_000), ("Dior - Bonus", 50_000)]
-    )
+    monkeypatch.setattr(script, "_composition", lambda _id: _DIOR)
     aid = _projet(data_manager, 100_000)
     script.spotify(data_manager, {aid: "A"}, apply=False)
     assert _lire(data_manager)[0] == 100_000

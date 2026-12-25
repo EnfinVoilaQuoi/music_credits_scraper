@@ -115,7 +115,7 @@ def test_le_compteur_de_l_original_sur_sa_version(data_manager, isha, porteuse, 
     from src.utils.corrections_fiches import memoriser_compteur_refuse
 
     t = _fiche(data_manager, isha, "HUMBLE.", genius_id=1, spotify_id="SID")
-    memoriser_compteur_refuse(t, "SID", porteuse=porteuse)
+    memoriser_compteur_refuse(t, "SID", origine="regle:compteur_partage", porteuse=porteuse)
     assert bool(_cas(data_manager, am.compteurs_chez_une_version)) is vu
 
 
@@ -129,6 +129,18 @@ def test_les_familles_sont_declarees():
     }
     assert neuves <= set(au.FAMILLES)
     assert {"total_sous_une_piste", "page_jamais_lue"} <= set(au.FAMILLES_HORS_CRITERE)
+
+
+@pytest.mark.parametrize(
+    "origine, vus", [("regle:compteur_partage", 1), ("utilisateur_20261225", 0), (None, 0)]
+)
+def test_un_compteur_donne_a_la_version_par_l_humain_se_tait(data_manager, isha, origine, vus):
+    """« Neva End » : la décision de l'utilisateur sortait en erreur le soir même."""
+    from src.utils.corrections_fiches import memoriser_compteur_refuse
+
+    t = _fiche(data_manager, isha, "Neva End", genius_id=71644, spotify_id="7KyEgCM3EdWPYi5WHuhc1y")
+    memoriser_compteur_refuse(t, t.spotify_id, origine=origine, porteuse="Neva End (Remix)")
+    assert len(_cas(data_manager, am.compteurs_chez_une_version)) == vus
 
 
 def test_l_audit_admet_la_certif_de_l_invite_au_remix(data_manager):

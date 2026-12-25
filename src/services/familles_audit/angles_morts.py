@@ -110,13 +110,16 @@ def isrc_dementis(c, pistes) -> list[Cas]:
 def compteurs_chez_une_version(c, pistes) -> list[Cas]:
     """Un compteur partagé que l'original s'est vu refuser au profit d'une VERSION
     (« HUMBLE. », 3 milliards comptés sur sa « (Skrillex Remix) ») : il revient à
-    l'original (décision utilisateur 2026-12-25)."""
+    l'original (décision utilisateur 2026-12-25). Un refus posé par l'HUMAIN (geste du
+    panneau, sans origine, ou décision consignée) n'en est pas un : le compteur de
+    « Neva End » est à son remix, cent fois plus vu."""
     from src.utils.version_descriptors import porte_une_version
 
     porteuses = collections.defaultdict(dict)
     for r in c.execute(
         "SELECT genius_id, valeur, detail FROM refus "
-        "WHERE nature = 'compteur_spotify' AND genius_id IS NOT NULL"
+        "WHERE nature = 'compteur_spotify' AND genius_id IS NOT NULL "
+        "AND COALESCE(origine, 'utilisateur') NOT LIKE 'utilisateur%'"
     ):
         nom = json.loads(r["detail"] or "{}").get("porteuse")
         if nom and porte_une_version(nom):

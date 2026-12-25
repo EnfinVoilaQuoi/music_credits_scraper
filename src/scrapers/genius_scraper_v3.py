@@ -16,6 +16,7 @@ from src.observability import source_usage
 from src.scrapers.crawl4ai_scraper_base import CrawlAIScraperBase
 from src.utils import credits_genius_api
 from src.utils.corrections_fiches import constat_instrumental_refuse
+from src.utils.credit_normalize import role_et_libelle
 from src.utils.credit_roles import LIBELLES_HORS_CREDITS, map_role, valeur_vide
 from src.utils.credit_sources import retirer_source
 from src.utils.encodage import reparer_c1
@@ -491,8 +492,11 @@ class GeniusScraperV3(CrawlAIScraperBase):
             track.lyrics.present = True
             track.lyrics.instrumental = False
             track.lyrics.scraped_at = datetime.now()
-            if track.lyrics.source == SOURCE_NON_TRANSCRITES:
-                track.lyrics.source = "genius"  # les paroles sont arrivées
+            # Le texte vient de CETTE page, quoi que disait la source d'avant : une
+            # version née avec les paroles de l'original gardait « heritage:… » sur
+            # son propre texte, que retirer l'héritage aurait effacé (66 fiches), et
+            # « LyricFind » faisait taire le juge de son LRC (K4, 2026-12-25).
+            track.lyrics.source = "genius"
             logger.info(f"✅ Paroles récupérées pour '{track.title}' ({len(lyrics.split())} mots)")
         elif page_dementie and (instrumental_ecrit or self._is_instrumental_bs4(soup)):
             track.lyrics.instrumental = False
@@ -807,11 +811,14 @@ class GeniusScraperV3(CrawlAIScraperBase):
         return map_role(genius_role)
 
     def _deduplicate_credits(self, credits: list[Credit]) -> list[Credit]:
-        """Supprime les doublons de crédits"""
+        """Supprime les doublons de crédits. Deux métiers sans rôle à eux (« Video
+        Gaffer », « Video Grip ») sont deux crédits « Other » : la clé porte leur
+        libellé, comme celle de la table (N6, 2026-12-25 : ~11 250 crédits perdus,
+        dont les ℗ et © d'un même label tant qu'ils étaient des « Other »)."""
         seen = set()
         unique_credits = []
         for credit in credits:
-            key = (credit.name.lower().strip(), credit.role.value)
+            key = (credit.name.lower().strip(), role_et_libelle(credit))
             if key not in seen:
                 seen.add(key)
                 unique_credits.append(credit)

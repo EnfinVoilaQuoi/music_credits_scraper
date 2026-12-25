@@ -21,6 +21,8 @@ import re
 import unicodedata
 from functools import lru_cache
 
+from src.utils.title_matching import developper_ligatures
+
 # Caractères Unicode invisibles rencontrés en DB (un `.strip()` ne les attrape
 # pas) : zero-width space / non-joiner / joiner, word joiner, BOM.
 _INVISIBLE = "​‌‍⁠﻿"
@@ -82,7 +84,9 @@ def identity_key(name: str | None) -> str:
     text = display_name(name)
     if not text:
         return ""
-    text = text.translate(_APOSTROPHE_TABLE)
+    # Une ligature n'est pas un accent : « Yung Cœur » et « Yung Coeur » faisaient deux
+    # personnes sur 33 fiches (S1, 2026-12-25).
+    text = developper_ligatures(text.translate(_APOSTROPHE_TABLE))
     text = unicodedata.normalize("NFD", text)
     text = "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
     return text.casefold()

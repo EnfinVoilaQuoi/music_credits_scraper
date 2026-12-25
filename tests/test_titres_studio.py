@@ -49,6 +49,12 @@ def test_remix_et_acoustique_comptent():
     assert _studio(*map(_t, titres)) == titres
 
 
+def test_un_segment_de_dj_mix_ne_compte_jamais():
+    """Décision utilisateur 2026-12-25, avec ou sans le morceau en base."""
+    segments = [_t("X (Mixed)"), _t("Y [Mixed] [Trap Testament 3]"), _t("Z", "Lost Lands [DJ Mix]")]
+    assert _studio(_t("X"), *segments) == ["X"]
+
+
 class TestVersionInstrumentale:
     def test_retiree_si_le_morceau_est_en_base_meme_en_featuring(self):
         assert _studio(_t("X", feat=True), _t("X (Instrumental)")) == ["X"]

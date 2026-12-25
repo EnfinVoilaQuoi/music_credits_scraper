@@ -15,7 +15,7 @@ la simule.
 
 from __future__ import annotations
 
-from src.utils import contenants
+from src.utils import contenants, extraits
 
 
 def relations_avec(track, contenus, artiste: str, origine: str) -> tuple[list, list]:
@@ -73,6 +73,23 @@ def lier_par_la_regle(dm, artiste: str, fiches) -> list[str]:
         ajoutes = lier(dm, t, contenus, artiste, contenants.ORIGINE_REGLE, apply=True)
         if ajoutes:
             faits.append(f"{t.title} ⊃ " + " + ".join(c.title for c in ajoutes))
+    return faits
+
+
+def lier_extraits(dm, artiste: str, fiches, *, apply: bool = True) -> list[tuple]:
+    """Relie chaque segment de DJ mix aux morceaux de l'artiste qu'il passe
+    (`utils.extraits`, fin de l'étape discographie). Rend `[(segment, relations
+    ajoutées)]`."""
+    faits = []
+    for t in fiches:
+        neuves = extraits.manquantes(t, extraits.originaux_du_segment(t, fiches), artiste)
+        if not neuves:
+            continue
+        if apply:
+            relations = [*(t.relationships or []), *neuves]
+            dm.record_relationships(t.id, relations)
+            t.relationships = relations
+        faits.append((t, neuves))
     return faits
 
 

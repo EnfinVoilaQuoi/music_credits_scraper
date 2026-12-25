@@ -7,14 +7,17 @@ jugement, le gate ne voyait rien).
 """
 
 import copy
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import update
 
 from src.models.artist import Artist
 from src.models.track import Track
+from src.persistence.schema import regles_appliquees
 from src.services import identite
+from src.services.passe_artiste import PASSE_ARTISTE_JOURS, derniere_passe, noter_passe
 from src.services.runtime import Hooks, Manque, est_manquant
 from src.utils.peremption import constat_perime
 
@@ -58,6 +61,15 @@ def _t(tid, **kw):
     for k, v in kw.items():
         setattr(t, k, v)
     return t
+
+
+@pytest.fixture(autouse=True)
+def passes(monkeypatch):
+    """Les passes d'artiste notées, en mémoire (la vraie table : `TestPasseDArtiste`)."""
+    notees = {}
+    monkeypatch.setattr(identite, "derniere_passe", lambda dm, a: notees.get(a))
+    monkeypatch.setattr(identite, "noter_passe", lambda dm, a: notees.update({a: datetime.now()}))
+    return notees
 
 
 @pytest.fixture
@@ -110,6 +122,53 @@ def test_l_ordre_des_couches_est_celui_de_la_preuve(espions):
         "nature",
     ]
     assert bilan.complete
+
+
+class TestPasseDArtiste:
+    """`--fiches` ne relit pas l'artiste moins de 7 jours après une passe complète
+    (décision utilisateur 2026-12-25)."""
+
+    PAR_FICHE = ["passage:deezer", "apple", "spotify", "passage:spotify_id"]
+
+    def _run(self, rt, espions, **options):
+        espions.clear()
+        return identite.run(rt, _artist(rt), identite.OptionsIdentite(**options), Hooks())
+
+    def test_les_couches_par_fiche_seules(self, espions):
+        rt = _runtime([_t(1), _t(2)])
+        fiches = frozenset({1})
+        self._run(rt, espions, track_ids=fiches)
+        assert "deezer" in espions and "kworb" in espions  # aucune passe connue : tout
+        bilan = self._run(rt, espions, track_ids=fiches)
+        assert espions == self.PAR_FICHE and bilan.complete
+        assert "non relue" in bilan.artistes["passe d'artiste"]
+
+    @pytest.mark.parametrize(
+        "options", [{}, {"force": True}, {"sans_delais": True}, {"deezer_id": 7}]
+    )
+    def test_une_demande_expresse_relit_l_artiste(self, espions, options):
+        rt = _runtime([_t(1)])
+        self._run(rt, espions)
+        self._run(rt, espions, **({"track_ids": frozenset({1})} if options else {}), **options)
+        assert "deezer" in espions and "musicbrainz" in espions
+
+    def test_une_passe_partielle_ne_compte_pas(self, espions, passes):
+        rt = _runtime([_t(1)])
+        self._run(rt, espions, kworb=False)
+        assert passes == {}
+        self._run(rt, espions, track_ids=frozenset({1}))
+        assert "deezer" in espions and "Isha" in passes
+
+    def test_la_passe_vit_en_base_et_vieillit(self, data_manager):
+        assert derniere_passe(data_manager, "Isha") is None
+        noter_passe(data_manager, "Isha")
+        noter_passe(data_manager, "Isha")
+        assert derniere_passe(data_manager, "Isha") is not None
+        assert derniere_passe(data_manager, "Josman") is None
+        vieille = datetime.now() - timedelta(days=PASSE_ARTISTE_JOURS, minutes=1)
+        with data_manager.engine.begin() as conn:
+            conn.execute(update(regles_appliquees).values(applique_le=vieille))
+        assert derniere_passe(data_manager, "Isha") is None
 
 
 def test_une_couche_en_panne_rend_incomplet_sans_arreter_les_suivantes(espions, monkeypatch):

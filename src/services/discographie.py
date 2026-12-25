@@ -79,6 +79,8 @@ class BilanDisco(Bilan):
     fusions_editions: list = field(default_factory=list)
     #: Medleys liés à leurs fiches par la règle des titres joints.
     medleys: list = field(default_factory=list)
+    #: Segments de DJ mix reliés à leurs morceaux (`utils.extraits`).
+    extraits: int = 0
     #: ID Genius de formations posés, et formations signalées sans ID.
     formations_ids: list = field(default_factory=list)
     formations_signalees: list = field(default_factory=list)
@@ -889,9 +891,11 @@ def _relier_les_fiches(runtime: Runtime, artist: Artist, bilan: BilanDisco) -> N
     crediter_remixeurs(dm, artist.tracks)
     # Medleys « A + B » / « A/B » : la relation `contient` vers chaque fiche
     # jointe (`liens_contenus`, règle des titres joints).
-    from src.services.liens_contenus import lier_par_la_regle
+    from src.services.liens_contenus import lier_extraits, lier_par_la_regle
 
     bilan.medleys = lier_par_la_regle(dm, artist.name, artist.tracks)
+    # Segments de DJ mix : `extrait_de` vers les morceaux qu'ils passent.
+    bilan.extraits = len(lier_extraits(dm, artist.name, artist.tracks))
     # Fiches sans page Genius où chante un autre artiste de la base : sa ligne
     # (CORRECTIFS 1.17) — rattrape aussi celles créées avant la règle.
     from src.services.lignes_tiers import rattraper
@@ -1028,6 +1032,8 @@ def resume(bilan: BilanDisco, artist: Artist) -> str:
     if bilan.fusions_editions:
         msg += f"\n🎚️ {len(bilan.fusions_editions)} page(s) d'édition absorbée(s) : "
         msg += ", ".join(bilan.fusions_editions[:5])
+    if bilan.extraits:
+        msg += f"\n✂️ {bilan.extraits} extrait(s) de DJ mix relié(s) à leurs morceaux"
     if bilan.medleys:
         msg += f"\n🧩 {len(bilan.medleys)} medley(s) lié(s) à leurs fiches : "
         msg += ", ".join(bilan.medleys[:5])

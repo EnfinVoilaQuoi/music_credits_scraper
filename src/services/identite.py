@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from src.models import Artist, Track
 from src.observability import source_usage
 from src.observability.registry import Flow
+from src.services.passe_artiste import derniere_passe, noter_passe
 from src.services.runtime import (
     Bilan,
     Hooks,
@@ -380,6 +381,32 @@ def _selection(
     )
 
 
+def _passe_entiere(options: OptionsIdentite) -> bool:
+    """Toutes les couches d'artiste étaient demandées."""
+    return all(
+        (
+            options.deezer,
+            options.musicbrainz,
+            options.spotify_artiste,
+            options.kworb,
+            options.apple,
+            options.parutions_spotify,
+            options.nature_disques,
+        )
+    )
+
+
+def _passe_demandee(options: OptionsIdentite) -> bool:
+    """Le run veut l'artiste lui-même : sans `--fiches`, ou à la demande expresse."""
+    return (
+        options.track_ids is None
+        or options.force
+        or options.sans_delais
+        or options.deezer_id is not None
+        or options.spotify_id is not None
+    )
+
+
 @etape_de_flux("Identité")
 def run(runtime: Runtime, artist: Artist, options: OptionsIdentite, hooks: Hooks) -> BilanIdentite:
     """Les couches dans l'ordre de la preuve. Sync : appelée depuis le fil du
@@ -403,8 +430,17 @@ def run(runtime: Runtime, artist: Artist, options: OptionsIdentite, hooks: Hooks
             bilan.interrompu(f"arrêt demandé avant {avant}")
         return bool(arrete)
 
+    # `--fiches` : les couches d'ARTISTE (catalogue Deezer, MusicBrainz, codes-barres,
+    # Kworb, nature des disques) ne se relisent pas quand une passe complète a moins de
+    # `PASSE_ARTISTE_JOURS` (décision utilisateur 2026-12-25). Les couches par fiche,
+    # elles, tournent toujours.
+    derniere = None if _passe_demandee(options) else derniere_passe(dm, artist.name)
+    lire_artiste = derniere is None
+    if derniere is not None:
+        bilan.artistes["passe d'artiste"] = f"faite le {derniere:%d/%m}, non relue (--fiches)"
+
     # 1a + 2a — Deezer
-    if options.deezer and not arret("Deezer"):
+    if lire_artiste and options.deezer and not arret("Deezer"):
         hooks.progress(0, 1, "Artiste et catalogue", "Deezer")
         bilan.catalogue = catalogue_deezer(runtime, artist, hooks, force_id=options.deezer_id)
         c = bilan.catalogue
@@ -422,7 +458,7 @@ def run(runtime: Runtime, artist: Artist, options: OptionsIdentite, hooks: Hooks
         _recharger(runtime, artist)
 
     # 1b — MusicBrainz + Discogs
-    if options.musicbrainz and not arret("MusicBrainz"):
+    if lire_artiste and options.musicbrainz and not arret("MusicBrainz"):
         hooks.progress(0, 1, "Formations et alias", "MusicBrainz")
         try:
             bilan.propositions = proposer_formations(runtime, artist)
@@ -506,7 +542,7 @@ def run(runtime: Runtime, artist: Artist, options: OptionsIdentite, hooks: Hooks
     # 2c — catalogue Spotify via Kworb (② 2026-09-28) : la page Kworb est le
     # vrai catalogue de l'artiste, ID compris ; APRÈS 3a (durée Deezer connue
     # au jugement) et AVANT le scraper, qui ne cherche plus que le reste.
-    if options.kworb and not arret("Kworb"):
+    if lire_artiste and options.kworb and not arret("Kworb"):
         hooks.progress(0, 1, "Catalogue Spotify", "Kworb")
         try:
             from src.utils.update_kworb import relier_ids_kworb
@@ -571,7 +607,12 @@ def run(runtime: Runtime, artist: Artist, options: OptionsIdentite, hooks: Hooks
         )
 
     # 2b — nature des disques
-    if options.nature_disques and options.deezer and not arret("nature des disques"):
+    if (
+        (lire_artiste or hits_albums)
+        and options.nature_disques
+        and options.deezer
+        and not arret("nature des disques")
+    ):
         _nature_des_disques(runtime, artist, options, bilan, hits_albums)
 
     # Les parutions posées par l'identité (Apple, Spotify, codes-barres)
@@ -581,6 +622,8 @@ def run(runtime: Runtime, artist: Artist, options: OptionsIdentite, hooks: Hooks
     regrouper_projets(dm, artist)
     _recharger(runtime, artist)
     bilan.apres = compter_ids(artist.tracks, dm.get_albums_for_artist(artist.id))
+    if lire_artiste and bilan.complete and _passe_entiere(options):
+        noter_passe(dm, artist.name)
     return bilan
 
 

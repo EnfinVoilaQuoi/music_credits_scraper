@@ -1073,9 +1073,6 @@ def _ranger_le_canal(run: RunYtm, view_counts: dict[str, int]) -> None:
                 run.bilan["unmatched_titles"].append(entry["title"])
                 logger.debug(f"⚠️ Pas de match DB: '{entry['title']}'")
 
-        # Sous SÉLECTION, pas de total d'album : il s'additionne sur tous les
-        # morceaux du disque, dont les compteurs ne sont plus demandés. L'écrire
-        # donnerait un total amputé — plus faux que pas de total du tout.
         # Le total d'ALBUM ne s'écrit plus ici (page album = pistes audio
         # seules) : il est recalculé en fin de run depuis les morceaux, clips
         # compris, plus les clips doubles (`streams_calculator.totaux_albums_ytm`).
@@ -1541,7 +1538,7 @@ def _juger_les_durees(run: RunYtm, partagees: set[str], sources: dict, recherche
 # ── ÉCRIRE ───────────────────────────────────────────────────────────────────
 
 
-def _ecrire(run: RunYtm, decisions: Decisions, totaux_d_album: bool) -> None:
+def _ecrire(run: RunYtm, decisions: Decisions) -> None:
     """Les retraits d'abord : `record_track_videos` est additif. Les totaux d'album se
     lisent sur les morceaux tels qu'écrits juste avant."""
     _ecrire_les_retraits(run, decisions)
@@ -1550,8 +1547,7 @@ def _ecrire(run: RunYtm, decisions: Decisions, totaux_d_album: bool) -> None:
         if recalculer:
             run.dm.recalculer_vues_ytm(track_id)
     _ecrire_les_videos(run)
-    if totaux_d_album:
-        _ecrire_les_totaux_d_album(run)
+    _ecrire_les_totaux_d_album(run)
     _ecrire_les_durees(run, decisions)
 
 
@@ -1601,7 +1597,8 @@ def _ecrire_les_videos(run: RunYtm) -> None:
 
 def _ecrire_les_totaux_d_album(run: RunYtm) -> None:
     """Les morceaux tels qu'écrits + les clips doubles (décision utilisateur
-    2026-10-10). La page album d'YTM, elle, n'a que les pistes audio."""
+    2026-10-10). La page album d'YTM, elle, n'a que les pistes audio. Sous sélection
+    aussi : la somme lit les fiches de la base, pas celles du run (2026-12-26)."""
     from src.utils.streams_calculator import totaux_albums_ytm
 
     for titres, total in totaux_albums_ytm(run.dm.get_artist_tracks(run.artist.id)).values():
@@ -1636,7 +1633,6 @@ def update_ytmusic_streams(
     api=None,
     track_ids=None,
     should_stop=None,
-    totaux_d_album: bool | None = None,
 ) -> dict:
     """Met à jour les streams YouTube Music des morceaux et albums de l'artiste.
 
@@ -1650,27 +1646,17 @@ def update_ytmusic_streams(
             Pendant la lecture des albums, rien n'est écrit : le gate d'identité
             a besoin du canal entier. Pendant les recherches audio, ce qui est
             trouvé est écrit (`result["interrompu"]`).
-        totaux_d_album: écrire les totaux d'album. Par défaut, seulement sans
-            `track_ids` ; True quand `track_ids` réunit tous les morceaux ACTIFS
-            (artiste à pages désactivées), qui n'est pas une sélection.
 
     Le PARCOURS du canal reste entier même sous sélection : le gate d'identité
     confronte la discographie COMPLÈTE du canal à la base, et le restreindre lui
     ôterait ce qui lui permet de conclure. Seul le coûteux — les compteurs de
     vues — est restreint.
 
-    Sous une vraie sélection, les TOTAUX D'ALBUM ne sont pas écrits : ils s'additionnent
-    sur tous les morceaux du disque, dont les compteurs ne sont justement plus
-    demandés. Les écrire donnerait un total silencieusement amputé, plus faux
-    que pas de total du tout.
-
     Returns:
         dict résumé {matched, unmatched, albums_processed, yt_api_calls, unmatched_titles}
     """
     from src.utils.vues_comptees import cles_validees
 
-    if totaux_d_album is None:
-        totaux_d_album = track_ids is None
     run = RunYtm(
         artist,
         data_manager,
@@ -1706,7 +1692,7 @@ def update_ytmusic_streams(
     _chercher_les_remplacantes(run, extras)
     _mesurer_hors_canal(run, extras)
 
-    _ecrire(run, _decider(run), totaux_d_album)
+    _ecrire(run, _decider(run))
     _resumer(run.bilan)
     return run.bilan
 

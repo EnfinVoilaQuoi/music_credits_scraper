@@ -18,11 +18,15 @@ if sys.platform == "win32":
 
 from src import config
 from src.services import decisions
+from src.utils.donnees_lues import est_la_base_du_depot
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dossier", help="dossier d'export (défaut : DECISIONS_DIR)")
+    parser.add_argument(
+        "--dossier",
+        help="dossier d'export (défaut : DECISIONS_DIR, pour la seule base du dépôt)",
+    )
     parser.add_argument("--base", help="fichier SQLite à lire (défaut : la base du projet)")
     args = parser.parse_args()
 
@@ -38,6 +42,9 @@ def main() -> int:
         from src.utils.data_manager import DataManager
 
         engine = DataManager().engine
+    if not args.dossier and not est_la_base_du_depot(engine.url.database):
+        print(f"❌ {engine.url.database} n'est pas la base du dépôt : donner --dossier")
+        return 1
     for table, (n, change) in decisions.exporter(engine, dossier).items():
         print(f"{table:<16} {n:>5} entrées  {'réécrit' if change else 'inchangé'}")
     print(f"→ {dossier}")

@@ -1,17 +1,15 @@
 """Résolution des paroles synchronisées d'UN morceau (extraction Phase F5-step1).
 
-Cœur métier extrait VERBATIM du worker GUI (`src/gui/workers/scraping.py`) : orchestre
-les sources de timestamps (LRCLIB source 1, YTM source 2, Musixmatch source 3) +
-le fallback TEXTE (YTM), croise/départage via `lyrics_sync.compare_synced`, et
-émet les observations `lyrics_synced` PAR SOURCE.
+Une fonction par source, dans l'ordre où `resolve_track_synced_lyrics` les appelle :
+YouTube Music (lu d'abord : sa durée sert à LRCLIB, son texte de secours), LRCLIB, le
+croisement des deux (`lyrics_sync.compare_synced`), puis, si aucun n'a rien, Deezer et
+Musixmatch. Chacune passe ses LRC à `_Juge` et émet ses observations PAR SOURCE.
 
 `resolve_track_synced_lyrics` est GUI-FREE et sans effet de bord sur le morceau :
 elle renvoie un `SyncedLyricsOutcome` que l'appelant applique (colonnes + compteurs
 + observations). Les clients LRCLIB/YTM/Musixmatch sont injectés (None si la source
-n'est pas demandée) → testable offline avec des stubs. Sortie identique à
-l'ancien corps inline (mêmes observations, même verdict, mêmes logs).
-
-Prépare le futur `LyricsProvider` (capability LYRICS, F5) sans encore le brancher.
+n'est pas demandée) → testable offline avec des stubs. Son appelant est
+`enrichment.providers.lyrics`.
 """
 
 from dataclasses import dataclass, field
@@ -19,8 +17,16 @@ from datetime import datetime
 
 from src.enrichment.observation import Observation
 from src.utils.concordance_paroles import jugeable, lrc_dementi, paroles_de_reference
+from src.utils.corrections_fiches import (
+    empreinte_lrc,
+    lrc_refuses,
+    paroles_refusees,
+    pistes_ytm_refusees,
+)
 from src.utils.logger import get_logger
+from src.utils.lrc_garde import CHAMP_DUREE_AUDIO, sans_lrc
 from src.utils.lyrics_sync import compare_synced
+from src.utils.titre_annee import EXCLUES_LRC, garde_pour
 from src.utils.version_descriptors import meme_socle
 
 logger = get_logger(__name__)
@@ -72,27 +78,242 @@ def videos_connues(track) -> list[str]:
     return list(dict.fromkeys(v.video_id for v in vues))
 
 
-def _lrc_deezer(track, artist_name: str, deezer, retenu, out, now) -> str | None:
-    """Le LRC de Deezer pour l'ID de la fiche, jugé par `retenu` (paroles,
-    refus, autre fiche) ; ses observations vont dans `out`. Aucune garde de
-    titre : l'ID désigne l'enregistrement, il n'y a pas eu de recherche."""
-    from src.utils.lrc_garde import CHAMP_DUREE_AUDIO
+class _Juge:
+    """Ce qui écarte un LRC, quelle que soit sa source."""
 
-    if deezer is None or not track.deezer_id:
+    def __init__(self, track, garde) -> None:
+        self.track = track
+        self.garde = garde
+        # Paroles Genius du morceau : l'oracle qui DÉMENT un LRC d'un autre morceau
+        # (2026-09-26 : 50 % des LRC YTM, 1,8 % des LRCLIB). Sans elles, YTM exige
+        # le même socle de titre — sinon il prend le 1ᵉʳ résultat du bon artiste.
+        self.paroles = paroles_de_reference(track.lyrics.text, track.lyrics.source)
+        self.refuses = lrc_refuses(track)
+        # « Suzy » / « Suzy 2003 » : le LRC d'un morceau à l'année de la JUMELLE
+        # n'est pas le sien (2026-10-29, `titre_annee` — « Muzik (2003) », 56 s,
+        # portait le LRC YTM de 170 s de « Muzik »).
+        self.garde_annee = garde_pour(track, EXCLUES_LRC)
+
+    def sans_paroles(self) -> bool:
+        """Rien pour démentir un LRC : le titre est la seule garde."""
+        return not jugeable(self.paroles)
+
+    def ecarter(self, source: str, motif: str) -> None:
+        logger.info(f"⏭ {self.track.title}: LRC {source} écarté — {motif}")
+
+    def annee_de_la_jumelle(self, titre, duree, source: str) -> bool:
+        if self.garde_annee is None or not titre:
+            return False
+        motif = self.garde_annee.motif(titre, duree)
+        if motif:
+            self.ecarter(source, motif)
+        return motif is not None
+
+    def retenu(self, lrc: str | None, source: str) -> str | None:
+        """Le LRC s'il peut être celui de la fiche, sinon None (et pourquoi, au journal)."""
+        if not lrc:
+            return lrc
+        if lrc_dementi(self.paroles, lrc, self.track.duration):
+            motif = "démenti par les paroles Genius"
+        elif self.refuses and empreinte_lrc(lrc) in self.refuses:
+            motif = "refusé à la main"
+        else:
+            motif = self.garde.motif(self.track, lrc) if self.garde is not None else None
+        if motif:
+            self.ecarter(source, motif)
+            return None
+        return lrc
+
+
+@dataclass
+class _Resolution:
+    """Un morceau en cours de résolution : ce que les sources partagent."""
+
+    track: object
+    artist_name: str
+    juge: _Juge
+    out: SyncedLyricsOutcome
+    now: datetime
+    #: Celle de la fiche, ou à défaut celle que YTM déclare.
+    duree: int | None
+
+    def observer(self, champ: str, valeur, source: str) -> None:
+        self.out.observations.append(Observation(champ, valeur, source, seen_at=self.now))
+
+    def observer_lrc(self, lrc: str, source: str, duree_audio) -> None:
+        """Le LRC BRUT de la source (re-vote inter-runs à la lecture, E7d) et la durée
+        de l'audio sur lequel il est calé, lue au même moment : le témoin d'un LRC qui
+        court au-delà de la durée de la fiche (`lrc_garde`, 2026-10-27)."""
+        self.observer("lyrics_synced", lrc, source)
+        if duree_audio:
+            self.observer(CHAMP_DUREE_AUDIO, duree_audio, source)
+
+    def retenir(self, lrc: str, source: str, confiance: int, kind: str, note: str) -> None:
+        self.out.lyrics_synced = lrc
+        self.out.lyrics_synced_source = source
+        self.out.lyrics_synced_confidence = confiance
+        self.out.synced_kind = kind
+        logger.info(f"⏱ {self.track.title}: {source} (conf {confiance}) — {note}")
+
+
+# ── YouTube Music ────────────────────────────────────────────────────────────
+def _lire_ytm(r: _Resolution, ytm) -> dict | None:
+    """La réponse de YTM : LRC, texte de secours, et la durée qu'il déclare."""
+    track = r.track
+    if ytm is None:
         return None
-    res = deezer.get_synced_par_id(track.deezer_id, f"{artist_name} — {track.title}")
-    if not res or not res.get("lyrics_synced"):
+    try:
+        res = ytm.get_lyrics(
+            r.artist_name,
+            track.title,
+            exiger_titre=r.juge.sans_paroles(),
+            video_ids=videos_connues(track),
+            album=track.album,
+        )
+    except (AttributeError, TypeError) as e:
+        # Le client YTM gère déjà son réseau (YTMusicError/requests) → ici on ne
+        # couvre plus qu'un retour inattendu ; les autres sources continuent.
+        logger.debug(f"YTM get_lyrics échec '{r.artist_name} - {track.title}': {e}")
         return None
-    out.sources_repondues.add("deezer_paroles")
-    lrc = retenu(res["lyrics_synced"], "Deezer")
+    if res and res.get("video_id") in pistes_ytm_refusees(track):
+        # Une piste YTM refusée à la main n'est pas le morceau : ni sa durée,
+        # ni son LRC, ni son texte (2026-11-24).
+        logger.info(f"⏭ {track.title}: piste YTM {res['video_id']} écartée — refusée")
+        return None
+    if res and res.get("duration"):
+        # Lot 3 (2026-09-22) : YTM DÉCLARE sa durée — jamais écrite avant
+        # (l'ordre la classait 2ᵉ, la base en comptait 0). Déclarée même si la
+        # fiche en a une : `deezer` reste au-dessus, déclarer ne déplace pas
+        # une meilleure source ; la colonne suit par `save_track` (lot 0).
+        r.observer("duration", int(res["duration"]), "ytmusic")
+        if not r.duree:
+            r.duree = res["duration"]  # secours du match LRCLIB ± 2 s
+    return res
+
+
+def _lrc_ytm(r: _Resolution, res: dict | None, *, need_sync: bool) -> str | None:
+    lrc = res.get("lyrics_synced") if res else None
     if not lrc:
         return None
-    out.observations.append(Observation("lyrics_synced", lrc, "deezer_paroles", seen_at=now))
-    if res.get("duration"):
-        out.observations.append(
-            Observation(CHAMP_DUREE_AUDIO, int(res["duration"]), "deezer_paroles", seen_at=now)
+    if need_sync:
+        r.out.sources_repondues.add("ytmusic")
+    if r.juge.annee_de_la_jumelle(res.get("title"), res.get("duree_audio"), "YTM"):
+        return None
+    return r.juge.retenu(lrc, "YTM")
+
+
+def _texte_ytm(r: _Resolution, res: dict | None) -> None:
+    """Fallback TEXTE — seulement si Genius n'a rien donné."""
+    txt = res.get("lyrics") if res else None
+    if not txt:
+        return
+    if empreinte_lrc(txt) in paroles_refusees(r.track):
+        logger.info(f"⏭ {r.track.title}: paroles YTM écartées — refusées à la main")
+        return
+    r.out.text = txt
+    r.out.text_source = res.get("source") or "YouTube Music"
+
+
+# ── LRCLIB ───────────────────────────────────────────────────────────────────
+def _lrc_lrclib(r: _Resolution, lrclib) -> tuple[str | None, float | None]:
+    """(LRC, durée de son audio) : match sur la durée ±2 s."""
+    track = r.track
+    if lrclib is None:
+        return None, None
+    try:
+        res = lrclib.get_synced(
+            track.title,
+            r.artist_name,
+            album_name=getattr(track, "album", None),
+            duration=r.duree,
         )
-    return lrc
+        if not res:
+            return None, None
+        if res.get("lyrics_synced"):
+            r.out.sources_repondues.add("lrclib")
+        titre = res.get("title")
+        if titre and r.juge.sans_paroles() and not meme_socle(track.title, titre):
+            # Sans paroles pour démentir, le titre est la seule garde : la
+            # recherche LRCLIB rapproche par mots CONTENUS (« Fin » ←
+            # « Histoire sans fin », CORRECTIFS 1.6) — même règle que YTM.
+            r.juge.ecarter(
+                "LRCLIB", f"titre « {titre} » d'un autre morceau, et aucune parole pour juger"
+            )
+            return None, None
+        if r.juge.annee_de_la_jumelle(titre, res.get("duration"), "LRCLIB"):
+            return None, None
+        return r.juge.retenu(res.get("lyrics_synced"), "LRCLIB"), res.get("duration")
+    except (AttributeError, TypeError, KeyError) as e:
+        # LRCLIBAPI gère déjà son réseau → accès inattendu seul ; on continue.
+        logger.debug(f"LRCLIB échec '{r.artist_name} - {track.title}': {e}")
+        return None, None
+
+
+def _croiser(r: _Resolution, lrclib_lrc, lrclib_duree, ytm_lrc, ytm_duree) -> bool:
+    """LRCLIB et YTM : chacun s'observe, puis l'un des deux l'emporte. Vrai si oui."""
+    for lrc, source, duree_audio in (
+        (lrclib_lrc, "lrclib", lrclib_duree),
+        (ytm_lrc, "ytmusic", ytm_duree),
+    ):
+        if lrc:
+            connue = isinstance(duree_audio, int | float) and duree_audio > 0
+            r.observer_lrc(lrc, source, round(duree_audio) if connue else None)
+    verdict = compare_synced(lrclib_lrc, ytm_lrc, r.duree)
+    if not verdict:
+        return False
+    r.retenir(
+        verdict["lrc"],
+        verdict["source"],
+        verdict["confidence"],
+        "lrclib" if verdict["source"] == "LRCLIB" else "ytm",
+        verdict["note"],
+    )
+    r.out.synced_is_cross = verdict["confidence"] >= 2
+    return True
+
+
+# ── Deezer, Musixmatch : LRCLIB et YTM vides ─────────────────────────────────
+def _essayer_deezer(r: _Resolution, deezer) -> bool:
+    """Le LRC de Deezer pour l'ID de la fiche. Aucune garde de titre : l'ID désigne
+    l'enregistrement, il n'y a pas eu de recherche."""
+    track = r.track
+    if deezer is None or not track.deezer_id:
+        return False
+    res = deezer.get_synced_par_id(track.deezer_id, f"{r.artist_name} — {track.title}")
+    if not res or not res.get("lyrics_synced"):
+        return False
+    r.out.sources_repondues.add("deezer_paroles")
+    lrc = r.juge.retenu(res["lyrics_synced"], "Deezer")
+    if not lrc:
+        return False
+    r.observer_lrc(lrc, "deezer_paroles", int(res["duration"]) if res.get("duration") else None)
+    r.retenir(lrc, "Deezer", 1, "deezer", "source unique (lu par ID)")
+    return True
+
+
+def _essayer_musixmatch(r: _Resolution, mxm) -> bool:
+    """Dernier recours."""
+    track = r.track
+    if mxm is None:
+        return False
+    try:
+        res = mxm.get_synced_as_source3(track.title, r.artist_name, duration=r.duree)
+    except (AttributeError, TypeError, KeyError) as e:
+        # Musixmatch renvoie None sur toute erreur (garde-fou #4) → ici on
+        # ne couvre plus qu'un retour inattendu ; dernier recours, non bloquant.
+        logger.debug(f"Musixmatch échec '{r.artist_name} - {track.title}': {e}")
+        return False
+    if not res:
+        return False
+    if res.get("lrc"):
+        r.out.sources_repondues.add("musixmatch")
+    if r.juge.annee_de_la_jumelle(res.get("title"), res.get("duree_piste"), "Musixmatch"):
+        return False
+    if not r.juge.retenu(res["lrc"], "Musixmatch"):
+        return False
+    r.observer("lyrics_synced", res["lrc"], "musixmatch")
+    r.retenir(res["lrc"], res["source"], res["confidence"], "musixmatch", res["note"])
+    return True
 
 
 def resolve_track_synced_lyrics(
@@ -121,202 +342,24 @@ def resolve_track_synced_lyrics(
     refuse un LRC qui appartient à une AUTRE fiche de l'artiste — ce que les
     paroles de la fiche seule ne peuvent pas dire quand elle n'en a pas.
     """
-    from src.utils.lrc_garde import CHAMP_DUREE_AUDIO, sans_lrc
-
     out = SyncedLyricsOutcome()
-    now = now or datetime.now()
     if sans_lrc(track):
         # Instrumental (titre ou constat) : ni LRC ni texte à chercher
         # (décision utilisateur 2026-10-09 — la page Genius d'un instrumental
         # recopie souvent les paroles de l'original, que la synchro « confirmait »).
         return out
-
-    duration = getattr(track, "duration", None)
-    # Paroles Genius du morceau : l'oracle qui DÉMENT un LRC d'un autre morceau
-    # (2026-09-26 : 50 % des LRC YTM, 1,8 % des LRCLIB). Sans elles, YTM exige
-    # le même socle de titre — sinon il prend le 1ᵉʳ résultat du bon artiste.
-    paroles = paroles_de_reference(track.lyrics.text, track.lyrics.source)
-
-    from src.utils.corrections_fiches import empreinte_lrc, lrc_refuses, pistes_ytm_refusees
-
-    refuses = lrc_refuses(track)
-    # « Suzy » / « Suzy 2003 » : le LRC d'un morceau à l'année de la JUMELLE
-    # n'est pas le sien (2026-10-29, `titre_annee` — « Muzik (2003) », 56 s,
-    # portait le LRC YTM de 170 s de « Muzik »).
-    from src.utils.titre_annee import EXCLUES_LRC, garde_pour
-
-    garde_annee = garde_pour(track, EXCLUES_LRC)
-
-    def _annee_de_la_jumelle(res, source, cle_duree="duration"):
-        motif = (
-            garde_annee.motif(res.get("title"), res.get(cle_duree))
-            if (garde_annee is not None and res and res.get("title"))
-            else None
-        )
-        if motif:
-            logger.info(f"⏭ {track.title}: LRC {source} écarté — {motif}")
-        return motif is not None
-
-    def _retenu(lrc, source):
-        if lrc and lrc_dementi(paroles, lrc, track.duration):
-            logger.info(f"⏭ {track.title}: LRC {source} écarté — démenti par les paroles Genius")
-            return None
-        if lrc and refuses and empreinte_lrc(lrc) in refuses:
-            logger.info(f"⏭ {track.title}: LRC {source} écarté — refusé à la main")
-            return None
-        motif = garde.motif(track, lrc) if (lrc and garde is not None) else None
-        if motif:
-            logger.info(f"⏭ {track.title}: LRC {source} écarté — {motif}")
-            return None
-        return lrc
-
-    # YTM : LRC (source 2) ET durée de secours ET texte fallback.
-    ytm_res = None
-    if ytm is not None:
-        try:
-            ytm_res = ytm.get_lyrics(
-                artist_name,
-                track.title,
-                exiger_titre=not jugeable(paroles),
-                video_ids=videos_connues(track),
-                album=track.album,
-            )
-        except (AttributeError, TypeError) as e:
-            # Le client YTM gère déjà son réseau (YTMusicError/requests) → ici on ne
-            # couvre plus qu'un retour inattendu ; les autres sources continuent.
-            logger.debug(f"YTM get_lyrics échec '{artist_name} - {track.title}': {e}")
-    if ytm_res and ytm_res.get("video_id") in pistes_ytm_refusees(track):
-        # Une piste YTM refusée à la main n'est pas le morceau : ni sa durée,
-        # ni son LRC, ni son texte (2026-11-24).
-        logger.info(f"⏭ {track.title}: piste YTM {ytm_res['video_id']} écartée — refusée")
-        ytm_res = None
-    if ytm_res and ytm_res.get("duration"):
-        # Lot 3 (2026-09-22) : YTM DÉCLARE sa durée — jamais écrite avant
-        # (l'ordre la classait 2ᵉ, la base en comptait 0). Déclarée même si la
-        # fiche en a une : `deezer` reste au-dessus, déclarer ne déplace pas
-        # une meilleure source ; la colonne suit par `save_track` (lot 0).
-        out.observations.append(
-            Observation("duration", int(ytm_res["duration"]), "ytmusic", seen_at=now)
-        )
-        if not duration:
-            duration = ytm_res["duration"]  # secours du match LRCLIB ± 2 s
-    ytm_lrc = (ytm_res.get("lyrics_synced") if ytm_res else None) if sync_ytm else None
-    if ytm_lrc and need_sync:
-        out.sources_repondues.add("ytmusic")
-    if ytm_lrc and _annee_de_la_jumelle(
-        {"title": ytm_res.get("title"), "duree": ytm_res.get("duree_audio")}, "YTM", "duree"
-    ):
-        ytm_lrc = None
-    ytm_lrc = _retenu(ytm_lrc, "YTM")
-
-    # SOURCE 1 (LRCLIB) : match sur la durée ±2 s.
-    lrclib_lrc = lrclib_duree = None
-    if need_sync and lrclib is not None:
-        try:
-            lr = lrclib.get_synced(
-                track.title,
-                artist_name,
-                album_name=getattr(track, "album", None),
-                duration=duration,
-            )
-            if lr and lr.get("lyrics_synced"):
-                out.sources_repondues.add("lrclib")
-            titre_lrclib = (lr or {}).get("title")
-            if (
-                lr
-                and titre_lrclib
-                and not jugeable(paroles)
-                and not meme_socle(track.title, titre_lrclib)
-            ):
-                # Sans paroles pour démentir, le titre est la seule garde : la
-                # recherche LRCLIB rapproche par mots CONTENUS (« Fin » ←
-                # « Histoire sans fin », CORRECTIFS 1.6) — même règle que YTM.
-                logger.info(
-                    f"⏭ {track.title}: LRC LRCLIB écarté — titre « {titre_lrclib} » "
-                    "d'un autre morceau, et aucune parole pour juger"
-                )
-            elif lr and _annee_de_la_jumelle(lr, "LRCLIB"):
-                pass
-            elif lr:
-                lrclib_lrc = _retenu(lr.get("lyrics_synced"), "LRCLIB")
-                lrclib_duree = lr.get("duration")
-        except (AttributeError, TypeError, KeyError) as e:
-            # LRCLIBAPI gère déjà son réseau → accès inattendu seul ; on continue.
-            logger.debug(f"LRCLIB échec '{artist_name} - {track.title}': {e}")
-
-    # CROSS-CHECK (sources 1 & 2) + départage durée.
+    r = _Resolution(
+        track, artist_name, _Juge(track, garde), out, now or datetime.now(), track.duration
+    )
+    ytm_res = _lire_ytm(r, ytm)
+    ytm_lrc = _lrc_ytm(r, ytm_res, need_sync=need_sync) if sync_ytm else None
     if need_sync:
-        # E7d : persister le LRC BRUT par source (re-vote inter-runs à la lecture).
-        # Avec chaque LRC, la durée de l'audio sur lequel il est calé (même
-        # lecture, même `seen_at`) : le témoin d'un LRC qui court au-delà de la
-        # durée de la fiche (`lrc_garde.CHAMP_DUREE_AUDIO`, 2026-10-27).
-        for lrc, source, duree_audio in (
-            (lrclib_lrc, "lrclib", lrclib_duree),
-            (ytm_lrc, "ytmusic", ytm_res.get("duree_audio") if ytm_res else None),
-        ):
-            if not lrc:
-                continue
-            out.observations.append(Observation("lyrics_synced", lrc, source, seen_at=now))
-            if isinstance(duree_audio, int | float) and duree_audio > 0:
-                out.observations.append(
-                    Observation(CHAMP_DUREE_AUDIO, round(duree_audio), source, seen_at=now)
-                )
-        verdict = compare_synced(lrclib_lrc, ytm_lrc, duration)
-        if verdict:
-            out.lyrics_synced = verdict["lrc"]
-            out.lyrics_synced_source = verdict["source"]
-            out.lyrics_synced_confidence = verdict["confidence"]
-            out.synced_kind = "lrclib" if verdict["source"] == "LRCLIB" else "ytm"
-            out.synced_is_cross = verdict["confidence"] >= 2
-            logger.info(
-                f"⏱ {track.title}: {verdict['source']} (conf {verdict['confidence']}) "
-                f"— {verdict['note']}"
-            )
-        elif (lrc_deezer := _lrc_deezer(track, artist_name, deezer, _retenu, out, now)) is not None:
-            # SOURCE 3 (Deezer) : LRCLIB et YTM vides.
-            out.lyrics_synced = lrc_deezer
-            out.lyrics_synced_source = "Deezer"
-            out.lyrics_synced_confidence = 1
-            out.synced_kind = "deezer"
-            logger.info(f"⏱ {track.title}: Deezer (conf 1) — source unique (lu par ID)")
-        elif mxm is not None:
-            # SOURCE 4 (Musixmatch) : dernier recours, LRCLIB, YTM et Deezer vides.
-            try:
-                mres = mxm.get_synced_as_source3(track.title, artist_name, duration=duration)
-            except (AttributeError, TypeError, KeyError) as e:
-                # Musixmatch renvoie None sur toute erreur (garde-fou #4) → ici on
-                # ne couvre plus qu'un retour inattendu ; dernier recours, non bloquant.
-                mres = None
-                logger.debug(f"Musixmatch échec '{artist_name} - {track.title}': {e}")
-            if mres and mres.get("lrc"):
-                out.sources_repondues.add("musixmatch")
-            if mres and _annee_de_la_jumelle(mres, "Musixmatch", "duree_piste"):
-                mres = None
-            if mres and not _retenu(mres["lrc"], "Musixmatch"):
-                mres = None
-            if mres:
-                out.lyrics_synced = mres["lrc"]
-                out.lyrics_synced_source = mres["source"]
-                out.lyrics_synced_confidence = mres["confidence"]
-                out.observations.append(
-                    Observation("lyrics_synced", mres["lrc"], "musixmatch", seen_at=now)
-                )
-                out.synced_kind = "musixmatch"
-                logger.info(
-                    f"⏱ {track.title}: Musixmatch (conf {mres['confidence']}) — {mres['note']}"
-                )
-
-    # Fallback TEXTE (YTM) — seulement si Genius n'a rien donné.
+        lrclib_lrc, lrclib_duree = _lrc_lrclib(r, lrclib)
+        ytm_duree = ytm_res.get("duree_audio") if ytm_res else None
+        trouve = _croiser(r, lrclib_lrc, lrclib_duree, ytm_lrc, ytm_duree)
+        trouve = trouve or _essayer_deezer(r, deezer)
+        if not trouve:
+            _essayer_musixmatch(r, mxm)
     if need_text and track.lyrics.a_chercher():
-        txt = ytm_res.get("lyrics") if ytm_res else None
-        if txt:
-            from src.utils.corrections_fiches import paroles_refusees
-
-            if empreinte_lrc(txt) in paroles_refusees(track):
-                logger.info(f"⏭ {track.title}: paroles YTM écartées — refusées à la main")
-                txt = None
-        if txt:
-            out.text = txt
-            out.text_source = (ytm_res.get("source") if ytm_res else None) or "YouTube Music"
-
+        _texte_ytm(r, ytm_res)
     return out

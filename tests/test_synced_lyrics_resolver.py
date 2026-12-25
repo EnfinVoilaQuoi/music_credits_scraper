@@ -346,9 +346,9 @@ def test_sources_repondues_retenues_ou_ecartees():
 def test_une_piste_ytm_refusee_ne_donne_rien(monkeypatch):
     """« Enfants terribles » (2026-11-24) : la piste YTM trouvée par le titre,
     refusée, ne donne ni durée, ni LRC, ni texte."""
-    from src.utils import corrections_fiches
+    from src.utils import synced_lyrics_resolver
 
-    monkeypatch.setattr(corrections_fiches, "pistes_ytm_refusees", lambda _t: {"BUxLXviXuLA"})
+    monkeypatch.setattr(synced_lyrics_resolver, "pistes_ytm_refusees", lambda _t: {"BUxLXviXuLA"})
     ytm = _FakeYTM(lrc=_LRC, text="paroles", duration=248)
     ytm._res["video_id"] = "BUxLXviXuLA"
     out = resolve_track_synced_lyrics(

@@ -200,6 +200,10 @@ def test_fin_de_run_seulement_si_configure(base, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DECISIONS_DIR", None)
     assert decisions.exporter_en_fin_de_run(base[0].engine) is None
     monkeypatch.setattr(config, "DECISIONS_DIR", tmp_path / "studio")
-    assert "exportées" in decisions.exporter_en_fin_de_run(base[0].engine)
+    # 2026-12-26 : un essai sur une COPIE exportait ses décisions par-dessus les vraies.
+    assert "non exportées" in decisions.exporter_en_fin_de_run(base[0].engine)
+    assert not (tmp_path / "studio").exists()
+    monkeypatch.setattr(decisions, "est_la_base_du_depot", lambda chemin: True)
+    assert "décisions exportées" in decisions.exporter_en_fin_de_run(base[0].engine)
     assert (tmp_path / "studio" / "refus.json").exists()
     assert "inchangées" in decisions.exporter_en_fin_de_run(base[0].engine)

@@ -738,6 +738,7 @@ def executer(a: argparse.Namespace, runtime: Runtime) -> int:
         return _executer_audit(a, runtime)
     code, art = _executer_commande(a, runtime)
     if art is not None:
+        _remettre_les_disques_a_jour(runtime)
         code = _audit_de_fin(a, runtime, art, code)
     return code
 
@@ -1324,6 +1325,16 @@ def _tenir_la_base(a: argparse.Namespace, runtime: Runtime, argv: list[str]):
         artiste_de(Tache(args, "")),
         attente_s=ecrivain.ATTENTE_D_UN_GESTE_S,
     )
+
+
+def _remettre_les_disques_a_jour(runtime: Runtime) -> None:
+    """Ce qui se déduit des fiches d'un disque : total YouTube Music, numéros de piste.
+    Avant l'audit, et sur TOUTE la base (3 s) : le run a pu toucher des lignes sœurs,
+    chez d'autres artistes. Ne lève pas."""
+    from src.utils import numeros_de_piste, totaux_ytm
+
+    totaux_ytm.remettre_a_jour(runtime.data_manager.engine)
+    numeros_de_piste.numeroter(runtime.data_manager.engine)
 
 
 def _exporter_decisions(runtime: Runtime) -> None:

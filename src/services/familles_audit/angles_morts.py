@@ -9,6 +9,8 @@ from datetime import date, datetime, timedelta
 
 from src.services.familles_audit.modele import ERREUR, Cas, _lib
 from src.services.panneau.modele import RUN
+from src.utils.numeros_de_piste import pistes_a_numeroter
+from src.utils.totaux_ytm import totaux_perimes
 
 #: Un total de disque sous une seule de ses pistes : lus à deux dates, les compteurs
 #: s'écartent un peu sans que rien soit faux.
@@ -17,6 +19,8 @@ MARGE_DU_TOTAL = 1.1
 #: la discographie qui l'a créée s'est arrêtée avant de planifier son run (30 jours
 #: jusqu'au 2026-12-25 : 28 pages vues sur 226). La veille lance alors leurs crédits.
 PAGE_NON_LUE_JOURS = 7
+#: Sous ce nombre, un compteur ou une audience varie du simple au triple sans rien dire.
+SEUIL_D_UN_SAUT = 100_000
 
 
 def totaux_sous_une_piste(c, pistes) -> list[Cas]:
@@ -45,6 +49,122 @@ def totaux_sous_une_piste(c, pistes) -> list[Cas]:
         )
         for lu, tid, titre, total in sorted(pires.values(), reverse=True)
     ]
+
+
+def totaux_ytm_perimes(engine, pistes) -> list[Cas]:
+    """Le total YouTube Music d'un disque n'est plus celui de ses fiches : dérivé, il se
+    remet à jour à chaque fin de run (`totaux_ytm`). 1 860 l'étaient sans que rien le
+    dise (2026-12-26) ; un cas = un écrivain qui ne passe pas par là."""
+    noms = {t["artist_id"]: t["artiste"] for t in pistes}
+    premiere: dict[tuple[int, str], int] = {}
+    for t in pistes:
+        premiere.setdefault((t["artist_id"], t["album"]), t["id"])
+    with engine.connect() as conn:
+        perimes = totaux_perimes(conn, noms)
+    return [
+        Cas(
+            "total_ytm_perime",
+            noms[p.artist_id],
+            [premiere[(p.artist_id, p.titre)]] if (p.artist_id, p.titre) in premiere else [],
+            f"« {p.titre} » : {p.en_base or 0:,} vues en base, {p.total:,} pour ses fiches",
+            RUN,
+        )
+        for p in perimes
+    ]
+
+
+def pistes_sans_numero(engine, pistes) -> list[Cas]:
+    """Le disque connaît la place de la piste, la fiche ne l'a pas : posée à chaque fin
+    de run (`numeros_de_piste`), 647 manquaient (2026-12-26)."""
+    from src.persistence import brut
+
+    par_id = {t["id"]: t for t in pistes}
+    try:
+        with engine.connect() as conn:
+            places = pistes_a_numeroter(conn, brut.chemin_lu(), {t["artist_id"] for t in pistes})
+    except brut.DonneesAbsentes:
+        return []
+    return [
+        Cas(
+            "piste_sans_numero",
+            par_id[p.track_id]["artiste"],
+            [p.track_id],
+            f"{_lib(par_id[p.track_id])} : piste {p.numero} de « {p.parution} » "
+            "selon Deezer, sans numéro en base",
+            RUN,
+        )
+        for p in places
+        if p.track_id in par_id
+    ]
+
+
+def _derniers_sauts(lignes, hausse: float, baisse: float) -> dict:
+    """PUR. `lignes` : (clé, valeur, date), de la plus ancienne à la plus récente. Les
+    clés dont la DERNIÈRE lecture saute par rapport à l'avant-dernière. Zéro n'est pas
+    une lecture à comparer : une piste injouable le rend."""
+    deux: dict = {}
+    for cle, valeur, lu_le in lignes:
+        if valeur:
+            deux[cle] = (deux.get(cle, (None, None))[1], (int(valeur), str(lu_le)[:10]))
+    return {
+        cle: (avant, apres)
+        for cle, (avant, apres) in deux.items()
+        if avant is not None
+        and max(avant[0], apres[0]) >= SEUIL_D_UN_SAUT
+        and (apres[0] >= hausse * avant[0] or apres[0] <= baisse * avant[0])
+    }
+
+
+def compteurs_qui_sautent(c, pistes) -> list[Cas]:
+    """La dernière lecture d'un compteur Spotify vaut neuf fois la précédente, ou moins
+    du cinquième : un compteur ne baisse pas, et aucun morceau de la base n'a grandi
+    ainsi entre deux lectures. Une lecture fausse, ou l'ID d'un autre morceau."""
+    sauts = _derniers_sauts(
+        c.execute(
+            "SELECT spotify_id, valeur, lu_le FROM lectures_compteurs "
+            "WHERE source = 'spotify_web' ORDER BY lu_le, id"
+        ),
+        hausse=9,
+        baisse=0.2,
+    )
+    return [
+        Cas(
+            "compteur_saute",
+            t["artiste"],
+            [t["id"]],
+            f"{_lib(t)} : {avant[0]:,} streams le {avant[1]}, {apres[0]:,} le {apres[1]}",
+        )
+        for t in pistes
+        if t["spotify_id"] in sauts
+        for avant, apres in [sauts[t["spotify_id"]]]
+    ]
+
+
+def auditeurs_qui_sautent(c, pistes) -> list[Cas]:
+    """Les auditeurs mensuels triplent, ou tombent au tiers, d'une lecture à l'autre : la
+    chaîne ou le profil d'un autre (House of Pain, KIDS SEE GHOSTS)."""
+    noms = {t["artist_id"]: t["artiste"] for t in pistes}
+    cas = []
+    for colonne, source in (("spotify_listeners", "Spotify"), ("ytm_listeners", "YouTube Music")):
+        sauts = _derniers_sauts(
+            c.execute(
+                f"SELECT artist_id, {colonne}, recorded_at FROM monthly_listeners_history "
+                "ORDER BY recorded_at, id"
+            ),
+            hausse=3,
+            baisse=1 / 3,
+        )
+        cas += [
+            Cas(
+                "auditeurs_sautent",
+                noms[a],
+                [],
+                f"auditeurs {source} : {avant[0]:,} le {avant[1]}, {apres[0]:,} le {apres[1]}",
+            )
+            for a, (avant, apres) in sauts.items()
+            if a in noms
+        ]
+    return cas
 
 
 def pages_jamais_lues(c, pistes, desactivees: set[int] = frozenset()) -> list[Cas]:

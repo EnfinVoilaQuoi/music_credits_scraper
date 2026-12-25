@@ -32,6 +32,7 @@ from pathlib import Path
 from sqlalchemy import text
 
 from src.utils.corrections_fiches import _cle_fiche, designe
+from src.utils.donnees_lues import est_la_base_du_depot
 from src.utils.fichiers_json import ecrire_texte_atomique
 from src.utils.logger import get_logger
 
@@ -479,7 +480,11 @@ def resume(plans: dict[str, PlanTable], *, detail: int = 5) -> str:
 def exporter_en_fin_de_run(engine) -> str | None:
     """L'export automatique, si `config.DECISIONS_DIR` est réglé. Rend une ligne
     de bilan (None si rien n'est configuré). Ne lève pas : un export manqué ne
-    fait pas échouer le run, il est dit."""
+    fait pas échouer le run, il est dit.
+
+    Le réglage vaut pour toute la machine : un run d'essai sur une COPIE écrivait les
+    décisions de la copie dans l'export versionné (2026-12-26). Seule la base du dépôt
+    s'y exporte."""
     from sqlalchemy.exc import SQLAlchemyError
 
     from src import config
@@ -487,6 +492,8 @@ def exporter_en_fin_de_run(engine) -> str | None:
     dossier = config.DECISIONS_DIR
     if dossier is None:
         return None
+    if not est_la_base_du_depot(engine.url.database):
+        return f"🗂️ décisions non exportées : {engine.url.database} n'est pas la base du dépôt"
     try:
         bilan = exporter(engine, dossier)
     except (OSError, SQLAlchemyError, ValueError) as e:

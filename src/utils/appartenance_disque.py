@@ -65,7 +65,8 @@ class CatalogueDuBrut:
         pistes=None,
         upcs=None,
     ):
-        #: album Deezer → [{id, title, isrc}]
+        #: album Deezer → [{id, title, isrc, disque, numero}] (les deux derniers : la
+        #: liste `/tracks` seule les donne)
         self.albums: dict[str, list[dict]] = {}
         #: piste Deezer → {album_id, album_title}
         self.pistes: dict[str, dict] = {}
@@ -139,7 +140,13 @@ class CatalogueDuBrut:
         for album, data in {**fiches_album, **listes}.items():
             if isinstance(data, list):
                 self.albums[album] = [
-                    {"id": str(p.get("id")), "title": p.get("title"), "isrc": p.get("isrc")}
+                    {
+                        "id": str(p.get("id")),
+                        "title": p.get("title"),
+                        "isrc": p.get("isrc"),
+                        "disque": p.get("disk_number"),
+                        "numero": p.get("track_position"),
+                    }
                     for p in data
                 ]
         for requete, corps in self._lignes_itunes(brut, cible):

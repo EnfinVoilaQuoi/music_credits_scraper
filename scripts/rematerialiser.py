@@ -1,5 +1,7 @@
 """Recalcule les colonnes DÉRIVÉES de toutes les fiches (ou de celles d'un
-artiste) depuis ce qui les fonde : observations, vidéos, paroles, ID Spotify.
+artiste) depuis ce qui les fonde : observations, vidéos, paroles, ID Spotify ; puis,
+sur toute la base, le total YouTube Music des disques et les numéros de piste que leur
+liste Deezer gardée donne (ce qu'une fin de run fait aussi).
 
     python scripts/rematerialiser.py                    # à blanc (défaut)
     python scripts/rematerialiser.py --artiste Booba    # un artiste
@@ -13,9 +15,12 @@ import argparse
 import collections
 import sys
 
+from src.persistence import brut
 from src.utils.data_manager import DataManager
 from src.utils.database_backup import get_backup_manager
 from src.utils.logger import configurer_journaux
+from src.utils.numeros_de_piste import numeroter, pistes_a_numeroter
+from src.utils.totaux_ytm import remettre_a_jour, totaux_perimes
 
 
 def main() -> int:
@@ -49,7 +54,12 @@ def main() -> int:
     changements = dm.rematerialiser(ids)
     par_colonne = collections.Counter(c for d in changements.values() for c in d)
     print(f"{len(changements)} fiche(s) changent : {dict(par_colonne)}")
-    if not args.apply or not changements:
+    # Ce qui se déduit des fiches d'un disque, sur toute la base quel que soit le filtre.
+    with dm.engine.connect() as conn:
+        totaux = totaux_perimes(conn)
+        places = pistes_a_numeroter(conn, brut.chemin_lu())
+    print(f"{len(totaux)} total(aux) YouTube Music de disque et {len(places)} numéro(s) à poser")
+    if not args.apply or not (changements or totaux or places):
         print("(à blanc — relancer avec --apply pour écrire)")
         return 0
     backup = get_backup_manager().create_backup("before_rematerialiser")
@@ -58,6 +68,9 @@ def main() -> int:
         return 1
     print(f"💾 Backup : {backup}")
     print(f"✅ {len(dm.rematerialiser(ids, appliquer=True))} fiche(s) recalculée(s).")
+    print(
+        f"💿 {remettre_a_jour(dm.engine)} total(aux) de disque, 🔢 {numeroter(dm.engine)} numéro(s)."
+    )
     return 0
 
 

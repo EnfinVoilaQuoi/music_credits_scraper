@@ -462,7 +462,7 @@ def regrouper_en_base(
                 legataires.add(heritier)
                 # Une édition dont le total n'était que sur son projet ne compte
                 # pas dans la somme : jamais moins que ce qui a été légué.
-                _sommer_ytm(conn, heritier, au_moins=True)
+                sommer_ytm(conn, heritier, au_moins=True)
         if certifs_en_base:
             # (e72) Ses certifs d'album passent au projet qui reprend ses
             # éditions, comme ses streams : sans ce legs, une fusion ou une
@@ -478,7 +478,7 @@ def regrouper_en_base(
         # rien au nouveau (Josman *HHHH²*, 37,9 M pour 1,5 ; J6, 2026-12-25). Les
         # deux projets restent : celui qui disparaît a légué le sien.
         for pid in sorted(p for p in ytm_a_refaire if p in pris):
-            _sommer_ytm(conn, pid, au_moins=pid in legataires)
+            sommer_ytm(conn, pid, au_moins=pid in legataires)
         recalculer_natures(conn, pris, maintenant=maintenant)
     if certifs_en_base and (bilan.deplacees or bilan.retires or bilan.crees):
         # Le legs garde les certifs ; leur juste répartition (G1, G3, projet
@@ -868,14 +868,14 @@ def poser_streams_ytm(
                     ),
                     {"s": streams, "q": quand, "r": rid},
                 )
-    if not _sommer_ytm(conn, projet_id):
+    if not sommer_ytm(conn, projet_id):
         conn.execute(
             text("UPDATE projets SET ytm_streams = :s, ytm_streams_updated = :q WHERE id = :p"),
             {"s": streams, "q": quand, "p": projet_id},
         )
 
 
-def _sommer_ytm(conn, projet_id: int, *, au_moins: bool = False) -> bool:
+def sommer_ytm(conn, projet_id: int, *, au_moins: bool = False) -> bool:
     """Le total YTM du projet : la somme de ses éditions, une fois par titre. Faux
     si aucune édition n'a le sien (le total en place reste). `au_moins` : une
     somme plus petite que le total en place ne l'écrase pas."""

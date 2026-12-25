@@ -36,6 +36,7 @@ from src.api.ytmusic_api import YTMusicAPI
 from src.config import YTM_IDENTITY_MIN_MATCHED, YTM_IDENTITY_MIN_RATIO, settings
 from src.models import TrackVideo
 from src.observability.repository import SourceUsageRepository, cle_absence
+from src.utils import corrections_fiches
 from src.utils.credit_normalize import display_name
 from src.utils.duree_youtube import duree_a_declarer
 from src.utils.logger import get_logger
@@ -664,6 +665,28 @@ def _durees_video_declarees(fiche) -> set:
 #: `settings.delai_constat_jours`.
 RECHERCHE_FAITE = cle_absence("ytmusic", "recherche_audio")
 
+#: Remplaçante CHERCHÉE d'un clip au lien mort (constat daté, même délai).
+RECHERCHE_CLIP_FAITE = cle_absence("ytmusic", "recherche_clip")
+
+
+def clip_a_remplacer(fiche, deja_cherchee: bool) -> bool:
+    """PUR (lit les refus de la fiche). Le lien de son clip est mort, rien ne l'a
+    remplacé, et le morceau est assez écouté pour qu'une requête le vaille. 2 512
+    pages étaient dans ce cas ; sur 44 tirées au hasard, 5 avaient un clip officiel
+    remis en ligne, tous justes (2026-12-25)."""
+    return (
+        not deja_cherchee
+        and (fiche.streams.spotify_streams or 0) >= settings.youtube_remplacante_min_streams
+        and not any(v.kind == "clip" or est_clip_cherche(v.recherche) for v in fiche.videos or [])
+        and bool(corrections_fiches.videos_mortes_retirees(fiche))
+    )
+
+
+def est_clip_cherche(recherche: dict | None) -> bool:
+    """PUR. La vidéo a été trouvée comme CLIP : elle compte ses vues, jamais sa durée."""
+    return bool((recherche or {}).get("clip"))
+
+
 #: Audios qu'une recherche ne ferait que retrouver.
 _AUDIOS_CHERCHES = frozenset({"search_auto", "ytm_album", "manual"})
 
@@ -765,6 +788,8 @@ def _bilan_vide() -> dict:
         # décrites pour que l'utilisateur puisse trancher (clip double légitime
         # ou lien fautif). `vues_non_attribuees` chiffre ce que ça laisse de côté.
         "videos_partagees": [],
+        #: `(titre, video_id)` : clips officiels retrouvés à la place d'un lien mort.
+        "clips_remplaces": [],
         "partages_evidents": 0,  # clips doubles et doublons de fiche : non comptés, non listés
         "vues_non_attribuees": 0,
         #: Vidéos trouvées par RECHERCHE retirées d'une fiche, le canal ou un lien
@@ -1176,6 +1201,70 @@ def _chercher_les_audios(run: RunYtm, extras: dict[int, dict[str, TrackVideo]]) 
     constats.constater_absences(RECHERCHE_FAITE, cherchees)
 
 
+def _chercher_les_remplacantes(run: RunYtm, extras: dict[int, dict[str, TrackVideo]]) -> None:
+    """Étape 4b : le clip officiel remis en ligne d'un morceau dont le lien est mort
+    (demande utilisateur 2026-12-25), ajouté à `extras`. Le lien mort est retiré par
+    règle ; rien ne cherchait la nouvelle mise en ligne."""
+    constats = SourceUsageRepository(run.dm.engine)
+    deja = constats.absences_recentes(
+        [RECHERCHE_CLIP_FAITE], datetime.now() - timedelta(days=settings.delai_constat_jours)
+    )
+    candidates = [t for t in run.fiches if run.retenu(t.id) and clip_a_remplacer(t, t.id in deja)]
+    if not candidates or run.bilan.get("interrompu"):
+        return
+    from src.youtube.youtube_searcher import RechercheBridee, YouTubeSearcher
+
+    cherchees: list[tuple[int, datetime]] = []
+    try:
+        searcher = YouTubeSearcher()
+        for t in candidates:
+            if run.should_stop():
+                run.bilan["interrompu"] = True
+                break
+            clips = searcher.search_clip(
+                artiste_de_recherche(t, run.artist.name),
+                t.title,
+                album=t.album,
+                artistes_connus=tuple(artistes_connus(t)),
+                garde=garde_parmi(t, run.fiches, EXCLUES_YOUTUBE),
+            )
+            cherchees.append((t.id, datetime.now()))  # YTM a répondu
+            clip = _clip_retenu(run, t, clips)
+            if clip is None:
+                continue
+            extras.setdefault(t.id, {}).setdefault(clip.video_id, clip)
+            run.bilan["clips_remplaces"].append((t.title, clip.video_id))
+            logger.info(f"🎬 « {t.title} » : clip remis en ligne trouvé ({clip.video_id})")
+    except (RechercheBridee, YTMusicError, requests.RequestException, KeyError, TypeError) as e:
+        # Une non-réponse ne prouve rien : ces fiches se rechercheront.
+        logger.warning(f"Recherche des clips remplaçants arrêtée ({e})")
+    constats.constater_absences(RECHERCHE_CLIP_FAITE, cherchees)
+
+
+def _clip_retenu(run: RunYtm, fiche, clips: list[dict]) -> TrackVideo | None:
+    """Le premier clip officiel qui nomme CE morceau (score de pose), que la fiche n'a
+    ni déjà ni refusé, et qu'aucune autre fiche ne désigne mieux."""
+    ecartees = corrections_fiches.videos_refusees(fiche) | {v.video_id for v in fiche.videos or []}
+    for c in clips:
+        if c["relevance_score"] < settings.youtube_confidence_threshold:
+            return None
+        if c["video_id"] in ecartees or titre_d_une_autre_fiche(fiche, c["title"], run.fiches):
+            continue
+        return TrackVideo(
+            video_id=c["video_id"],
+            url=f"https://www.youtube.com/watch?v={c['video_id']}",
+            source="search_auto",
+            kind="clip",
+            recherche={
+                "titre": c["title"],
+                "artistes": c["artists"],
+                "album": c["album"],
+                "clip": True,
+            },
+        )
+    return None
+
+
 def _mesurer_hors_canal(run: RunYtm, extras: dict[int, dict[str, TrackVideo]]) -> None:
     """Étape 5 : UN batch pour toutes les vidéos hors canal, rangées avec les autres."""
     if not extras:
@@ -1358,7 +1447,6 @@ def _juger_les_durees(run: RunYtm, partagees: set[str], sources: dict, recherche
     ordinaire seulement hors plateformes (cf. `duree_youtube`). Une vidéo partagée
     par plusieurs fiches (clip double compris) ne dit la durée d'aucune."""
     from src.utils.chaines_youtube import nature_de
-    from src.utils.corrections_fiches import videos_refusees
     from src.utils.video_nommee import video_nomme
     from src.utils.vues_comptees import recherche_valide
 
@@ -1370,11 +1458,13 @@ def _juger_les_durees(run: RunYtm, partagees: set[str], sources: dict, recherche
         # Une vidéo REFUSÉE à la main ne s'écrit plus sur la fiche ; la recherche
         # la revoit pourtant, et rendait sa durée (JeanJass « Disconnect » : 366 s
         # pour 266 s, 2026-12-23).
-        refusees = videos_refusees(fiche)
+        refusees = corrections_fiches.videos_refusees(fiche)
         propres = [
             {**run.details[v], "source": sources.get((track_id, v))}
             for v in vids
             if v not in partagees and v in run.details and v not in refusees
+            # Un clip a son propre montage, même quand son titre ne le dit pas.
+            and not est_clip_cherche(recherches.get((track_id, v)))
             # Ni une vidéo de la recherche que le score courant refuse, fût-elle
             # l'audio d'une chaîne Topic : Django « Chaos » prenait les 5:37 du
             # « Chaos » de Jango Jack (2026-10-20).
@@ -1590,6 +1680,7 @@ def update_ytmusic_streams(
     extras = _videos_hors_canal(run)
     run.valides = cles_validees(data_manager, artist.id)
     _chercher_les_audios(run, extras)
+    _chercher_les_remplacantes(run, extras)
     _mesurer_hors_canal(run, extras)
 
     _ecrire(run, _decider(run), totaux_d_album)

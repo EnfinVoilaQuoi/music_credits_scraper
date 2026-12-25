@@ -37,6 +37,10 @@ from src.utils.version_heritage import remixeur_etranger
 logger = get_logger(__name__)
 
 
+#: Le `videoType` d'un clip publié par l'artiste ou son label.
+CLIP_OFFICIEL = "MUSIC_VIDEO_TYPE_OMV"
+
+
 class RechercheBridee(Exception):
     """YTM a rendu une réponse VIDE à une recherche : son bridage."""
 
@@ -582,6 +586,37 @@ class YouTubeSearcher:
                 continue
 
         return all_results[:max_results]
+
+    def search_clip(
+        self, artist: str, title: str, *, album: str | None = None, artistes_connus=(), garde=None
+    ) -> list[dict]:
+        """Les CLIPS OFFICIELS de ce morceau (`videoType` OMV), du plus pertinent au
+        moins ; lève `RechercheBridee` sans réponse. Les copies mises en ligne par
+        d'autres (« Clip Introuvable », « (Reupload) ») n'en sont pas : elles ne disent
+        rien des vues du morceau. Sans cache : l'appelant date sa recherche."""
+        if not self.ytmusic_available:
+            raise RechercheBridee("ytmusicapi indisponible")
+        try:
+            lus = self.ytmusic.search(f"{artist} {title}", filter="videos", limit=10)
+        except json.JSONDecodeError as e:
+            raise RechercheBridee(str(e)) from e
+        if not lus:
+            raise RechercheBridee("aucun résultat")
+        clips = [
+            {
+                "video_id": r["videoId"],
+                "title": r.get("title") or "",
+                "artists": [a.get("name") or "" for a in r.get("artists") or []],
+                "album": None,
+                "relevance_score": self._calculate_relevance_score(
+                    r, artist, title, album, artistes_connus
+                ),
+            }
+            for r in lus
+            if r.get("videoId") and r.get("videoType") == CLIP_OFFICIEL
+        ]
+        clips.sort(key=lambda c: -c["relevance_score"])
+        return _sous_la_garde(clips, garde)
 
     def _search_with_requests_fallback(
         self, artist: str, title: str, max_results: int

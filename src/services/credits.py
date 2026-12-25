@@ -29,7 +29,7 @@ from src.services.runtime import (
 )
 from src.utils.credits_genius_api import SOURCE_API
 from src.utils.logger import etape_de_flux, get_logger
-from src.utils.lrc_garde import CHAMP_DUREE_AUDIO, GardeLrc, sans_lrc
+from src.utils.lrc_garde import CHAMP_DUREE_AUDIO, GardeLrc, sans_lrc, sans_timestamps
 
 logger = get_logger(__name__)
 
@@ -936,7 +936,9 @@ def _synchroniser(
         # chercher — le retenter à chaque run serait l'échec
         # perpétuel que le constat sert à éviter.
         instrumental = sans_lrc(t)
-        need_sync = options.sync and not instrumental and not (has_sync and not options.force_sync)
+        need_sync = (
+            options.sync and not sans_timestamps(t) and not (has_sync and not options.force_sync)
+        )
         need_text = options.paroles_ytm and not instrumental and t.lyrics.a_chercher()
         if not need_sync and not need_text:
             # La synchro n'a rien à chercher (LRC déjà là,

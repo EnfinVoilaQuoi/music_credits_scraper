@@ -27,6 +27,9 @@ __init__` tire `DataEnricher`).
 from __future__ import annotations
 
 import re
+from datetime import date
+
+from src.utils.dates import completer
 
 #: L'astérisque d'inédit : une étoile FINALE collée à un caractère.
 #:
@@ -79,6 +82,32 @@ def trace_de_plateforme(track) -> bool:
         return True
     streams = getattr(track, "streams", None)
     return bool(getattr(streams, "spotify_streams", None))
+
+
+def sortie_a_venir(track, aujourd_hui: date | None = None) -> str | None:
+    """La date (`AAAA-MM-JJ`) d'une sortie POSTÉRIEURE à aujourd'hui, sinon None.
+
+    Même idée que l'inédit 🔒, mais on SAIT quand ça sort (décision utilisateur
+    2026-09-30 : l'album à paraître de Django, celui de BEN plg). La colonne
+    est une date complète dont une précision moindre donne la BORNE BASSE
+    (« 2026 » → 2026-01-01) : un doute ne met donc jamais un morceau sorti « à
+    venir ». Le jour venu, le verdict tombe de lui-même — rien n'est stocké.
+    """
+    jour = completer(track.release_date) if track.release_date else None
+    if not jour:
+        return None
+    return jour if jour > (aujourd_hui or date.today()).isoformat() else None
+
+
+def est_inedit(track) -> bool:
+    """Le morceau n'est pas sorti : le constat de Genius (tri-état, seul `True`
+    compte), ou une sortie À VENIR qu'aucune plateforme ne dément (décision
+    utilisateur 2026-12-25 : 63 fiches datées par Genius seul, dont une vingtaine
+    de fuites à la date de fantaisie). La date reste ; rien n'est écrit, le verdict
+    tombe de lui-même le jour venu, ou dès qu'un ID Spotify apparaît."""
+    if getattr(track, "unreleased", None) is True:
+        return True
+    return sortie_a_venir(track) is not None and not trace_de_plateforme(track)
 
 
 def constat_a_ecrire(track) -> bool | None:

@@ -20,14 +20,32 @@ def test_un_invariant_en_erreur_fait_tomber_le_volet():
     assert v.tenu is True
 
 
+VIEILLES = {n: datetime(2026, 1, 1) for n in (1, 2, 3)}
+
+
 def test_les_regressions_hors_fenetre_ne_comptent_pas():
     hausses = [
         {"date": "2026-11-01T10:00:00", "nouveaux": [_cas("x", [1], "erreur")]},
         {"date": "2026-11-20T10:00:00", "nouveaux": [_cas("y", [2], "information")]},
     ]
-    assert cg.volet_regressions(hausses, datetime(2026, 11, 26)).tenu is True
+    assert cg.volet_regressions(hausses, datetime(2026, 11, 26), VIEILLES).tenu is True
     hausses.append({"date": "2026-11-25T10:00:00", "nouveaux": [_cas("z", [3])]})
-    assert cg.volet_regressions(hausses, datetime(2026, 11, 26)).valeur == "1"
+    assert cg.volet_regressions(hausses, datetime(2026, 11, 26), VIEILLES).valeur == "1"
+
+
+def test_une_nouveaute_n_est_pas_une_regression():
+    """Décision utilisateur 2026-12-25 : seules comptent les fiches encore en base et
+    créées plus de 24 h avant ; le reste (127 sur 275) se dit à part."""
+    creees = {1: datetime(2026, 11, 24, 11), 2: datetime(2026, 11, 24, 9)}
+    cas = [_cas("x", [1]), _cas("x", [2]), _cas("x", [9]), _cas("x", [])]
+    v = cg.volet_regressions(
+        [{"date": "2026-11-25T10:00:00", "nouveaux": cas}], datetime(2026, 11, 26), creees
+    )
+    assert v.valeur == "1 (et 3 nouveauté(s))" and v.tenu is False
+    v = cg.volet_regressions(
+        [{"date": "2026-11-25T10:00:00", "nouveaux": cas[2:]}], datetime(2026, 11, 26), creees
+    )
+    assert v.tenu is True
 
 
 def test_l_age_d_une_decision_est_celui_de_sa_premiere_apparition():

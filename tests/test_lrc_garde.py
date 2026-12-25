@@ -590,33 +590,40 @@ class TestTropLongPourUneVersion:
         assert lrc is None
 
 
-class TestSegmentRemixeDeDjMix:
-    """Le segment REMIXÉ d'un DJ mix n'a pas de LRC publié : celui que LRCLIB ou
-    YouTube Music trouvent par le titre est celui de l'original (décision
-    utilisateur 2026-12-03 : « DNA. (Remix) [Mixed] », 252 s, portait le LRC de
-    « DNA. », 186 s ; 65 colonnes sur la base)."""
+class TestExtraitDeDjMix:
+    """Le segment d'un DJ mix est un EXTRAIT du morceau : le LRC va au morceau
+    (décision utilisateur 2026-12-25 ; depuis le 2026-12-03 pour les remixés :
+    « DNA. (Remix) [Mixed] », 252 s, portait le LRC de « DNA. », 186 s)."""
 
     _LRC = "[00:00.22]I got, I got\n[03:03.00]fin"
 
     def test_pur(self):
-        from src.utils.lrc_garde import segment_de_dj_mix_remixe as f
+        from src.utils.lrc_garde import extrait_sans_lrc as f
 
-        assert f("DNA. (Remix) [Mixed]")
-        assert f("Poetic Justice [Remix] [Mixed] [Ushuaïa Ibiza 2024]")
-        assert f("Know No Better [BROHUG Remix] [Mixed]")
-        # Le segment de l'ORIGINAL, un nom de DJ mix, un remix hors DJ mix : non.
-        assert not f("DNA. (Mixed)")
-        assert not f("The Heart Part 5 (Mixed) [Global Mix 1]")
-        assert not f("HUMBLE. (Mixed) [Life Of The Party Mix]")
+        assert f("DNA. (Remix) [Mixed]") and f("DNA. (Mixed)")
+        assert f("The Heart Part 5 (Mixed) [Global Mix 1]")
+        assert f("M.A.A.d city / Say (Mixed)")
+        assert f("One Dance", "Paris, Vol. 6 (DJ Mix)")
         assert not f("Poetic Justice [Tera Kora & Dave Nunes Remix]")
-        assert not f(None)
+        assert not f("DNA.", "DAMN.") and not f(None)
 
-    @pytest.mark.parametrize("source", ["ytmusic", "lrclib"])
-    def test_le_lrc_trouve_par_le_titre_n_est_pas_recevable(self, source):
+    @pytest.mark.parametrize("titre", ["DNA. (Remix) [Mixed]", "DNA. (Mixed)"])
+    @pytest.mark.parametrize("source", ["ytmusic", "lrclib", "deezer_paroles"])
+    def test_le_lrc_trouve_n_est_pas_recevable(self, source, titre):
         from src.enrichment.reconcile import _reconcile_lyrics_synced
 
         obs = [Observation("lyrics_synced", self._LRC, source)]
-        res = _reconcile_lyrics_synced(obs, 252, titre="DNA. (Remix) [Mixed]")
+        res = _reconcile_lyrics_synced(obs, 185, titre=titre)
         assert res is not None and res.value is None
-        res = _reconcile_lyrics_synced(obs, 185, titre="DNA. (Mixed)")
+        res = _reconcile_lyrics_synced(obs, 185, titre="DNA.")
         assert res is not None and res.value == self._LRC
+
+    def test_il_ne_se_cherche_plus_et_ne_manque_pas(self):
+        from src.services.runtime import Manque, est_manquant
+        from src.utils.lrc_garde import sans_timestamps
+
+        segment, morceau = _t("DNA. (Mixed)", tid=1), _t("DNA.", tid=2)
+        assert sans_timestamps(segment) and not sans_lrc(segment)  # le texte, si
+        assert not sans_timestamps(morceau)
+        assert not est_manquant(segment, Manque.TIMESTAMPS)
+        assert est_manquant(morceau, Manque.TIMESTAMPS)

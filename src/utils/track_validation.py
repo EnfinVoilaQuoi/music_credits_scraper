@@ -26,12 +26,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date
 from enum import StrEnum
 from types import MappingProxyType
 
+from src.utils import inedits
 from src.utils.contenants import contenant_sans_page
-from src.utils.dates import completer
+from src.utils.duree_youtube import segment_de_dj_mix
+from src.utils.inedits import sortie_a_venir
 from src.utils.logger import get_logger
 from src.utils.paroles_genius import inedit_par_le_texte, texte_utile
 from src.utils.title_matching import cle_album, normalize_name
@@ -201,23 +202,8 @@ def streams_valides(track) -> bool:
 
 
 def est_inedit(track) -> bool:
-    """Constat « non sorti » (e34). Tri-état : seul `True` compte."""
-    return getattr(track, "unreleased", None) is True
-
-
-def sortie_a_venir(track, aujourd_hui: date | None = None) -> str | None:
-    """La date (`AAAA-MM-JJ`) d'une sortie POSTÉRIEURE à aujourd'hui, sinon None.
-
-    Même idée que l'inédit 🔒, mais on SAIT quand ça sort (décision utilisateur
-    2026-09-30 : l'album à paraître de Django, celui de BEN plg). La colonne
-    est une date complète dont une précision moindre donne la BORNE BASSE
-    (« 2026 » → 2026-01-01) : un doute ne met donc jamais un morceau sorti « à
-    venir ». Le jour venu, le verdict tombe de lui-même — rien n'est stocké.
-    """
-    jour = completer(track.release_date) if track.release_date else None
-    if not jour:
-        return None
-    return jour if jour > (aujourd_hui or date.today()).isoformat() else None
+    """Constat « non sorti » (e34, `inedits.est_inedit`)."""
+    return inedits.est_inedit(track)
 
 
 #: En dessous, le « texte » n'en est pas un : « (...) », « a », « ,,e, ».
@@ -339,6 +325,8 @@ def paroles_valides(track, ctx: Contexte) -> tuple[tuple[Manque, ...], tuple[str
         details.append("Timestamps non exigés — invité sur le disque d'un autre artiste")
     elif not sur_album:
         details.append("Timestamps non exigés — le morceau n'est pas extrait d'un album")
+    elif segment_de_dj_mix(track.title, track.album):
+        details.append("Timestamps non exigés — extrait d'un DJ mix, ils sont au morceau")
     elif not track.lyrics.synced:
         manques.append(Manque.TIMESTAMPS)
     return tuple(manques), tuple(details)

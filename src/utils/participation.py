@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from src.models.track import _PRODUCER_ROLES, _WRITER_ROLES, CreditRole, Track
+from src.utils import inedits
 from src.utils.credit_roles import map_role
 from src.utils.title_matching import names_match_as_words, normalize_name
 from src.utils.version_descriptors import porte_une_version
@@ -346,8 +347,8 @@ def est_version_alt(track: Track) -> bool:
 
 
 def est_inedit(track: Track) -> bool:
-    """Le constat d'inédit (`tracks.unreleased`, e34) — jamais constaté ⇒ False."""
-    return bool(track.unreleased)
+    """Pas sorti : constat de Genius, ou sortie à venir (`inedits.est_inedit`)."""
+    return inedits.est_inedit(track)
 
 
 @dataclass(frozen=True)

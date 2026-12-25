@@ -273,6 +273,38 @@ class TestEcrivainsDedies:
         flux ne peut pas écrire une donnée que douze d'entre eux ignorent."""
         assert "track_videos" not in self._source_save_track()
 
+    #: Tables à écrivain dédié, et la seule méthode que `save_track` traverse qui les
+    #: touche : elle recalcule le drapeau `is_primary`, un verdict. Les parutions
+    #: n'y sont pas : `save_track` AJOUTE celles que l'objet apporte
+    #: (`_persist_release_observations`), sans jamais en retirer.
+    DEDIEES = {
+        "track_editions": set(),
+        "track_videos": set(),
+        "track_spotify_ids": {"_rematerialiser_fiche"},
+    }
+
+    def test_save_track_ne_les_ecrit_pas_non_plus_par_ses_aides(self):
+        """S6 (2026-12-25) : seul le texte de `save_track` était lu, pas celui des
+        méthodes qu'elle appelle."""
+        import inspect
+        import re
+
+        from src.utils.track_repository import TrackRepository
+
+        vues, file = {}, ["save_track"]
+        while file:
+            nom = file.pop()
+            methode = inspect.getattr_static(TrackRepository, nom, None)
+            fonction = getattr(methode, "__func__", methode)
+            if nom in vues or not inspect.isfunction(fonction):
+                continue
+            vues[nom] = inspect.getsource(fonction)
+            file += re.findall(r"(?:self|cls|\w*Repository|Depot\w+)\.(_\w+)\(", vues[nom])
+        assert len(vues) > 30  # le parcours suit bien les appels
+        for table, permises in self.DEDIEES.items():
+            motif = re.compile(rf"(?:INTO|UPDATE|DELETE FROM)\s+{table}\b")
+            assert {n for n, source in vues.items() if motif.search(source)} == permises, table
+
     def test_les_ecrivains_dedies_existent(self):
         from src.utils.track_repository import TrackRepository
 

@@ -35,7 +35,12 @@ FAMILLES = {
     "plusieurs chez un autre (même identifiant Genius, Deezer, Apple ou Spotify)",
     "disque_homonyme": "disque d'au moins 3 fiches, ni page Genius ni ID Spotify d'un profil connu (homonyme ?)",
     "hors_du_disque": "fiche absente de la liste Deezer de sa parution, sa piste sur une autre édition du disque",
+    "date_future_dementie": "sortie datée dans le futur d'un morceau déjà écouté sur Spotify",
+    "isrc_dementi": "ISRC de la fiche ≠ celui de sa page Deezer",
+    "compteur_sur_version": "compteur partagé compté sur une version, refusé à l'original",
     # ── Hors critère (natures `RUN` et `INFORMATION`) ──
+    "total_sous_une_piste": "total Spotify d'un disque sous le compteur d'une seule de ses pistes",
+    "page_jamais_lue": "page Genius en base depuis plus de 30 jours, jamais lue",
     "meme_enregistrement": "titres non équivalents, paroles à ≥ 90 %, autre durée (version non nommée)",
     "colonne_sans_provenance": "durée, date, ISRC ou LRC en colonne sans aucune observation",
     "id_spotify_sans_compteur": "ID Spotify posé, aucun compteur (plafond de pages du run)",
@@ -92,6 +97,8 @@ FAMILLES_DECISION: tuple[str, ...] = (
 #: run », « pour information ») : hors du bloc des erreurs du tableau, où elles
 #: s'affichaient à 0 sans paraître ailleurs (1 319 cas cachés le 2026-11-09).
 FAMILLES_HORS_CRITERE = (
+    "total_sous_une_piste",
+    "page_jamais_lue",
     "meme_enregistrement",
     "hors_du_disque",
     "colonne_sans_provenance",

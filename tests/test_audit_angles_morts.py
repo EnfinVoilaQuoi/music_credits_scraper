@@ -1,0 +1,130 @@
+"""Les familles tirées de ce que l'audit ne voyait pas (revue du 2026-12-25, M)."""
+
+from contextlib import closing
+from datetime import date
+
+import pytest
+from sqlalchemy import text
+
+from src.enrichment.observation import Observation
+from src.models import Track
+from src.services import audit as au
+from src.services.familles_audit import angles_morts as am
+from src.services.panneau.modele import RUN
+from tests.aide_fiches import artiste_en_base
+
+
+@pytest.fixture
+def isha(data_manager):
+    return artiste_en_base(data_manager, "Isha")
+
+
+def _fiche(dm, artiste, titre, **kw):
+    t = Track(title=titre, artist=artiste, **kw)
+    t.id = dm.save_track(t)
+    return t
+
+
+def _sql(dm, sql, **params):
+    with dm.engine.begin() as conn:
+        conn.execute(text(sql), params)
+
+
+def _cas(dm, famille, *args):
+    with closing(au._connexion(dm.db_path)) as c:
+        return famille(c, au._pistes(c, None), *args)
+
+
+def test_un_disque_ne_fait_pas_moins_que_sa_piste(data_manager, isha):
+    """Outkast « Ms. Jackson / Sole Sunday » : 41 M pour le disque, 1,77 Md la piste."""
+    t = _fiche(data_manager, isha, "Ms. Jackson", genius_id=1)
+    for pid, rid, total, scope in ((1, 11, 41, "own"), (2, 12, 1700, "own"), (3, 13, 5, "app")):
+        _sql(
+            data_manager,
+            "INSERT INTO projets (id, artist_id, titre, spotify_streams) VALUES (:p, :a, :t, :n)",
+            p=pid,
+            a=isha.id,
+            t=f"Disque {pid}",
+            n=total,
+        )
+        _sql(
+            data_manager,
+            "INSERT INTO releases (id, artist_id, title, identity_key, scope, projet_id) "
+            "VALUES (:r, :a, 'D', :k, :s, :p)",
+            r=rid,
+            a=isha.id,
+            k=f"deezer:{rid}",
+            s=scope,
+            p=pid,
+        )
+        _sql(
+            data_manager,
+            "INSERT INTO release_tracks (release_id, track_id) VALUES (:r, :t)",
+            r=rid,
+            t=t.id,
+        )
+    _sql(data_manager, "UPDATE tracks SET spotify_streams = 1772")
+    (cas,) = _cas(data_manager, am.totaux_sous_une_piste)  # 1 700 : dans la marge
+    assert cas.nature == RUN and "« Disque 1 » : 41 streams" in cas.libelle
+
+
+def test_une_page_oubliee_se_voit(data_manager, isha):
+    """Akhenaton : 31 pages en base depuis plus d'un mois, jamais lues."""
+    oubliee, lue, desactivee, neuve = (
+        _fiche(data_manager, isha, t, genius_id=i) for i, t in enumerate("ABCD", 1)
+    )
+    _sql(data_manager, "UPDATE tracks SET created_at = '2026-01-01 00:00:00'")
+    _sql(data_manager, "UPDATE tracks SET created_at = '2999-01-01' WHERE id = :i", i=neuve.id)
+    _sql(data_manager, "UPDATE tracks SET lyrics_scraped_at = '2026-02-01' WHERE id = :i", i=lue.id)
+    (cas,) = _cas(data_manager, am.pages_jamais_lues, {desactivee.id})
+    assert cas.pistes == [oubliee.id] and cas.nature == RUN
+
+
+def test_un_morceau_ecoute_est_sorti(data_manager, isha):
+    """« Intro 1/2 » : 675 000 streams, sortie d'août 2027 d'après Deezer."""
+    sorti = _fiche(data_manager, isha, "Intro 1/2", release_date="2027-08-31")
+    _fiche(data_manager, isha, "À venir", release_date="2027-08-31")
+    _sql(data_manager, "UPDATE tracks SET spotify_streams = 675102 WHERE id = :i", i=sorti.id)
+    with closing(au._connexion(data_manager.db_path)) as c:
+        pistes = au._pistes(c, None)
+    (cas,) = am.dates_futures_dementies(pistes, date(2026, 12, 25))
+    assert cas.pistes == [sorti.id] and cas.nature == au.ERREUR
+    assert not am.dates_futures_dementies(pistes, date(2027, 8, 31))
+
+
+def test_l_isrc_d_un_autre_se_voit(data_manager, isha):
+    """K1 : la page Deezer d'un autre morceau. « legacy » ne prouve rien."""
+    t = _fiche(data_manager, isha, "Outro", isrc="FR1")
+    data_manager.upsert_observations(t.id, [Observation("isrc", "FR2", "legacy")])
+    assert not _cas(data_manager, am.isrc_dementis)
+    _sql(
+        data_manager,
+        "INSERT INTO observations (track_id, field, value, source) "
+        "VALUES (:t, 'isrc', 'FR2', 'deezer')",
+        t=t.id,
+    )
+    (cas,) = _cas(data_manager, am.isrc_dementis)
+    assert "FR1" in cas.libelle and "FR2" in cas.libelle
+
+
+@pytest.mark.parametrize(
+    ("porteuse", "vu"), [("HUMBLE. (Skrillex Remix)", True), ("HUMBLE", False)]
+)
+def test_le_compteur_de_l_original_sur_sa_version(data_manager, isha, porteuse, vu):
+    from src.utils.corrections_fiches import memoriser_compteur_refuse
+
+    t = _fiche(data_manager, isha, "HUMBLE.", genius_id=1, spotify_id="SID")
+    memoriser_compteur_refuse(t, "SID", porteuse=porteuse)
+    assert bool(_cas(data_manager, am.compteurs_chez_une_version)) is vu
+
+
+def test_les_familles_sont_declarees():
+    neuves = {
+        "total_sous_une_piste",
+        "page_jamais_lue",
+        "date_future_dementie",
+        "isrc_dementi",
+        "compteur_sur_version",
+    }
+    assert neuves <= set(au.FAMILLES)
+    assert {"total_sous_une_piste", "page_jamais_lue"} <= set(au.FAMILLES_HORS_CRITERE)

@@ -388,13 +388,18 @@ REGLES_COMPTEUR = frozenset(
 
 def _garde_du_compteur(track, autre, ctx, preuve: str) -> Arbitrage | None:
     from src.utils.compteurs_partages import page_du_compteur
+    from src.utils.participation import compte_comme_sien, participation
 
     kworb = {
         t.id
         for t in (track, autre)
         if any(o.field == "spotify_streams" and o.source == "kworb" for o in ctx.obs.get(t.id, ()))
     }
-    choix = page_du_compteur([track, autre], kworb)
+    def compte(t) -> bool:
+        noms = (t.artist.name,) if t.artist else ()
+        return compte_comme_sien(participation(t, noms, t.groupes_artiste))
+
+    choix = page_du_compteur([track, autre], kworb, compte)
     if choix is None:
         return None
     critere, gardee = choix
@@ -415,8 +420,8 @@ def _garde_du_compteur(track, autre, ctx, preuve: str) -> Arbitrage | None:
 
 def politique_compteur_partage(lire_spotify: Callable) -> Callable:
     """Deux fiches au même compteur Spotify. Version PROCHE montrée (ISRC,
-    instrumental, paroles) : le compteur ne compte qu'une fois, sur la fiche
-    que Kworb a rattachée, sinon l'original (`page_du_compteur`). Sinon, ce que
+    instrumental, paroles) : le compteur ne compte qu'une fois, sur l'original
+    d'une version, sinon la fiche que Kworb a rattachée (`page_du_compteur`). Sinon, ce que
     Spotify sert pour chaque ID (`catalogue_designe`) : le titre de l'AUTRE
     fiche, aux paroles différentes, désigne un ID faux (retiré) ; chacun son
     titre, ce sont deux ID justes au compteur partagé. À défaut, un compteur égal

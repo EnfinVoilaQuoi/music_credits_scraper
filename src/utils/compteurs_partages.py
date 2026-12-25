@@ -21,21 +21,23 @@ Une ÉGALITÉ EXACTE se passe de parenté et de rythme (décision utilisateur
 décidés sur 37 comparables, et 21 paires que la courbe ne voyait pas. Seuls des
 titres sans aucun rapport restent à l'humain : un des deux ID est douteux.
 
-Le compteur va ensuite à UNE fiche, par ordre (décision utilisateur
-2026-10-27) : celle que Kworb a rattachée (il ne liste qu'un ID par compteur
-partagé), puis la page principale (titre de l'original, avec paroles, première
-parution). Module PUR.
+Le compteur va ensuite à UNE fiche, par ordre : l'original quand toutes les
+autres en sont des versions (décision utilisateur 2026-12-25 : « HUMBLE. » était
+vide, ses 3 milliards comptés sur « HUMBLE. (Mixed) »), puis celle que Kworb a
+rattachée (2026-10-27 : il ne liste qu'un ID par compteur partagé), puis la page
+principale (titre de l'original, avec paroles, première parution). Module PUR.
 """
 
 from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime
 from difflib import SequenceMatcher
 
-from src.utils.title_matching import contains_as_words, normalize_title
+from src.utils.duree_youtube import segment_de_dj_mix
+from src.utils.title_matching import contains_as_words, normalize_title, strip_featuring
 from src.utils.version_descriptors import (
     porte_une_version,
     premiere_partie,
@@ -261,9 +263,48 @@ def version_proche(a, b, recouvrement: float | None) -> str | None:
     return None
 
 
-def page_du_compteur(pages: Sequence, rattachees_par_kworb: set) -> tuple[str, object] | None:
+def _dite_version(page) -> bool:
+    """Le titre dit que la fiche n'est pas l'original : une version, un segment de
+    DJ mix, ou un groupe après le titre (« (Clean Radio Edit) », « (studio) »,
+    « (From "Black Panther") »). Un invité entre parenthèses n'en est pas un."""
+    titre = strip_featuring(page.title or "")
+    return (
+        porte_une_version(titre)
+        or _instrumental(page)
+        or segment_de_dj_mix(titre, page.album)
+        or normalize_title(titre) != _titre_principal(titre)
+    )
+
+
+def original_des_versions(pages: Sequence) -> object | None:
+    """PUR. La seule fiche au titre nu, quand toutes les autres sont des versions
+    d'elle ; None sinon (deux versions, deux titres nus, titres sans parenté, ou
+    deux parties : « A Week Ago, Part 2 » n'est pas l'original de « (Part 1) »)."""
+    nues = [p for p in pages if not _dite_version(p)]
+    if len(nues) != 1:
+        return None
+    (nue,) = nues
+    titre = normalize_title(nue.title or "")
+    autres = [p for p in pages if p is not nue]
+    d_elle = all(
+        _titre_principal(p.title) == titre
+        or (porte_une_version(p.title) and titres_parents(nue.title, p.title))
+        for p in autres
+    )
+    return nue if autres and d_elle else None
+
+
+def page_du_compteur(
+    pages: Sequence, rattachees_par_kworb: set, compte: Callable = lambda _page: True
+) -> tuple[str, object] | None:
     """PUR. `(critère, page)` qui garde le compteur partagé ; None : l'humain.
-    `rattachees_par_kworb` : les ID des fiches qui ont une lecture Kworb."""
+    `rattachees_par_kworb` : les ID des fiches qui ont une lecture Kworb.
+    `compte(page)` : la fiche entre-t-elle dans les totaux de l'artiste ? Un
+    original où il n'est pas ne passe pas devant le remix où il est (Kanye,
+    « Back Like That »)."""
+    original = original_des_versions(pages)
+    if original is not None and compte(original):
+        return "original des versions", original
     kworb = [p for p in pages if p.id in rattachees_par_kworb]
     if len(kworb) == 1:
         return "rattachée par Kworb", kworb[0]

@@ -66,6 +66,11 @@ TABLEAU = [
     ("Nuit (Remix)", "Jour", "Nuit (Remix) [Mixed]", "Été", False),
     ("Nuit (Remix) [Mixed]", "Été (DJ Mix)", "Nuit (Remix) [Mixed]", "Été (DJ Mix)", True),
     ("Nuit", "Jour", "Nuit", "Été (DJ Mix)", False),
+    # L'inverse : le segment ne prend pas l'ID du morceau entier (« HUMBLE. (Mixed)
+    # [Trap Invasion 3] », 3 milliards d'écoutes, 2026-12-25).
+    ("Nuit (Mixed) [Été 3]", "Été 3", "Nuit", "Jour", False),
+    ("Nuit [Mixed]", "Été (DJ Mix)", "Nuit", "Jour", False),
+    ("Nuit [Mixed]", "Été (DJ Mix)", "Nuit - Mixed", "Été (DJ Mix)", True),
     ("Nuit", "Jour", "Nuit", "Le tour (Live)", False),
     ("Nuit", "Jour", "Nuit", "Live à Paris", False),
     ("Nuit", "Jour", "Nuit", "Live At Open Air Gampel (2004)", False),

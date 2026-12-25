@@ -141,9 +141,9 @@ def trop_courte_pour_les_paroles(duree, paroles: str | None) -> bool:
     return duree > 0 and mots / duree > MOTS_PAR_SECONDE_MAX
 
 
-#: Une fiche de DJ mix : « [Mixed] » / « (Mixed) » au titre, ou un disque
-#: « … (DJ Mix) ».
-_DJ_MIX_TITRE = re.compile(r"[\(\[]\s*mixed\s*[\)\]]", re.IGNORECASE)
+#: Une fiche de DJ mix : « [Mixed] » / « (Mixed) » au titre (« - Mixed » chez
+#: Spotify), ou un disque « … (DJ Mix) ».
+_DJ_MIX_TITRE = re.compile(r"[\(\[]\s*mixed\s*[\)\]]|\s[-–]\s+mixed\s*$", re.IGNORECASE)
 _DJ_MIX_DISQUE = re.compile(r"\(\s*dj\s+mix\s*\)\s*$", re.IGNORECASE)
 
 

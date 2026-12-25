@@ -974,6 +974,29 @@ class TestQuiChercher:
         assert cherches == ["Feat", "Bridé", "Bridé"]
 
 
+def test_une_video_refusee_en_tete_ne_cache_pas_la_bonne(sans_recherche, monkeypatch):
+    """N4 (2026-12-25) : Drake « Successful », le bon audio était juste derrière la
+    vidéo refusée, et le constat « cherché » empêchait d'y revenir."""
+    import src.youtube.youtube_searcher as ys
+
+    def resultat(vid):
+        return {"video_id": vid, "title": "Feat", "artists": ["Isha"], "relevance_score": 1.0}
+
+    class _Chercheur:
+        def search_track(self, *_a, **_k):
+            return [resultat("refuserefus"), resultat("bonnebonneb")]
+
+    monkeypatch.setattr(ys, "YouTubeSearcher", _Chercheur)
+    monkeypatch.setattr(
+        mod.corrections_fiches, "videos_refusees", lambda _t: frozenset({"refuserefus"})
+    )
+    dm = FakeDM([_track(1, "Feat", spotify_streams=200_000)])
+    ecrites = []
+    monkeypatch.setattr(dm, "record_track_videos", lambda _tid, v: ecrites.extend(v))
+    mod.update_ytmusic_streams(_ARTIST, dm, api=FakeAPI(raw_tracks=[], vues={"bonnebonneb": 3}))
+    assert [v.video_id for v in ecrites] == ["bonnebonneb"]
+
+
 class TestTitreGenerique:
     """Un titre générique ne se rattache qu'à la fiche du même disque
     (2026-10-29 : l'« Outro » de *444 Nuits* posé sur celui de *Reste Calme*)."""

@@ -565,13 +565,34 @@ def _heriter_mesures(version, socle) -> bool:
     )
     if version.audio.bpm is None or bpm_herite_perime:
         valeurs.append(("bpm", socle.audio.bpm))
-    if version.audio.key is None and socle.audio.key is not None and socle.audio.mode is not None:
+    # La tonalité aussi suit celle de l'original (K5, 2026-12-25).
+    tonalite = (socle.audio.key, socle.audio.mode)
+    a_poser = version.audio.key is None or (
+        version.audio.key_mode_source == SOURCE
+        and (version.audio.key, version.audio.mode) != tonalite
+    )
+    if a_poser and None not in tonalite:
         valeurs += [("key", socle.audio.key), ("mode", socle.audio.mode)]  # en PAIRE
     for champ, valeur in valeurs:
         if valeur is not None and (champ, SOURCE) not in deja:
             version.observations.append(Observation(champ, valeur, SOURCE))
             poses = True
     return poses
+
+
+def mesures_heritees_perimees(version, socle) -> tuple[str, ...]:
+    """PUR. Les champs (`bpm`, `key`, `mode`) qu'un instrumental tient du seul
+    héritage alors que son original ne les a PLUS : rien ne les retirait
+    (« On contrôle la zone », 11 instrumentaux sur 466 ; K5, 2026-12-25). Sans
+    original connu, rien ne dit d'où ils viennent : ils restent."""
+    if socle is None or famille_de_fiche(version.title, version.relationships) != "instrumental":
+        return ()
+    champs = []
+    if version.audio.bpm_source == SOURCE and socle.audio.bpm is None:
+        champs.append("bpm")
+    if version.audio.key_mode_source == SOURCE and socle.audio.key is None:
+        champs += ["key", "mode"]
+    return tuple(champs)
 
 
 def est_herite(source: str | None) -> bool:

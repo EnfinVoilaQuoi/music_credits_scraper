@@ -1170,8 +1170,12 @@ def _chercher_les_audios(run: RunYtm, extras: dict[int, dict[str, TrackVideo]]) 
                 artistes_connus=tuple(artistes_connus(t)),
                 garde=garde_parmi(t, run.fiches, EXCLUES_YOUTUBE),
             )
-            best = results[0] if results else None
-            if best and not best.get("is_search_url"):
+            # Le premier que la fiche n'a pas REFUSÉ : la vidéo refusée en tête
+            # cachait la bonne, juste derrière, et le constat disait « cherché »
+            # (Drake « Successful », 20,8 M de streams ; N4, 2026-12-25).
+            refusees = corrections_fiches.videos_refusees(t)
+            best = next((r for r in results or [] if r.get("video_id") not in refusees), None)
+            if results and not results[0].get("is_search_url"):
                 cherchees.append((t.id, datetime.now()))  # YTM a répondu
             if (
                 best

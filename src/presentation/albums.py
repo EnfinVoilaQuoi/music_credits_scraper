@@ -114,17 +114,32 @@ def _streams(
     """Le total d'album s'il existe, sinon la somme des morceaux, par source."""
     sp_somme = not spotify
     yt_somme = not ytm
-    sp = spotify or sum(ligne.track.streams.spotify_streams or 0 for ligne in lignes)
-    yt = ytm or sum(ligne.track.streams.ytm_streams or 0 for ligne in lignes)
+    par_titre_sp = [ligne.track.streams.spotify_streams for ligne in lignes]
+    par_titre_yt = [ligne.track.streams.ytm_streams for ligne in lignes]
+    sp = spotify or sum(n or 0 for n in par_titre_sp)
+    yt = ytm or sum(n or 0 for n in par_titre_yt)
     total = sp + yt
     if not total:
         return "", -1, None, ""
     seule = None if (sp and yt) else ("spotify" if sp else "youtube")
+    sp_txt, sp_partiel = _somme_dite(sp and sp_somme, par_titre_sp)
+    yt_txt, yt_partiel = _somme_dite(yt and yt_somme, par_titre_yt)
     infobulle = (
-        f"Spotify : {fmt.nombre(sp) or '—'}{' (somme des morceaux)' if sp and sp_somme else ''}"
-        f" · YouTube : {fmt.nombre(yt) or '—'}{' (somme des morceaux)' if yt and yt_somme else ''}"
+        f"Spotify : {fmt.nombre(sp) or '—'}{sp_txt} · YouTube : {fmt.nombre(yt) or '—'}{yt_txt}"
     )
-    return fmt.nombre(total), total, seule, infobulle
+    cellule = f"{'≥ ' if sp_partiel or yt_partiel else ''}{fmt.nombre(total)}"
+    return cellule, total, seule, infobulle
+
+
+def _somme_dite(somme, par_titre: list) -> tuple[str, bool]:
+    """« (somme de 5 morceaux sur 21) » et si la somme est PARTIELLE : elle se lisait
+    comme un total (Booba *Autopsie Vol. 3* ; 101 projets, R9, 2026-12-25)."""
+    if not somme:
+        return "", False
+    connus = sum(1 for n in par_titre if n)
+    if connus == len(par_titre):
+        return " (somme des morceaux)", False
+    return f" (somme de {connus} morceau{'x' if connus > 1 else ''} sur {len(par_titre)})", True
 
 
 def _remplir(

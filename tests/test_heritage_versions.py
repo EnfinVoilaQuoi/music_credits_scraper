@@ -135,6 +135,35 @@ def test_heriter_versions_en_base(data_manager):
         )
 
 
+def test_une_mesure_heritee_suit_son_original_et_part_avec_elle(data_manager):
+    """K5 (2026-12-25) : la tonalité ne se rafraîchissait jamais (« Boulbi »), et un
+    BPM que l'original n'a plus restait (« On contrôle la zone »)."""
+    a = Artist(name="Booba")
+    a.id = data_manager.save_artist(a)
+    o = Track(title="Boulbi", artist=a)
+    o.observations += [Observation("key", 1, "songbpm"), Observation("mode", 0, "songbpm")]
+    oid = data_manager.save_track(o)
+    v = Track(title="Boulbi (Instrumental)", artist=a)
+    v.observations += [
+        Observation("bpm", 174, "heritage"),
+        Observation("key", 5, "heritage"),
+        Observation("mode", 1, "heritage"),
+    ]
+    vid = data_manager.save_track(v)
+
+    def passe():
+        n = heriter_versions(data_manager, data_manager.get_artist_tracks(a.id))
+        audio = {t.id: t for t in data_manager.get_artist_tracks(a.id)}[vid].audio
+        return n, audio.bpm, audio.key, audio.mode
+
+    assert passe() == (1, None, 1, 0)
+    assert passe() == (0, None, 1, 0)
+    for champ in ("key", "mode"):
+        data_manager.delete_observations(oid, champ)
+    assert passe() == (1, None, None, None)
+    assert passe()[0] == 0
+
+
 def test_un_bpm_seulement_herite_suit_le_verdict_courant_de_l_original(data_manager):
     # « Boulbi (Instrumental) » portait 174 en héritage : le verdict de
     # l'original sous la règle retirée le 2026-10-30 (un BPM isolé sous 90

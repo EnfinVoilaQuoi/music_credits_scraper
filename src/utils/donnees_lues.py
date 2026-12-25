@@ -31,6 +31,14 @@ class DonneesAbsentes(RuntimeError):
     """Un magasin de `data/` lu depuis un worktree qui ne l'a pas."""
 
 
+def est_la_base_du_depot(chemin: str | Path) -> bool:
+    """Le fichier est-il LA base, celle du dépôt principal ? (`<dépôt>/data/`, où
+    `.git` est un dossier.) Une copie de travail n'y est pas, un worktree non plus ; le
+    code figé d'un lot, si : sa jonction `data` mène au vrai dossier."""
+    data = Path(chemin).resolve().parent
+    return data.name == "data" and (data.parent / ".git").is_dir()
+
+
 def dans_un_worktree(racine: Path | None = None) -> bool:
     """Le code tourne-t-il depuis un worktree git ? (`.git` y est un fichier.)"""
     return (Path(racine or config.BASE_DIR) / ".git").is_file()

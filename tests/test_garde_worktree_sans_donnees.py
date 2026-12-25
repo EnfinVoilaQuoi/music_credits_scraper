@@ -9,6 +9,8 @@ brut : la garde s'y tait.
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from src import config
@@ -164,3 +166,26 @@ class TestBaseDuWorktree:
     def test_depot_principal_ou_lot_fige_ne_levent_pas(self, tmp_path, worktree, avec_brut):
         data = _depot(tmp_path / "d", worktree=worktree, avec_brut=avec_brut)
         donnees_lues.verifier_base(data / "music_credits.db", tmp_path / "d", data)
+
+
+def test_la_base_du_depot_et_ses_copies(tmp_path):
+    """L'export des décisions n'écrit que pour elle (2026-12-26)."""
+    depot = _depot(tmp_path / "depot", worktree=False, avec_brut=False)
+    worktree = _depot(tmp_path / "wt", worktree=True, avec_brut=False)
+    essai = tmp_path / "essai" / "data"
+    assert donnees_lues.est_la_base_du_depot(depot / "music_credits.db")
+    for copie in (worktree, essai, depot / "backups", tmp_path / "depot"):
+        assert not donnees_lues.est_la_base_du_depot(copie / "music_credits.db")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="jonction NTFS")
+def test_le_code_fige_d_un_lot_voit_la_base_du_depot(tmp_path):
+    """Sa jonction `data` mène au vrai dossier : ses décisions s'exportent."""
+    import _winapi
+
+    depot = _depot(tmp_path / "depot", worktree=False, avec_brut=False)
+    fige = tmp_path / "lot"
+    fige.mkdir()
+    (fige / ".git").write_text("gitdir: ailleurs", encoding="utf-8")
+    _winapi.CreateJunction(str(depot), str(fige / "data"))
+    assert donnees_lues.est_la_base_du_depot(fige / "data" / "music_credits.db")

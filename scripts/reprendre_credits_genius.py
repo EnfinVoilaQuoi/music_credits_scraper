@@ -9,11 +9,14 @@ La déduplication ignorait le libellé des « Other » : « Phonographic Copyrig
 « Copyright © : X », alors sans rôle à eux, n'en faisaient qu'un, et une page lue n'est
 plus relue. Aucun réseau : la dernière réponse `songs/<id>` gardée au brut. Ne s'ajoute
 qu'un crédit dont la PERSONNE est déjà sur la fiche par Genius (un crédit retiré à la
-main reste retiré), sous `genius_api` : le prochain scrape de la page le remplace.
+main reste retiré), sous `genius_api` : le prochain scrape de la page le remplace. Ceux
+que la page portait et que la déduplication avait perdus (`perdus_a_la_lecture`)
+reçoivent leur vraie source, `genius`.
 """
 
 import argparse
 import collections
+import dataclasses
 import json
 import sys
 from pathlib import Path
@@ -21,6 +24,51 @@ from pathlib import Path
 from sqlalchemy import text
 
 PREFIXE = "https://api.genius.com/songs/"
+
+#: Les rôles que la table d'avant le 2026-12-23 (C9) rangeait « Other » : c'est entre eux
+#: que la déduplication en perdait.
+SANS_ROLE_AVANT = frozenset(
+    {
+        "Ad-Libs",
+        "Additional Mastering",
+        "Additional Mixing",
+        "Additional Recording",
+        "Copyright ©",
+        "Drum Programmer",
+        "Instrumentation",
+        "Interpolation",
+        "Layout",
+        "Manufacturer",
+        "Mastered At",
+        "Mixed At",
+        "Organ",
+        "Other",
+        "Phonographic Copyright ℗",
+        "Preparer",
+        "Recorded At",
+        "Studio Personnel",
+        "Translator",
+        "Viola",
+    }
+)
+
+
+def perdus_a_la_lecture(credits) -> list:
+    """PUR. Les crédits `genius_api` d'une fiche que la PAGE portait : la même personne y a
+    un autre crédit alors sans rôle, celui que la déduplication avait gardé. Leur source
+    est la page ; sous `genius_api`, le panneau les disait « non confirmés » (12 775 sur
+    13 419 le 2026-12-25)."""
+    from src.utils.credit_normalize import cle_de_lettres
+
+    def sans_role(c) -> bool:
+        return (c.role if isinstance(c.role, str) else c.role.value) in SANS_ROLE_AVANT
+
+    gardees = {cle_de_lettres(c.name) for c in credits if c.source == "genius" and sans_role(c)}
+    return [
+        c
+        for c in credits
+        if c.source == "genius_api" and sans_role(c) and cle_de_lettres(c.name) in gardees
+    ]
 
 
 def manquants(presents, lus, refuses) -> list:
@@ -41,6 +89,18 @@ def manquants(presents, lus, refuses) -> list:
         vus.add((personne, metier))
         neufs.append(c)
     return neufs
+
+
+def confirmations(dm, deja: dict) -> dict[int, tuple[list, list]]:
+    """Les crédits `genius_api` en base que la page portait : `{fiche: (retirer, ajouter)}`,
+    le même crédit à sa vraie source. `deja` : les fiches que ce passage complète."""
+    rendu = {}
+    for artiste in dm.artistes_de_la_base():
+        for t in dm.get_artist_tracks(artiste.id):
+            perdus = perdus_a_la_lecture(t.credits) if t.id not in deja else []
+            if perdus:
+                rendu[t.id] = (perdus, [dataclasses.replace(c, source="genius") for c in perdus])
+    return rendu
 
 
 def reponses_du_brut(pages: set[int]) -> dict[int, dict]:
@@ -118,6 +178,8 @@ def main() -> int:
                 neufs = manquants(presents[tid], neufs, refus)
             if not neufs:
                 continue
+            for c in perdus_a_la_lecture([*presents[tid], *neufs]):
+                c.source = "genius"
             changements[tid] = ([], neufs)
             metiers.update(c.role_detail or c.role.value for c in neufs)
             if len(changements) <= args.exemples:
@@ -126,6 +188,10 @@ def main() -> int:
     total = sum(len(n) for _, n in changements.values())
     print(f"{total} crédit(s) à reprendre sur {len(changements)} fiche(s)")
     print(", ".join(f"{m} {n}" for m, n in metiers.most_common(20)))
+    a_confirmer = confirmations(dm, changements)
+    nombre = sum(len(retires) for retires, _ in a_confirmer.values())
+    print(f"{nombre} crédit(s) déjà repris à rendre à la page, sur {len(a_confirmer)} fiche(s)")
+    changements.update(a_confirmer)
     if not args.apply:
         print("(à blanc — relancer avec --apply pour écrire)")
         return 0

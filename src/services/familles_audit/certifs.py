@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from src.services.familles_audit.modele import ERREUR, Cas, _credit_de_la_fiche, _lib, _par_artiste
 from src.services.panneau.modele import INFORMATION
 from src.utils.cert_titres import certif_du_morceau, remix_d_un_autre
+from src.utils.duree_youtube import segment_de_dj_mix
 from src.utils.version_descriptors import (
     meme_socle,
     meme_titre_normalise,
@@ -19,7 +20,21 @@ from src.utils.version_descriptors import (
 
 
 def certifs(pistes) -> list[Cas]:
-    from src.utils.certification_enricher import certif_du_generique
+    from src.utils.cert_titres import cle
+    from src.utils.certification_enricher import (
+        certif_du_generique,
+        credite_l_invite,
+        titre_nu_du_remix_de_l_invite,
+    )
+
+    def du_remix_de_l_invite(t, titre, credit) -> bool:
+        """La pose donne au remix la certif au titre nu qui nomme son invité (décision
+        utilisateur 2026-12-25) : le même juge, sur la discographie de l'artiste."""
+        if not credite_l_invite(credit, t["primary_artist_name"], (t["artiste"],)):
+            return False
+        siennes = {u["id"]: _forme(u) for u in pistes if u["artist_id"] == t["artist_id"]}
+        nu = titre_nu_du_remix_de_l_invite(siennes[t["id"]], siennes.values())
+        return nu is not None and cle(nu) == cle(titre)
 
     cas = []
     for t in pistes:
@@ -45,6 +60,8 @@ def certifs(pistes) -> list[Cas]:
             if titre_plus_long(t["title"], ct):
                 famille = "certif_plus_long"
             elif version and not porte_une_version(ct) and meme_socle(t["title"], ct):
+                if du_remix_de_l_invite(t, ct, e.get("artist_name")):
+                    continue
                 famille = "certif_version"
             else:
                 famille = "certif_autre"
@@ -59,6 +76,16 @@ def certifs(pistes) -> list[Cas]:
             nature = INFORMATION if certif_du_morceau(t["title"], ct) else ERREUR
             cas.append(Cas(famille, t["artiste"], [t["id"]], lib, nature))
     return cas
+
+
+def _forme(t) -> SimpleNamespace:
+    """Ce que les juges de la pose lisent d'une fiche."""
+    return SimpleNamespace(
+        title=t["title"],
+        album=t["album"],
+        is_featuring=t["is_featuring"],
+        primary_artist_name=t["primary_artist_name"],
+    )
 
 
 def magasin_des_certifs():
@@ -131,7 +158,11 @@ def certifs_non_reliees(c, pistes, magasin) -> list[Cas]:
     from src.utils.cert_artist import cle_certification, noms_d_audit_de
     from src.utils.cert_normalize import normalize_text
     from src.utils.cert_titres import cle
-    from src.utils.certification_enricher import certif_du_generique, interpretes_en_tete
+    from src.utils.certification_enricher import (
+        certif_du_generique,
+        d_un_autre_enregistrement,
+        interpretes_en_tete,
+    )
     from src.utils.corrections_fiches import cle_certif
 
     par = _par_artiste(pistes)
@@ -148,6 +179,15 @@ def certifs_non_reliees(c, pistes, magasin) -> list[Cas]:
         tuple(json.loads(r["valeur"]))
         for r in c.execute("SELECT valeur FROM refus WHERE nature = 'certif'")
     }
+
+    def credite(t) -> SimpleNamespace:
+        noms = c.execute("SELECT name FROM credits WHERE track_id = ?", (t["id"],))
+        return SimpleNamespace(
+            release_date=t["release_date"],
+            primary_artist_name=t["primary_artist_name"],
+            credits=[SimpleNamespace(name=r["name"]) for r in noms],
+        )
+
     cas = []
     for aid, ts in par.items():
         nom = ts[0]["artiste"]
@@ -214,11 +254,20 @@ def certifs_non_reliees(c, pistes, magasin) -> list[Cas]:
                             for e in certs
                         )
                     )
+                    # Un extrait de DJ mix n'est jamais le morceau certifié.
+                    and not segment_de_dj_mix(t["title"], t["album"])
                     and _credit_de_la_fiche(t, certs, cles_noms, normalize_text)
                     and not all(
                         remix_d_un_autre(t["title"], e["title"], e["artist_name"]) for e in certs
                     )
                 ]
+            # La pose les refuse à un autre enregistrement (« TRAVIS SCOTT & HVME »,
+            # 2020, sur le « goosebumps » de 2016) : même juge ici.
+            fiches = [
+                t
+                for t in fiches
+                if album or not all(d_un_autre_enregistrement(e, credite(t), noms) for e in certs)
+            ]
             paliers = ", ".join(
                 f"{e['body']} {e['certification']} {(e['certification_date'] or '')[:10]}"
                 for e in sorted(certs, key=lambda e: (e["body"], e["certification_date"] or ""))

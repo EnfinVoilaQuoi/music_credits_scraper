@@ -128,3 +128,31 @@ def test_les_familles_sont_declarees():
     }
     assert neuves <= set(au.FAMILLES)
     assert {"total_sous_une_piste", "page_jamais_lue"} <= set(au.FAMILLES_HORS_CRITERE)
+
+
+def test_l_audit_admet_la_certif_de_l_invite_au_remix(data_manager):
+    """Le même juge que la pose (décision utilisateur 2026-12-25) : 14 certifs justes
+    sortaient en erreur `certif_version`."""
+    kendrick = artiste_en_base(data_manager, "Kendrick Lamar")
+
+    def certifier(credit, principal="Taylor Swift"):
+        _sql(data_manager, "DELETE FROM tracks")
+        t = _fiche(
+            data_manager,
+            kendrick,
+            "Bad Blood (Remix)",
+            is_featuring=True,
+            primary_artist_name=principal,
+        )
+        _sql(
+            data_manager,
+            "UPDATE tracks SET certifications = :c WHERE id = :i",
+            c=f'[{{"title": "BAD BLOOD", "artist_name": "{credit}", "body": "BPI"}}]',
+            i=t.id,
+        )
+        with closing(au._connexion(data_manager.db_path)) as c:
+            return [x.famille for x in au.certifs(au._pistes(c, None))]
+
+    assert certifier("TAYLOR SWIFT FT KENDRICK LAMAR") == []
+    assert certifier("TAYLOR SWIFT") == ["certif_version"]
+    assert certifier("TAYLOR SWIFT FT KENDRICK LAMAR", "Un Autre") == ["certif_version"]

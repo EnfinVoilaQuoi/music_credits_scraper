@@ -443,6 +443,13 @@ def titre_nu_du_remix_de_l_invite(track: Track, tracks) -> str | None:
     return nu if cle(track.title) == le_remix or not rivales else None
 
 
+def credite_l_invite(credit: str | None, principal: str | None, noms) -> bool:
+    """PUR. Le crédit met `principal` en tête et nomme l'un de `noms`."""
+    return any(
+        names_match_as_words(principal or "", tete) for tete in interpretes_en_tete(credit)
+    ) and any(names_match_as_words(n, credit or "") for n in noms if n)
+
+
 def _certifs_du_remix_de_l_invite(matcher, cherche, extra, track, noms, tracks) -> list[dict]:
     """Les certifs au titre NU dont le crédit met le principal en tête et nomme notre
     artiste derrière : elles sont celles du remix. Une version ne prend sinon jamais
@@ -457,11 +464,7 @@ def _certifs_du_remix_de_l_invite(matcher, cherche, extra, track, noms, tracks) 
         m
         for m in trouvees
         if cle(m.get("title")) == cle(nu)
-        and any(
-            names_match_as_words(track.primary_artist_name, tete)
-            for tete in interpretes_en_tete(m.get("artist_name"))
-        )
-        and any(names_match_as_words(n, m.get("artist_name") or "") for n in noms if n)
+        and credite_l_invite(m.get("artist_name"), track.primary_artist_name, noms)
     ]
 
 

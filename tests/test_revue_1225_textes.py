@@ -2,7 +2,7 @@
 
 import pytest
 
-from scripts.reprendre_credits_genius import manquants
+from scripts.reprendre_credits_genius import manquants, perdus_a_la_lecture
 from src.models import Artist, Track
 from src.models.track import Credit, CreditRole
 from src.scrapers.genius_scraper_v3 import GeniusScraperV3
@@ -57,6 +57,18 @@ class TestDeuxMetiersSansRole:
             "Video Grip",
         ]
         assert manquants(presents, lus[2:3], {("bob", "Other")}) == []
+
+
+def test_un_credit_perdu_par_la_deduplication_vient_de_la_page():
+    """Sous `genius_api`, 12 775 crédits repris le 2026-12-25 passaient pour « non
+    confirmés par la page », alors qu'elle les portait."""
+    credits = [
+        _c("BMG", CreditRole.PHONOGRAPHIC_COPYRIGHT),
+        _c("BMG", CreditRole.COPYRIGHT, source="genius_api"),
+        _c("BMG", CreditRole.PRODUCER, source="genius_api"),  # un rôle à lui : pas perdu ainsi
+        _c("Seul", CreditRole.COPYRIGHT, source="genius_api"),
+    ]
+    assert perdus_a_la_lecture(credits) == credits[1:2]
 
 
 def test_une_ligature_n_est_pas_une_autre_personne():

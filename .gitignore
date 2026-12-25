@@ -131,6 +131,7 @@ scripts/*
 !scripts/simuler_regles_audit.py
 !scripts/simuler_spotify_pathfinder.py
 !scripts/recalculer_totaux_albums.py
+!scripts/reparer_revue_20261225.py
 !scripts/simuler_politiques_revue.py
 !scripts/simuler_regles_validees.py
 !scripts/simuler_veto_duree.py

@@ -490,7 +490,22 @@ def _socle_de(version: Track, socles: dict[str, Track], par_id: dict[int, Track]
             socle = par_id.get(rel["track_id"])
             if socle is not None:
                 return socle
-    return socles.get(socle_normalise(version.title))
+    socle = socles.get(socle_normalise(version.title))
+    if socle is not None and _autre_interprete(version, socle):
+        # Le titre seul désigne une REPRISE : le « Bad Blood » des KIDZ BOP recevait
+        # l'écho de celui de Taylor Swift (2026-12-25).
+        return None
+    return socle
+
+
+def _autre_interprete(a: Track, b: Track) -> bool:
+    """Deux fiches dont les principaux n'ont aucun nom en commun."""
+    noms_a, noms_b = (
+        t.primary_artist_name or (t.artist.name if t.artist else None) for t in (a, b)
+    )
+    if not noms_a or not noms_b:
+        return False
+    return not (names_match_as_words(noms_a, noms_b) or names_match_as_words(noms_b, noms_a))
 
 
 def _rang_de_socle(track: Track) -> int:

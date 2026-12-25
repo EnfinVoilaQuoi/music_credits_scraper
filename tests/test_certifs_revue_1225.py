@@ -262,6 +262,15 @@ class TestCertifDeLInviteDUnRemix:
             ("Bad Blood [Remix] [Mixed]", "Taylor Swift", None, True),
         ) == ["TAYLOR SWIFT FT KENDRICK LAMAR"]
 
+    def test_la_reprise_d_un_autre_n_en_recoit_pas_l_echo(self):
+        kendrick = Artist(name="Kendrick Lamar")
+        remix, reprise = (
+            Track(title=t, artist=kendrick, is_featuring=True, primary_artist_name=p)
+            for t, p in (("Bad Blood (Remix)", "Taylor Swift"), ("Bad Blood", "KIDZ BOP Kids"))
+        )
+        apply_certifications(kendrick, [remix, reprise], _matcher(self.NOMMEE))
+        assert remix.certs.entries and not reprise.certs.entries
+
     def test_pas_s_il_est_aussi_sur_l_original(self):
         assert self._poser(("Bad Blood", "Taylor Swift", None, True)) == []
 

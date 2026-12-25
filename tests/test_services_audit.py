@@ -1045,6 +1045,7 @@ def test_certif_admise_par_le_juge_n_est_qu_une_information(titre, titre_certif,
         "artiste": "X",
         "album": None,
         "release_date": None,
+        "primary_artist_name": None,
         "certifications": json.dumps([{"title": titre_certif, "category": "single"}]),
     }
     (cas,) = au.certifs([piste])
@@ -1395,6 +1396,7 @@ def _certif(titre, titre_certif, categorie="single"):
         "artiste": "X",
         "album": None,
         "release_date": None,
+        "primary_artist_name": None,
         "certifications": json.dumps(
             [{"title": titre_certif, "category": categorie, "body": "SNEP"}]
         ),

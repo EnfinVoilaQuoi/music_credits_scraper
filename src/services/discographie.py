@@ -556,7 +556,7 @@ def _traiter_lot(runtime: Runtime, artist: Artist, lot: list[Track], options, ho
             ecrites += 1
         except Exception:
             logger.exception(f"Erreur sauvegarde {track.title}")
-            bilan.erreurs.append(f"save {track.title}")
+            bilan.manque(f"save {track.title}")
         hooks.progress(i, len(lot), track.title, "Sauvegarde")
     bilan.sauves += ecrites
     bilan.traitees.extend(lot)
@@ -585,7 +585,7 @@ def _poser_les_certifs(runtime: Runtime, artist: Artist, tracks: list[Track], bi
         apply_certifications(artist, tracks, get_cert_matcher(), **options)
     except Exception:
         logger.exception("Rematch certifications échoué")
-        bilan.erreurs.append("rematch certifications")
+        bilan.manque("rematch certifications")
 
 
 def _reposer_les_certifs(runtime: Runtime, artist: Artist, bilan) -> None:
@@ -611,7 +611,7 @@ def _reposer_les_certifs(runtime: Runtime, artist: Artist, bilan) -> None:
                 reecrites += 1
             except Exception:
                 logger.exception(f"Erreur écriture des certifs {t.title}")
-                bilan.erreurs.append(f"certifs {t.title}")
+                bilan.manque(f"certifs {t.title}")
         else:
             t.certs.needs_write = False  # déjà en base telles quelles
     if reecrites:
@@ -901,7 +901,13 @@ def _relier_les_fiches(runtime: Runtime, artist: Artist, bilan: BilanDisco) -> N
     # liste de celles dont la nature reste à décider (`formations_genius`).
     from src.services.formations_genius import poser_ids_genius
 
-    formations = poser_ids_genius(dm, artist, runtime.genius_api)
+    try:
+        formations = poser_ids_genius(dm, artist, runtime.genius_api)
+    except Exception:
+        # Sans elle, ni les pages remplaçantes ni les projets ne se faisaient (N5).
+        logger.exception("ID Genius des formations : passe échouée")
+        bilan.manque("ID Genius des formations")
+        return
     bilan.formations_ids = formations.poses
     bilan.formations_signalees = formations.signales
 
@@ -942,7 +948,7 @@ def _remplacer_les_pages_mortes(runtime, artist, mortes, hooks, bilan) -> None:
         faits = chercher_remplacantes(runtime, artist, restantes, hooks.should_stop).rattachees
     except Exception:
         logger.exception("Recherche des pages Genius remplaçantes échouée")
-        bilan.erreurs.append("pages remplaçantes")
+        bilan.manque("pages remplaçantes")
         return
     if faits:
         bilan.pages_recreees += faits
@@ -985,14 +991,12 @@ def _completer_par_tracklists(runtime, artist, tracks, exclus, options, hooks, b
         )
     except Exception:
         logger.exception("Complétion par les tracklists Genius échouée")
-        bilan.erreurs.append("tracklists Genius")
+        bilan.manque("tracklists Genius")
         return []
     if completion.quota:
-        bilan.erreurs.append(
-            "tracklists Genius : quota journalier atteint, reprise au prochain run"
-        )
+        bilan.manque("tracklists Genius : quota journalier atteint, reprise au prochain run")
     if completion.echecs:
-        bilan.erreurs.append(f"tracklists Genius : {completion.echecs} album(s) illisible(s)")
+        bilan.manque(f"tracklists Genius : {completion.echecs} album(s) illisible(s)")
     logger.info(
         f"🎼 Tracklists Genius : {completion.albums_lus} album(s) lu(s), "
         f"{completion.albums_etrangers} d'un autre artiste écarté(s), "

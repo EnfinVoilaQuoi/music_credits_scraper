@@ -169,7 +169,7 @@ def run(
                         bilan.erreurs.append("YouTube Music : aucun canal lisible")
                     if results["ytm"].get("albums_brides"):
                         # Partiel, pas en échec : relancer plus tard suffit.
-                        bilan.erreurs.append(
+                        bilan.manque(
                             f"YouTube Music bridé : {len(results['ytm']['albums_brides'])} "
                             "album(s) non lu(s) — relancer plus tard"
                         )
@@ -184,7 +184,7 @@ def run(
                             )
                         except Exception:
                             logger.exception("Vues clips échouées")
-                            bilan.erreurs.append("vues vidéos")
+                            bilan.manque("vues vidéos")
                 except Exception as e:
                     logger.exception("YouTube Music en échec")
                     results["ytm"] = {"error": str(e) or type(e).__name__}
@@ -454,6 +454,11 @@ def build_summary(results: dict, *, spotify_full_crawl: bool) -> str:
                 lines.append(
                     f"   • {r['sans_stream']} morceau(x) à ID sans stream visité(s) "
                     "(sous le plancher Kworb)"
+                )
+            if r.get("ids_remplaces"):
+                lines.append(
+                    f"   • 🔁 {r['ids_remplaces']} ID(s) Spotify plus servi(s), remplacé(s) par "
+                    "la parution d'aujourd'hui (même ISRC)"
                 )
             if r.get("ids_resolus"):
                 lines.append(

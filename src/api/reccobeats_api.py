@@ -124,6 +124,7 @@ class ReccoBeatsIntegratedClient:
                 logger.error(f"❌ Erreur {response.status_code}: {response.text[:200]}")
         except (httpx.HTTPError, ValueError) as e:
             logger.error(f"❌ Exception ReccoBeats: {e}")
+            source_usage.note_failure(_SOURCE, e)  # illisible n'est pas « inconnu » (N3)
 
         return None
 
@@ -320,7 +321,7 @@ class ReccoBeatsIntegratedClient:
             return None
         return href.rsplit("/track/", 1)[1].split("?")[0].strip() or None
 
-    def spotify_ids_par_isrc(self, isrcs) -> dict[str, list[str]]:
+    def spotify_ids_par_isrc(self, isrcs, *, relire: bool = False) -> dict[str, list[str]]:
         """`{isrc: [ID Spotify, le plus populaire d'abord]}` (lot B2, 2026-09-29).
 
         La voie ISRC de l'enrichissement lisait le `href` Spotify de chaque
@@ -330,7 +331,8 @@ class ReccoBeatsIntegratedClient:
         (`/track?ids=`). Un lot sans réponse est COMPTÉ (`self.lots_en_panne`)
         et n'emporte pas les autres — ce que le cache sait reste utilisable ;
         un ISRC absent d'un lot qui a répondu est une vraie absence. N'écrit
-        rien : l'appelant passe chaque ID par le gate d'identité."""
+        rien : l'appelant passe chaque ID par le gate d'identité. `relire` : sans le
+        cache, qui n'a qu'UN pressing par ISRC."""
         from src.observability.issues import SansReponse
 
         voulus = list(dict.fromkeys(i.upper() for i in isrcs if i))
@@ -338,7 +340,7 @@ class ReccoBeatsIntegratedClient:
         restants = []
         self.lots_en_panne = 0
         for isrc in voulus:
-            e = self.cache.get(f"isrc::{isrc}")
+            e = None if relire else self.cache.get(f"isrc::{isrc}")
             sid = self.spotify_id_du_href((e or {}).get("href"))
             if sid:
                 out[isrc] = [sid]
@@ -401,6 +403,7 @@ class ReccoBeatsIntegratedClient:
             return self._best_isrc_hit(response.json().get("content", []))
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
             logger.error(f"❌ Exception ReccoBeats ISRC: {e}")
+            source_usage.note_failure(_SOURCE, e)  # illisible n'est pas « inconnu » (N3)
             return None
 
     async def get_track_info_by_isrc_async(

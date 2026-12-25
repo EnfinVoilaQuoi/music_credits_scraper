@@ -494,6 +494,12 @@ class Superviseur:
         return False
 
     def _lancer(self, tache: Tache) -> None:
+        # Relue : le contrôle des verdicts et la sauvegarde ont pris des minutes. Une
+        # tâche annulée entre-temps partait quand même, et des fiches ajoutées à une
+        # tâche en attente n'étaient jamais faites (R2, 2026-12-25).
+        tache = self.stockage.tache(tache.id)
+        if tache.etat is not Etat.EN_ATTENTE or self.retenue:
+            return
         self.n += 1
         journal = self.sortie / gardes.nom_de_journal(self.n, tache.args)
         env = {

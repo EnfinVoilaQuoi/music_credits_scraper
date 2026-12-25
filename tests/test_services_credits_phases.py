@@ -256,7 +256,8 @@ class TestPhaseSynchro:
 
         cl = credits.Clients(genius=lambda: None, discogs=lambda: None, lyrics=casse)
         bilan = credits.run(_rt(dm), Artist(name="S"), [_track("A")], _SANS_CREDITS, Hooks(), cl)
-        assert bilan.erreurs == ["synchro"] and dm.saved == ["A"] and bilan.complete
+        assert bilan.erreurs == ["synchro"] and dm.saved == ["A"]
+        assert not bilan.complete and bilan.motif == "synchro"  # partiel, code 2 (R1)
 
     def test_fermetures_qui_levent_ne_cassent_pas_le_run(self):
         class _GeniusCasse(_Genius):

@@ -304,12 +304,20 @@ class SongBPMScraperAsync(SongBPMScraper):
             try:
                 await self.page.wait_for_selector("div.bg-card", timeout=10_000)
             except PlaywrightTimeoutError:
-                logger.warning(f"❌ Aucun résultat pour '{track_title}'")
+                # SongBPM affiche toujours des cartes, même sans bon résultat : aucune
+                # en 10 s, c'est une page non rendue, pas une absence (N2, 2026-12-25).
+                logger.warning(f"⏰ SongBPM : aucune carte en 10 s pour '{track_title}'")
+                source_usage.record_attempt(
+                    _SOURCE, IssueKind.TIMEOUT, detail="aucune carte de résultat en 10 s"
+                )
                 return None
 
             self._garder(self.page.url, None, await self.page.content())
             results = await self._get_search_results_async()
             if not results:
+                source_usage.record_attempt(
+                    _SOURCE, IssueKind.PARSE, detail="des cartes, aucune lisible"
+                )
                 return None
 
             # `titre_juge` : le titre COMPLET quand la requête a été

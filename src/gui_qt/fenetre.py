@@ -628,6 +628,11 @@ class FenetrePrincipale(QMainWindow):
         QMessageBox.warning(self, "Chargement impossible", message)
 
     def _sur_chargement(self, c, nom: str, *, garder: bool = False) -> None:
+        actuel = self.chargement.artist.id if self.chargement is not None else None
+        if garder and c is not None and actuel not in (None, c.artist.id):
+            # Relecture de fin d'étape arrivée après un changement d'artiste :
+            # l'écran revenait seul à l'ancien (R5, 2026-12-25).
+            return
         self.recherche.setEnabled(True)
         self.statusBar().clearMessage()
         if c is None:

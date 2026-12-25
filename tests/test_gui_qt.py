@@ -1540,3 +1540,28 @@ def test_clic_droit_et_chronologie(qtbot, fenetre):
     qtbot.addWidget(f)
     assert f.arbre.topLevelItemCount() == 3 and "durée inconnue" in f.fin.text()
     fenetre.file.hote = None
+
+
+def test_une_relecture_en_retard_ne_ramene_pas_l_ancien_artiste(qtbot, fenetre):
+    """R5 (2026-12-25) : la relecture de fin d'étape d'Isha, arrivée après le
+    changement d'artiste, remettait l'écran sur Isha."""
+    fenetre.runtime.data_manager.save_artist(Artist(name="Autre"))
+    _charger(qtbot, fenetre)
+    d_isha = fenetre.chargement
+    fenetre.charger("Autre")
+    qtbot.waitUntil(lambda: fenetre.chargement.artist.name == "Autre", timeout=10_000)
+    fenetre._sur_chargement(d_isha, "Isha", garder=True)
+    assert fenetre.chargement.artist.name == "Autre" and "Autre" in fenetre.windowTitle()
+
+
+def test_un_run_en_pause_fini_en_hausse_n_est_pas_refait(qtbot, fenetre):
+    """R8 (2026-12-25) : code 4, le run est allé au bout."""
+    fenetre.file.hote = _FauxHote()
+    fenetre.file.hote.retenir = lambda _oui: None
+    run = fenetre.file.mettre_en_file(("streams", "Isha", "--fiches", "1"), "Streams — Isha")
+    fenetre.file.stockage.changer_etat(run.id, taches_modele.Etat.EN_COURS, debut=datetime.now())
+    fenetre.file.relire()
+    fenetre.file.mettre_en_pause(run.id)
+    fenetre.file.stockage.changer_etat(run.id, taches_modele.Etat.EN_HAUSSE, code=4)
+    fenetre.file.relire()
+    assert fenetre.file.stockage.lister([taches_modele.Etat.EN_ATTENTE]) == []

@@ -102,7 +102,13 @@ def sauvegarder(
     # Écrite sous un autre nom, renommée une fois COMPLÈTE : une copie
     # interrompue n'est jamais prise pour une copie (ni ne chasse la bonne).
     # L'API backup n'écrit pas la source.
+    _oter_les_copies_interrompues(dossier, maintenant)
     with closing(sqlite3.connect(source)) as src, closing(sqlite3.connect(partielle)) as dest:
+        # La copie par tranches repart de ZÉRO quand un autre programme écrit la
+        # source : un run lancé pendant la fin de run la faisait tourner sans fin.
+        # Une lecture ouverte tient la même version du début à la fin (R3, 2026-12-25).
+        src.execute("BEGIN")
+        src.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()
         src.backup(dest, pages=_PAGES_PAR_TRANCHE, progress=_rapporteur(progres))
     partielle.replace(cible)
     presentes = copies(dossier)
@@ -112,6 +118,16 @@ def sauvegarder(
             ancienne.unlink()
     logger.info(f"💾 Brut copié : {cible} ({cible.stat().st_size / 1e6:.0f} Mo)")
     return cible
+
+
+def _oter_les_copies_interrompues(dossier: Path, maintenant: datetime) -> None:
+    """Les `.part` d'une copie tuée, jusqu'à 21 Go que rien ne retirait. Celle de
+    moins d'un jour peut être en cours."""
+    for partielle in dossier.glob(f"{_PREFIXE}*{_SUFFIXE}.part"):
+        age = maintenant - datetime.fromtimestamp(partielle.stat().st_mtime)
+        if age > timedelta(days=1):
+            partielle.unlink()
+            logger.info(f"🧹 Copie du brut interrompue, retirée : {partielle.name}")
 
 
 #: Pages copiées par tranche (4 Kio la page : 32 Mio par tranche).

@@ -101,7 +101,11 @@ class TestMemeInterfaceQueLesPages:
     def test_piste_duree_tronquee_comme_l_affichage(self):
         client = _FauxClient(pistes={"p": _piste("p", compteur=42, duree_s=213.573)})
         page = _lire(_scraper(client).afetch_track(client, "p"))
-        assert page == {"playcounts": {"p": 42}, "durations": {"p": 213}, "sans_compteur": False}
+        assert page == {
+            "playcounts": {"p": 42},
+            "durations": {"p": 213},
+            "sans_compteur": False,
+        } | {"indisponible": False}
 
     def test_piste_sans_compteur_est_un_constat(self):
         client = _FauxClient(pistes={"p": _piste("p", compteur=None)})
@@ -110,11 +114,19 @@ class TestMemeInterfaceQueLesPages:
 
     def test_piste_indisponible_ou_a_zero_est_un_constat(self):
         """« 0 » affiché n'est pas « personne ne l'a écoutée » (E7, 2026-12-22)."""
-        pistes = {"a": _piste("a", compteur=0), "b": _piste("b", compteur=5, jouable=False)}
+        pistes = {"a": _piste("a", compteur=0), "b": _piste("b", compteur=0, jouable=False)}
         client = _FauxClient(pistes=pistes)
         for sid in pistes:
             page = _lire(_scraper(client).afetch_track(client, sid))
             assert page["playcounts"] == {} and page["sans_compteur"] is True
+            assert page["indisponible"] is (sid == "b")
+
+    def test_le_compteur_d_une_piste_indisponible_est_une_mesure(self):
+        """« All The Stars », 3,3 milliards sur un ID injouable ; 38 ID comparés à
+        Kworb le 2026-12-25, rapport médian 1,000001."""
+        client = _FauxClient(pistes={"p": _piste("p", compteur=42, jouable=False)})
+        page = _lire(_scraper(client).afetch_track(client, "p"))
+        assert page["playcounts"] == {"p": 42} and page["sans_compteur"] is False
 
     def test_piste_inconnue(self):
         client = _FauxClient()

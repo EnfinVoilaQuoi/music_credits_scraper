@@ -50,6 +50,7 @@ from src.scrapers.spotify_pathfinder_scraper import (
 )
 from src.utils.compteurs_partages import compteurs_sans_doublon, jumeaux
 from src.utils.logger import get_logger
+from src.utils.remplacants_spotify import remplacer_ids_bloques
 from src.utils.title_matching import base_album_key, normalize_title
 
 logger = get_logger(__name__)
@@ -104,6 +105,8 @@ class _ConstatsSansCompteur:
             engine = None
         self._depot = SourceUsageRepository(engine) if engine is not None else None
         self._dates = self._depot.dates_absences(self._cle) if self._depot else {}
+        #: Les ID que Spotify ne sert plus et sans compteur (`remplacants_spotify`).
+        self.bloques: set[str] = set()
 
     def tait(self, track) -> bool:
         """Le constat de `track` vaut encore : ne pas rouvrir sa page."""
@@ -115,6 +118,8 @@ class _ConstatsSansCompteur:
     def noter(self, spotify_id: str, data: dict, id_map: dict) -> None:
         """Pose le constat sur les fiches de `spotify_id` si la page n'a pas de
         compteur pour lui, le lève si elle en a un."""
+        if data and data.get("indisponible") and data.get("sans_compteur"):
+            self.bloques.add(spotify_id)
         if self._depot is None or not data:
             return
         fiches = [tid for tid, _aid in id_map.get(spotify_id) or []]
@@ -201,6 +206,8 @@ def resultat_vide() -> dict:
         "durees": 0,  # durées déclarées `spotify_web` (lot 4), par ID
         "ids_resolus": 0,  # fiches sans ID retrouvées sur une page album (6B)
         "sans_stream": 0,  # pages titre des morceaux à ID sans stream (6C)
+        "ids_bloques": [],  # ID que Spotify ne sert plus, lus sans compteur
+        "ids_remplaces": 0,  # dont remplacés par la parution d'aujourd'hui (même ISRC)
         "jumeaux": 0,  # lectures d'un compteur partagé, avec celui de sa paire
         "pages": 0,
         # Ce que le PLAFOND a laissé (2026-12-22) : l'étape n'est pas complète.
@@ -266,7 +273,7 @@ def update_spotify_streams(
     if chronometre:
         scraper.chrono = ChronoPages()
     try:
-        return async_loop.run_sync(
+        async_loop.run_sync(
             _crawl(
                 artist,
                 data_manager,
@@ -278,6 +285,17 @@ def update_spotify_streams(
                 fiches,
             )
         )
+        if result["ids_bloques"]:
+            result["ids_remplaces"] = remplacer_ids_bloques(
+                artist,
+                data_manager,
+                scraper,
+                result,
+                budget=plafonds(scraper).par_run - result["pages"],
+                arret=stop_requested,
+            )
+        result["ids_bloques"] = sorted(result["ids_bloques"])
+        return result
     finally:
         result.update(chemin_pris(scraper, result["pages"]))
         if result["replis"] or result["bascule"]:
@@ -332,6 +350,7 @@ async def _crawl(
     # sont pas en base (un album commun en contient toujours).
     releves: dict[str, int] = {}
     constats = _ConstatsSansCompteur(data_manager, now)
+    result["ids_bloques"] = constats.bloques
 
     async with scraper.session() as sess:
         paires = _Jumeaux(

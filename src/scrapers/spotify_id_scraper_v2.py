@@ -562,7 +562,8 @@ class SpotifyIDScraper:
                 return None
 
             links = self.page.query_selector_all("a[href*='/artist/']")
-            artist_lower = artist_name.lower()
+            # Le nom ENTIER d'une ligne : « Isha » est aussi dans « Isha Koppikar ».
+            attendu = normalize_name(artist_name)
 
             for link in links[:20]:
                 try:
@@ -570,11 +571,9 @@ class SpotifyIDScraper:
                     aid = self.extract_artist_id_from_url(href)
                     if not aid:
                         continue
-                    link_text = (link.inner_text() or "").lower()
                     parent = link.query_selector("..")
-                    parent_text = (parent.inner_text() if parent else "").lower()
-                    combined = f"{link_text} {parent_text}"
-                    if artist_lower in combined:
+                    lignes = f"{link.inner_text() or ''}\n{parent.inner_text() if parent else ''}"
+                    if attendu in {normalize_name(x) for x in lignes.splitlines()}:
                         logger.info(f"✅ ID artiste Spotify trouvé: {aid}")
                         self.cache[cache_key] = aid
                         self._save_cache()
@@ -582,18 +581,9 @@ class SpotifyIDScraper:
                 except (PlaywrightError, AttributeError, TypeError, ValueError):
                     continue
 
-            # Fallback : premier lien artiste sans vérification de nom
-            for link in links[:5]:
-                try:
-                    href = link.get_attribute("href") or ""
-                    aid = self.extract_artist_id_from_url(href)
-                    if aid:
-                        logger.warning(f"⚠️ ID artiste Spotify (fallback, sans vérif nom): {aid}")
-                        self.cache[cache_key] = aid
-                        self._save_cache()
-                        return aid
-                except (PlaywrightError, AttributeError, TypeError, ValueError):
-                    continue
+            # Aucun nom ne concorde : aucun profil. Le premier lien venu était celui
+            # d'un inconnu, écrit sur l'artiste (N8, 2026-12-25).
+            logger.info(f"∅ Aucun artiste Spotify nommé « {artist_name} » dans la recherche")
 
         except (PlaywrightError, AttributeError, KeyError, TypeError, ValueError) as e:
             logger.error(f"❌ Erreur recherche ID artiste '{artist_name}': {e}")

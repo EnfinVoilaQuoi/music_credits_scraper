@@ -31,6 +31,15 @@ FAÇADE depuis le 2026-12-23 (§6 de la revue) : le code vit dans
 images se lit et se règle dans `familles_audit.images` seulement.
 """
 
+from src.services.familles_audit.angles_morts import (
+    MARGE_DU_TOTAL,
+    PAGE_NON_LUE_JOURS,
+    compteurs_chez_une_version,
+    dates_futures_dementies,
+    isrc_dementis,
+    pages_jamais_lues,
+    totaux_sous_une_piste,
+)
 from src.services.familles_audit.assemblage import (
     auditer,
     cas_nouveaux,
@@ -197,10 +206,12 @@ __all__ = [
     "INFORMATION",
     "INFORMATIONS_JUSTES",
     "INVARIANTS",
+    "MARGE_DU_TOTAL",
     "MEMES_SUJETS",
     "MOTS_PAR_SECONDE_COURT",
     "NATURES",
     "NATURES_DU_CRITERE",
+    "PAGE_NON_LUE_JOURS",
     "RUN",
     "SOURCES_DE_TEXTE",
     "SOURCES_DUREE_PLATEFORME",
@@ -224,6 +235,7 @@ __all__ = [
     "colonnes_liees",
     "colonnes_sans_provenance",
     "colonnes_verdict",
+    "compteurs_chez_une_version",
     "court_par_nature",
     "couverture_des_durees",
     "credit_graphie",
@@ -233,6 +245,7 @@ __all__ = [
     "credits_sans_personne",
     "dates_anciennes",
     "dates_d_album",
+    "dates_futures_dementies",
     "detail",
     "disques_acceptes_de",
     "disques_en_bloc",
@@ -262,6 +275,7 @@ __all__ = [
     "indecidables_de",
     "instrumentaux",
     "isrc_d_une_autre_fiche",
+    "isrc_dementis",
     "juge_des_ids_spotify",
     "liens_jamais_mesures",
     "lire_reference",
@@ -273,6 +287,7 @@ __all__ = [
     "orphelins",
     "ouvertures_de_disque",
     "pages_desactivees",
+    "pages_jamais_lues",
     "paroles_breves",
     "paroles_heritees_hors_debit",
     "paroles_identiques",
@@ -291,6 +306,7 @@ __all__ = [
     "studio_sur_live",
     "tableau",
     "tetes_fabriquees",
+    "totaux_sous_une_piste",
     "toutes_les_familles",
     "tranches_indecidables",
     "un_cas_par_enregistrement",

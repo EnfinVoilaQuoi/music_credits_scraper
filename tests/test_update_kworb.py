@@ -110,9 +110,14 @@ class _DataManager:
 
     #: `{titre d'album: projet}` : deux titres d'un même projet se somment.
     projets: dict = {}
+    #: `{projet: {fiche: {streams, daily}}}`, les pistes chiffrées de ses disques.
+    pistes: dict = {}
 
     def projet_d_album(self, artist_id, titre, spotify_album_ids=None):
         return self.projets.get(titre)
+
+    def compteurs_du_projet(self, projet_id):
+        return self.pistes.get(projet_id, {})
 
     def upsert_album(self, artist_id, titre, streams, daily, **kwargs):
         self.album_writes.append((titre, streams, daily, kwargs))
@@ -1006,6 +1011,36 @@ class TestAlbums:
         assert res["albums_updated"] == 1
         assert dm.album_writes[0][3]["spotify_album_ids"] == "AL1"
 
+    def test_le_total_est_celui_des_pistes_du_projet(self):
+        """Soprano, *Cosmopolitanie* : deux interludes seuls rangés sur ce titre
+        faisaient le total, 702 363 pour ~170 M. Et deux pistes au compteur égal à
+        l'unité sont le même enregistrement."""
+        tracks = [
+            _track(1, "Interlude 1", album="Cosmopolitanie"),
+            _track(2, "Interlude 2", album="Cosmopolitanie"),
+            _track(3, "Cosmo", album="Cosmopolitanie (Deluxe)"),
+            _track(4, "Cosmo (Radio Edit)", album=None),
+        ]
+        dm = _DataManager(tracks)
+        dm.projets = {"Cosmopolitanie": 7}
+        dm.pistes = {
+            7: {
+                1: {"streams": 346_170, "daily": 10},
+                2: {"streams": 356_193, "daily": None},
+                3: {"streams": 160_000_000, "daily": 5},
+                4: {"streams": 160_000_000, "daily": None},
+            }
+        }
+        update_kworb_streams(
+            _Artist(),
+            dm,
+            scraper=_Scraper(
+                songs=_page([_entry("Interlude 1", 346_170, 10, "A")]),
+                albums=_page([_entry("Cosmopolitanie", 9, 9, "ALB")]),
+            ),
+        )
+        assert [w[:3] for w in dm.album_writes] == [("Cosmopolitanie", 160_702_363, 15)]
+
     def test_deux_titres_d_un_meme_projet_se_somment(self, monkeypatch):
         """« Stamina, » et « Stamina, memento » : des fiches disjointes, un projet ;
         écrits l'un après l'autre, le dernier effaçait l'autre (2026-11-25)."""
@@ -1380,6 +1415,11 @@ def _memoire(monkeypatch, **data):
     monkeypatch.setattr("src.utils.kworb_links_manager.KworbLinksManager", _Memoire)
 
 
+def _de_l_artiste(*ids):
+    """Les pages `/embed/` de ces ID répondent : des morceaux de l'artiste."""
+    return {i: {"name": None, "artists": ["Jul"], "duration": None} for i in ids}
+
+
 def _run(tracks, entries, identites=None, **kw):
     dm = _DataManager(tracks)
     res = update_kworb_streams(
@@ -1442,6 +1482,7 @@ class TestEditionsDeDiffusion:
                 _entry("Impossible", 1000, 10, "SP1"),
                 _entry("Impossible - Radio Edit", 400, 4, "SPR"),
             ],
+            _de_l_artiste("SP1", "SPR"),
         )
         assert [(tid, st) for tid, st, *_ in dm.streams_writes] == [(1, 1400)]
         assert dm.editions == []  # le comptage ne relie rien (②)
@@ -1474,6 +1515,7 @@ class TestEditionsDeDiffusion:
                 _entry("Pursuit Of Happiness (Nightmare)", 1000, 10, "SP1"),
                 _entry("Pursuit Of Happiness - Radio Edit", 400, 4, "SPR"),
             ],
+            _de_l_artiste("SP1", "SPR"),
         )
         assert [(tid, st) for tid, st, *_ in dm.streams_writes] == [(1, 1400)]
 
@@ -1571,7 +1613,8 @@ class TestLigneDUneAutreFiche:
 def test_suffixe_d_homonymie_spotify():
     """Spotify nomme un second upload « Mercy.1 » (131 M chez Kanye)."""
     tracks = [_track(1, "Mercy", spotify_id="SP1")]
-    _, dm = _run(tracks, [_entry("Mercy", 1000, 1, "SP1"), _entry("Mercy.1", 300, 1, "SP2")])
+    lignes = [_entry("Mercy", 1000, 1, "SP1"), _entry("Mercy.1", 300, 1, "SP2")]
+    _, dm = _run(tracks, lignes, _de_l_artiste("SP1", "SP2"))
     assert [(tid, st) for tid, st, *_ in dm.streams_writes] == [(1, 1300)]
 
 
@@ -1699,6 +1742,7 @@ class TestRenditions:
         res, dm = _run(
             [_track(1, "DKR", spotify_id="SP1")],
             [_entry("DKR", 1000, 10, "SP1"), _entry("DKR - Bonus Track", 108, 1, "SPB")],
+            _de_l_artiste("SP1", "SPB"),
         )
         assert dm.variant_writes == []
         assert dm.streams_writes == [(1, 1108, 11, datetime(2026, 9, 1))]
@@ -2140,7 +2184,7 @@ class TestAutreUploadAuMemeTitre:
             _Artist(),
             dm,
             scraper=_Scraper(songs=_page(entrees)),
-            lire_identite=lambda sid: None,
+            lire_identite=lambda sid: _de_l_artiste(sid)[sid],
         )
         return res, dm
 
@@ -2199,7 +2243,10 @@ class TestAutreUploadAuMemeTitre:
         entrees = [_entry("Wanna Move", 228_781, 28, "EDITION")]
         entrees += [_entry("Wanna Move", st, 9, sid) for sid, st in autres]
         res = update_kworb_streams(
-            _Artist(), dm, scraper=_Scraper(songs=_page(entrees)), lire_identite=lambda _s: None
+            _Artist(),
+            dm,
+            scraper=_Scraper(songs=_page(entrees)),
+            lire_identite=lambda sid: _de_l_artiste(sid)[sid],
         )
         assert [w[1] for w in dm.streams_writes] == ecrites
         assert ((1, "kworb") in dm.oublis) is not bool(ecrites)
@@ -2590,3 +2637,47 @@ class TestDeciderNEcritRien:
         res = update_kworb_streams(_Artist(), dm, scraper=_Scraper(songs=_page(self.ENTREES)))
         assert res["renditions_rattachees"] == []
         assert res["unmatched_titles"] == ["Alpha - Live", "Inconnu au bataillon"]
+
+
+class TestPageSpotifyMuette:
+    """Everlast « Weakness », 2026-12-24 : la page de la seconde ligne n'a pas
+    répondu, ses 1,35 M se sont ajoutés aux 0,54 M du morceau (P1)."""
+
+    LIGNES = (("Weakness", 542_209, "PROPRE"), ("Weakness", 1_346_319, "AUTRE"))
+
+    def _lancer(self, identites, *editions):
+        fiche = _track(1, "Weakness", spotify_id="PROPRE")
+        fiche.spotify_id_entries = [TrackSpotifyId(spotify_id=e, source="manual") for e in editions]
+        acoustique = _track(2, "Weakness (Acoustic)")
+        fiche.duration, acoustique.duration = 306, 232
+        lignes = [_entry(t, st, 1, sid) for t, st, sid in self.LIGNES]
+        return _run([fiche, acoustique], lignes, identites)
+
+    def test_une_page_muette_laisse_le_compteur(self):
+        res, dm = self._lancer(_de_l_artiste("PROPRE"))
+        assert dm.streams_writes == [] and dm.oublis == []
+        assert res["abstentions"] == ["Weakness"]
+
+    def test_la_page_lue_rend_la_ligne_a_l_acoustique(self):
+        autre = {"AUTRE": {"name": "Weakness", "artists": ["Jul"], "duration": 232}}
+        res, dm = self._lancer(_de_l_artiste("PROPRE") | autre)
+        assert sorted(w[:2] for w in dm.streams_writes) == [(1, 542_209), (2, 1_346_319)]
+        assert res["abstentions"] == []
+
+    def test_un_id_deja_a_la_fiche_n_a_rien_a_prouver(self):
+        _, dm = self._lancer({}, "AUTRE")
+        assert [w[:2] for w in dm.streams_writes] == [(1, 1_888_528)]
+
+    def test_une_page_qui_repond_sans_morceau_est_une_reponse(self, monkeypatch):
+        """Un ID disparu : sa page gardée ne dit rien, l'attendre ne servirait à rien."""
+        monkeypatch.setattr(uk, "_page_embed_gardee", lambda _sid: "<html></html>")
+        _, dm = self._lancer({})
+        assert [w[:2] for w in dm.streams_writes] == [(1, 1_888_528)]
+
+    def test_l_etape_le_dit(self):
+        from src.services.runtime import Bilan
+        from src.services.streams import _dire_l_echec
+
+        bilan = Bilan()
+        _dire_l_echec(bilan, "Kworb", {"abstentions": ["Weakness"]})
+        assert not bilan.complete and "muette" in bilan.motif

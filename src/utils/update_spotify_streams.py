@@ -48,7 +48,7 @@ from src.scrapers.spotify_pathfinder_scraper import (
     scraper_des_streams,
     trouve_l_album_par_piste,
 )
-from src.utils.compteurs_partages import jumeaux
+from src.utils.compteurs_partages import compteurs_sans_doublon, jumeaux
 from src.utils.logger import get_logger
 from src.utils.title_matching import base_album_key, normalize_title
 
@@ -837,30 +837,6 @@ def albums_a_totaliser(groupes: dict, totaux: dict, now: datetime) -> list[str]:
         return (True, _parse_seen_at(totaux[cle][1]) or datetime.min)
 
     return sorted(restants, key=anciennete)
-
-
-#: Au-dessous, deux morceaux d'un disque peuvent avoir le même compteur par hasard.
-COMPTEUR_PARTAGE_MIN = 10_000
-
-
-def compteurs_sans_doublon(compteurs: list[int]) -> list[int]:
-    """PUR. Les compteurs des pistes d'un disque, chacun compté UNE fois.
-
-    Spotify sert le même compteur à toutes les parutions d'un enregistrement :
-    « Ms. Jackson » et « Ms. Jackson - Radio Mix », deux titres du même projet,
-    additionnaient deux fois 1,73 Md (*Stankonia* : 4,71 Md au lieu de 2,48). Deux
-    compteurs ÉGAUX À L'UNITÉ, à partir de `COMPTEUR_PARTAGE_MIN`, sont le même —
-    mesuré le 2026-12-22 sur 1 283 projets : 72 égalités, 72 fois le même morceau
-    (radio edit, remaster, censuré, bonus, instrumental, autre graphie)."""
-    vus: set[int] = set()
-    gardes = []
-    for n in compteurs:
-        if n >= COMPTEUR_PARTAGE_MIN:
-            if n in vus:
-                continue
-            vus.add(n)
-        gardes.append(n)
-    return gardes
 
 
 async def _totaliser_albums(

@@ -137,6 +137,30 @@ def paires_au_compteur_exact(lectures_web: Mapping[str, Sequence]) -> dict[froze
     return paires
 
 
+#: Au-dessous, deux morceaux d'un disque peuvent avoir le même compteur par hasard.
+COMPTEUR_PARTAGE_MIN = 10_000
+
+
+def compteurs_sans_doublon(compteurs: list[int]) -> list[int]:
+    """PUR. Les compteurs des pistes d'un disque, chacun compté UNE fois.
+
+    Spotify sert le même compteur à toutes les parutions d'un enregistrement :
+    « Ms. Jackson » et « Ms. Jackson - Radio Mix », deux titres du même projet,
+    additionnaient deux fois 1,73 Md (*Stankonia* : 4,71 Md au lieu de 2,48). Deux
+    compteurs ÉGAUX À L'UNITÉ, à partir de `COMPTEUR_PARTAGE_MIN`, sont le même —
+    mesuré le 2026-12-22 sur 1 283 projets : 72 égalités, 72 fois le même morceau
+    (radio edit, remaster, censuré, bonus, instrumental, autre graphie)."""
+    vus: set[int] = set()
+    gardes = []
+    for n in compteurs:
+        if n >= COMPTEUR_PARTAGE_MIN:
+            if n in vus:
+                continue
+            vus.add(n)
+        gardes.append(n)
+    return gardes
+
+
 def _titre_principal(titre: str | None) -> str:
     return normalize_title(_PARENTHESE.split(titre or "", maxsplit=1)[0])
 

@@ -28,7 +28,9 @@ from src.utils.participation import Participation, participation
 from src.utils.title_matching import names_match_as_words
 from src.utils.version_descriptors import (
     meme_version_certifiee,
+    porte_un_remix,
     porte_une_version,
+    socle_du_titre,
     socle_normalise,
     sous_titres,
     titre_generique,
@@ -411,6 +413,58 @@ def d_un_autre_enregistrement(match: dict, track: Track, noms) -> bool:
     )
 
 
+def titre_nu_du_remix_de_l_invite(track: Track, tracks) -> str | None:
+    """PUR. Le titre de l'original, quand la fiche est le seul enregistrement où notre
+    artiste figure sous ce titre : un remix où il est INVITÉ (décision utilisateur
+    2026-12-25, « Bad Blood (Remix) » de Taylor Swift avec Kendrick Lamar). None si sa
+    discographie a l'original du même principal, ou un autre remix qui y prétendrait :
+    « (Remix) » tout court passe devant ses dérivés (« (Remix Sped Up) », « (Remix)
+    (Taylor's Version) »). Un extrait de DJ mix n'y prétend jamais."""
+    principal = track.primary_artist_name
+    if not (track.is_featuring and principal and porte_un_remix(track.title)):
+        return None
+    if segment_de_dj_mix(track.title, track.album):
+        return None
+    nu = socle_du_titre(track.title)
+    if not cle(nu):
+        return None
+    rivales = [
+        t
+        for t in tracks
+        if t is not track
+        and t.primary_artist_name
+        and names_match_as_words(principal, t.primary_artist_name)
+        and not segment_de_dj_mix(t.title, t.album)
+        and cle(socle_du_titre(t.title) or t.title) == cle(nu)
+    ]
+    le_remix = cle(f"{nu} (Remix)")
+    if any(not porte_une_version(t.title) or cle(t.title) == le_remix for t in rivales):
+        return None
+    return nu if cle(track.title) == le_remix or not rivales else None
+
+
+def _certifs_du_remix_de_l_invite(matcher, cherche, extra, track, noms, tracks) -> list[dict]:
+    """Les certifs au titre NU dont le crédit met le principal en tête et nomme notre
+    artiste derrière : elles sont celles du remix. Une version ne prend sinon jamais
+    la certif de l'original."""
+    nu = titre_nu_du_remix_de_l_invite(track, tracks)
+    if nu is None:
+        return []
+    trouvees = matcher.get_track_certifications(
+        cherche, nu, extra_artists=extra, juge=equivalents_ou_numerotes
+    )
+    return [
+        m
+        for m in trouvees
+        if cle(m.get("title")) == cle(nu)
+        and any(
+            names_match_as_words(track.primary_artist_name, tete)
+            for tete in interpretes_en_tete(m.get("artist_name"))
+        )
+        and any(names_match_as_words(n, m.get("artist_name") or "") for n in noms if n)
+    ]
+
+
 def _poser_plus_haute(track: Track) -> None:
     """Champs dérivés de la plus haute certification RÉELLE (jamais un écho)."""
     reelles = track.certs.reelles
@@ -731,6 +785,14 @@ def apply_certifications(
                 matches += _certifs_au_titre_nu(
                     matcher, cherche, track, artist.name, tracks, matches
                 )
+            du_remix = (
+                _certifs_du_remix_de_l_invite(
+                    matcher, cherche, extra, track, (artist.name, *alias), tracks
+                )
+                if cherche
+                else []
+            )
+            matches += [m for m in du_remix if m not in matches]
             ajoutees = len(matches) > n_du_matcher
             matches = [
                 m
@@ -751,7 +813,8 @@ def apply_certifications(
                 for m in matches
                 if m.get("category") != "album"
                 and (
-                    certif_du_morceau(track.title, m.get("title"))
+                    m in du_remix
+                    or certif_du_morceau(track.title, m.get("title"))
                     or certif_du_generique(track.title, track.album, track.release_date, m)
                 )
                 and not remix_d_un_autre(track.title, m.get("title"), m.get("artist_name"))
@@ -766,7 +829,7 @@ def apply_certifications(
                 # rapprochement par titre tronqué donnait « DOUBLE PONEY » à
                 # « Double Poney (Instrumental) » (315 fiches, 1 023 entrées,
                 # 2026-09-26) — puis l'écho les renvoyait sur l'original.
-                matches = [m for m in matches if porte_une_version(m.get("title"))]
+                matches = [m for m in matches if m in du_remix or porte_une_version(m.get("title"))]
             elif interpretes := _interpretes_de_l_original(track, (artist.name, *alias)):
                 # Même règle quand seul Genius dit la version : les 9 certifs
                 # de Stromae allaient au remix « Alors on danse » de Kanye, dont

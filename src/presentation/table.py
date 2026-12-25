@@ -19,7 +19,13 @@ from src.presentation import format as fmt
 from src.utils.contenants import contenants_par_contenu
 from src.utils.dates import completer
 from src.utils.pages_genius import titre_affiche
-from src.utils.participation import Participation, a_produit, est_version_alt, participation
+from src.utils.participation import (
+    Participation,
+    a_produit,
+    est_inedit,
+    est_version_alt,
+    participation,
+)
 from src.utils.titres_studio import titres_hors_studio
 from src.utils.track_validation import (
     Constat,
@@ -231,7 +237,7 @@ def construire_ligne(
         id=track.id,
         participation=p,
         a_produit=a_produit(track, noms),
-        inedit=bool(track.unreleased),
+        inedit=est_inedit(track),
         instrumental=bool(track.lyrics.instrumental),
         version_alt=est_version_alt(track),
         desactive=desactive,

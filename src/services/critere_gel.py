@@ -3,7 +3,9 @@ du 2026-11-22, PROJET « Gel des fonctionnalités ») :
 
 1. **invariants** à zéro, sans tolérance (familles `audit.INVARIANTS`) ;
 2. **régressions** à zéro : cas nouveaux sur une fiche déjà jugée ou relue, tels
-   que les fins de run les consignent (`audit_par_artiste/hausses.jsonl`) ;
+   que les fins de run les consignent (`audit_par_artiste/hausses.jsonl`) ; seules
+   comptent les fiches encore en base et créées plus de 24 h avant (décision
+   utilisateur 2026-12-25), les autres cas sont des nouveautés, dites à part ;
 3. **délai** des décisions du panneau : aucun cas de plus de 14 j, et chaque cycle
    en ferme plus qu'il n'en ouvre. L'âge d'un cas est celui de sa première
    apparition dans les audits datés de la BASE ENTIÈRE (`audit_*.json`) : rien de
@@ -30,6 +32,8 @@ from src.services.audit import DECISION, ERREUR, INVARIANTS, identite_du_cas
 DELAI_DECISION_JOURS = 14
 #: Fenêtre des régressions comptées : celle du critère, deux semaines.
 FENETRE_REGRESSIONS_JOURS = 14
+#: Une fiche plus jeune n'avait pas encore été jugée (décision utilisateur 2026-12-25).
+AGE_MINIMAL = timedelta(hours=24)
 BASE_ENTIERE = "base entière"
 
 
@@ -68,8 +72,18 @@ def volet_invariants(audit: dict) -> Volet:
     )
 
 
-def volet_regressions(hausses: list[dict], maintenant: datetime) -> Volet:
+def est_une_regression(cas: dict, quand: datetime, creees: dict[int, datetime]) -> bool:
+    """PUR. Le cas porte-t-il une fiche encore en base et créée plus de `AGE_MINIMAL`
+    avant ? Un disque absent de Deezer n'a pas de fiche : une nouveauté."""
+    return any(p in creees and quand - creees[p] > AGE_MINIMAL for p in cas.get("pistes") or [])
+
+
+def volet_regressions(
+    hausses: list[dict], maintenant: datetime, creees: dict[int, datetime]
+) -> Volet:
+    """`creees` : `{fiche: date de création}` de la base."""
     depuis = maintenant - timedelta(days=FENETRE_REGRESSIONS_JOURS)
+    nouveautes = 0
     nouveaux: list[tuple[str, dict]] = []
     for ligne in hausses:
         try:
@@ -79,13 +93,17 @@ def volet_regressions(hausses: list[dict], maintenant: datetime) -> Volet:
         if quand < depuis:
             continue
         for cas in ligne.get("nouveaux") or []:
-            if cas.get("nature", ERREUR) in (ERREUR, DECISION):
+            if cas.get("nature", ERREUR) not in (ERREUR, DECISION):
+                continue
+            if est_une_regression(cas, quand, creees):
                 nouveaux.append((ligne["date"][:10], cas))
+            else:
+                nouveautes += 1
     detail = [f"{d} {c.get('artiste')} — {c.get('famille')}" for d, c in nouveaux[-10:]]
     return Volet(
         f"régressions à zéro ({FENETRE_REGRESSIONS_JOURS} j)",
         not nouveaux,
-        str(len(nouveaux)),
+        str(len(nouveaux)) + (f" (et {nouveautes} nouveauté(s))" if nouveautes else ""),
         detail,
     )
 

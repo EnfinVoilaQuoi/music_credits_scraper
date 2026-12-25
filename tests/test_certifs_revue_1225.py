@@ -228,3 +228,43 @@ class TestLectureCoupee:
         s = riaa_scraper_v2.RIAAScraperV2(headless=True)
         asyncio.run(s._click_load_more(_Page(), _Tentatives()))
         assert s.tronque is bouton_reste
+
+
+class TestCertifDeLInviteDUnRemix:
+    """Q6, décision utilisateur 2026-12-25 : la certif au titre nu qui nomme l'invité va
+    au remix, quand il n'est que là (15 certifs sur 6 fiches, « E.T. », « Slide »…)."""
+
+    NOMMEE = ("TAYLOR SWIFT FT KENDRICK LAMAR", "BAD BLOOD", "single", "2014-10-27")
+    SEULE = ("TAYLOR SWIFT", "BAD BLOOD", "single", "2014-10-27")
+
+    def _poser(self, *autres, titre="Bad Blood (Remix)", album=None, feat=True):
+        kendrick = Artist(name="Kendrick Lamar")
+        fiches = [
+            Track(
+                title=t,
+                artist=kendrick,
+                album=al,
+                is_featuring=f,
+                primary_artist_name=principal,
+                release_date="2015-05-17",
+            )
+            for t, principal, al, f in [(titre, "Taylor Swift", album, feat), *autres]
+        ]
+        apply_certifications(kendrick, fiches, _matcher(self.NOMMEE, self.SEULE))
+        return [e["artist_name"] for e in fiches[0].certs.entries]
+
+    def test_elle_va_au_remix(self):
+        assert self._poser() == ["TAYLOR SWIFT FT KENDRICK LAMAR"]
+        # Un dérivé du remix, une reprise, un extrait n'y prétendent pas.
+        assert self._poser(
+            ("Bad Blood (Remix) (Taylor’s Version)", "Taylor Swift", None, True),
+            ("Bad Blood", "KIDZ BOP Kids", None, True),
+            ("Bad Blood [Remix] [Mixed]", "Taylor Swift", None, True),
+        ) == ["TAYLOR SWIFT FT KENDRICK LAMAR"]
+
+    def test_pas_s_il_est_aussi_sur_l_original(self):
+        assert self._poser(("Bad Blood", "Taylor Swift", None, True)) == []
+
+    @pytest.mark.parametrize("titre", ["Bad Blood [Remix] [Mixed]", "Bad Blood (Live)"])
+    def test_ni_un_extrait_ni_une_autre_version(self, titre):
+        assert self._poser(titre=titre) == []

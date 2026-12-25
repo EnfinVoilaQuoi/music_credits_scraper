@@ -9,6 +9,7 @@ import pytest
 from src.models import Artist, Track
 from src.models.track import Credit, CreditRole
 from src.utils import track_validation as tv
+from src.utils.inedits import constat_a_ecrire
 from src.utils.title_matching import cle_album
 
 
@@ -249,6 +250,24 @@ class TestHorsDuCompte:
     def test_un_tri_etat_a_None_n_est_pas_un_inedit(self):
         assert not tv.est_inedit(morceau(unreleased=None))
         assert not tv.est_inedit(morceau(unreleased=False))
+
+    def test_une_date_future_sans_trace_est_un_inedit(self):
+        """Décision utilisateur 2026-12-25 : 63 fiches datées par Genius seul. La date
+        reste, rien ne s'écrit ; un ID Spotify, ou le jour venu, lève le verdict."""
+        from datetime import date, timedelta
+
+        from src.utils.participation import est_inedit
+
+        demain = (date.today() + timedelta(days=1)).isoformat()
+        hier = (date.today() - timedelta(days=1)).isoformat()
+        annonce = {"unreleased": None, "sp": None, "spotify_id": None}
+        for juge in (tv.est_inedit, est_inedit):
+            assert juge(morceau(release_date=demain, **annonce))
+            assert not juge(morceau(release_date=hier, **annonce))
+            assert not juge(morceau(release_date=None, **annonce))
+            assert not juge(morceau(release_date=demain, **{**annonce, "spotify_id": "S"}))
+        # Le constat écrit ne vient, lui, que de Genius.
+        assert constat_a_ecrire(morceau(release_date=demain, **annonce)) is None
 
     def test_une_sortie_future_est_a_venir(self):
         """Django, BEN plg (2026-09-30) : l'album annoncé ne doit rien réclamer."""

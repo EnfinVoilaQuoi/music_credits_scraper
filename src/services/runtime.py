@@ -23,6 +23,7 @@ from src.utils.data_manager import DataManager
 from src.utils.deleted_tracks_manager import DeletedTracksManager
 from src.utils.disabled_tracks_manager import DisabledTracksManager
 from src.utils.logger import get_logger
+from src.utils.lrc_garde import extrait_sans_lrc
 from src.utils.peremption import constat_perime
 
 logger = get_logger(__name__)
@@ -188,7 +189,12 @@ def est_manquant(track: Track, kind: Manque, *, sans_delais: bool = False) -> bo
         return track.lyrics.a_chercher()
     if kind is Manque.TIMESTAMPS:
         # Un instrumental constaté n'a pas de timestamps à chercher non plus.
-        return not track.lyrics.instrumental and not track.lyrics.synced
+        # Ni l'extrait d'un DJ mix (décision utilisateur 2026-12-25).
+        return (
+            not track.lyrics.instrumental
+            and not track.lyrics.synced
+            and not extrait_sans_lrc(track.title, track.album)
+        )
     if kind is Manque.AUDIO:
         return track.audio.bpm is None or track.audio.key is None
     if kind is Manque.STREAMS:

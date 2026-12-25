@@ -5,14 +5,18 @@
 
 Lecture seule : les audits datés `data/diagnostics/audit_*.json`, les hausses de fin
 de run `data/diagnostics/audit_par_artiste/hausses.jsonl` et, avec `--controle`, la
-fiche de contrôle remplie de l'échantillon témoin. N'ouvre pas la base.
+fiche de contrôle remplie de l'échantillon témoin ; dans la base, en lecture seule, la
+date de création des fiches (une fiche de moins de 24 h n'a pas de régression).
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
 import sys
+from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 
 from src.config import DATA_DIR
@@ -43,9 +47,19 @@ def _hausses(chemin: Path) -> list[dict]:
     return lignes
 
 
+def _dates_de_creation(base: Path) -> dict[int, datetime]:
+    with closing(sqlite3.connect(f"file:{base.as_posix()}?mode=ro", uri=True)) as conn:
+        return {
+            tid: datetime.fromisoformat(str(cree)[:19])
+            for tid, cree in conn.execute("SELECT id, created_at FROM tracks")
+            if cree
+        }
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--diagnostics", type=Path, default=DIAG)
+    p.add_argument("--base", type=Path, default=Path(DATA_DIR) / "music_credits.db")
     p.add_argument("--controle", type=Path, help="fiche de contrôle REMPLIE (CSV)")
     p.add_argument(
         "--seuils", help='seuils du témoin en JSON, ex. \'{"duree": 0.02, "isrc": 0.01}\''
@@ -72,7 +86,9 @@ def main(argv=None) -> int:
     volets = [
         critere_gel.volet_invariants(dernier),
         critere_gel.volet_regressions(
-            _hausses(a.diagnostics / "audit_par_artiste" / "hausses.jsonl"), maintenant
+            _hausses(a.diagnostics / "audit_par_artiste" / "hausses.jsonl"),
+            maintenant,
+            _dates_de_creation(a.base),
         ),
         critere_gel.volet_delai(audits),
         critere_gel.volet_temoin(depouillement, seuils),

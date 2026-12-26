@@ -58,29 +58,42 @@ IDENTITES_PLEIN_CONTRE_VIDE = ("spotify_id", "deezer_id", "discogs_id", "apple_m
 
 
 def soeurs_divergentes(c, pistes) -> list[Cas]:
-    """Deux lignes sœurs (même `genius_id`, artistes différents) aux valeurs
+    """Deux lignes sœurs (même `genius_id`, ou mêmes identifiants sans page ;
+    artistes différents) aux valeurs
     différentes d'une colonne d'ENREGISTREMENT. La synchronisation ne fait que
     combler (jamais remplacer) : une fois divergées, elles le restent — le
     symptôme que le chantier A doit faire tomber à zéro. Pour un verdict dérivé,
     le vide compte comme une valeur (`VERDICTS_PLEIN_CONTRE_VIDE`)."""
-    from src.utils.track_soeurs import COLONNES_PARTAGEES
+    from src.utils.track_soeurs import COLONNES_PARTAGEES, SQL_MEME_ENREGISTREMENT_SANS_PAGE
 
     colonnes = [
         col for col in (*COLONNES_PARTAGEES, *VERDICTS_D_ENREGISTREMENT) if not _volatile(col)
     ]
     gids = {t["genius_id"] for t in pistes if t["genius_id"]}
-    if not gids:
-        return []
+    sans_page = {t["id"] for t in pistes if not t["genius_id"]}
+    lire = (
+        "SELECT t.id, t.title, t.genius_id, t.isrc AS isrc_, a.name AS artiste, "
+        + ", ".join(f"t.{col}" for col in colonnes)
+        + " FROM tracks t JOIN artists a ON a.id = t.artist_id WHERE "
+    )
     familles = collections.defaultdict(list)
     for r in c.execute(
-        "SELECT t.id, t.title, t.genius_id, a.name AS artiste, "
-        + ", ".join(f"t.{col}" for col in colonnes)
-        + " FROM tracks t JOIN artists a ON a.id = t.artist_id WHERE t.genius_id IN ("
-        "SELECT genius_id FROM tracks WHERE genius_id IS NOT NULL "
+        lire + "t.genius_id IN (SELECT genius_id FROM tracks WHERE genius_id IS NOT NULL "
         "GROUP BY genius_id HAVING COUNT(DISTINCT artist_id) > 1)"
     ):
         if r["genius_id"] in gids:
             familles[r["genius_id"]].append(r)
+    # Sans page, l'enregistrement se reconnaît à ses identifiants (2026-12-26).
+    for r in c.execute(
+        lire + "t.id IN (SELECT a.id FROM tracks a JOIN tracks b ON b.isrc = a.isrc "
+        f"WHERE {SQL_MEME_ENREGISTREMENT_SANS_PAGE})"
+    ):
+        familles[r["isrc_"]].append(r)
+    familles = {
+        cle: lignes
+        for cle, lignes in familles.items()
+        if cle in gids or any(r["id"] in sans_page for r in lignes)
+    }
     editions = _editions_par_ligne(c, [r["id"] for lignes in familles.values() for r in lignes])
     cas = []
     for lignes in familles.values():

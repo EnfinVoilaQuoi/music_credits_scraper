@@ -204,6 +204,78 @@ def _mots_d_un_titre(texte: str | None) -> str:
     return _ORDINAL_MOT_RE.sub(lambda m: _ORDINAUX[m.group(1)], t)
 
 
+#: Nombres en lettres (« Cinq ans de répit » / « 5 Ans de répit », « Pilule six » /
+#: « Pilule 6 »). Pas « un » ni « une », qui sont d'abord des articles.
+_NOMBRES = {
+    "deux": "2",
+    "trois": "3",
+    "quatre": "4",
+    "cinq": "5",
+    "six": "6",
+    "sept": "7",
+    "huit": "8",
+    "neuf": "9",
+    "dix": "10",
+    "onze": "11",
+    "douze": "12",
+    "treize": "13",
+    "quatorze": "14",
+    "quinze": "15",
+    "seize": "16",
+    "vingt": "20",
+    "two": "2",
+    "three": "3",
+    "four": "4",
+    "five": "5",
+    "seven": "7",
+    "eight": "8",
+    "nine": "9",
+    "ten": "10",
+}
+
+#: « Doomsday Pt. 2 » / « Doomsday 2 ». Pas « Volume 1 », le nom d'une série.
+_PARTIE_RE = re.compile(r"\b(?:pt|part|partie) (?=\d)")
+
+
+def _en_chiffres(mots: str) -> str:
+    return _PARTIE_RE.sub("", " ".join(_NOMBRES.get(m, m) for m in mots.split()))
+
+
+_TIRET_RE = re.compile(r"\s+[-–—]\s+")
+
+
+def _cote_du_tiret(track, titre_video: str) -> bool:
+    """« 19h26 - La mort du disque », « Sopico - John Doe ∅ 32 » : la vidéo reprend un côté
+    du titre, en mots exacts et de deux mots au moins, ou n'est QUE ce côté (« III - Para »
+    / « Para »). Ni le nom de l'artiste, ni une session, ni un côté que l'autre répète (la
+    série : « Foot 2 Rue - Générique de la série “Foot 2 Rue” »). Mesuré le 2026-12-27 :
+    toutes les vidéos rendues relues une à une."""
+    cotes = _TIRET_RE.split(track.title or "")
+    if len(cotes) < 2:
+        return False
+    artiste = getattr(track, "artist", None)
+    noms = {
+        _mots(n)
+        for n in (artiste.name if artiste else None, getattr(track, "primary_artist_name", None))
+        if n
+    }
+    for cote, autre in ((cotes[0], cotes[-1]), (cotes[-1], cotes[0])):
+        mots = _mots_d_un_titre(cote)
+        if (
+            not mots
+            or mots in noms
+            or titre_generique(mots)
+            or porte_une_version(f"x ({cote})")
+            or _CONTEXTE_RE.search(cote)
+            or _SESSION_NOMMEE_RE.search(cote)
+            or contains_as_words(mots, _mots_d_un_titre(autre))
+        ):
+            continue
+        if mots == titre_video or (len(mots.split()) >= 2 and contains_as_words(mots, titre_video)):
+            return True
+    return False
+
+
 #: « Entre les lignes : prière » : chaque côté peut être le titre publié.
 _DEUX_POINTS_RE = re.compile(r"\s*:\s+")
 
@@ -293,6 +365,8 @@ def video_nomme(track, v) -> bool:
         or _video_couvre(nu, titre)
         or any(_video_couvre(alt, titre) for alt in _titres_alternatifs(track))
         or _freestyle_d_emission(track, v.title)
+        or contains_as_words(_en_chiffres(socle), _en_chiffres(titre))
+        or _cote_du_tiret(track, titre)
     )
 
 

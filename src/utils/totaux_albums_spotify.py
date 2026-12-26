@@ -28,6 +28,9 @@ from src.utils.title_matching import base_album_key, normalize_title
 #: (`spotify_streams`), source différente : la clé d'upsert étant
 #: `(track_id, field, source)`, les deux coexistent et deviennent comparables.
 SOURCE = "spotify_web"
+#: Total déduit des fiches du disque (`totaux_spotify_deduits`) : le total lu était
+#: impossible.
+SOURCE_FICHES = "fiches"
 
 #: Deux lignes d'une MÊME édition au même titre et à moins de cet écart sont le
 #: même enregistrement ; au-delà, deux morceaux (deux « Interlude », ou les trois
@@ -149,7 +152,7 @@ def albums_a_totaliser(groupes: dict, totaux: dict, now: datetime) -> list[str]:
     budget de pages les servira (2026-10-31). `totaux` : `{clé: (source,
     date)}` du total en base.
 
-    · Un total `spotify_web` de moins de `spotify_web_freshness_days` n'est pas
+    · Un total `spotify_web` (ou `fiches`) de moins de `spotify_web_freshness_days` n'est pas
       refait : la même péremption que les pages titre. Sans elle, chaque run
       rouvrait les pages de TOUS les albums connus — Médine : 120 pages pour
       12 compteurs relevés et 2 totaux, 13 compteurs seulement étaient périmés.
@@ -160,7 +163,8 @@ def albums_a_totaliser(groupes: dict, totaux: dict, now: datetime) -> list[str]:
     max_age = settings.spotify_web_freshness_days
 
     def deja_totalise(cle) -> bool:
-        return (totaux.get(cle) or (None, None))[0] == SOURCE
+        # Un total déduit a déjà eu sa lecture : la même page redonnerait le même total.
+        return (totaux.get(cle) or (None, None))[0] in (SOURCE, SOURCE_FICHES)
 
     restants = [
         c for c in groupes if not (deja_totalise(c) and est_frais(totaux[c][1], now, max_age))

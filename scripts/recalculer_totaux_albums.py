@@ -7,11 +7,14 @@ Relus dans le brut, sans réseau. Un total n'est réécrit que si le brut redonn
 EXACTEMENT le total faux de la base : c'est la preuve qu'on relit la même lecture ;
 sinon le projet est signalé, un run `streams` le refera.
 
+Spotify, déduits : un total sous le compteur d'une de ses pistes devient la somme des
+fiches (`utils.totaux_spotify_deduits`), comme en fin de run.
+
 YouTube Music : recalculés depuis les fiches (`utils.totaux_ytm`), comme en fin de run.
 
     python scripts/recalculer_totaux_albums.py                  # à blanc
     python scripts/recalculer_totaux_albums.py --artiste Kanye  # un artiste (sous-chaîne)
-    python scripts/recalculer_totaux_albums.py --seulement ytm  # ou spotify
+    python scripts/recalculer_totaux_albums.py --seulement ytm  # ou spotify, deduits
     python scripts/recalculer_totaux_albums.py --base copie.db  # sur une copie
     python scripts/recalculer_totaux_albums.py --apply          # backup + écriture
 
@@ -26,6 +29,7 @@ from pathlib import Path
 
 from sqlalchemy import text
 
+from src.utils import totaux_spotify_deduits
 from src.utils.totaux_ytm import remettre_a_jour, totaux_perimes
 
 
@@ -124,6 +128,18 @@ def spotify(dm, artistes: dict[int, str], apply: bool) -> None:
     print(f"  {lus} projet(s) relus au brut, {corriges} corrigé(s)")
 
 
+def deduits(dm, artistes: dict[int, str], apply: bool) -> None:
+    """Le même calcul qu'en fin de run, limité à ces artistes."""
+    print("\n== Spotify : totaux sous une de leurs pistes, déduits des fiches")
+    with dm.engine.connect() as conn:
+        siens = totaux_spotify_deduits.totaux_a_deduire(conn, artistes)
+    for d in sorted(siens, key=lambda d: -d.total):
+        print(f"  {artistes[d.artist_id]} — {d.titre} ({d.source}) : {d.en_base:,} → {d.total:,}")
+    print(f"  {len(siens)} total(aux) à écrire")
+    if apply:
+        totaux_spotify_deduits.remettre_a_jour(dm.engine, artistes)
+
+
 def ytm(dm, artistes: dict[int, str], apply: bool) -> None:
     """Le même calcul qu'en fin de run (`utils.totaux_ytm`), limité à ces artistes."""
     print("\n== YouTube Music : totaux recalculés depuis les fiches")
@@ -148,7 +164,7 @@ def main() -> int:
     parser.add_argument("--apply", action="store_true", help="écrit (backup automatique avant)")
     parser.add_argument("--base", type=Path, help="autre base que data/music_credits.db")
     parser.add_argument("--artiste", help="limite à un artiste (sous-chaîne du nom)")
-    parser.add_argument("--seulement", choices=("spotify", "ytm"))
+    parser.add_argument("--seulement", choices=("spotify", "deduits", "ytm"))
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -178,9 +194,11 @@ def main() -> int:
             for i, nom in conn.execute(text("SELECT id, name FROM artists ORDER BY name"))
             if not args.artiste or args.artiste.lower() in nom.lower()
         }
-    if args.seulement != "ytm":
+    if args.seulement in (None, "spotify"):
         spotify(dm, artistes, args.apply)
-    if args.seulement != "spotify":
+    if args.seulement in (None, "deduits"):
+        deduits(dm, artistes, args.apply)
+    if args.seulement in (None, "ytm"):
         ytm(dm, artistes, args.apply)
     if not args.apply:
         print("\n(à blanc — relancer avec --apply pour écrire)")

@@ -71,7 +71,7 @@ def sort_groups(groups: dict) -> list[tuple]:
 #: NOTRE artiste, Spotify toutes les pistes du disque. Sur un projet commun, le
 #: total Kworb n'est donc qu'une part. Afficher le nombre sans dire d'où il vient
 #: le rend ininterprétable, et incomparable d'une ligne à l'autre.
-_LIBELLES_SOURCE = {"kworb": "Kworb", "spotify_web": "Spotify"}
+_LIBELLES_SOURCE = {"kworb": "Kworb", "spotify_web": "Spotify", "fiches": "Σ morceaux"}
 
 #: Aucun total d'album en base : la vue somme les streams des MORCEAUX du groupe.
 #: Troisième nature de chiffre, à ne pas confondre avec les deux autres.

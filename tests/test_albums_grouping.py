@@ -143,6 +143,9 @@ class TestProvenanceDuTotalSpotify:
     def test_total_venu_de_spotify(self):
         assert ag.streams_source_label("spotify_web", somme_de_morceaux=False) == "Spotify"
 
+    def test_total_deduit_des_fiches(self):
+        assert ag.streams_source_label("fiches", somme_de_morceaux=False) == ag.SOMME_MORCEAUX
+
     def test_somme_des_morceaux_prime_sur_la_source(self):
         """Pas de total d'album : le chiffre affiché n'en est pas un, quoi que
         dise la colonne de provenance."""

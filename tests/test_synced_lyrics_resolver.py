@@ -82,7 +82,7 @@ def test_cross_check_concordant_conf2():
         _track(),
         "X",
         lrclib=_FakeLRCLIB(_LRC),
-        ytm=_FakeYTM(lrc=_LRC),
+        ytm=_FakeYTM(lrc=_LRC.replace(".00]", ".40]"), source="Source: LyricFind"),
         mxm=None,
         need_sync=True,
         need_text=False,
@@ -93,7 +93,10 @@ def test_cross_check_concordant_conf2():
     assert out.lyrics_synced_confidence == 2
     assert out.synced_kind == "lrclib"
     assert out.synced_is_cross is True
-    assert sorted(o.source for o in out.observations) == ["lrclib", "ytmusic"]
+    assert sorted((o.field, o.source, o.value) for o in out.observations if o.value != _LRC) == [
+        ("lrc_fournisseur", "ytmusic", "lyricfind"),
+        ("lyrics_synced", "ytmusic", _LRC.replace(".00]", ".40]")),
+    ]
 
 
 def test_chaque_lrc_porte_la_duree_de_son_audio():

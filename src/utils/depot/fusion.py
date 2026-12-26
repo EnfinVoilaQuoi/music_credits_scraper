@@ -444,6 +444,7 @@ class DepotFusion:
         "release_date",
         "lyrics_synced",
         "lrc_duree_audio",
+        "lrc_fournisseur",
     )
 
     def _absorber_en_edition(self, conn, keep_id: int, delete_id: int, edition: dict) -> None:

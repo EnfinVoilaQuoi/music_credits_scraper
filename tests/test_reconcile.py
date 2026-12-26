@@ -292,7 +292,7 @@ class TestReconcileLyricsSynced:
         res = verdict_lrc(
             [
                 _obs("lyrics_synced", self._LRC, "lrclib"),
-                _obs("lyrics_synced", self._LRC, "ytmusic"),
+                _obs("lyrics_synced", self._LRC.replace(".00]", ".40]"), "ytmusic"),
             ]
         )
         assert res.source == "LRCLIB"

@@ -16,15 +16,18 @@ from src.utils.version_heritage import est_instrumental
 
 def lrc_decales(c, pistes) -> list[Cas]:
     """LRCLIB et YouTube Music minutent les mêmes lignes à plus de 2 s l'un de l'autre, et
-    ni Deezer ni l'audio de chacun ne dit lequel est décalé (décision utilisateur
+    ni Deezer (sauf s'il sert le même LRC que l'un des deux) ni l'audio ne dit lequel est décalé (décision utilisateur
     2026-12-26). Un run lit le LRC de Deezer, par l'ID, s'il ne l'a pas encore demandé."""
     lrcs, audios = collections.defaultdict(dict), collections.defaultdict(dict)
+    fournisseurs = collections.defaultdict(dict)
     for r in c.execute(
         "SELECT track_id, field, source, value FROM observations "
-        "WHERE field IN ('lyrics_synced', 'lrc_duree_audio')"
+        "WHERE field IN ('lyrics_synced', 'lrc_duree_audio', 'lrc_fournisseur')"
     ):
         if r["field"] == "lyrics_synced":
             lrcs[r["track_id"]][r["source"]] = r["value"]
+        elif r["field"] == "lrc_fournisseur":
+            fournisseurs[r["track_id"]][r["source"]] = r["value"]
         else:
             audios[r["track_id"]][r["source"]] = float(r["value"])
     muet = {
@@ -39,7 +42,9 @@ def lrc_decales(c, pistes) -> list[Cas]:
         if not t["lyrics_synced"] or not {"lrclib", "ytmusic"} <= siens.keys():
             continue
         a, b, deezer = siens["lrclib"], siens["ytmusic"], siens.get("deezer_paroles")
-        if not minutage_contredit(a, b, t["duration"], deezer, audios[t["id"]]):
+        if not minutage_contredit(
+            a, b, t["duration"], deezer, audios[t["id"]], fournisseurs[t["id"]]
+        ):
             continue
         ecart, ensemble = decalage(a, b)
         texte = f"{_lib(t)} : LRCLIB et YouTube Music à {abs(ecart):.1f} s l'un de l'autre"

@@ -160,6 +160,7 @@ class TestForcer:
         assert dm.obs_deleted == [
             (t.id, "lyrics_synced", ("lrclib",)),
             (t.id, "lrc_duree_audio", ("lrclib",)),
+            (t.id, "lrc_fournisseur", ("lrclib",)),
         ]
         assert lyr.appels and lyr.appels[0][2] is True  # need_sync malgré l'ancien LRC
 

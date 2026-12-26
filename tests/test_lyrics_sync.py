@@ -146,6 +146,34 @@ class TestMinutagesContredits:
         if attendu:
             assert compare_synced(a, b, 230, audios=audios)["source"] == attendu
 
+    def test_un_lrc_copie_n_est_pas_une_seconde_source(self):
+        """LRCLIB recopie parfois le LRC de YouTube Music, au centième (2026-12-26)."""
+        assert compare_synced(_lrc(10), _lrc(10), 60)["confidence"] == 1
+        assert compare_synced(_lrc(10), _lrc(10.4), 60)["confidence"] == 2
+
+    @pytest.mark.parametrize(
+        ("fournisseur", "deezer", "confiance", "tranche"),
+        [
+            ("musixmatch", 19.3, 2, True),
+            # Deezer sert LyricFind : YouTube Music aussi, c'est la même voix.
+            ("lyricfind", 19.3, 1, False),
+            (None, 19, 1, False),
+            (None, 19.3, 2, True),
+        ],
+    )
+    def test_deezer_ne_confirme_pas_son_propre_fournisseur(
+        self, fournisseur, deezer, confiance, tranche
+    ):
+        noms = {"ytmusic": fournisseur}
+        res = compare_synced(_lrc(10), _lrc(19), 60, deezer_lrc=_lrc(deezer), fournisseurs=noms)
+        assert (res["source"], res["confidence"]) == ("YouTube Music", confiance)
+        assert minutage_contredit(_lrc(10), _lrc(19), 60, _lrc(deezer), None, noms) is not tranche
+
+    def test_l_audio_tranche_quand_deezer_n_est_qu_un_echo(self):
+        audios = {"lrclib": 60, "ytmusic": 75}
+        res = compare_synced(_lrc(10), _lrc(19), 60, deezer_lrc=_lrc(19), audios=audios)
+        assert res["source"] == "LRCLIB"
+
     def test_trop_peu_de_lignes_communes(self):
         assert meme_minutage(_lrc(10), "[00:01.00]autre chose") is None
 

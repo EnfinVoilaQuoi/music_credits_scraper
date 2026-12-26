@@ -253,19 +253,20 @@ def lectures(source: str, url: str, params=None) -> list[dict]:
     ]
 
 
-def parcourir(source: str, chemin: Path | None = None):
+def parcourir(source: str, chemin: Path | None = None, debut: str = ""):
     """Toutes les lectures gardées de `source`, EN LECTURE SEULE (une base
     ouverte `mode=ro`, à part de la connexion d'écriture) : `(requete, corps
     (bytes), premiere_lecture, derniere_lecture)`. Pour les rattrapages qui
-    cherchent une réponse par son CONTENU, pas par sa requête."""
+    cherchent une réponse par son CONTENU, pas par sa requête. `debut` : les seules
+    requêtes qui commencent ainsi (l'index du brut les trouve)."""
     chemin = chemin_lu(chemin)
     if not chemin.exists():
         return
     with closing(sqlite3.connect(f"file:{chemin.as_posix()}?mode=ro", uri=True)) as conn:
         for requete, corps, premiere, derniere in conn.execute(
             "SELECT requete, corps, premiere_lecture, derniere_lecture FROM brut "
-            "WHERE source = ? ORDER BY id",
-            (source,),
+            "WHERE source = ? AND requete >= ? AND requete < ? ORDER BY id",
+            (source, debut, debut + "\U0010ffff"),
         ):
             yield requete, zlib.decompress(corps), premiere, derniere
 

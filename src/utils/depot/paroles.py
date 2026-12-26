@@ -411,6 +411,29 @@ class DepotParoles:
             logger.error(f"Erreur retirer_lrc({track_id}): {e}")
             return 0
 
+    def poser_fournisseurs_lrc(self, faits) -> int:
+        """Pose `lrc_fournisseur` des LRC YouTube Music lus AVANT qu'on le garde
+        (2026-12-26). `faits` : `(track_id, lrc, fournisseur)` ; rien si l'observation a
+        changé depuis. Le verdict LRC des fiches suit. Rend le nombre posé."""
+        from src.utils.lrc_garde import CHAMP_FOURNISSEUR
+
+        poses = 0
+        with self._ecrire() as conn:
+            for track_id, lrc, fournisseur in faits or []:
+                lue = conn.execute(
+                    text(
+                        "SELECT value, seen_at FROM observations WHERE track_id = :t "
+                        "AND field = 'lyrics_synced' AND source = 'ytmusic'"
+                    ),
+                    {"t": track_id},
+                ).first()
+                if lue is None or lue[0] != lrc or not fournisseur:
+                    continue
+                obs = Observation(CHAMP_FOURNISSEUR, fournisseur, "ytmusic", seen_at=lue[1])
+                self._upsert_observations(conn, track_id, [obs])
+                poses += 1
+        return poses
+
     def poser_durees_audio_lrc(self, faits) -> int:
         """Pose `lrc_duree_audio` (`lrc_garde.CHAMP_DUREE_AUDIO`) des LRC lus
         AVANT qu'on la garde (2026-10-27). `faits` : `(track_id, source, lrc,

@@ -598,14 +598,16 @@ def test_un_projet_sans_lien(data_manager, isha, titre, scope, interpretes, comm
     [
         ({"deezer_id": 1}, None, 19, ["run"]),
         ({}, None, 19, ["indecidable"]),
-        ({"deezer_id": 1}, 19, 19, []),
+        ({"deezer_id": 1}, 18.5, 19, []),
+        # Deezer sert le même LRC que YouTube Music : une seule voix.
+        ({"deezer_id": 1}, 19, 19, ["indecidable"]),
         ({"deezer_id": 1}, None, 1, []),
     ],
 )
 def test_un_lrc_decale(data_manager, isha, colonnes, deezer, ytm, vus):
     def lrc(decalage):
         return "\n".join(
-            f"[00:{n * 2 + decalage:02d}.00]{x}" for n, x in enumerate(COUPLET.split("\n"))
+            f"[00:{n * 2 + decalage:05.2f}]{x}" for n, x in enumerate(COUPLET.split("\n"))
         )
 
     f = _fiche(data_manager, isha, "Un", lyrics_synced=lrc(0), **colonnes)

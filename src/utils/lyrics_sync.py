@@ -338,6 +338,13 @@ MEME_MINUTAGE_S = 2.0
 PART_ENSEMBLE = 0.8
 #: L'audio d'un LRC à moins de ça de la durée de la fiche est le sien.
 MEME_AUDIO_S = 3
+#: Deux lignes au même instant, à l'arrondi du centième près, et la part qu'il en faut pour
+#: que ce soit le même LRC.
+MEME_LIGNE_S = 0.02
+PART_IDENTIQUE = 0.95
+#: D'où viennent les LRC de Deezer : 64 sur 64 identiques à ceux que YouTube Music tient de
+#: LyricFind, 0 sur 36 à ceux qu'il tient de Musixmatch (2026-12-26).
+FOURNISSEUR_DE_DEEZER = "lyricfind"
 #: Lignes communes qu'il faut pour comparer deux minutages.
 LIGNES_COMMUNES_MIN = 3
 
@@ -359,21 +366,18 @@ def meme_minutage(lrc_a: str | None, lrc_b: str | None) -> bool | None:
     return None if ecart is None else ecart[1] >= PART_ENSEMBLE
 
 
-def _arbitrer(lrclib_lrc, ytm_lrc, duration, deezer_lrc, audios) -> dict | None:
-    """PUR. Deux LRC qui se contredisent (206 fiches le 2026-12-26 : « Mon p'tit loup » de
-    Chilla, 9 s d'écart). Celui dont Deezer, lu par l'ID du morceau, confirme le minutage ;
-    si Deezer les dément tous deux, le sien ; sans lui, celui dont l'audio a la durée de la
-    fiche quand l'autre ne l'a pas (décision utilisateur 2026-12-26)."""
-    candidats = (("LRCLIB", "lrclib", lrclib_lrc), ("YouTube Music", "ytmusic", ytm_lrc))
-    if deezer_lrc:
-        accords = [meme_minutage(lrc, deezer_lrc) for _, _, lrc in candidats]
-        for (libelle, _, lrc), accord in zip(candidats, accords, strict=True):
-            if accord:
-                note = "divergent → Deezer confirme"
-                return {"lrc": lrc, "source": libelle, "confidence": 2, "note": note}
-        if accords == [False, False]:
-            note = "divergent → Deezer dément les deux"
-            return {"lrc": deezer_lrc, "source": "Deezer", "confidence": 1, "note": note}
+def meme_lrc(lrc_a: str | None, lrc_b: str | None) -> bool:
+    """PUR. Le MÊME LRC, au centième : l'un copie l'autre, ou les deux le même fournisseur.
+    Leur accord ne confirme rien (1 658 LRC de LRCLIB sont celui de YouTube Music, sur
+    12 489 au fournisseur connu)."""
+    offs = _line_offsets(lrc_a or "", lrc_b or "")
+    if len(offs) < LIGNES_COMMUNES_MIN:
+        return False
+    return sum(abs(o) <= MEME_LIGNE_S for o in offs) / len(offs) >= PART_IDENTIQUE
+
+
+def _selon_l_audio(candidats, duration, audios) -> dict | None:
+    """PUR. Celui dont l'audio a la durée du morceau, quand l'autre ne l'a pas."""
     if not duration or not audios:
         return None
     ecarts = [
@@ -387,11 +391,47 @@ def _arbitrer(lrclib_lrc, ytm_lrc, duration, deezer_lrc, audios) -> dict | None:
     return {"lrc": lrc, "source": libelle, "confidence": 1, "note": note}
 
 
-def minutage_contredit(lrclib_lrc, ytm_lrc, duration, deezer_lrc=None, audios=None) -> bool:
+def _arbitrer(
+    lrclib_lrc, ytm_lrc, duration, deezer_lrc, audios, fournisseurs
+) -> tuple[dict | None, bool]:
+    """PUR. `(verdict, tranché)` de deux LRC qui se contredisent (« Mon p'tit loup » de
+    Chilla, 9 s d'écart ; décisions utilisateur 2026-12-26).
+
+    Deezer, lu par l'ID du morceau, confirme le minutage de l'un, ou les dément tous deux et
+    donne le sien. Mais Deezer sert le LRC de LyricFind : celui de YouTube Music, quand il en
+    vient aussi, n'est pas confirmé par lui, c'est le même. L'audio de chacun tranche alors
+    s'il le peut ; sinon ce LRC-là s'affiche (l'ID désigne l'enregistrement, LRCLIB se
+    cherche), à confiance 1 et NON tranché."""
+    candidats = (("LRCLIB", "lrclib", lrclib_lrc), ("YouTube Music", "ytmusic", ytm_lrc))
+    echo = None
+    if deezer_lrc:
+        accords = [meme_minutage(lrc, deezer_lrc) for _, _, lrc in candidats]
+        for (libelle, source, lrc), accord in zip(candidats, accords, strict=True):
+            if not accord:
+                continue
+            meme_voix = (fournisseurs or {}).get(source) == FOURNISSEUR_DE_DEEZER
+            if meme_voix or meme_lrc(lrc, deezer_lrc):
+                note = "divergent → le même LRC chez Deezer, par l'ID"
+                echo = {"lrc": lrc, "source": libelle, "confidence": 1, "note": note}
+                break
+            note = "divergent → Deezer confirme"
+            return {"lrc": lrc, "source": libelle, "confidence": 2, "note": note}, True
+        if accords == [False, False]:
+            note = "divergent → Deezer dément les deux"
+            return {"lrc": deezer_lrc, "source": "Deezer", "confidence": 1, "note": note}, True
+    selon_l_audio = _selon_l_audio(candidats, duration, audios)
+    if selon_l_audio:
+        return selon_l_audio, True
+    return echo, False
+
+
+def minutage_contredit(
+    lrclib_lrc, ytm_lrc, duration, deezer_lrc=None, audios=None, fournisseurs=None
+) -> bool:
     """PUR. Les deux LRC se contredisent et rien ne dit lequel est décalé."""
     if meme_minutage(lrclib_lrc, ytm_lrc) is not False:
         return False
-    return _arbitrer(lrclib_lrc, ytm_lrc, duration, deezer_lrc, audios) is None
+    return not _arbitrer(lrclib_lrc, ytm_lrc, duration, deezer_lrc, audios, fournisseurs)[1]
 
 
 def compare_synced(
@@ -401,12 +441,14 @@ def compare_synced(
     *,
     deezer_lrc: str | None = None,
     audios: dict[str, float] | None = None,
+    fournisseurs: dict[str, str | None] | None = None,
 ) -> dict | None:
     """
     Croise LRCLIB (source 1) et YTM (source 2) et choisit le LRC à conserver.
 
     Renvoie `{'lrc', 'source', 'confidence', 'note'}` ou None si aucune synchro :
     - **2 sources concordantes** (même timeline) → `confidence=2`, on garde LRCLIB ;
+      le même LRC au centième n'est qu'UNE source (`meme_lrc`) → `confidence=1` ;
     - **divergence** → un minutage contredit se tranche par Deezer, puis par l'audio de
       chaque LRC (`_arbitrer`), à défaut par la durée réelle (`sync_error`),
       `confidence=1` ;
@@ -437,16 +479,17 @@ def compare_synced(
     # Les deux présentes : concordance = décalage global faible + dispersion faible.
     accord = meme_minutage(lrclib_lrc, ytm_lrc)
     if accord:
+        copie = meme_lrc(lrclib_lrc, ytm_lrc)
         return {
             "lrc": lrclib_lrc,
             "source": "LRCLIB",
-            "confidence": 2,
-            "note": "concordant avec YTM",
+            "confidence": 1 if copie else 2,
+            "note": "le même LRC que YTM" if copie else "concordant avec YTM",
         }
     if accord is False:
-        tranche = _arbitrer(lrclib_lrc, ytm_lrc, duration, deezer_lrc, audios)
-        if tranche:
-            return tranche
+        verdict, _ = _arbitrer(lrclib_lrc, ytm_lrc, duration, deezer_lrc, audios, fournisseurs)
+        if verdict:
+            return verdict
 
     # Divergence → départage par la durée réelle.
     el = sync_error(lrclib_lrc, duration)

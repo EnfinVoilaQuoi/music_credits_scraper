@@ -185,6 +185,33 @@ SQL_MEME_ENREGISTREMENT_SANS_PAGE = (
 )
 
 
+#: Ce que deux lignes sans page partagent : identifiants et lien YouTube. Relations,
+#: paroles et crédits viennent, sans page, de l'original chez CHAQUE artiste : unis,
+#: « Je suis... (Instrumentale) » de Swift Guad visait l'original de Paco (2026-12-26).
+COLONNES_SANS_PAGE = (
+    "spotify_id",
+    "spotify_id_checked_at",
+    "spotify_page_title",
+    "discogs_id",
+    "deezer_checked_at",
+    "deezer_url",
+    "apple_music_id",
+    "apple_music_checked_at",
+    "explicit_lyrics",
+    "youtube_url",
+    "youtube_url_source",
+    "youtube_video_kind",
+    "youtube_video_views",
+    "youtube_video_views_updated",
+)
+
+
+def _propre_a_la_ligne(champ: str) -> bool:
+    """PUR. Sans page, une observation qui ne s'unit pas : le LRC (jugé contre les paroles
+    de la ligne) et une proposition d'ID, déjà tranchée ou non chez chacun."""
+    return champ == "lyrics_synced" or champ.startswith("lrc_") or champ.endswith("_propose")
+
+
 def _jumelles_sans_page(conn, track_id: int) -> list[int]:
     """Les lignes sans page du même enregistrement (validé par l'utilisateur le
     2026-12-26) : une piste Deezer posée chez chaque artiste crédité, 67 paires dont 40
@@ -536,7 +563,9 @@ def aligner_lien_youtube_des_soeurs(conn, track_id: int, *, page_relue: bool = F
     )
 
 
-def _colonnes_a_combler(conn, ids: list[int]) -> dict[int, dict]:
+def _colonnes_a_combler(
+    conn, ids: list[int], partagees: tuple = COLONNES_PARTAGEES
+) -> dict[int, dict]:
     """Pour chaque ligne de la famille, les colonnes partagées à REMPLIR.
 
     Le principe de la règle : on calcule la valeur la plus RENSEIGNÉE de la
@@ -551,7 +580,7 @@ def _colonnes_a_combler(conn, ids: list[int]) -> dict[int, dict]:
     """
     from sqlalchemy import text
 
-    colonnes = ", ".join(COLONNES_PARTAGEES)
+    colonnes = ", ".join(partagees)
     marques = ", ".join(f":i{n}" for n in range(len(ids)))
     lignes = (
         conn.execute(
@@ -562,7 +591,7 @@ def _colonnes_a_combler(conn, ids: list[int]) -> dict[int, dict]:
         .all()
     )
     reference = {}
-    for colonne in COLONNES_PARTAGEES:
+    for colonne in partagees:
         for ligne in lignes:
             if not _est_vide(ligne[colonne]):
                 reference[colonne] = ligne[colonne]
@@ -635,7 +664,7 @@ def _credits_a_ecarter(conn, source_id: int, cible_id: int, refuses) -> list[int
     ]
 
 
-def unir_observations(conn, ids: list[int]) -> int:
+def unir_observations(conn, ids: list[int], *, sans_page: bool = False) -> int:
     """Chaque ligne reçoit, par `(field, source)`, l'observation la plus FRAÎCHE.
 
     Les observations sont la provenance : les partager, c'est partager ce que
@@ -674,6 +703,8 @@ def unir_observations(conn, ids: list[int]) -> int:
         .mappings()
         .all()
     )
+    if sans_page:
+        lignes = [o for o in lignes if not _propre_a_la_ligne(o["field"])]
     par_cle: dict = {}
     for obs in lignes:
         rang = (str(obs["seen_at"] or ""), obs["track_id"] == ids[0])
@@ -995,6 +1026,37 @@ def unir_editions(conn, ids: list[int]) -> int:
     return ecrites
 
 
+def _synchroniser_sans_page(conn, famille: list[int]) -> dict:
+    """Vues, streams et identifiants d'une famille sans page (`COLONNES_SANS_PAGE`)."""
+    from sqlalchemy import text
+
+    rapport = {"colonnes": 0}
+    for cible, trous in _colonnes_a_combler(conn, famille, COLONNES_SANS_PAGE).items():
+        conn.execute(
+            text(
+                f"UPDATE tracks SET {', '.join(f'{c} = :{c}' for c in trous)} "  # noqa: S608
+                "WHERE id = :tid"
+            ),
+            {**trous, "tid": cible},
+        )
+        rapport["colonnes"] += len(trous)
+    rapport["lien_youtube"] = _aligner_lien_youtube(conn, famille)
+    rapport["observations"] = unir_observations(conn, famille, sans_page=True)
+    rapport["videos"] = unir_videos(conn, famille)
+    rapport["spotify_ids"] = _unir_table_additive(conn, famille, "track_spotify_ids", "spotify_id")
+    rapport["principal_spotify"] = aligner_principal_spotify(conn, famille)
+    marques = ", ".join(f":f{n}" for n in range(len(famille)))
+    conn.execute(
+        text(
+            "UPDATE track_spotify_ids SET is_primary = "
+            "(spotify_id = (SELECT t.spotify_id FROM tracks t WHERE t.id = track_id)) "
+            f"WHERE track_id IN ({marques})"  # noqa: S608
+        ),
+        {f"f{n}": tid for n, tid in enumerate(famille)},
+    )
+    return rapport
+
+
 def synchroniser_soeurs(conn, track_id: int, genius_id=None) -> dict:
     """Aligne toutes les lignes d'un même enregistrement. IDEMPOTENT.
 
@@ -1036,6 +1098,8 @@ def synchroniser_soeurs(conn, track_id: int, genius_id=None) -> dict:
         return rapport
 
     famille = [track_id, *jumelles]
+    if not genius_id:
+        return {**rapport, **_synchroniser_sans_page(conn, famille)}
 
     # Données de PAGE : la lecture la plus récente l'emporte (remplacement,
     # jamais vidage) — décision utilisateur 2026-10-12. AVANT le comblement :

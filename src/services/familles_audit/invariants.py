@@ -64,7 +64,11 @@ def soeurs_divergentes(c, pistes) -> list[Cas]:
     combler (jamais remplacer) : une fois divergées, elles le restent — le
     symptôme que le chantier A doit faire tomber à zéro. Pour un verdict dérivé,
     le vide compte comme une valeur (`VERDICTS_PLEIN_CONTRE_VIDE`)."""
-    from src.utils.track_soeurs import COLONNES_PARTAGEES, SQL_MEME_ENREGISTREMENT_SANS_PAGE
+    from src.utils.track_soeurs import (
+        COLONNES_PARTAGEES,
+        COLONNES_SANS_PAGE,
+        SQL_MEME_ENREGISTREMENT_SANS_PAGE,
+    )
 
     colonnes = [
         col for col in (*COLONNES_PARTAGEES, *VERDICTS_D_ENREGISTREMENT) if not _volatile(col)
@@ -96,8 +100,12 @@ def soeurs_divergentes(c, pistes) -> list[Cas]:
     }
     editions = _editions_par_ligne(c, [r["id"] for lignes in familles.values() for r in lignes])
     cas = []
+    propres = {c for c in COLONNES_PARTAGEES if c not in COLONNES_SANS_PAGE} | {"lyrics_synced"}
     for lignes in familles.values():
+        sans_page_ = not lignes[0]["genius_id"]
         for col in colonnes:
+            if sans_page_ and col in propres:
+                continue  # propre à chaque ligne
             valeurs = {str(r[col]) for r in lignes if r[col] not in (None, "")}
             if col in (*VERDICTS_PLEIN_CONTRE_VIDE, *IDENTITES_PLEIN_CONTRE_VIDE) and any(
                 r[col] in (None, "") for r in lignes
@@ -116,7 +124,7 @@ def soeurs_divergentes(c, pistes) -> list[Cas]:
         # Les ÉDITIONS décrivent l'enregistrement (`unir_editions`, 2026-10-29) :
         # même jeu chez chaque sœur, libellés et identifiants compris.
         jeux = {editions.get(r["id"], frozenset()) for r in lignes}
-        if len(jeux) > 1:
+        if len(jeux) > 1 and not sans_page_:
             t = lignes[0]
             cas.append(
                 Cas(

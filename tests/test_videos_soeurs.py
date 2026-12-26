@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from src.models import Artist, Track, TrackVideo
 from src.utils import corrections_fiches as cf
+from src.utils.observation import Observation
 
 _GENIUS = 4242
 
@@ -298,6 +299,38 @@ class TestSansPageGenius:
         self._vue(data_manager, b, "BBBBBBBBBBB", 850)
         assert set(_videos(data_manager, a.id)) == set(_videos(data_manager, b.id))
         assert _ytm(data_manager, a.id) == _ytm(data_manager, b.id) == 850
+
+    def test_relations_paroles_et_credits_restent_a_chacun(self, data_manager):
+        """« Je suis... (Instrumentale) » : l'original de Swift Guad n'est pas celui de Paco."""
+        a, b = self._paire(data_manager)
+        with data_manager.engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE tracks SET relationships = '[1]', lyrics = 'la', has_lyrics = 1, "
+                    "lyrics_source = 'heritage:1', lyrics_scraped_at = '2026-12-01' WHERE id = :t"
+                ),
+                {"t": a.id},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO credits (track_id, name, role, source) "
+                    "VALUES (:t, 'Itam', 'Producer', 'heritage')"
+                ),
+                {"t": a.id},
+            )
+        data_manager.upsert_observations(a.id, [Observation("spotify_id_propose", "X", "songbpm")])
+        data_manager.realigner_soeurs(appliquer=True, sans_page=True)
+        data_manager.record_relationships(b.id, [{"type": "version_of", "title": "Le sien"}])
+        with data_manager.engine.connect() as conn:
+            lues = dict(conn.execute(text("SELECT id, relationships FROM tracks")).all())
+            paroles = dict(conn.execute(text("SELECT id, lyrics FROM tracks")).all())
+            credits = conn.execute(text("SELECT track_id FROM credits")).scalars().all()
+            proposees = conn.execute(
+                text("SELECT track_id FROM observations WHERE field = 'spotify_id_propose'")
+            ).scalars()
+            assert list(proposees) == [a.id]
+        assert lues[a.id] == "[1]" and "Le sien" in lues[b.id]
+        assert paroles == {a.id: "la", b.id: None} and credits == [a.id]
 
     @pytest.mark.parametrize(
         ("spotify", "deezer"), [(("SID1", "SID2"), (77, 77)), ((None, None), (77, 78))]

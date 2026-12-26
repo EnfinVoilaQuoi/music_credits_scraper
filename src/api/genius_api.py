@@ -85,12 +85,14 @@ def _video_refusee(track, url: str) -> bool:
 class MorceauxListes(list):
     """Les morceaux listés par Genius, et ce que la lecture a laissé de côté :
     `coupee` (motif, vide si la liste est entière) et `non_verifies`, les ID des
-    pages dont le détail n'a pas répondu (rôle de l'artiste inconnu)."""
+    pages dont le détail n'a pas répondu (rôle de l'artiste inconnu). `a_lui` : les
+    pages dont Genius fait de l'artiste LE principal (`primary_artist`)."""
 
     def __init__(self, *args) -> None:
         super().__init__(*args)
         self.coupee: str = ""
         self.non_verifies: set[int] = set()
+        self.a_lui: set[int] = set()
 
 
 class GeniusAPI:
@@ -531,6 +533,8 @@ class GeniusAPI:
                         continue
                     primary = song.get("primary_artist") or {}
                     is_feat = primary.get("id") != artist.genius_id
+                    if not is_feat and song.get("id"):
+                        tracks.a_lui.add(int(song["id"]))
                     if is_feat and not include_features:
                         continue
 

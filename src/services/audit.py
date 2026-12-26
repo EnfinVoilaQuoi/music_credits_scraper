@@ -143,6 +143,12 @@ from src.services.familles_audit.modele import (
     _par_artiste,
     _pistes,
 )
+from src.services.familles_audit.pages_gardees import (
+    ECART_DUREE_PAGE_S,
+    TOLERANCE_COMPTEUR,
+    albums_d_un_autre,
+    ecarts_avec_les_pages,
+)
 from src.services.familles_audit.panneau import (
     FAMILLES_PAR_LIGNE,
     INFORMATIONS_JUSTES,
@@ -218,6 +224,10 @@ __all__ = [
     "NATURES_DU_CRITERE",
     "PAGE_NON_LUE_JOURS",
     "SEUIL_D_UN_SAUT",
+    "TOLERANCE_COMPTEUR",
+    "ECART_DUREE_PAGE_S",
+    "albums_d_un_autre",
+    "ecarts_avec_les_pages",
     "RUN",
     "SOURCES_DE_TEXTE",
     "SOURCES_DUREE_PLATEFORME",

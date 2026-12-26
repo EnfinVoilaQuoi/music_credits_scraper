@@ -31,7 +31,7 @@ class _Scraper:
         n, indisponible = self.pages[sid]
         return {
             "playcounts": {sid: n} if n else {},
-            "durations": {},
+            "durations": {sid: 295},
             "sans_compteur": not n,
             "indisponible": indisponible,
         }
@@ -80,11 +80,14 @@ def _remplacer(dm, fiche, scraper, client, *, gate=True, budget=10):
 def test_la_parution_d_aujourd_hui_prend_la_place(data_manager, vitrine):
     damso, vald = vitrine
     client = _ReccoBeats("ANCIEN", "NEUF")
+    data_manager.record_duration_observation(damso.id, 270, "spotify_web")
     scraper = _Scraper(NEUF=(61_029_208, False))
     assert _remplacer(data_manager, damso, scraper, client) == 1
     assert client.relire and scraper.lues == ["NEUF"]
     for fiche in (_relue(data_manager, damso), _relue(data_manager, vald)):
         assert fiche.spotify_id == "NEUF" and fiche.streams.spotify_streams == 61_029_208
+    # La durée suit l'ID (« Fœtus » de Booba gardait celle de l'ancien).
+    assert _relue(data_manager, damso).duration == 295
     # L'ancien était juste : il reste à la fiche, et n'est pas refusé.
     ids = {e.spotify_id for e in data_manager.get_track_spotify_ids(damso.id)}
     assert ids == {"ANCIEN", "NEUF"} and not cf.ids_refuses(damso)

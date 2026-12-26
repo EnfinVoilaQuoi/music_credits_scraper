@@ -40,11 +40,15 @@ FAMILLES = {
     "compteur_sur_version": "compteur partagé compté sur une version, refusé à l'original",
     "compteur_saute": "compteur Spotify multiplié par neuf, ou divisé par cinq, d'une lecture à l'autre",
     "auditeurs_sautent": "auditeurs mensuels triplés, ou tombés au tiers, d'une lecture à l'autre",
+    "page_d_un_autre": "la page derrière l'ID (piste ou album) est celle d'un autre",
+    "mesure_dementie": "durée, compteur ou ISRC ≠ la dernière page gardée de la même source",
+    "principal_de_la_page": "Genius fait de l'artiste le principal, la base en nomme un autre",
     "certif_en_double": "même certification deux fois sur une fiche",
     # ── Hors critère (natures `RUN` et `INFORMATION`) ──
     "total_sous_une_piste": "total Spotify d'un disque sous le compteur d'une seule de ses pistes",
     "total_ytm_perime": "total YouTube Music d'un disque ≠ somme de ses fiches (à refaire en fin "
     "de run)",
+    "credit_de_la_page": "producteur ou invité que la page Genius crédite, absent de la base",
     "piste_sans_numero": "piste sans numéro, que la liste Deezer du disque donne",
     "page_jamais_lue": "page Genius en base depuis plus de 7 jours, jamais lue",
     "meme_enregistrement": "titres non équivalents, paroles à ≥ 90 %, autre durée (version non nommée)",
@@ -106,6 +110,7 @@ FAMILLES_HORS_CRITERE = (
     "total_sous_une_piste",
     "total_ytm_perime",
     "piste_sans_numero",
+    "credit_de_la_page",
     "page_jamais_lue",
     "meme_enregistrement",
     "hors_du_disque",

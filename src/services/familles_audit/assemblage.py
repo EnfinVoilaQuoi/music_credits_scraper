@@ -72,6 +72,7 @@ from src.services.familles_audit.modele import (
     _par_artiste,
     _pistes,
 )
+from src.services.familles_audit.pages_gardees import albums_d_un_autre, ecarts_avec_les_pages
 from src.services.familles_audit.panneau import (
     a_trancher,
     cas_indecidables_de,
@@ -218,6 +219,8 @@ def auditer(
             audit.cas += etape("total_sous_une_piste", lambda: totaux_sous_une_piste(c, pistes))
             audit.cas += etape("total_ytm_perime", lambda: totaux_ytm_perimes(dm.engine, pistes))
             audit.cas += etape("piste_sans_numero", lambda: pistes_sans_numero(dm.engine, pistes))
+            audit.cas += etape("pages_gardees", lambda: ecarts_avec_les_pages(c, pistes))
+            audit.cas += etape("page_d_un_autre", lambda: albums_d_un_autre(c, pistes))
             audit.cas += etape("compteur_saute", lambda: compteurs_qui_sautent(c, pistes))
             audit.cas += etape("auditeurs_sautent", lambda: auditeurs_qui_sautent(c, pistes))
             audit.cas += etape(

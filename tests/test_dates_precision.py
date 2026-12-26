@@ -13,12 +13,12 @@ from datetime import datetime
 
 import pytest
 
-from src.enrichment.observation import Observation
-from src.enrichment.reconcile import (
+from src.utils import dates
+from src.utils.observation import Observation
+from src.utils.reconcile import (
     MANUAL_SOURCE,
     resoudre_date_de_sortie,
 )
-from src.utils import dates
 
 
 class TestPrecision:
@@ -230,7 +230,7 @@ def test_les_DEUX_chemins_d_arbitrage_partagent_la_MEME_fonction():
     `test_cert_referentiels_uniques`."""
     import inspect
 
-    from src.enrichment import reconcile as module_reconcile
+    from src.utils import reconcile as module_reconcile
     from src.utils import track_repository
 
     source = inspect.getsource(track_repository.TrackRepository._arbitrer_discographie)

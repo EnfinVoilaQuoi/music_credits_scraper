@@ -124,7 +124,7 @@ class TestLaDureeDeSongBPM:
 def test_songbpm_a_sa_place_dans_l_ordre_des_durees():
     """Devant `reccobeats`, qui suit un identifiant venu d'ailleurs ; derrière
     Deezer et YTM, qui donnent la valeur du fichier et non celle affichée."""
-    from src.enrichment.reconcile import DISCOGRAPHY_PRIORITIES
+    from src.utils.reconcile import DISCOGRAPHY_PRIORITIES
 
     ordre = DISCOGRAPHY_PRIORITIES["duration"]
     assert ordre.index("songbpm") < ordre.index("reccobeats")

@@ -6,12 +6,12 @@ from datetime import datetime
 
 import pytest
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.models.track import TrackVideo
 from src.services import politiques_revue as pol
 from src.services import revue
 from src.utils.appartenance_disque import _apple_sur_une_autre_edition
+from src.utils.observation import Observation
 
 _LU = datetime(2026, 12, 22, 3, 0)
 

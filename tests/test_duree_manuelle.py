@@ -13,8 +13,8 @@ vaut que pour les champs dont la saisie en émet une.
 
 import pytest
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
+from src.utils.observation import Observation
 
 
 @pytest.fixture

@@ -5,9 +5,9 @@ posé avant elle. Valeurs des cas réels de la simulation sur la copie."""
 
 from datetime import datetime
 
-from src.enrichment import reconcile
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
+from src.utils import reconcile
+from src.utils.observation import Observation
 
 _LU = datetime(2026, 10, 30, 12, 0)
 PAROLES = " ".join(f"couplet{i} rime{i}" for i in range(60))

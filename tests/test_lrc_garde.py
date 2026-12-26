@@ -7,11 +7,11 @@ des paroles et un LRC.
 
 import pytest
 
-from src.enrichment.observation import Observation
 from src.models.artist import Artist
 from src.models.track import Track
 from src.services.versions import constater_instrumentaux
 from src.utils.lrc_garde import GardeLrc, sans_lrc
+from src.utils.observation import Observation
 from src.utils.synced_lyrics_resolver import resolve_track_synced_lyrics
 from src.utils.version_heritage import est_instrumental
 from tests.lrc_verdict import verdict_lrc
@@ -610,7 +610,7 @@ class TestExtraitDeDjMix:
     @pytest.mark.parametrize("titre", ["DNA. (Remix) [Mixed]", "DNA. (Mixed)"])
     @pytest.mark.parametrize("source", ["ytmusic", "lrclib", "deezer_paroles"])
     def test_le_lrc_trouve_n_est_pas_recevable(self, source, titre):
-        from src.enrichment.reconcile import _reconcile_lyrics_synced
+        from src.utils.reconcile import _reconcile_lyrics_synced
 
         obs = [Observation("lyrics_synced", self._LRC, source)]
         res = _reconcile_lyrics_synced(obs, 185, titre=titre)

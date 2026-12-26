@@ -16,7 +16,6 @@ from src.config import (
     GENIUS_SLEEP_TIME,
     GENIUS_TIMEOUT,
 )
-from src.enrichment.observation import Observation
 from src.models import Artist, ReleaseObservation, Track
 from src.models.track import _PRODUCER_ROLES
 from src.observability import source_usage
@@ -27,6 +26,7 @@ from src.utils.credit_roles import map_role
 from src.utils.encodage import reparer_c1
 from src.utils.inedits import porte_le_marqueur, titre_sans_marqueur
 from src.utils.logger import get_logger, log_api
+from src.utils.observation import Observation
 from src.utils.pages_genius import page_non_morceau, role_de_version
 from src.utils.spotify_identity import valider_identite
 

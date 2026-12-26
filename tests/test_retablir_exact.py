@@ -2,12 +2,12 @@
 
 import pytest
 
-from src.enrichment.observation import Observation
 from src.models import Artist, ReleaseObservation, Track
 from src.models.track import TrackVideo
 from src.services import revue_auto
 from src.services.revue import Cas
 from src.utils import photo_fiches
+from src.utils.observation import Observation
 
 VIDEO = "S_3ZQM_vLQo"
 URL = f"https://www.youtube.com/watch?v={VIDEO}"

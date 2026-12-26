@@ -720,8 +720,8 @@ class TestAppleMusic:
             return {i: f for i, f in self.fiches.items() if i in self.demandes}
 
     def _cas(self):
-        from src.enrichment.observation import Observation
         from src.models import Artist
+        from src.utils.observation import Observation
 
         artist = Artist(name="Kanye West")
         artist.id = 1
@@ -806,8 +806,8 @@ class TestAppleMusic:
     def test_une_fiche_inedite_ne_recoit_pas_l_id_du_titre_sorti(self):
         """Booba, 2026-10-10 : la page de « Cavaliero (Feat. Koba LaD) » (première
         version, jamais sortie) déclarait l'ID Apple du « CAVALIERO » sorti."""
-        from src.enrichment.observation import Observation
         from src.models import Artist
+        from src.utils.observation import Observation
 
         artist = Artist(name="Booba")
         artist.id = 1

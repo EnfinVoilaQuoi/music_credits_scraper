@@ -54,11 +54,11 @@ def main(argv=None) -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     import src.utils.data_manager as module_dm
-    from src.enrichment.observation import Observation
     from src.persistence import brut
     from src.services.audit import _pistes, fiches_sans_participation
     from src.utils.database_backup import DatabaseBackupManager, get_backup_manager
     from src.utils.logger import configurer_journaux
+    from src.utils.observation import Observation
 
     configurer_journaux()
     if args.base:

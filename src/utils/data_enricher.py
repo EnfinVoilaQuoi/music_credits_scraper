@@ -16,6 +16,8 @@ from src.observability import source_usage
 from src.observability.registry import Flow
 from src.utils.bpm_vote import BpmBallot
 from src.utils.logger import get_logger
+from src.utils.observation import Observation
+from src.utils.reconcile import apply_resolutions, reconcile
 from src.utils.title_matching import normalize_title
 
 # NB : les modules de src.enrichment sont importés LOCALEMENT (dans __init__ /
@@ -416,7 +418,6 @@ class DataEnricher:
         persisté ∪ frais (vote inter-runs, point-2) = étape ultérieure isolée.
         save_track persiste track.observations dans SA transaction (E5c-1).
         """
-        from src.enrichment.reconcile import apply_resolutions, reconcile
         from src.utils.concordance_paroles import paroles_de_reference
 
         # `pre_etape` : ce que la passe Genius des feats a DÉCLARÉ (l'ID Apple
@@ -581,8 +582,6 @@ class DataEnricher:
         Sans effet de bord : renvoie la liste, l'orchestrateur la pose sur
         `track.observations` (drainé par `save_track`).
         """
-        from src.enrichment.observation import Observation
-
         observations = [Observation("bpm", value, source) for source, value in bpm_candidates]
         observations.extend(observations_providers)
         return observations

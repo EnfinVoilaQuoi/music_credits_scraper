@@ -7,9 +7,9 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Optional
 
 if TYPE_CHECKING:
-    from src.enrichment.observation import Observation
     from src.models.artist import Artist
     from src.models.release import ReleaseObservation
+    from src.utils.observation import Observation
 
 # NB : les utilitaires de src.utils sont importés LOCALEMENT dans les méthodes
 # (et non au niveau module) : src/utils/__init__.py charge DataManager/DataEnricher,

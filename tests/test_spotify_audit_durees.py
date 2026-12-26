@@ -6,8 +6,8 @@ durées, sinon il jugerait plus large que le gate (SCH « Massimo » ← « La
 mallette » : la colonne avait suivi l'ID).
 """
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
+from src.utils.observation import Observation
 from src.utils.spotify_audit import lignes_a_verifier, track_de_la_ligne
 from src.utils.spotify_identity import identite_concorde
 

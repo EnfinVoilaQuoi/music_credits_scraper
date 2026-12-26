@@ -23,7 +23,7 @@ colonne est renseignée mais qu'aucune observation du champ n'existe :
 `seen_at` = `updated_at` du morceau (dernière fois qu'il a été touché), à défaut
 la date de migration. `confidence` INTEGER legacy -> REAL.
 
-Règle moteur (déjà en place, `src/enrichment/reconcile.py`) : une observation
+Règle moteur (déjà en place, `src/utils/reconcile.py`) : une observation
 `legacy` ne sert QUE seule — elle est reprise VERBATIM (la colonne portait déjà la
 valeur réconciliée ; la re-voter la fausserait) et ÉCARTÉE du vote dès qu'une
 source réelle existe (candidat fantôme sinon).

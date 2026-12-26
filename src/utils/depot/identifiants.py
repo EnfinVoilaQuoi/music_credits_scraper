@@ -5,12 +5,12 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from src.enrichment.observation import Observation
 from src.utils.certifs_projets import retirer_celles_du_disque_quitte
 from src.utils.credit_sources import retirer_source_en_base
 from src.utils.dates import meme_jour
 from src.utils.depot.commun import _est_album_repere
 from src.utils.logger import get_logger
+from src.utils.observation import Observation
 from src.utils.track_soeurs import effacer_chez_les_soeurs, ids_soeurs
 
 logger = get_logger(__name__)

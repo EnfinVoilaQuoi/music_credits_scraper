@@ -7,7 +7,6 @@ from datetime import datetime
 from sqlalchemy import bindparam, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from src.enrichment.observation import Observation
 from src.utils.corrections_fiches import (
     consigner_fusion,
     leguer_refus,
@@ -20,6 +19,7 @@ from src.utils.depot.commun import _YT_SOURCES_PROTEGEES
 from src.utils.journal_fusions import JournalDeFusion, PlanDeRetour
 from src.utils.journal_fusions import appliquer as appliquer_retour
 from src.utils.logger import get_logger
+from src.utils.observation import Observation
 from src.utils.projets_en_base import regrouper_en_base
 from src.utils.track_soeurs import (
     SQL_RELATIONS_PENDANTES,

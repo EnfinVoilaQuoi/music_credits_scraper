@@ -50,6 +50,7 @@ from functools import cached_property
 
 from src.models.track import _PRODUCER_ROLES, _WRITER_ROLES, Credit, CreditRole
 from src.utils.duree_youtube import segment_de_dj_mix, trop_courte_pour_les_paroles
+from src.utils.observation import Observation
 from src.utils.sources_par_id import CATALOGUES
 from src.utils.title_matching import names_match_as_words
 from src.utils.version_descriptors import Kind, parse_variant, titre_generique
@@ -547,8 +548,6 @@ def heriter(version, socle, *, famille: str | None = None) -> Heritage:
 
 
 def _heriter_mesures(version, socle) -> bool:
-    from src.enrichment.observation import Observation
-
     # Une version qui a DÉJÀ une valeur (mesurée, ou héritée à un run
     # précédent — relue de la base, elle n'expose que les valeurs arbitrées)
     # ne reçoit rien : idempotent, et une vraie mesure n'est pas doublée.

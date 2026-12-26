@@ -7,9 +7,9 @@ le recouvrement de mots avec les paroles Genius ; il DÉMENT, il ne choisit pas.
 
 from sqlalchemy import text
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.utils import concordance_paroles as cp
+from src.utils.observation import Observation
 from src.utils.synced_lyrics_resolver import resolve_track_synced_lyrics
 from src.utils.version_descriptors import meme_socle
 from tests.lrc_verdict import verdict_lrc

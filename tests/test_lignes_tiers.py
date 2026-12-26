@@ -100,8 +100,8 @@ def test_la_ligne_creee_a_les_totaux_de_ses_observations(data_manager):
     observations Kworb (25,9 M) et les vidéos, sans que leurs colonnes suivent."""
     from sqlalchemy import text
 
-    from src.enrichment.observation import Observation
     from src.models import TrackVideo
+    from src.utils.observation import Observation
 
     booba, sdm = _artiste(data_manager, "Booba"), _artiste(data_manager, "SDM")
     remix = _remix(data_manager, booba, CreditRole.FEATURED)

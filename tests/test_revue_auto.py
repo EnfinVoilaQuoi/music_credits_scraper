@@ -5,7 +5,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.services import revue, revue_auto
 from src.services.panneau.correcteurs import deezer as correcteur_deezer
@@ -18,6 +17,7 @@ from src.utils.corrections_fiches import (
     lrc_refuses,
     mesures_songbpm_refusees,
 )
+from src.utils.observation import Observation
 
 ORIGINAL = " ".join(f"ligne{i} mot{i}" for i in range(30))
 #: Le LRC de l'original : un vrai LRC horodaté (l'arbitrage n'en retient pas d'autre).

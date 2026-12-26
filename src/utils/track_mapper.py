@@ -17,6 +17,7 @@ from datetime import datetime
 
 from src.models import Artist, Track
 from src.utils.logger import get_logger
+from src.utils.reconcile import apply_resolutions, reconcile
 
 logger = get_logger(__name__)
 
@@ -295,9 +296,8 @@ def track_from_row(row, artist: Artist, observations=None) -> Track | None:
 
     # E6 : les observations pilotent l'audio réconciliable (bpm/key/mode), en
     # écrasant les colonnes legacy déjà posées ci-dessus. Champ sans observation
-    # = colonne legacy conservée (fallback). Import local (anti-cycle utils↔enrich).
+    # = colonne legacy conservée (fallback).
     if observations:
-        from src.enrichment.reconcile import apply_resolutions, reconcile
         from src.utils.concordance_paroles import paroles_de_reference
 
         # track.duration posé plus haut : la durée écrite, pour `resoudre_duree`.

@@ -6,8 +6,8 @@ from contextlib import closing
 
 from sqlalchemy import text
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track, TrackVideo
+from src.utils.observation import Observation
 from tests.aide_fiches import colonne as _col
 
 

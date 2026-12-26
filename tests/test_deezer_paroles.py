@@ -4,10 +4,10 @@ import pytest
 import requests
 
 from src.api.deezer_paroles_api import URL_JETON, DeezerParolesAPI, lrc_des_lignes
-from src.enrichment.observation import Observation
 from src.models.artist import Artist
 from src.models.track import Track
 from src.services.credits import OptionsCredits, sources_de_la_synchro
+from src.utils.observation import Observation
 from src.utils.synced_lyrics_resolver import resolve_track_synced_lyrics
 from tests.lrc_verdict import verdict_lrc
 

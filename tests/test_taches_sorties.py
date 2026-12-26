@@ -6,7 +6,6 @@ from types import SimpleNamespace
 import pytest
 
 from src import cli
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.services import sorties as service
 from src.services.discographie import BilanDisco
@@ -16,6 +15,7 @@ from src.taches.gardes import run_non_cible
 from src.taches.modele import Etat
 from src.taches.ordonnanceur import choisir
 from src.taches.stockage import Stockage
+from src.utils.observation import Observation
 
 MAINTENANT = datetime(2026, 12, 22, 14, 0)
 

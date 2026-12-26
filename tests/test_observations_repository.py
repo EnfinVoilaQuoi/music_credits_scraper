@@ -6,8 +6,8 @@ l'upsert (clé (field, source)), la lecture verbatim, le no-op sur liste vide et
 la composition dans une transaction fournie (`conn=`).
 """
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
+from src.utils.observation import Observation
 
 
 def _artiste(dm, name="Artiste Test"):

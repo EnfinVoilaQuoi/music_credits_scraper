@@ -7,11 +7,11 @@ from datetime import date, datetime, timedelta
 import pytest
 from sqlalchemy import text
 
-from src.enrichment.observation import Observation
 from src.models import Track
 from src.services import audit as au
 from src.services.familles_audit import angles_morts as am
 from src.services.panneau.modele import RUN
+from src.utils.observation import Observation
 from tests.aide_fiches import artiste_en_base
 
 

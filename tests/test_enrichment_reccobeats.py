@@ -109,7 +109,7 @@ def test_enrich_sans_id_ne_cherche_rien_et_renvoie_false():
 
 def test_try_by_isrc_emet_observation_provenance():
     """La provenance ReccoBeats est émise en observation → persistée (survit au reload)."""
-    from src.enrichment.observation import Observation
+    from src.utils.observation import Observation
 
     client = _FakeReccoClient(isrc_info={"success": True, "bpm": 120})
     provider = ReccoBeatsProvider(client)
@@ -122,8 +122,8 @@ def test_try_by_isrc_emet_observation_provenance():
 
 def test_reccobeats_resolution_repose_au_chargement():
     """apply_resolutions repose reccobeats_resolution depuis son observation (reload)."""
-    from src.enrichment.observation import Observation
-    from src.enrichment.reconcile import apply_resolutions, reconcile
+    from src.utils.observation import Observation
+    from src.utils.reconcile import apply_resolutions, reconcile
 
     track = _track()
     track.audio.reccobeats_resolution = None  # état « rechargé » par le mapper (colonne droppée)

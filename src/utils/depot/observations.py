@@ -5,11 +5,12 @@ from datetime import datetime
 from sqlalchemy import text, update
 from sqlalchemy.exc import SQLAlchemyError
 
-from src.enrichment.observation import Observation
 from src.persistence.schema import tracks
 from src.utils import photo_fiches
 from src.utils.dates import SOURCES_DATEES_PAR_EDITION
 from src.utils.logger import get_logger
+from src.utils.observation import Observation
+from src.utils.reconcile import DISCOGRAPHY_PRIORITIES
 from src.utils.track_mapper import _clean_duration
 from src.utils.track_soeurs import effacer_chez_les_soeurs
 
@@ -464,8 +465,6 @@ class DepotObservations:
         recalculée en fin de transaction — durée, streams, LRC… — au lieu des
         seuls champs de discographie (une mesure de streams rétablie laissait la
         colonne sur le verdict d'avant)."""
-        from src.enrichment.reconcile import DISCOGRAPHY_PRIORITIES
-
         n = 0
         try:
             with self._ecrire() as conn:

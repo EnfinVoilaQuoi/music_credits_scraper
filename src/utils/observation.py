@@ -3,7 +3,7 @@
 Unité de provenance du moteur d'enrichissement (phase E5). Un provider ne pose
 plus directement des attributs sur `Track` : il RENVOIE des `Observation`
 (`fetch(track, ctx) -> list[Observation]`), que le moteur de réconciliation
-(`src/enrichment/reconcile.py`) arbitre champ par champ. L'orchestrateur applique
+(`src/utils/reconcile.py`) arbitre champ par champ. L'orchestrateur applique
 ensuite le verdict en TRIPLE écriture (attributs `Track` + lignes `observations`
 + colonnes legacy) dans une seule transaction, tant que E6/E7 ne sont pas franchis.
 

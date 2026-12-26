@@ -8,12 +8,12 @@ from contextlib import closing
 import pytest
 from sqlalchemy import text
 
-from src.enrichment.observation import Observation
-from src.enrichment.reconcile import DISCOGRAPHY_PRIORITIES, resoudre_duree
 from src.models import Artist, Track
 from src.services import audit as au
 from src.services.revue import INFORMATION, RUN
 from src.utils.duree_youtube import court_par_nature
+from src.utils.observation import Observation
+from src.utils.reconcile import DISCOGRAPHY_PRIORITIES, resoudre_duree
 from tests.aide_fiches import executer_sql as _sql
 
 

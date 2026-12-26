@@ -14,9 +14,9 @@ application JS dont le `<title>` vaut « Spotify » avant rendu — c'est pourqu
 
 from sqlalchemy import text
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track, TrackSpotifyId
 from src.scrapers.spotify_id_scraper_v2 import SpotifyIDScraper
+from src.utils.observation import Observation
 
 _ID = "3VXzVGAWFSrH47dBtTOPws"
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from src.services.panneau.correcteurs.commun import PREFIXE_REGLE, Retablissement
 from src.services.panneau.modele import Cas
+from src.utils.observation import Observation
 
 #: Libellé de l'édition que devient la coupe servie par les catalogues.
 LABEL_COUPE = "Coupe de catalogue"
@@ -13,8 +14,6 @@ def _corriger_coupe(dm, track, cas: Cas) -> tuple[str, dict]:
     """La coupe des catalogues en ÉDITION, la durée de la vidéo en verdict
     (`revue.coupe_de_catalogue`). Les ID restent : ils sont bien ceux de ce
     morceau, et ses streams s'y lisent."""
-    from src.enrichment.observation import Observation
-
     preuves = cas.preuves
     dm.record_track_edition(
         track.id,

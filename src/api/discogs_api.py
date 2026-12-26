@@ -9,7 +9,6 @@ import discogs_client
 import requests
 from discogs_client.exceptions import DiscogsAPIError, HTTPError
 
-from src.enrichment.observation import Observation
 from src.models import Artist, ArtistRelation, Credit, ReleaseObservation, Track
 from src.observability import source_usage
 from src.observability.issues import IssueKind
@@ -26,6 +25,7 @@ from src.utils.discogs_identity import (
 )
 from src.utils.discogs_positions import concerne_la_piste, numeroter
 from src.utils.logger import get_logger, log_api
+from src.utils.observation import Observation
 from src.utils.title_matching import normalize_name
 from src.utils.track_mapper import _clean_duration
 from src.utils.version_heritage import est_herite

@@ -27,13 +27,13 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from src.api.genius_api import GeniusAPI, QuotaGeniusAtteint
 from src.config import DATA_DIR
-from src.enrichment.observation import Observation
 from src.models import Artist, ReleaseObservation, Track
 from src.utils.dates import completer as completer_date
 from src.utils.dates import parse_flexible
 from src.utils.fichiers_json import ecrire_atomique, lire_cache
 from src.utils.inedits import porte_le_marqueur, titre_sans_marqueur
 from src.utils.logger import get_logger
+from src.utils.observation import Observation
 from src.utils.pages_genius import page_non_morceau
 from src.utils.title_matching import cle_album
 

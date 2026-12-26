@@ -81,7 +81,7 @@ def juger(avant: int | None, apres: int | None, audios: list[int], fin_lrc: int 
 
 
 def simuler(dm) -> list[str]:
-    from src.enrichment import reconcile
+    from src.utils import reconcile
     from src.utils.lrc_garde import CHAMP_DUREE_AUDIO, fin_du_lrc
 
     reconcile.VETO_DU_VOTE = False

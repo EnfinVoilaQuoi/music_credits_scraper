@@ -156,7 +156,7 @@ def durees_observees(dm, track_id: int) -> dict:
 def observation_de(entree: dict):
     """L'observation qui donne sa provenance à une colonne non-ISRC, ou None si rien
     ne la soutient (aucun ID de catalogue, ou source du LRC inconnue)."""
-    from src.enrichment.observation import Observation
+    from src.utils.observation import Observation
 
     if not any(entree[i] for i in IDS_DE_CATALOGUE):
         return None
@@ -177,7 +177,6 @@ def main(argv=None, lire=lire_piste_deezer) -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     import src.utils.data_manager as module_dm
-    from src.enrichment.observation import Observation
     from src.utils.corrections_fiches import (
         deezer_refuses,
         fiches_par_id,
@@ -185,6 +184,7 @@ def main(argv=None, lire=lire_piste_deezer) -> int:
     )
     from src.utils.database_backup import DatabaseBackupManager, get_backup_manager
     from src.utils.logger import configurer_journaux
+    from src.utils.observation import Observation
 
     configurer_journaux()
     if args.base:

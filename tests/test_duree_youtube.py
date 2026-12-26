@@ -1,7 +1,7 @@
 """Durée d'après les vidéos YouTube (`src/utils/duree_youtube`, 2026-09-27)."""
 
-from src.enrichment.reconcile import DISCOGRAPHY_PRIORITIES
 from src.utils.duree_youtube import duree_a_declarer, iso8601_secondes
+from src.utils.reconcile import DISCOGRAPHY_PRIORITIES
 
 _TOPIC = "A2H - Topic"
 

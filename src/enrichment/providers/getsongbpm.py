@@ -14,6 +14,7 @@ from src.models import Track
 from src.utils.bpm_vote import sanitize_bpm
 from src.utils.corrections_fiches import CHAMP_PAGE_GETSONGBPM, pages_getsongbpm_refusees
 from src.utils.logger import get_logger
+from src.utils.observation import Observation
 from src.utils.titre_annee import EXCLUES_SONGBPM, garde_pour
 
 logger = get_logger(__name__)
@@ -144,8 +145,6 @@ class GetSongBpmProvider:
         # Time Signature → observation PAR SOURCE (colonne droppée E7-D2 ;
         # apply_resolutions repose track.audio.time_signature depuis l'observation).
         if song_data.time_signature:
-            from src.enrichment.observation import Observation
-
             ctx.observations.append(
                 Observation("time_signature", song_data.time_signature, "getsongbpm")
             )
@@ -155,8 +154,6 @@ class GetSongBpmProvider:
         # La chanson lue (DÉCLARÉE, jamais arbitrée) : un retrait des mesures
         # saura laquelle refuser (`corrections_fiches.CHAMP_PAGE_GETSONGBPM`).
         if updated and song_data.song_id:
-            from src.enrichment.observation import Observation
-
             ctx.observations.append(
                 Observation(CHAMP_PAGE_GETSONGBPM, str(song_data.song_id), "getsongbpm")
             )

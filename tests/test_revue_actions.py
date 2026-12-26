@@ -4,11 +4,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.models.artist import ArtistRelation
 from src.models.track import TrackVideo
 from src.services import revue, revue_actions
+from src.utils.observation import Observation
 
 
 def _cas(detecteur, track_id=1, preuves=None, cle="k"):

@@ -14,7 +14,6 @@ from contextlib import closing
 import pytest
 from sqlalchemy import text
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.models.track import Credit, CreditRole
 from src.services import audit as au
@@ -25,6 +24,7 @@ from src.utils.corrections_fiches import (
     oublier_discogs_refuse,
 )
 from src.utils.discogs_durees import Fiche, Verdict, pistes_a_retirer
+from src.utils.observation import Observation
 from tests import test_discogs_api as _tda
 from tests.aide_fiches import colonne as _colonne
 from tests.aides_parutions import parution_sans_piste

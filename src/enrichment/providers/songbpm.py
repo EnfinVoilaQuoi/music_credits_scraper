@@ -13,7 +13,6 @@ from playwright.async_api import Error as PlaywrightError
 from src.enrichment.audio_normalize import key_mode_observations
 from src.enrichment.base import Capability, LazyResource
 from src.enrichment.context import EnrichmentContext
-from src.enrichment.observation import Observation
 from src.models import Track
 from src.utils.bpm_vote import sanitize_bpm
 from src.utils.corrections_fiches import (
@@ -24,6 +23,7 @@ from src.utils.corrections_fiches import (
     pages_songbpm_refusees,
 )
 from src.utils.logger import get_logger
+from src.utils.observation import Observation
 from src.utils.spotify_identity import CHAMP_ID_PROPOSE
 from src.utils.titre_annee import EXCLUES_SONGBPM, duree_independante, garde_pour
 from src.utils.track_mapper import _clean_duration

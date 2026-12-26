@@ -8,9 +8,9 @@ bon (mémoire `retirer_id_spotify`).
 
 import pytest
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.services import revue, revue_actions
+from src.utils.observation import Observation
 from src.utils.spotify_identity import CHAMP_ID_PROPOSE
 
 PROPOSE = "4uLU6hMCjMI75M1A2tKUQC"

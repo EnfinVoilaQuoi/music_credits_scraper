@@ -13,11 +13,11 @@ from types import SimpleNamespace
 
 import requests
 
-from src.enrichment.observation import Observation
-from src.enrichment.reconcile import resoudre_date_de_sortie
 from src.observability import source_usage
 from src.utils.dates import completer
 from src.utils.logger import get_logger
+from src.utils.observation import Observation
+from src.utils.reconcile import resoudre_date_de_sortie
 
 logger = get_logger(__name__)
 

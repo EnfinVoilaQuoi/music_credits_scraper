@@ -8,12 +8,20 @@ from datetime import datetime
 from sqlalchemy import bindparam, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 
-from src.enrichment.observation import Observation
 from src.models import Track
 from src.persistence.schema import tracks
+from src.utils import reconcile as _reconcile
 from src.utils.journal_fusions import JournalDeFusion
 from src.utils.logger import get_logger
+from src.utils.observation import Observation
 from src.utils.paroles_genius import a_des_paroles
+from src.utils.reconcile import (
+    DISCOGRAPHY_PRIORITIES,
+    _reconcile_lyrics_synced,
+    resolve_by_priority,
+    resoudre_date_de_sortie,
+    resoudre_duree,
+)
 from src.utils.track_mapper import _clean_duration
 from src.utils.track_soeurs import (
     SQL_MEME_ENREGISTREMENT_SANS_PAGE,
@@ -86,12 +94,6 @@ class DepotVerdicts:
         qui est le cas voulu après une purge (un ID retiré emporte ses
         conséquences, il ne les laisse pas en place sans preuve).
         """
-        from src.enrichment.reconcile import (
-            DISCOGRAPHY_PRIORITIES,
-            resolve_by_priority,
-            resoudre_date_de_sortie,
-            resoudre_duree,
-        )
         from src.utils.dates import completer as _completer
 
         observations = self._get_observations(conn, track_id)
@@ -154,8 +156,6 @@ class DepotVerdicts:
     def _durees_editions(conn, track_id: int) -> tuple[int, ...]:
         """Durées des éditions connues de la fiche (`track_editions`), pour le
         veto du vote — lues seulement s'il est levé (`reconcile.VETO_DU_VOTE`)."""
-        from src.enrichment import reconcile as _reconcile
-
         if not _reconcile.VETO_DU_VOTE:
             return ()
         return tuple(
@@ -307,7 +307,6 @@ class DepotVerdicts:
         par les paroles Genius, rien pour un instrumental constaté) écrit en
         colonne (chantier A, lot 4). Sans observation, ou si le moteur ne
         conclut pas, la colonne reste."""
-        from src.enrichment.reconcile import _reconcile_lyrics_synced
         from src.utils.concordance_paroles import paroles_de_reference
         from src.utils.lrc_garde import (
             CHAMP_DUREE_AUDIO,

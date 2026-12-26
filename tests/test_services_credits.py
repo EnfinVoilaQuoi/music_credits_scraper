@@ -508,7 +508,7 @@ def test_synchro_forcee_garde_le_lrc_d_une_source_muette(data_manager):
     """2026-10-27, « Écorchée Vive » : à la relance forcée, seul YTM répond.
     Le LRC LRCLIB d'avant reste en lice : une source muette ne prouve pas
     qu'elle n'a plus son LRC. Celui de YTM, qui a répondu, est remplacé."""
-    from src.enrichment.observation import Observation
+    from src.utils.observation import Observation
 
     lrclib, ancien_ytm, nouveau_ytm = (
         "[00:01.00] studio\n[04:59.00] fin",
@@ -614,8 +614,8 @@ def test_lrc_sans_duree_audio_ne_relit_que_les_lrc_lrclib_sans_audio(data_manage
     """2026-10-28 : la relecture forcée de LRCLIB pour Kanye ne tenait pas en 2 h.
     `lrc_sans_duree_audio` ne passe au fournisseur que les fiches dont le LRC
     LRCLIB n'a pas la durée de SON audio."""
-    from src.enrichment.observation import Observation
     from src.utils.lrc_garde import CHAMP_DUREE_AUDIO
+    from src.utils.observation import Observation
 
     lrc = "[00:01.00] x\n[02:00.00] fin"
     a = Artist(name="Kanye West")

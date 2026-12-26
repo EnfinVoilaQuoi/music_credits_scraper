@@ -8,8 +8,8 @@ nulle part. Base temporaire (fixture `data_manager`).
 
 from sqlalchemy import text
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
+from src.utils.observation import Observation
 
 
 def _artiste(dm, name="Artiste Audit"):

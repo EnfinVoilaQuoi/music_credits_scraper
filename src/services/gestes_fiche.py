@@ -14,9 +14,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
-from src.enrichment.observation import Observation
 from src.utils import corrections_fiches
 from src.utils.logger import get_logger
+from src.utils.observation import Observation
 
 logger = get_logger(__name__)
 

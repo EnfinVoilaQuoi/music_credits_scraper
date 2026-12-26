@@ -8,10 +8,10 @@ from datetime import datetime
 
 import pytest
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.services import politiques_revue as pol
 from src.services import revue
+from src.utils.observation import Observation
 from tests.aide_invites import feats
 
 _A = Artist(name="Kanye West")

@@ -7,7 +7,6 @@ from sqlalchemy import bindparam, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.config import settings
-from src.enrichment.observation import Observation
 from src.persistence.binding import date_bind
 from src.persistence.schema import tracks
 from src.utils.corrections_fiches import refus_de_la_fiche
@@ -19,6 +18,8 @@ from src.utils.depot.commun import (
     total_ytm,
 )
 from src.utils.logger import get_logger
+from src.utils.observation import Observation
+from src.utils.reconcile import SPOTIFY_STREAMS_FIELD, reconcile_spotify_streams
 from src.utils.track_soeurs import effacer_chez_les_soeurs
 from src.utils.vues_comptees import SQL_PORTEUSES, videos_d_un_autre_morceau
 
@@ -334,11 +335,6 @@ class DepotStreams:
         présent appel : sans quoi une écriture Spotify daterait d'aujourd'hui une
         valeur qui vient en réalité de la dernière mise à jour de Kworb.
         """
-        # Import LOCAL : `src.enrichment.reconcile` tire `src.utils.*`, dont
-        # l'`__init__` importe `DataEnricher` — un import au sommet reboucle sur
-        # ce module. C'est l'idiome anti-cycle déjà en place chez les providers.
-        from src.enrichment.reconcile import SPOTIFY_STREAMS_FIELD, reconcile_spotify_streams
-
         if self._compteur_partage(conn, track_id):
             # Règle 2a (2026-10-27) : Spotify partage ce compteur avec une autre
             # fiche, qui le porte ; ici il ne compte pas. Les observations restent.

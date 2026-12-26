@@ -33,6 +33,8 @@ FAMILLES = {
     "appuyé par la moitié des fiches) dément",
     "projets_divergents": "disque en un projet chez l'artiste dont c'est le disque, en "
     "plusieurs chez un autre (même identifiant Genius, Deezer, Apple ou Spotify)",
+    "projet_sans_lien": "projet qui réunit deux éditions sans morceau commun, ni titre ou "
+    "interprète qui les rapproche",
     "disque_homonyme": "disque d'au moins 3 fiches, ni page Genius ni ID Spotify d'un profil connu (homonyme ?)",
     "hors_du_disque": "fiche absente de la liste Deezer de sa parution, sa piste sur une autre édition du disque",
     "date_future_dementie": "sortie datée dans le futur d'un morceau déjà écouté sur Spotify",
@@ -59,6 +61,7 @@ FAMILLES = {
     "total_sous_une_piste": "total Spotify d'un disque sous le compteur d'une seule de ses pistes",
     "total_ytm_perime": "total YouTube Music d'un disque ≠ somme de ses fiches (à refaire en fin "
     "de run)",
+    "lrc_decale": "LRC de LRCLIB et de YouTube Music au minutage différent, sans arbitre",
     "credit_de_la_page": "producteur ou invité que la page Genius crédite, absent de la base",
     "piste_sans_numero": "piste sans numéro, que la liste Deezer du disque donne",
     "page_jamais_lue": "page Genius en base depuis plus de 7 jours, jamais lue",
@@ -124,6 +127,7 @@ FAMILLES_HORS_CRITERE = (
     "total_ytm_perime",
     "piste_sans_numero",
     "credit_de_la_page",
+    "lrc_decale",
     "page_jamais_lue",
     "meme_enregistrement",
     "hors_du_disque",

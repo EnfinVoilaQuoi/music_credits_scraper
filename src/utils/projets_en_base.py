@@ -55,9 +55,11 @@ def _editions(conn, artist_id: int) -> list[Edition]:
     ).all()
     pistes: dict[int, set[int]] = {r[0]: set() for r in rows}
     titres: dict[int, set[str]] = {r[0]: set() for r in rows}
-    for rid, tid, nom in conn.execute(
+    interpretes: dict[int, set[str]] = {r[0]: set() for r in rows}
+    for rid, tid, nom, interprete in conn.execute(
         text(
-            "SELECT rt.release_id, rt.track_id, t.title FROM release_tracks rt "
+            "SELECT rt.release_id, rt.track_id, t.title, t.primary_artist_name "
+            "FROM release_tracks rt "
             "JOIN releases r ON r.id = rt.release_id "
             "LEFT JOIN tracks t ON t.id = rt.track_id WHERE r.artist_id = :a"
         ),
@@ -66,6 +68,8 @@ def _editions(conn, artist_id: int) -> list[Edition]:
         if rid in pistes:
             pistes[rid].add(tid)
             titres[rid].add(nom or "")
+            if interprete:
+                interpretes[rid].add(interprete)
     return [
         Edition(
             id=rid,
@@ -77,6 +81,7 @@ def _editions(conn, artist_id: int) -> list[Edition]:
             pistes=frozenset(pistes[rid]),
             titres_des_pistes=frozenset(titres[rid]),
             scope=scope or "own",
+            interpretes=frozenset(interpretes[rid]),
         )
         for rid, titre, rt, upc, live, date, scope in rows
     ]

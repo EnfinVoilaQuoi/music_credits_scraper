@@ -375,3 +375,48 @@ def test_refus_de_piste_ytm_en_base(data_manager):
     assert cf.pistes_ytm_refusees(t) == {"BUxLXviXuLA"}
     assert cf.oublier_piste_ytm_refusee(t, "BUxLXviXuLA")
     assert cf.pistes_ytm_refusees(t) == set()
+
+
+def test_deezer_n_est_lu_que_si_les_deux_se_contredisent():
+    """Deux minutages contredits (2026-12-26) : Deezer, par l'ID, départage. D'accord, il
+    n'est pas demandé."""
+
+    class Deezer:
+        lus = 0
+
+        def get_synced_par_id(self, deezer_id, libelle):
+            self.lus += 1
+            return {"lyrics_synced": _decale(9.3), "duration": 60}
+
+    def _decale(s):
+        mots = ("alpha", "beta", "gamma", "delta")
+        return "\n".join(f"[00:{10 * n + s:05.2f}] {m}" for n, m in enumerate(mots, 1))
+
+    def resoudre(ytm, deezer):
+        track = _track(duration=60)
+        track.deezer_id = 1
+        return resolve_track_synced_lyrics(
+            track,
+            "X",
+            lrclib=_FakeLRCLIB(_LRC),
+            ytm=_FakeYTM(ytm),
+            deezer=deezer,
+            need_sync=True,
+            need_text=False,
+            sync_ytm=True,
+        )
+
+    deezer = Deezer()
+    assert resoudre(_decale(0.4), deezer).lyrics_synced_source == "LRCLIB"
+    assert deezer.lus == 0
+    out = resoudre(_decale(9), deezer)
+    assert (out.lyrics_synced_source, out.lyrics_synced_confidence, deezer.lus) == (
+        "YouTube Music",
+        2,
+        1,
+    )
+    assert {o.source for o in out.observations if o.field == "lyrics_synced"} == {
+        "lrclib",
+        "ytmusic",
+        "deezer_paroles",
+    }

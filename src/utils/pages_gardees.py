@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from src.persistence import brut
-from src.utils.title_matching import contains_as_words, normalize_name
+from src.utils.title_matching import meme_personne, normalize_name
 from src.utils.version_descriptors import (
     meme_socle,
     meme_titre_normalise,
@@ -266,12 +266,6 @@ class PagesGardees:
 def recevable_deezer(date: str | None) -> str | None:
     """« 0000-00-00 » : Deezer ne sait pas."""
     return date if date and not str(date).startswith("0000") else None
-
-
-def meme_personne(a: str, b: str) -> bool:
-    """Un nom dans l'autre, en mots entiers (« Sniper » / « Tunisiano (Sniper) »)."""
-    a, b = normalize_name(a), normalize_name(b)
-    return bool(a and b) and (a == b or contains_as_words(a, b) or contains_as_words(b, a))
 
 
 def artiste_inconnu(noms: set[str], page: Page) -> bool:

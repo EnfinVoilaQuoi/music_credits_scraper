@@ -5,12 +5,54 @@ from __future__ import annotations
 import collections
 
 from src.services.familles_audit.modele import ERREUR, INDECIDABLE, Cas, _lib
-from src.services.panneau.modele import INFORMATION
+from src.services.panneau.modele import INFORMATION, RUN
 from src.utils import meme_enregistrement as me
 from src.utils.concordance_paroles import jugeable, paroles_de_reference, recouvrement_bigrammes
+from src.utils.lyrics_sync import MEME_MINUTAGE_S, decalage, minutage_contredit
 from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.version_descriptors import meme_socle, porte_une_version, titres_equivalents
 from src.utils.version_heritage import est_instrumental
+
+
+def lrc_decales(c, pistes) -> list[Cas]:
+    """LRCLIB et YouTube Music minutent les mêmes lignes à plus de 2 s l'un de l'autre, et
+    ni Deezer ni l'audio de chacun ne dit lequel est décalé (décision utilisateur
+    2026-12-26). Un run lit le LRC de Deezer, par l'ID, s'il ne l'a pas encore demandé."""
+    lrcs, audios = collections.defaultdict(dict), collections.defaultdict(dict)
+    for r in c.execute(
+        "SELECT track_id, field, source, value FROM observations "
+        "WHERE field IN ('lyrics_synced', 'lrc_duree_audio')"
+    ):
+        if r["field"] == "lyrics_synced":
+            lrcs[r["track_id"]][r["source"]] = r["value"]
+        else:
+            audios[r["track_id"]][r["source"]] = float(r["value"])
+    muet = {
+        r[0]
+        for r in c.execute(
+            "SELECT track_id FROM source_track_absences WHERE source_key = 'deezer_paroles'"
+        )
+    }
+    cas = []
+    for t in pistes:
+        siens = lrcs.get(t["id"], {})
+        if not t["lyrics_synced"] or not {"lrclib", "ytmusic"} <= siens.keys():
+            continue
+        a, b, deezer = siens["lrclib"], siens["ytmusic"], siens.get("deezer_paroles")
+        if not minutage_contredit(a, b, t["duration"], deezer, audios[t["id"]]):
+            continue
+        ecart, ensemble = decalage(a, b)
+        texte = f"{_lib(t)} : LRCLIB et YouTube Music à {abs(ecart):.1f} s l'un de l'autre"
+        if abs(ecart) <= MEME_MINUTAGE_S:
+            texte = (
+                f"{_lib(t)} : LRCLIB et YouTube Music d'accord sur {ensemble:.0%} des lignes "
+                "seulement"
+            )
+        a_lire = t["deezer_id"] and not deezer and t["id"] not in muet
+        cas.append(
+            Cas("lrc_decale", t["artiste"], [t["id"]], texte, RUN if a_lire else INDECIDABLE)
+        )
+    return cas
 
 
 def lrc(par) -> list[Cas]:

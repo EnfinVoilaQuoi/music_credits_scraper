@@ -4,10 +4,14 @@ Verrouille en particulier la MONOTONIE de `annotate_sections` (piège documenté
 dans CLAUDE.md : un refrain répété ne doit PAS se caler sur sa 1ʳᵉ occurrence).
 """
 
+import pytest
+
 from src.utils.lyrics_sync import (
     annotate_sections,
     compare_synced,
     lrc_last_timestamp,
+    meme_minutage,
+    minutage_contredit,
     parse_lrc,
     sync_error,
 )
@@ -94,6 +98,56 @@ class TestCompareSynced:
         res = compare_synced(lrclib, ytm, duration=None)
         assert res["source"] == "LRCLIB"
         assert res["confidence"] == 1
+
+
+def _lrc(debut: float, refrain: bool = False, pas: float = 4) -> str:
+    lignes = [f"une ligne bien a elle numero {n}" for n in "abcdefgh"]
+    if refrain:
+        lignes = [x for ligne in lignes for x in (ligne, "le refrain qui revient")]
+    instants = [debut + i * pas for i in range(len(lignes))]
+    return "\n".join(
+        f"[{int(t // 60):02d}:{t % 60:05.2f}]{x}" for t, x in zip(instants, lignes, strict=True)
+    )
+
+
+class TestMinutagesContredits:
+    """Deux LRC du même morceau décalés l'un de l'autre (2026-12-26)."""
+
+    def test_un_refrain_repete_ne_fait_pas_un_desaccord(self):
+        res = compare_synced(_lrc(10, refrain=True), _lrc(10.4, refrain=True), 100)
+        assert (res["source"], res["confidence"]) == ("LRCLIB", 2)
+
+    @pytest.mark.parametrize(
+        ("deezer", "attendu"),
+        [
+            (19.5, ("YouTube Music", 2)),
+            (10.5, ("LRCLIB", 2)),
+            (40, ("Deezer", 1)),
+        ],
+    )
+    def test_deezer_departage(self, deezer, attendu):
+        res = compare_synced(_lrc(10), _lrc(19), 60, deezer_lrc=_lrc(deezer))
+        assert (res["source"], res["confidence"]) == attendu
+        assert not minutage_contredit(_lrc(10), _lrc(19), 60, _lrc(deezer))
+
+    @pytest.mark.parametrize(
+        ("audios", "attendu"),
+        [
+            ({"lrclib": 241, "ytmusic": 231}, "YouTube Music"),
+            ({"lrclib": 230, "ytmusic": 247}, "LRCLIB"),
+            # Les deux audios ont la durée du morceau : rien ne tranche.
+            ({"lrclib": 230, "ytmusic": 231}, None),
+            ({"lrclib": 230}, None),
+        ],
+    )
+    def test_l_audio_departage(self, audios, attendu):
+        a, b = _lrc(10), _lrc(19)
+        assert minutage_contredit(a, b, 230, None, audios) is (attendu is None)
+        if attendu:
+            assert compare_synced(a, b, 230, audios=audios)["source"] == attendu
+
+    def test_trop_peu_de_lignes_communes(self):
+        assert meme_minutage(_lrc(10), "[00:01.00]autre chose") is None
 
 
 class TestAnnotateSections:

@@ -278,3 +278,23 @@ def test_la_page_embed_quand_il_n_y_a_qu_elle(data_manager, isha, garder, duree,
     html = f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(page)}</script>'
     brut.consigner("spotify_embed", SpotifyIDScraper._url_embed("SP"), 200, html.encode())
     assert _cas(data_manager) == [("mesure_dementie", au.ERREUR)] * vus
+
+
+@pytest.mark.parametrize(
+    ("nom", "vus"), [("Jean-Michel Jarre", 1), ("ISHA", 0), ("La Formation", 0)]
+)
+def test_le_profil_spotify_d_un_autre(data_manager, isha, garder, nom, vus):
+    """« Jean XVI », absent de Spotify, avait reçu le profil de Jean-Michel Jarre."""
+    _fiche(data_manager, isha, "Un")
+    _sql(data_manager, "UPDATE artists SET spotify_id = 'AR'")
+    _sql(
+        data_manager,
+        "INSERT INTO artist_relations (artist_id, kind, related_name, status, created_at) "
+        "VALUES (:a, 'member_of', 'La Formation', 'confirmed', '2026')",
+        a=isha.id,
+    )
+    params = sp._parametres(sp.OP_ARTISTE, sp.variables_artiste("AR"))
+    page = {"artistUnion": {"__typename": "Artist", "id": "AR", "profile": {"name": nom}}}
+    garder(sp.SOURCE, sp.URL_REQUETES, page, params)
+    dits = _cas(data_manager, familles.profils_d_un_autre)
+    assert dits == [("profil_d_un_autre", au.ERREUR)] * vus

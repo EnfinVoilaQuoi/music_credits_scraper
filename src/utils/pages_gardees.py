@@ -148,6 +148,18 @@ class PagesGardees:
             compteur=piste.compteur,
         )
 
+    def profil_spotify(self, artiste_id: str) -> str | None:
+        """Le nom de l'artiste dont c'est la page."""
+        from src.api import spotify_pathfinder as sp
+
+        params = sp._parametres(sp.OP_ARTISTE, sp.variables_artiste(artiste_id))
+        d = self._derniere(sp.SOURCE, brut._requete(sp.SOURCE, sp.URL_REQUETES, params))
+        try:
+            artiste = sp.lire_artiste(d) if d else None
+        except sp.StructureInattendue:
+            return None
+        return artiste.nom if artiste else None
+
     def genius(self, genius_id) -> PageGenius | None:
         d = self._derniere("genius_api", URL_GENIUS.format(id=genius_id))
         s = (d.get("response") or d).get("song") if d else None

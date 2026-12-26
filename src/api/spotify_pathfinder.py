@@ -334,6 +334,16 @@ def _parametres(operation: str, variables: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
+def variables_artiste(artiste_id: str) -> dict[str, Any]:
+    """Les variables de la page artiste, qui font aussi sa clé au brut."""
+    return {
+        "uri": f"spotify:artist:{artiste_id}",
+        "locale": "",
+        "preReleaseV2": False,
+        "includeMusicVideoPreviews": False,
+    }
+
+
 class SpotifyPathfinder:
     """Client asynchrone, UN par run (la découverte des requêtes, ~20 s à froid,
     ne se fait qu'au premier appel) :
@@ -436,12 +446,7 @@ class SpotifyPathfinder:
         """Auditeurs mensuels et abonnés d'un profil d'artiste."""
         return await self._lire(
             OP_ARTISTE,
-            {
-                "uri": f"spotify:artist:{spotify_id}",
-                "locale": "",
-                "preReleaseV2": False,
-                "includeMusicVideoPreviews": False,
-            },
+            variables_artiste(spotify_id),
             lire_artiste,
             hors_morceau=True,
             label=f"artiste {spotify_id}",

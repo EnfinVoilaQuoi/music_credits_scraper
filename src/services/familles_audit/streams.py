@@ -219,7 +219,7 @@ def streams(c, par) -> list[Cas]:
     return cas
 
 
-def ids_spotify_sans_compteur(c, pistes) -> list[Cas]:
+def ids_spotify_sans_compteur(c, pistes, desactivees: set[int] = frozenset()) -> list[Cas]:
     """ID Spotify posé, compteur nul. Une fiche jamais lue attend une page :
     chaque run s'arrête à `spotify_web_max_pages_per_run` (120 pages sur Sheldon,
     Eminem, The Game, Mac Miller…). Une page lue sans compteur existe aussi
@@ -227,7 +227,8 @@ def ids_spotify_sans_compteur(c, pistes) -> list[Cas]:
     n'en est pas un manque. Une page lue SANS compteur, constat encore valable
     (`CLE_SANS_COMPTEUR`, `peremption.sans_compteur_perime`), n'est pas à faire
     par un run : Spotify n'affiche pas un petit compteur, la page se rouvre à
-    l'expiration (décision utilisateur 2026-11-15) — tu, comme un cas juste."""
+    l'expiration (décision utilisateur 2026-11-15) — tu, comme un cas juste. Une fiche
+    DÉSACTIVÉE non plus : aucun run ne la lit, elle revenait sans fin (2026-12-26)."""
     from src.observability.repository import CLE_SANS_COMPTEUR
     from src.utils.peremption import sans_compteur_perime
 
@@ -250,6 +251,8 @@ def ids_spotify_sans_compteur(c, pistes) -> list[Cas]:
     cas = []
     for t in pistes:
         if not t["spotify_id"] or t["spotify_streams"] is not None or t["spotify_id"] in refuses:
+            continue
+        if t["id"] in desactivees:
             continue
         vu = constats.get(t["id"])
         if vu is not None and not sans_compteur_perime(vu, t["release_date"]):

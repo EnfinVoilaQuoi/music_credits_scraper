@@ -64,6 +64,10 @@ class TestIdSpotifySansCompteur:
         cas = {x.pistes[0]: x for x in _cas(data_manager, au.ids_spotify_sans_compteur)}
         assert cas[jamais.id].nature == RUN and "jamais lue" in cas[jamais.id].libelle
         assert "page lue, sans compteur" in cas[lue.id].libelle
+        # Désactivée, aucun run ne la lira.
+        with closing(au._connexion(data_manager.db_path)) as c:
+            (seule,) = au.ids_spotify_sans_compteur(c, au._pistes(c, None), {jamais.id})
+        assert seule.pistes == [lue.id]
 
     def test_un_compteur_ou_un_refus_de_compteur_n_en_est_pas_un(self, data_manager):
         a = _artiste(data_manager)

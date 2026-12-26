@@ -13,6 +13,7 @@ import sqlite3
 import zlib
 from collections.abc import Iterator
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from src.persistence import brut
@@ -177,6 +178,23 @@ def meme_personne(a: str, b: str) -> bool:
     """Un nom dans l'autre, en mots entiers (« Sniper » / « Tunisiano (Sniper) »)."""
     a, b = normalize_name(a), normalize_name(b)
     return bool(a and b) and (a == b or contains_as_words(a, b) or contains_as_words(b, a))
+
+
+def artiste_inconnu(noms: set[str], page: Page) -> bool:
+    """Aucun nom de la page n'est celui de la fiche, à la graphie près (« B.S Adebisi » /
+    « BS Adebisi », « The WRLDFMS Tony Williams ») : au bon titre, c'est peut-être un
+    HOMONYME, que ni la durée ni les streams ne trahissent."""
+    return bool(page.artistes) and not any(
+        meme_personne(a, b) or _graphies_voisines(a, b) for a in page.artistes for b in noms
+    )
+
+
+def _graphies_voisines(a: str, b: str) -> bool:
+    a, b = normalize_name(a), normalize_name(b)
+    if len(set(a.split()) & set(b.split()) - {"the", "le", "la", "les", "de"}) >= 2:
+        return True
+    a, b = a.replace(" ", ""), b.replace(" ", "")
+    return min(len(a), len(b)) >= 6 and SequenceMatcher(None, a, b).ratio() >= 0.85
 
 
 def page_d_un_autre(titre: str, noms: set[str], page: Page) -> bool:

@@ -137,18 +137,20 @@ def test_sans_brut_rien_ne_se_dit(data_manager, isha, garder):
 
 class TestPlateformes:
     @pytest.mark.parametrize(
-        ("titre", "artiste", "vus"),
+        ("titre", "artiste", "dit"),
         [
-            ("Un", "Un Homonyme", 0),  # le titre suffit : l'interprète s'écrit autrement
-            ("Autre graphie", "ISHA", 0),
-            ("Autre", "Un Homonyme", 1),
+            ("Un", "Un Homonyme", ("artiste_de_la_page", "decision")),
+            ("Un", "Bs Adebisi", None),  # « B.S. Adebisi », principal de la fiche
+            ("Autre graphie", "ISHA", None),
+            ("Autre", "Un Homonyme", ("page_d_un_autre", au.ERREUR)),
         ],
     )
-    def test_la_page_d_un_autre(self, data_manager, isha, garder, titre, artiste, vus):
-        _fiche(data_manager, isha, "Un", deezer_id="1", spotify_id="SP")
+    def test_la_page_d_un_autre(self, data_manager, isha, garder, titre, artiste, dit):
+        ids = {"deezer_id": "1", "spotify_id": "SP", "primary_artist_name": "B.S. Adebisi"}
+        _fiche(data_manager, isha, "Un", **ids)
         _deezer(garder, titre=titre, artiste=artiste)
         _spotify(garder, titre=titre, artiste=artiste)
-        assert _cas(data_manager) == [("page_d_un_autre", au.ERREUR)] * 2 * vus
+        assert _cas(data_manager) == ([dit] * 2 if dit else [])
 
     def test_un_nom_des_credits_suffit(self, data_manager, isha, garder):
         """Le morceau d'un autre, où l'artiste n'est que producteur."""

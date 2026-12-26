@@ -35,6 +35,7 @@ def main(argv=None) -> int:
     from src.utils import corrections_fiches as cf
     from src.utils.database_backup import DatabaseBackupManager, get_backup_manager
     from src.utils.logger import configurer_journaux
+    from src.utils.lrc_garde import CHAMPS_DU_LRC
 
     configurer_journaux()
     if args.base:
@@ -114,7 +115,8 @@ def main(argv=None) -> int:
         dm.delete_observations(track.id, "duration", sources=["ytmusic"])
     if paroles:
         dm.oublier_paroles_ytm(track.id)
-        dm.delete_observations(track.id, "lrc_duree_audio", sources=["ytmusic"])
+        for champ in CHAMPS_DU_LRC:
+            dm.delete_observations(track.id, champ, sources=["ytmusic"])
     print(
         "✅ piste refusée"
         + (", durée ytmusic retirée" if duree else "")

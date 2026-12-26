@@ -81,6 +81,12 @@ def _autre_enregistrement(titre: str) -> bool:
 #: le LRC de cette source tant qu'il n'a pas changé : un LRC RELU différent sans
 #: durée le retire (`TrackRepository._oublier_audio_d_un_autre_lrc`).
 CHAMP_DUREE_AUDIO = "lrc_duree_audio"
+#: Observation `(fiche, CHAMP_FOURNISSEUR, "ytmusic")` : qui a fait le LRC que YouTube
+#: Music sert (« Source: LyricFind », « Source: Musixmatch »). Deezer sert celui de
+#: LyricFind : 64 identiques sur 64 (2026-12-26, question de l'utilisateur).
+CHAMP_FOURNISSEUR = "lrc_fournisseur"
+#: Ce qui décrit le LRC d'UNE source, et part avec lui.
+CHAMPS_DU_LRC = (CHAMP_DUREE_AUDIO, CHAMP_FOURNISSEUR)
 
 
 _HORODATAGE = re.compile(r"\[(\d+):(\d{1,2})(?:[.:]\d+)?\]")
@@ -147,6 +153,22 @@ def audios_des_lrc(observations) -> dict[str, int]:
         except (TypeError, ValueError):
             continue
     return audios
+
+
+def fournisseur_du_lrc(libelle: str | None) -> str | None:
+    """PUR. « Source: LyricFind » → « lyricfind » ; None si YouTube Music n'en nomme pas."""
+    _, separateur, nom = str(libelle or "").partition(":")
+    return nom.strip().lower() or None if separateur else None
+
+
+def fournisseurs_des_lrc(observations) -> dict[str, str]:
+    """PUR. `{source: fournisseur de SON LRC}`, pour les sources qui ont un LRC."""
+    avec_lrc = {o.source for o in observations if o.field == "lyrics_synced"}
+    return {
+        o.source: str(o.value)
+        for o in observations
+        if o.field == CHAMP_FOURNISSEUR and o.source in avec_lrc and o.value
+    }
 
 
 def deborde_son_audio(lrc: str | None, duree_audio: int | None) -> bool:

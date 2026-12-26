@@ -308,16 +308,21 @@ class DepotVerdicts:
         conclut pas, la colonne reste."""
         from src.enrichment.reconcile import _reconcile_lyrics_synced
         from src.utils.concordance_paroles import paroles_de_reference
-        from src.utils.lrc_garde import CHAMP_DUREE_AUDIO, audios_des_lrc
+        from src.utils.lrc_garde import (
+            CHAMP_DUREE_AUDIO,
+            CHAMP_FOURNISSEUR,
+            audios_des_lrc,
+            fournisseurs_des_lrc,
+        )
 
         lues = [
             Observation(r[0], r[2], r[1], seen_at=r[3])
             for r in conn.execute(
                 text(
                     "SELECT field, source, value, seen_at FROM observations "
-                    "WHERE track_id = :t AND field IN ('lyrics_synced', 'duration', :audio)"
+                    "WHERE track_id = :t AND field IN ('lyrics_synced', 'duration', :audio, :f)"
                 ),
-                {"t": track_id, "audio": CHAMP_DUREE_AUDIO},
+                {"t": track_id, "audio": CHAMP_DUREE_AUDIO, "f": CHAMP_FOURNISSEUR},
             )
         ]
         obs = [o for o in lues if o.field == "lyrics_synced"]
@@ -344,6 +349,7 @@ class DepotVerdicts:
             duree_confirmee=self._duree_confirmee(conn, track_id, ligne["duration"]),
             titre=ligne["title"],
             audios=audios_des_lrc(lues),
+            fournisseurs=fournisseurs_des_lrc(lues),
             catalogues={o.source: o.value for o in lues if o.field == "duration"},
         )
         if res is None:

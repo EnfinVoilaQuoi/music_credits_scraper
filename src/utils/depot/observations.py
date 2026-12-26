@@ -321,16 +321,17 @@ class DepotObservations:
 
     @staticmethod
     def _oublier_audio_d_un_autre_lrc(conn, track_id: int, observations) -> None:
-        """Une source relit un AUTRE LRC sans donner la durée de son audio : celle
-        qu'on gardait décrit l'ancien LRC, et part (la ligne et ses sœurs, sinon
+        """Une source relit un AUTRE LRC sans donner la durée de son audio (ou son
+        fournisseur) : ce qu'on gardait décrit l'ancien LRC, et part (la ligne et ses sœurs, sinon
         l'union la rendrait). C'est ce qui rend `lrc_garde.audios_des_lrc`
         indépendant des horloges (2026-11-06). Un LRC relu à l'identique garde
         son audio : même texte, même minutage."""
-        from src.utils.lrc_garde import CHAMP_DUREE_AUDIO
+        from src.utils.lrc_garde import CHAMPS_DU_LRC
 
-        avec_audio = {o.source for o in observations if o.field == CHAMP_DUREE_AUDIO}
+        redits = {(o.source, o.field) for o in observations if o.field in CHAMPS_DU_LRC}
         for obs in observations:
-            if obs.field != "lyrics_synced" or obs.source in avec_audio:
+            tus = [f for f in CHAMPS_DU_LRC if (obs.source, f) not in redits]
+            if obs.field != "lyrics_synced" or not tus:
                 continue
             actuel = conn.execute(
                 text(
@@ -342,14 +343,15 @@ class DepotObservations:
             if actuel is None or actuel == obs.value:
                 continue
 
-            def oublier(tid: int, source: str = obs.source) -> None:
-                conn.execute(
-                    text(
-                        "DELETE FROM observations WHERE track_id = :t "
-                        "AND field = :f AND source = :s"
-                    ),
-                    {"t": tid, "f": CHAMP_DUREE_AUDIO, "s": source},
-                )
+            def oublier(tid: int, source: str = obs.source, champs=tuple(tus)) -> None:
+                for champ in champs:
+                    conn.execute(
+                        text(
+                            "DELETE FROM observations WHERE track_id = :t "
+                            "AND field = :f AND source = :s"
+                        ),
+                        {"t": tid, "f": champ, "s": source},
+                    )
 
             oublier(track_id)
             effacer_chez_les_soeurs(conn, track_id, oublier)

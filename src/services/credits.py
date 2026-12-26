@@ -29,7 +29,13 @@ from src.services.runtime import (
 )
 from src.utils.credits_genius_api import SOURCE_API
 from src.utils.logger import etape_de_flux, get_logger
-from src.utils.lrc_garde import CHAMP_DUREE_AUDIO, GardeLrc, sans_lrc, sans_timestamps
+from src.utils.lrc_garde import (
+    CHAMP_DUREE_AUDIO,
+    CHAMPS_DU_LRC,
+    GardeLrc,
+    sans_lrc,
+    sans_timestamps,
+)
 
 logger = get_logger(__name__)
 
@@ -609,10 +615,9 @@ def _retablir_sans_reponse(
                     runtime.data_manager.delete_observations(
                         t.id, "lyrics_synced", sources=repondues
                     )
-                    # La durée de l'audio d'un LRC part avec lui.
-                    runtime.data_manager.delete_observations(
-                        t.id, CHAMP_DUREE_AUDIO, sources=repondues
-                    )
+                    # La durée de l'audio d'un LRC et son fournisseur partent avec lui.
+                    for champ in CHAMPS_DU_LRC:
+                        runtime.data_manager.delete_observations(t.id, champ, sources=repondues)
             elif not t.lyrics.instrumental:
                 for c in _CHAMPS_SYNC:
                     setattr(t.lyrics, c, etat[f"lyrics.{c}"])

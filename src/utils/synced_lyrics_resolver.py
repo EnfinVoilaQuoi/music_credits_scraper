@@ -24,7 +24,12 @@ from src.utils.corrections_fiches import (
     pistes_ytm_refusees,
 )
 from src.utils.logger import get_logger
-from src.utils.lrc_garde import CHAMP_DUREE_AUDIO, sans_lrc
+from src.utils.lrc_garde import (
+    CHAMP_DUREE_AUDIO,
+    CHAMP_FOURNISSEUR,
+    fournisseur_du_lrc,
+    sans_lrc,
+)
 from src.utils.lyrics_sync import compare_synced, meme_minutage
 from src.utils.titre_annee import EXCLUES_LRC, garde_pour
 from src.utils.version_descriptors import meme_socle
@@ -249,7 +254,15 @@ def _lrc_lrclib(r: _Resolution, lrclib) -> tuple[str | None, float | None]:
         return None, None
 
 
-def _croiser(r: _Resolution, lrclib_lrc, lrclib_duree, ytm_lrc, ytm_duree, deezer=None) -> bool:
+def _croiser(
+    r: _Resolution,
+    lrclib_lrc,
+    lrclib_duree,
+    ytm_lrc,
+    ytm_duree,
+    deezer=None,
+    fournisseur: str | None = None,
+) -> bool:
     """LRCLIB et YTM : chacun s'observe, puis l'un des deux l'emporte. Vrai si oui. Leurs
     minutages se contredisent : Deezer, lu par l'ID, les départage (2026-12-26)."""
     for lrc, source, duree_audio in (
@@ -259,11 +272,20 @@ def _croiser(r: _Resolution, lrclib_lrc, lrclib_duree, ytm_lrc, ytm_duree, deeze
         if lrc:
             connue = isinstance(duree_audio, int | float) and duree_audio > 0
             r.observer_lrc(lrc, source, round(duree_audio) if connue else None)
+    if ytm_lrc and fournisseur:
+        r.observer(CHAMP_FOURNISSEUR, fournisseur, "ytmusic")
     temoin = None
     if lrclib_lrc and ytm_lrc and meme_minutage(lrclib_lrc, ytm_lrc) is False:
         temoin = _lire_deezer(r, deezer)
     audios = {"lrclib": lrclib_duree, "ytmusic": ytm_duree}
-    verdict = compare_synced(lrclib_lrc, ytm_lrc, r.duree, deezer_lrc=temoin, audios=audios)
+    verdict = compare_synced(
+        lrclib_lrc,
+        ytm_lrc,
+        r.duree,
+        deezer_lrc=temoin,
+        audios=audios,
+        fournisseurs={"ytmusic": fournisseur},
+    )
     if not verdict:
         return False
     r.retenir(
@@ -369,7 +391,8 @@ def resolve_track_synced_lyrics(
     if need_sync:
         lrclib_lrc, lrclib_duree = _lrc_lrclib(r, lrclib)
         ytm_duree = ytm_res.get("duree_audio") if ytm_res else None
-        trouve = _croiser(r, lrclib_lrc, lrclib_duree, ytm_lrc, ytm_duree, deezer)
+        fournisseur = fournisseur_du_lrc(ytm_res.get("source")) if ytm_res else None
+        trouve = _croiser(r, lrclib_lrc, lrclib_duree, ytm_lrc, ytm_duree, deezer, fournisseur)
         trouve = trouve or _essayer_deezer(r, deezer)
         if not trouve:
             _essayer_musixmatch(r, mxm)

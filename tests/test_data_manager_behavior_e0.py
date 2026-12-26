@@ -748,7 +748,7 @@ class TestLyricsSyncedObservations:
             track_id,
             [
                 Observation("lyrics_synced", self._LRC, "lrclib"),
-                Observation("lyrics_synced", self._LRC, "ytmusic"),
+                Observation("lyrics_synced", self._LRC.replace(".00]", ".40]"), "ytmusic"),
             ],
         )
 

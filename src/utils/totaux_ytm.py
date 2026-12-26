@@ -40,6 +40,8 @@ class Perime:
     #: La plus récente lecture des fiches du disque : la date du total. None = les
     #: éditions sont justes, c'est leur somme que le projet n'a pas suivie.
     lu_le: str | None
+    #: Le total se pose sur le projet, sans édition : aucune fiche ne nomme le disque.
+    au_projet: bool = False
 
 
 def _fiches(conn, artist_ids: set[int] | None) -> dict[int, list[SimpleNamespace]]:
@@ -93,6 +95,50 @@ def _projets_mal_sommes(conn, artist_ids: set[int] | None) -> list[Perime]:
     ]
 
 
+def _disques_sans_nom(conn, par_artiste, nommes) -> list[Perime]:
+    """Les disques à total dont AUCUNE fiche ne porte le titre : rien ne les remettait à
+    jour (518 le 2026-12-26, restés aux valeurs d'octobre et novembre ; *Street Lourd*,
+    dont la fiche dit *Street Lourd Hall Stars*). Décision utilisateur 2026-12-26 : le
+    disque de l'artiste vaut la somme des fiches qui y sont rangées ; sur celui d'un tiers,
+    un ou deux morceaux ne font pas un total, il se retire. Un disque sans total n'en
+    reçoit pas, et des fiches sans vues laissent celui en place. `nommes` : `{(artiste,
+    clé de titre)}` que porte une fiche."""
+    disques: dict[int, dict] = {}
+    for r in conn.execute(
+        text(
+            "SELECT p.id, p.artist_id, p.titre, p.ytm_streams, r.title, r.scope, rt.track_id "
+            "FROM projets p JOIN releases r ON r.projet_id = p.id "
+            "LEFT JOIN release_tracks rt ON rt.release_id = r.id WHERE p.ytm_streams IS NOT NULL"
+        )
+    ):
+        if r.artist_id not in par_artiste:
+            continue
+        d = disques.setdefault(r.id, {"projet": r, "nomme": False, "a_lui": False, "fiches": set()})
+        d["nomme"] |= (r.artist_id, cle_album(r.title)) in nommes
+        d["a_lui"] |= r.scope == "own"
+        d["fiches"].add(r.track_id)
+    perimes = []
+    for d in disques.values():
+        p = d["projet"]
+        if d["nomme"]:
+            continue
+        total, lu_le = None, str(datetime.now())
+        if d["a_lui"]:
+            siennes = [
+                SimpleNamespace(**{**vars(t), "album": p.titre})
+                for t in par_artiste[p.artist_id]
+                if t.id in d["fiches"]
+            ]
+            total = sum(n for _, n in totaux_albums_ytm(siennes).values()) or None
+            if total is None:
+                continue
+            lus = [str(t.streams.ytm_streams_updated or "") for t in siennes]
+            lu_le = max(lus, default="") or lu_le
+        if total != p.ytm_streams:
+            perimes.append(Perime(p.artist_id, p.id, p.titre, p.ytm_streams, total, lu_le, True))
+    return perimes
+
+
 def projet_par_ses_fiches(
     fiches: set[int], candidats: dict[int, tuple[set[int], bool, bool]]
 ) -> int | None:
@@ -135,12 +181,15 @@ def totaux_perimes(conn, artist_ids: Iterable[int] | None = None) -> list[Perime
     ):
         editions[(r.artist_id, cle_album(r.title))].append((r.projet_id, r.ytm_streams))
     perimes = _projets_mal_sommes(conn, voulus)
-    for artist_id, fiches in _fiches(conn, voulus).items():
+    nommes: set[tuple[int, str]] = set()
+    par_artiste = _fiches(conn, voulus)
+    for artist_id, fiches in par_artiste.items():
         dates: dict[str, str] = {}
         par_cle: dict[str, set[int]] = collections.defaultdict(set)
         for t in fiches:
             if t.album:
                 par_cle[cle_album(t.album)].add(t.id)
+        nommes |= {(artist_id, cle) for cle in par_cle}
         for t in fiches:
             if t.album and t.streams.ytm_streams_updated:
                 cle = cle_album(t.album)
@@ -165,7 +214,7 @@ def totaux_perimes(conn, artist_ids: Iterable[int] | None = None) -> list[Perime
             en_base = next((n for p, n in siennes if p == projet and n != total), total)
             if en_base != total:
                 perimes.append(Perime(artist_id, projet, titre, en_base, total, lu_le))
-    return perimes
+    return perimes + _disques_sans_nom(conn, par_artiste, nommes)
 
 
 def remettre_a_jour(engine, artist_ids: Iterable[int] | None = None) -> int:
@@ -181,6 +230,12 @@ def remettre_a_jour(engine, artist_ids: Iterable[int] | None = None) -> int:
                 for p in perimes:
                     if p.lu_le is None:
                         sommer_ytm(conn, p.projet_id)
+                    elif p.au_projet:
+                        conn.execute(
+                            text("UPDATE releases SET ytm_streams = NULL WHERE projet_id = :p"),
+                            {"p": p.projet_id},
+                        )
+                        poser_streams_ytm(conn, p.projet_id, p.total, p.lu_le)
                     else:
                         poser_streams_ytm(conn, p.projet_id, p.total, p.lu_le, titre=p.titre)
     except SQLAlchemyError:

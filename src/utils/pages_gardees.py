@@ -48,7 +48,8 @@ class PageGenius:
     principal: str
     #: {rôle de la base : {(ID Genius, nom)}}, producteurs et invités seulement.
     credits: dict[str, frozenset[tuple[int, str]]]
-    date: str | None
+    #: La dernière fois que Genius a servi cette réponse.
+    lu_le: str
 
 
 class PagesGardees:
@@ -86,6 +87,12 @@ class PagesGardees:
             if isinstance(d, dict) and "error" not in d:
                 return d
         return None
+
+    def _lu_le(self, source: str, requete: str) -> str:
+        return self._conn.execute(
+            "SELECT MAX(derniere_lecture) FROM brut WHERE source = ? AND requete = ?",
+            (source, requete),
+        ).fetchone()[0]
 
     def deezer(self, deezer_id) -> Page | None:
         d = self._derniere("deezer", URL_DEEZER.format(genre="track", id=deezer_id))
@@ -181,7 +188,7 @@ class PagesGardees:
                     ("Featured Artist", "featured_artists"),
                 )
             },
-            date=s.get("release_date"),
+            lu_le=self._lu_le("genius_api", URL_GENIUS.format(id=genius_id)),
         )
 
 

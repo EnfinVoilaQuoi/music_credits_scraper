@@ -99,7 +99,7 @@ def duree_dementie(fin_lrc: int, duree: int, durees: dict) -> bool:
 
 
 def _lire(conn):
-    from src.enrichment.observation import Observation
+    from src.utils.observation import Observation
     from src.utils.track_mapper import _clean_duration
 
     pistes = {

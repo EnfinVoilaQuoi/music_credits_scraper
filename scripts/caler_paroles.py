@@ -219,10 +219,10 @@ def caler(args) -> int:
 def appliquer(args) -> int:
     from datetime import datetime
 
-    from src.enrichment.observation import Observation
     from src.utils.data_manager import DataManager
     from src.utils.database_backup import get_backup_manager
     from src.utils.lrc_garde import CHAMP_DUREE_AUDIO
+    from src.utils.observation import Observation
 
     retenus = []
     for f in json.loads(CALES.read_text(encoding="utf-8")):

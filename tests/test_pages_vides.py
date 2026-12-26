@@ -104,7 +104,7 @@ class TestDesactivationParRegle:
         return a
 
     def test_signes_de_vie(self):
-        from src.enrichment.observation import Observation
+        from src.utils.observation import Observation
 
         assert pages_vides.signes_de_vie(_page(1)) == []
         assert pages_vides.signes_de_vie(_page(1, anecdotes="Une histoire")) == ["anecdote"]
@@ -115,7 +115,7 @@ class TestDesactivationParRegle:
         assert pages_vides.signes_de_vie(_page(1), mesure) == ["observation"]
 
     def test_seule_la_page_sans_rien_est_desactivee(self, manager):
-        from src.enrichment.observation import Observation
+        from src.utils.observation import Observation
 
         tracks = [_page(1), _page(2, spotify_id="abc"), _page(3), _page(4)]
         obs = {3: [Observation("apple_music_id_propose", "15", "genius")]}

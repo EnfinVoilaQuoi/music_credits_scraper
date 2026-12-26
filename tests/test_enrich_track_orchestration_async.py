@@ -295,7 +295,7 @@ def test_source_absente_ou_indisponible_non_appelee():
 
 
 def test_observations_du_run_par_source():
-    from src.enrichment.observation import Observation
+    from src.utils.observation import Observation
 
     def _recco(track, ctx):
         ctx.bpm_ballot.add("reccobeats", 111)
@@ -332,7 +332,7 @@ def test_ce_que_la_passe_genius_declare_survit_au_run():
     """2026-10-11 : la passe Genius des feats déclare l'ID Apple Music proposé
     par la page ; `_finalize_run` REMPLAÇAIT la liste et l'effaçait — le détail
     étant daté, il n'était relu qu'un mois plus tard."""
-    from src.enrichment.observation import Observation
+    from src.utils.observation import Observation
 
     class _Genius:
         def apply_song_metadata(self, track):

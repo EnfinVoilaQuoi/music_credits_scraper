@@ -35,7 +35,8 @@ class Perime:
     projet_id: int
     titre: str
     en_base: int | None
-    total: int
+    #: None : le disque n'a aucune des fiches de ce total, il est à retirer.
+    total: int | None
     #: La plus récente lecture des fiches du disque : la date du total. None = les
     #: éditions sont justes, c'est leur somme que le projet n'a pas suivie.
     lu_le: str | None
@@ -92,9 +93,41 @@ def _projets_mal_sommes(conn, artist_ids: set[int] | None) -> list[Perime]:
     ]
 
 
+def projet_par_ses_fiches(
+    fiches: set[int], candidats: dict[int, tuple[set[int], bool, bool]]
+) -> int | None:
+    """PUR. Le disque d'un total, quand plusieurs portent son titre : celui qui a le plus
+    de ses fiches (*FUTURE* : 20 contre 5), puis le disque de l'artiste devant celui d'un
+    tiers, puis celui qui a déjà ce total. None s'ils restent à égalité, ou s'ils n'en ont
+    aucune. `candidats` : `{projet: (ses fiches, est à lui, a déjà le total)}`."""
+    rangs = {p: (len(f & fiches), a_lui, deja) for p, (f, a_lui, deja) in candidats.items()}
+    meilleur = max(rangs.values(), default=(0, False, False))
+    retenus = [p for p, rang in rangs.items() if rang == meilleur]
+    return retenus[0] if meilleur[0] and len(retenus) == 1 else None
+
+
+def _candidats(conn, siennes) -> dict[int, tuple[set[int], bool, bool]]:
+    sortie = {}
+    for projet in {p for p, _ in siennes}:
+        lignes = conn.execute(
+            text(
+                "SELECT rt.track_id, r.scope FROM releases r "
+                "LEFT JOIN release_tracks rt ON rt.release_id = r.id WHERE r.projet_id = :p"
+            ),
+            {"p": projet},
+        ).all()
+        sortie[projet] = (
+            {t for t, _ in lignes if t is not None},
+            any(scope == "own" for _, scope in lignes),
+            any(p == projet and n is not None for p, n in siennes),
+        )
+    return sortie
+
+
 def totaux_perimes(conn, artist_ids: Iterable[int] | None = None) -> list[Perime]:
     """Les totaux en base qui ne sont plus ceux des fiches (tous les artistes par
-    défaut). Un titre se rattache à son disque comme à la pose (`projet_de`)."""
+    défaut). Un titre se rattache à son disque comme à la pose (`projet_de`), et par ses
+    fiches quand plusieurs disques le portent (décision utilisateur 2026-12-26)."""
     voulus = set(artist_ids) if artist_ids is not None else None
     editions = collections.defaultdict(list)
     for r in conn.execute(
@@ -104,6 +137,10 @@ def totaux_perimes(conn, artist_ids: Iterable[int] | None = None) -> list[Perime
     perimes = _projets_mal_sommes(conn, voulus)
     for artist_id, fiches in _fiches(conn, voulus).items():
         dates: dict[str, str] = {}
+        par_cle: dict[str, set[int]] = collections.defaultdict(set)
+        for t in fiches:
+            if t.album:
+                par_cle[cle_album(t.album)].add(t.id)
         for t in fiches:
             if t.album and t.streams.ytm_streams_updated:
                 cle = cle_album(t.album)
@@ -114,9 +151,19 @@ def totaux_perimes(conn, artist_ids: Iterable[int] | None = None) -> list[Perime
                 continue
             titre = min(titres)
             projet = projet_de(conn, artist_id, titre=titre)
+            lu_le = dates.get(cle) or str(datetime.now())
+            if projet is None and siennes:
+                candidats = _candidats(conn, siennes)
+                projet = projet_par_ses_fiches(par_cle[cle], candidats)
+                # Ce total posé sur un homonyme qui n'a aucune de ses fiches est faux
+                # (*Loyal To The Game*, 303 M sur la parution de trois autres pistes).
+                perimes += [
+                    Perime(artist_id, p, titre, n, None, lu_le)
+                    for p, n in siennes
+                    if projet is not None and n is not None and not candidats[p][0] & par_cle[cle]
+                ]
             en_base = next((n for p, n in siennes if p == projet and n != total), total)
             if en_base != total:
-                lu_le = dates.get(cle) or str(datetime.now())
                 perimes.append(Perime(artist_id, projet, titre, en_base, total, lu_le))
     return perimes
 

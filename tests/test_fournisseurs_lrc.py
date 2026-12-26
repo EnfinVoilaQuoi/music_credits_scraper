@@ -7,8 +7,8 @@ import json
 import pytest
 
 from scripts.poser_fournisseurs_lrc import fournisseurs_du_brut
-from src.enrichment.observation import Observation
 from src.utils.lrc_garde import CHAMP_FOURNISSEUR, fournisseur_du_lrc
+from src.utils.observation import Observation
 from tests.aide_fiches import artiste_en_base, fiche_en_base
 
 LRC = "[00:01.00]un\n[00:05.50]deux"

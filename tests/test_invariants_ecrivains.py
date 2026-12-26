@@ -14,9 +14,9 @@ vivre dans ce dépôt public — paroles sous droits.)
 
 import pytest
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track, TrackSpotifyId, TrackVideo
 from src.services import audit
+from src.utils.observation import Observation
 
 _GENIUS = 9001
 

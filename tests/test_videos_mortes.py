@@ -12,12 +12,12 @@ from sqlalchemy import text
 
 from src.api import ytmusic_api, ytmusic_brut
 from src.api.ytmusic_api import MetaVideos, YTMusicAPI
-from src.enrichment.observation import Observation
 from src.models import Artist, Track, TrackVideo
 from src.services import revue, revue_auto
 from src.services.panneau.detecteurs import analyse
 from src.utils import corrections_fiches as cf
 from src.utils import videos_mortes
+from src.utils.observation import Observation
 from src.utils.update_video_views import update_video_views
 
 _MORTE = "AAAAAAAAAAA"

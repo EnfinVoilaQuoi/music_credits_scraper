@@ -45,11 +45,11 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from src.enrichment.observation import Observation
 from src.models import ReleaseObservation
 from src.models.track import Credit, CreditRole, Track
 from src.utils import spotify_identity, version_heritage
 from src.utils.logger import get_logger
+from src.utils.observation import Observation
 from src.utils.spotify_identity import valider_identite
 from src.utils.title_matching import clean_stored_title, names_match_as_words, normalize_title
 

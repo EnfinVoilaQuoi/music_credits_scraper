@@ -4,7 +4,6 @@ Chaque test fixe un cas réel de la base, réduit à ses durées."""
 
 import pytest
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.services import politiques_revue as pol
 from src.services import revue, revue_auto
@@ -12,6 +11,7 @@ from src.services.panneau.correcteurs import moteur
 from src.services.panneau.detecteurs import durees as detecteur
 from src.services.panneau.regles import durees
 from src.utils import vote_durees
+from src.utils.observation import Observation
 from src.utils.vote_durees import INDECISE, ISOLEE, editions_distinctes, voter
 
 _A = Artist(name="Kid Cudi")

@@ -8,9 +8,9 @@ from sqlalchemy import text
 
 import scripts.rattraper_colonnes_sans_provenance as script
 from scripts.rattraper_colonnes_sans_provenance import FAUX, INCONNU, SOUTENU, Piste, juger_isrc
-from src.enrichment.observation import Observation
 from src.models import Track
 from src.utils.corrections_fiches import fiches_par_id, isrcs_refuses
+from src.utils.observation import Observation
 from tests.aide_fiches import artiste_en_base as _artiste
 from tests.aide_fiches import colonne as _colonne
 

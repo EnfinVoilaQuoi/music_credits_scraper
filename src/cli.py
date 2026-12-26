@@ -1328,12 +1328,14 @@ def _tenir_la_base(a: argparse.Namespace, runtime: Runtime, argv: list[str]):
 
 
 def _remettre_les_disques_a_jour(runtime: Runtime) -> None:
-    """Ce qui se déduit des fiches d'un disque : total YouTube Music, numéros de piste.
+    """Ce qui se déduit des fiches d'un disque : totaux YouTube Music et Spotify,
+    numéros de piste.
     Avant l'audit, et sur TOUTE la base (3 s) : le run a pu toucher des lignes sœurs,
     chez d'autres artistes. Ne lève pas."""
-    from src.utils import numeros_de_piste, totaux_ytm
+    from src.utils import numeros_de_piste, totaux_spotify_deduits, totaux_ytm
 
     totaux_ytm.remettre_a_jour(runtime.data_manager.engine)
+    totaux_spotify_deduits.remettre_a_jour(runtime.data_manager.engine)
     numeros_de_piste.numeroter(runtime.data_manager.engine)
 
 

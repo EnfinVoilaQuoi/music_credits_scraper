@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.utils.corrections_fiches import pistes_ytm_refusees
+from src.utils.observation import Observation
 
 _CHEMIN = Path(__file__).resolve().parent.parent / "scripts" / "refuser_piste_ytm.py"
 _spec = importlib.util.spec_from_file_location("refuser_piste_ytm", _CHEMIN)

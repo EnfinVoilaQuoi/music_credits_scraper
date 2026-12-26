@@ -1,5 +1,5 @@
 """Ce qui se déduit des fiches d'un disque et se remet à jour en fin de run : le total
-YouTube Music (`totaux_ytm`) et le numéro de piste (`numeros_de_piste`) ; les familles
+YouTube Music (`totaux_ytm`), le total Spotify impossible (`totaux_spotify_deduits`) et le numéro de piste (`numeros_de_piste`) ; les familles
 d'audit qui disent ce qui y échappe (banc d'injection rejoué le 2026-12-26)."""
 
 from __future__ import annotations
@@ -15,7 +15,9 @@ from sqlalchemy import text
 
 from src.persistence import brut
 from src.services import audit as au
-from src.utils import numeros_de_piste, totaux_ytm
+from src.utils import numeros_de_piste, totaux_spotify_deduits, totaux_ytm
+from src.utils.totaux_spotify_deduits import total_deduit
+from src.utils.totaux_ytm import projet_par_ses_fiches
 from tests.aide_fiches import artiste_en_base
 
 LUE = "2026-12-20 10:00:00"
@@ -116,8 +118,8 @@ class TestTotalYouTubeMusic:
         _fiche(data_manager, a, "Un", genius_id=1)
         assert totaux_ytm.remettre_a_jour(data_manager.engine) == 0
 
-    def test_deux_disques_au_meme_titre_ne_s_ecrivent_pas(self, data_manager):
-        """Rien ne dit lequel (`projet_de`) ; face à un single, c'est le disque."""
+    def test_deux_disques_a_egalite_de_fiches_ne_s_ecrivent_pas(self, data_manager):
+        """Rien ne dit lequel ; face à un single, c'est le disque."""
         a = artiste_en_base(data_manager, "Future")
         parutions = [_disque(data_manager, a, "FUTURE")[1] for _ in range(2)]
         fiches = [_fiche(data_manager, a, t, "FUTURE", i, 10) for i, t in enumerate("ABCD", 1)]
@@ -128,6 +130,34 @@ class TestTotalYouTubeMusic:
         _sql(data_manager, "UPDATE releases SET ytm_streams = NULL")
         _ranger(data_manager, parutions[1], fiches[3])
         assert totaux_ytm.remettre_a_jour(data_manager.engine) == 0
+
+    def test_au_meme_titre_le_disque_qui_a_les_fiches(self, data_manager):
+        """*FUTURE* : 20 de ses fiches sur l'un, 5 sur l'autre. *Loyal To The Game* : le
+        total était sur l'homonyme qui n'en a aucune."""
+        a = artiste_en_base(data_manager, "Future")
+        disque, sa_parution = _disque(data_manager, a, "FUTURE")
+        homonyme, autre = _disque(data_manager, a, "FUTURE", ytm=30)
+        for i, t in enumerate("ABC", 1):
+            _ranger(data_manager, sa_parution, _fiche(data_manager, a, t, "FUTURE", i, 10))
+        for i, t in enumerate("DE", 4):
+            _ranger(data_manager, autre, _fiche(data_manager, a, t, None, i, 10))
+        assert totaux_ytm.remettre_a_jour(data_manager.engine) == 2
+        totaux = dict(_lire(data_manager, "SELECT id, ytm_streams FROM projets"))
+        assert totaux == {disque: 30, homonyme: None}
+        assert totaux_ytm.remettre_a_jour(data_manager.engine) == 0
+
+    @pytest.mark.parametrize(
+        ("candidats", "projet"),
+        [
+            ({1: ({1, 2}, False, False), 2: ({1}, True, True)}, 1),
+            ({1: ({1, 2}, False, True), 2: ({1, 2}, True, False)}, 2),  # à lui d'abord
+            ({1: ({1, 2}, True, True), 2: ({1, 2}, True, False)}, 1),
+            ({1: ({1}, True, False), 2: ({2}, True, False)}, None),
+            ({1: ({8}, True, True), 2: ({9}, True, False)}, None),
+        ],
+    )
+    def test_quel_disque(self, candidats, projet):
+        assert projet_par_ses_fiches({1, 2}, candidats) == projet
 
     def test_le_projet_suit_la_somme_de_ses_editions(self, data_manager):
         a = artiste_en_base(data_manager, "Isha")
@@ -147,6 +177,83 @@ class TestTotalYouTubeMusic:
             (cas,) = au.totaux_ytm_perimes(data_manager.engine, au._pistes(c, None))
         assert cas.famille == "total_ytm_perime" and cas.pistes == [fiche]
         assert cas.nature == "run"
+
+
+class TestTotalSpotifyDeduit:
+    """Un disque ne fait pas moins qu'une de ses pistes (décision utilisateur 2026-12-26)."""
+
+    def _curtain_call(self, dm, source="kworb", total=883):
+        a = artiste_en_base(dm, "Eminem")
+        projet, parution = _disque(dm, a, "Curtain Call")
+        _sql(
+            dm,
+            "UPDATE projets SET spotify_streams = :n, spotify_streams_source = :s, "
+            "spotify_daily_streams = 7, spotify_album_ids = 'ALB'",
+            n=total,
+            s=source,
+        )
+        fiches = [
+            _fiche(dm, a, t, album="Autre", spotify_streams=n, spotify_streams_updated=q)
+            for t, n, q in (
+                ("Without Me", 33_454, "2026-12-26 02:38:24"),
+                ("Without Me (Radio Edit)", 33_454, LUE),
+                ("Stan", 15_980, LUE),
+                ("Intro", None, None),
+            )
+        ]
+        for f in fiches:
+            _ranger(dm, parution, f)
+        return projet, parution, fiches
+
+    def _projet(self, dm, projet):
+        (ligne,) = _lire(
+            dm,
+            "SELECT spotify_streams, spotify_streams_source, substr(spotify_streams_updated, 1, 10), "
+            "spotify_album_ids FROM projets WHERE id = :p",
+            p=projet,
+        )
+        return tuple(ligne)
+
+    @pytest.mark.parametrize("source", ["kworb", "spotify_web"])
+    def test_un_total_impossible_devient_la_somme_des_fiches(self, data_manager, source):
+        projet, _, fiches = self._curtain_call(data_manager, source)
+        assert totaux_spotify_deduits.remettre_a_jour(data_manager.engine) == 1
+        attendu = 33_454 + 15_980  # le compteur partagé compte une fois
+        assert self._projet(data_manager, projet) == (attendu, "fiches", "2026-12-26", "ALB")
+        assert totaux_spotify_deduits.remettre_a_jour(data_manager.engine) == 0
+        # Déduit, il suit ses fiches ; Kworb qui repose le sien est corrigé au run suivant.
+        _sql(data_manager, "UPDATE tracks SET spotify_streams = 16000 WHERE id = :i", i=fiches[2])
+        assert totaux_spotify_deduits.remettre_a_jour(data_manager.engine) == 1
+        assert self._projet(data_manager, projet)[0] == 33_454 + 16_000
+
+    def test_une_lecture_vraisemblable_reprend_la_main(self, data_manager):
+        projet, *_ = self._curtain_call(data_manager)
+        totaux_spotify_deduits.remettre_a_jour(data_manager.engine)
+        ((artiste,),) = _lire(data_manager, "SELECT id FROM artists")
+        assert data_manager.upsert_album(
+            artiste, "Curtain Call", streams=60_000, daily_streams=None, source="spotify_web"
+        )
+        assert totaux_spotify_deduits.remettre_a_jour(data_manager.engine) == 0
+        assert self._projet(data_manager, projet)[:2] == (60_000, "spotify_web")
+
+    def test_sur_le_disque_d_un_tiers_rien_ne_se_deduit(self, data_manager):
+        self._curtain_call(data_manager)
+        _sql(data_manager, "UPDATE releases SET scope = 'appearance'")
+        assert totaux_spotify_deduits.remettre_a_jour(data_manager.engine) == 0
+
+    @pytest.mark.parametrize(
+        ("en_base", "source", "compteurs", "total"),
+        [
+            (100, "kworb", [90, 80], None),  # partiel, mais au-dessus de ses pistes
+            (100, "kworb", [109, 5], None),  # deux dates de lecture
+            (100, "kworb", [111, 5], 116),
+            (116, "fiches", [111, 6], 117),
+            (117, "fiches", [111, 6], None),
+            (100, "fiches", [], None),
+        ],
+    )
+    def test_quand_deduire(self, en_base, source, compteurs, total):
+        assert total_deduit(en_base, source, compteurs) == total
 
 
 @pytest.fixture

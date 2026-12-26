@@ -9,8 +9,8 @@ historique `mode="minor"`). S'appuie sur les normaliseurs canoniques de
 `music_theory` (mêmes que ceux du calcul `musical_key`).
 """
 
-from src.enrichment.observation import Observation
 from src.utils.music_theory import note_to_pitch_class, parse_mode
+from src.utils.observation import Observation
 
 
 def key_mode_observations(source: str, *, key=None, mode=None) -> list[Observation]:

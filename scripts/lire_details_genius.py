@@ -6,7 +6,8 @@
 La liste de publications compte « Relations » manquante tant que la page n'a jamais
 été lue (`genius_detail_checked_at` vide). Seul `disco` lisait ce détail, sur
 l'artiste ENTIER ; ici, une requête `GET /songs/{id}` par fiche, celle de `disco`
-(`GeniusAPI.apply_song_metadata`). Une page déjà lue est passée.
+(`GeniusAPI.apply_song_metadata`). Une page déjà lue est passée,
+sauf `--relire` (une date Genius que la page gardée dément).
 """
 
 import argparse
@@ -24,11 +25,13 @@ from src.utils.data_manager import DataManager
 from src.utils.database_backup import get_backup_manager
 
 
-def fiches_a_lire(dm: DataManager, ids: list[int]) -> dict[int, list[int]]:
-    """`{artiste: [fiches]}` des fiches demandées dont la page n'a jamais été lue."""
+def fiches_a_lire(dm: DataManager, ids: list[int], relire: bool = False) -> dict[int, list[int]]:
+    """`{artiste: [fiches]}` des fiches demandées dont la page n'a jamais été lue
+    (`relire` : lue ou non)."""
     requete = text(
         "SELECT artist_id, id FROM tracks WHERE id IN :ids AND genius_id IS NOT NULL "
-        "AND genius_detail_checked_at IS NULL ORDER BY artist_id, id"
+        + ("" if relire else "AND genius_detail_checked_at IS NULL ")
+        + "ORDER BY artist_id, id"
     ).bindparams(bindparam("ids", expanding=True))
     par_artiste: dict[int, list[int]] = {}
     with dm.engine.connect() as conn:
@@ -40,14 +43,15 @@ def fiches_a_lire(dm: DataManager, ids: list[int]) -> dict[int, list[int]]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--fiches", required=True, help="ID de base séparés par des virgules")
+    ap.add_argument("--relire", action="store_true", help="aussi les pages déjà lues")
     ap.add_argument("--apply", action="store_true", help="lit et écrit (backup d'abord)")
     args = ap.parse_args()
 
     dm = DataManager()
     ids = [int(i) for i in args.fiches.split(",") if i.strip()]
-    par_artiste = fiches_a_lire(dm, ids)
+    par_artiste = fiches_a_lire(dm, ids, args.relire)
     total = sum(map(len, par_artiste.values()))
-    print(f"{total} page(s) jamais lue(s) sur {len(ids)} fiche(s) demandée(s).")
+    print(f"{total} page(s) à lire sur {len(ids)} fiche(s) demandée(s).")
     if not args.apply or not total:
         return 0
 

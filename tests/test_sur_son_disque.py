@@ -8,11 +8,11 @@ from contextlib import closing
 
 import pytest
 
-from src.enrichment.observation import Observation
 from src.models import Artist, ReleaseObservation, Track
 from src.presentation.filtres import Filtre
 from src.presentation.table import LIBELLE_PARTICIPATION
 from src.utils.certification_enricher import _qui_chercher
+from src.utils.observation import Observation
 from src.utils.participation import (
     Participation,
     compte_comme_sien,

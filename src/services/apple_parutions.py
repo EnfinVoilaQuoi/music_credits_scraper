@@ -37,9 +37,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from src.enrichment.observation import Observation
 from src.utils.apple_identity import titre_sans_invites
 from src.utils.logger import get_logger
+from src.utils.observation import Observation
 from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.spotify_identity import remixeur_etranger_a_la_fiche
 from src.utils.track_mapper import _clean_duration

@@ -7,12 +7,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.models.track import Credit, CreditRole
 from src.services import ecarts_deezer as ed
 from src.services import politiques_revue as pol
 from src.services import revue
+from src.utils.observation import Observation
 from src.utils.spotify_identity import identite_concorde
 
 _A = Artist(name="Outkast")

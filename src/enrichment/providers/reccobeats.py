@@ -12,11 +12,11 @@ Le BPM alimente le scrutin partagé (§8.3) ; l'unicité d'ID passe par le conte
 from src.enrichment.audio_normalize import key_mode_observations
 from src.enrichment.base import Capability, LazyResource
 from src.enrichment.context import EnrichmentContext
-from src.enrichment.observation import Observation
 from src.models import Track
 from src.utils.bpm_vote import sanitize_bpm
 from src.utils.corrections_fiches import isrcs_refuses
 from src.utils.logger import get_logger
+from src.utils.observation import Observation
 from src.utils.seuils_durees import AUTRE_VERSION_S
 from src.utils.sources_par_id import CATALOGUES
 

@@ -4,10 +4,10 @@ témoin, la garde écarte « In The City » et « She Wanna Have My Baby »)."""
 
 from __future__ import annotations
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.services import politiques_revue as pol
 from src.services import revue
+from src.utils.observation import Observation
 
 _A = Artist(name="Mac Miller")
 

@@ -6,11 +6,11 @@ import json
 
 from sqlalchemy import text
 
-from src.enrichment.observation import Observation
 from src.models.artist import Artist
 from src.models.track import Track
 from src.persistence import brut
 from src.services.lrc_audio_brut import audios_lrclib, planifier
+from src.utils.observation import Observation
 
 _LRC = "[00:00.00] ♪\n[04:35.00] fin"
 _AUTRE = "[00:00.00] ♪\n[02:00.00] autre"

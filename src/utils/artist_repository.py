@@ -19,6 +19,8 @@ from src.models import Artist, ArtistRelation, Track
 from src.persistence.binding import date_bind
 from src.persistence.schema import artist_spotify_ids, artists, monthly_listeners_history
 from src.utils.logger import get_logger
+from src.utils.observation import Observation
+from src.utils.reconcile import resoudre_date_de_sortie
 from src.utils.seuils_durees import MEME_FICHIER_S
 from src.utils.title_matching import names_match_as_words, normalize_name
 
@@ -1453,9 +1455,6 @@ class ArtistRepository:
         de Genius y vaut `2003-01-01` et passerait pour un jour précis ; seule
         l'observation porte la précision. Même verdict que la colonne
         (`resoudre_date_de_sortie`), sans son `completer`."""
-        from src.enrichment.observation import Observation
-        from src.enrichment.reconcile import resoudre_date_de_sortie
-
         par_morceau: dict[int, list[Observation]] = {}
         try:
             with self.engine.connect() as conn:

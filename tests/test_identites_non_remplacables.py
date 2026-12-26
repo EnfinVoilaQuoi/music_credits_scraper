@@ -185,7 +185,7 @@ class TestIsrcRempliJamaisRemplace:
             return conn.execute(text("SELECT isrc FROM tracks WHERE id = :t"), {"t": t.id}).scalar()
 
     def test_une_observation_remplit_une_colonne_vide(self, data_manager):
-        from src.enrichment.observation import Observation
+        from src.utils.observation import Observation
 
         t = self._fiche(data_manager)
         data_manager.record_discography_observations(
@@ -194,7 +194,7 @@ class TestIsrcRempliJamaisRemplace:
         assert self._isrc(data_manager, t) == "FRZ042100088"
 
     def test_une_observation_ne_remplace_pas_l_isrc_en_place(self, data_manager):
-        from src.enrichment.observation import Observation
+        from src.utils.observation import Observation
 
         t = self._fiche(data_manager, isrc="FRAAA0000001")
         data_manager.record_discography_observations(

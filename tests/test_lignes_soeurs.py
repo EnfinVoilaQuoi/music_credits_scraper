@@ -13,9 +13,9 @@ d'écriture inoffensif.
 import pytest
 from sqlalchemy import text
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track, TrackSpotifyId, TrackVideo
 from src.models.track import Credit, CreditRole
+from src.utils.observation import Observation
 from src.utils.track_soeurs import synchroniser_soeurs, unir_observations
 from tests.aide_fiches import colonne as _colonne
 

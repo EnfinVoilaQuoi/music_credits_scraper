@@ -85,8 +85,8 @@ def test_la_position_declaree_est_enregistree(data_manager):
     """CORRECTIFS 2.6 : sans elle, l'audit des crédits de disque exige le réseau."""
     from sqlalchemy import text
 
-    from src.enrichment.observation import Observation
     from src.models import Artist, Track
+    from src.utils.observation import Observation
 
     a = Artist(name="Jazzy Bazz")
     a.id = data_manager.save_artist(a)

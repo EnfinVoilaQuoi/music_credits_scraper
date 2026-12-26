@@ -265,3 +265,59 @@ def test_le_rattrapage_a_blanc_n_ecrit_rien_et_apply_aligne(data_manager, soeurs
     data_manager.realigner_soeurs(appliquer=True)
     assert set(_videos(data_manager, jeanjass.id)) == {"AAAAAAAAAAA"}
     assert data_manager.realigner_soeurs() == {}
+
+
+class TestSansPageGenius:
+    """Une piste Deezer posée chez chaque artiste crédité, sans page Genius : même ISRC et
+    même ID Deezer font la famille (validé par l'utilisateur le 2026-12-26)."""
+
+    def _paire(self, dm, spotify=("SID1", None), deezer=(77, 77)):
+        lignes = [_ligne(dm, nom, "Funa", genius_id=None) for nom in ("Akhenaton", "Shurik'n")]
+        with dm.engine.begin() as conn:
+            for ligne, sid, did in zip(lignes, spotify, deezer, strict=True):
+                conn.execute(
+                    text(
+                        "UPDATE tracks SET isrc = 'FR78R2300040', deezer_id = :d, spotify_id = :s "
+                        "WHERE id = :t"
+                    ),
+                    {"d": did, "s": sid, "t": ligne.id},
+                )
+        return lignes
+
+    def _vue(self, dm, ligne, video, vues):
+        dm.record_track_videos(
+            ligne.id, [TrackVideo(video_id=video, kind="audio", source="search_auto", views=vues)]
+        )
+
+    def test_les_vues_s_alignent_et_un_retrait_ne_revient_pas(self, data_manager):
+        a, b = self._paire(data_manager)
+        self._vue(data_manager, a, "AAAAAAAAAAA", 6286)
+        self._vue(data_manager, b, "BBBBBBBBBBB", 847)
+        assert _ytm(data_manager, a.id) == _ytm(data_manager, b.id) == 6286 + 847
+        data_manager.forget_track_video(a.id, "AAAAAAAAAAA")
+        self._vue(data_manager, b, "BBBBBBBBBBB", 850)
+        assert set(_videos(data_manager, a.id)) == set(_videos(data_manager, b.id))
+        assert _ytm(data_manager, a.id) == _ytm(data_manager, b.id) == 850
+
+    @pytest.mark.parametrize(
+        ("spotify", "deezer"), [(("SID1", "SID2"), (77, 77)), ((None, None), (77, 78))]
+    )
+    def test_deux_id_ne_s_unissent_pas(self, data_manager, spotify, deezer):
+        """Deux ID Spotify : l'union en choisirait un, c'est à l'humain."""
+        a, b = self._paire(data_manager, spotify, deezer)
+        self._vue(data_manager, a, "AAAAAAAAAAA", 6286)
+        assert _videos(data_manager, b.id) == {}
+
+    def test_le_rattrapage_et_l_audit_les_voient(self, data_manager):
+        from contextlib import closing
+
+        from src.services import audit as au
+
+        def cas():
+            with closing(au._connexion(data_manager.db_path)) as c:
+                return au.soeurs_divergentes(c, au._pistes(c, None))
+
+        self._paire(data_manager)
+        assert [k.libelle for k in cas() if "spotify_id" in k.libelle]
+        assert len(data_manager.realigner_soeurs(appliquer=True, sans_page=True)) == 1
+        assert not cas()

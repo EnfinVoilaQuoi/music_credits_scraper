@@ -9,6 +9,7 @@ from collections.abc import Callable
 from src.services.panneau.detecteurs.durees import _TEMOINS_ISOLABLES, durees_du_vote
 from src.services.panneau.modele import ECART_FICHIER_S, ECART_VERSION_S, Arbitrage
 from src.utils.duree_youtube import SOURCE_AUDIO
+from src.utils.reconcile import _VIDEOS_ORDINAIRES
 from src.utils.seuils_durees import MEME_ENREGISTREMENT_S
 from src.utils.sources_par_id import TEMOINS_HORS_VIDEO
 from src.utils.version_descriptors import titre_d_original
@@ -332,8 +333,6 @@ def arbitrage_video_hors_colonne(cas, track, _ctx) -> Arbitrage | None:
     · versions et freestyles ne sont pas rendus à l'humain : rien n'étant
       modifié, l'ambiguïté du titre (décision du 2026-10-20) ne coûte rien
       (Booba « Kayna (Remix) », clip 171 s, catalogues 178-179 s)."""
-    from src.enrichment.reconcile import _VIDEOS_ORDINAIRES
-
     if (cas.detecteur, "normal") not in REGLES_VIDEO or track is None or not track.duration:
         return None
     durees, editions = _durees(track), tuple(track.durees_editions or ())

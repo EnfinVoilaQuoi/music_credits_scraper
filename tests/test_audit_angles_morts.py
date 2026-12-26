@@ -7,11 +7,11 @@ from datetime import date, datetime, timedelta
 import pytest
 from sqlalchemy import text
 
-from src.enrichment.observation import Observation
 from src.models import Track
 from src.services import audit as au
 from src.services.familles_audit import angles_morts as am
 from src.services.panneau.modele import RUN
+from src.utils.observation import Observation
 from tests.aide_fiches import artiste_en_base
 
 
@@ -205,3 +205,43 @@ def test_l_audit_admet_la_certif_nue_au_credit_exact_du_remix(data_manager):
     # Au crédit de l'original, ou sans certif qui nomme le remix : toujours une erreur.
     assert familles(remix, ("GOOSEBUMPS", "TRAVIS SCOTT")) == ["certif_version"]
     assert familles(("GOOSEBUMPS", "TRAVIS SCOTT & HVME")) == ["certif_version"]
+
+
+@pytest.mark.parametrize(
+    ("duree_en_place", "duree_de_l_autre", "vu"),
+    [(222, 37, True), (222, None, True), (37, None, False)],  # Kery James ; La Fouine
+)
+def test_une_correction_que_la_regle_ne_ferait_plus(
+    data_manager, isha, monkeypatch, duree_en_place, duree_de_l_autre, vu
+):
+    """« Égotripes (Intro) » (37 s), rangée en édition d'« Égotripes » : connue, la piste
+    ne ressortait plus (L4 de la revue du 2026-12-25)."""
+    from types import SimpleNamespace
+
+    from src.services.familles_audit.corrections import corrections_dementies
+    from src.services.panneau.regles import deezer
+
+    en_place = _fiche(data_manager, isha, "Égotripes", genius_id=1, duration=duree_en_place)
+    autre = _fiche(data_manager, isha, "Intro Egotripes", genius_id=2, duration=duree_de_l_autre)
+    monkeypatch.setattr(
+        deezer, "arbitrage_deezer", lambda *a, **k: SimpleNamespace(cible_id=autre.id)
+    )
+    ecart = {"piste": {"id": 365936561, "title": "Égotripes (Intro)", "duration": 37}}
+    _sql(
+        data_manager,
+        "INSERT INTO revue_corrections (artist_id, detecteur, cle, morceau, action, annulation, "
+        "applied_at) VALUES (:a, 'deezer_absent', 'k', 'x', 'regle:deezer_edition', :n, :q)",
+        a=isha.id,
+        n=json.dumps({"track_id": en_place.id, "ecart": ecart}),
+        q="2026-11-01 00:00:00",
+    )
+    with closing(au._connexion(data_manager.db_path)) as c:
+        assert corrections_dementies(data_manager, c) == []  # la piste n'y est plus
+        _sql(
+            data_manager,
+            "INSERT INTO track_editions (track_id, label, deezer_id) VALUES (:t, 'Intro', :d)",
+            t=en_place.id,
+            d=365936561,
+        )
+        cas = corrections_dementies(data_manager, c)
+    assert [k.pistes for k in cas] == ([[en_place.id, autre.id]] if vu else [])

@@ -6,11 +6,12 @@ from typing import Any
 from sqlalchemy import bindparam, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 
-from src.enrichment.observation import Observation
 from src.models.track import SOURCE_NON_TRANSCRITES
 from src.persistence.schema import tracks
 from src.utils.logger import get_logger
+from src.utils.observation import Observation
 from src.utils.paroles_genius import paroles_factices
+from src.utils.reconcile import _reconcile_lyrics_synced
 from src.utils.track_mapper import _clean_duration
 from src.utils.track_soeurs import effacer_chez_les_soeurs, ids_soeurs
 
@@ -28,8 +29,6 @@ class DepotParoles:
         prochain run passe par `get_lyrics(exiger_titre=True)`. Ne touche PAS à
         des paroles d'une autre provenance (Genius, héritage). Sœurs comprises.
         """
-        from src.enrichment.reconcile import _reconcile_lyrics_synced
-
         fait = [False]
         try:
             with self._ecrire() as conn:  # chantier A : recalcul en fin de transaction
@@ -124,7 +123,6 @@ class DepotParoles:
         une sœur les ferait revenir à la première synchronisation.
 
         Rend (observations retirées, colonnes modifiées) cumulés sur la famille."""
-        from src.enrichment.reconcile import _reconcile_lyrics_synced
         from src.utils.concordance_paroles import lrc_dementi, paroles_de_reference
 
         bilan = [0, False]
@@ -333,7 +331,6 @@ class DepotParoles:
         `retirees` reçoit les lignes supprimées (`track_id`, `source`, `value`,
         `confidence`, `seen_at`) : c'est ce qui rend une correction AUTOMATIQUE
         rétablissable (`restaurer_observations`)."""
-        from src.enrichment.reconcile import _reconcile_lyrics_synced
         from src.utils.concordance_paroles import paroles_de_reference
 
         total = [0]

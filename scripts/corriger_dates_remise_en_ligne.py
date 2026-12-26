@@ -17,9 +17,9 @@ from contextlib import closing
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from src.enrichment.observation import Observation
 from src.services.familles_audit.modele import _connexion, _pistes
 from src.services.familles_audit.pages_gardees import dates_a_corriger, parutions_a_corriger
+from src.utils.observation import Observation
 
 
 def _parutions(base) -> list[tuple[int, int, str, str, str]]:

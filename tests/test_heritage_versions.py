@@ -9,11 +9,11 @@ mesure de la version l'emporte toujours.
 import pytest
 from sqlalchemy import text
 
-from src.enrichment.observation import Observation
-from src.enrichment.reconcile import reconcile
 from src.models import Artist, Track
 from src.models.track import Credit, CreditRole
 from src.services.versions import heriter_versions
+from src.utils.observation import Observation
+from src.utils.reconcile import reconcile
 from src.utils.version_heritage import extrait_sans_les_paroles, heriter, socle_parmi
 
 

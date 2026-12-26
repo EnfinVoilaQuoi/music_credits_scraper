@@ -3,7 +3,6 @@ INJECTÉ (jamais HTTP)."""
 
 from sqlalchemy import text
 
-from src.enrichment.observation import Observation
 from src.models import Artist, ArtistRelation, Track
 from src.utils.deezer_audit import (
     criteres_de_la_ligne,
@@ -15,6 +14,7 @@ from src.utils.deezer_audit import (
     verifier_lignes,
     verifier_lignes_isrc,
 )
+from src.utils.observation import Observation
 
 
 def _base(dm):

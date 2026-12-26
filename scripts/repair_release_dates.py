@@ -39,11 +39,11 @@ import sys
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from src.enrichment.observation import Observation
-from src.enrichment.reconcile import DISCOGRAPHY_PRIORITIES, resoudre_date_de_sortie
 from src.utils.data_manager import DataManager
 from src.utils.database_backup import get_backup_manager
 from src.utils.dates import completer, meme_jour, precision
+from src.utils.observation import Observation
+from src.utils.reconcile import DISCOGRAPHY_PRIORITIES, resoudre_date_de_sortie
 
 CHAMP = "release_date"
 

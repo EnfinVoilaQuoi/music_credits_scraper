@@ -66,6 +66,10 @@ ABSENCE_LISTE_GENIUS = cle_absence("genius_api", "liste")
 #: un petit compteur. Expire selon l'âge de la sortie (`peremption.sans_compteur_perime`).
 CLE_SANS_COMPTEUR = cle_absence("spotify_web", "streams")
 
+#: L'ID Spotify de la fiche n'est plus servi, et rien ne le remplace : son compteur
+#: reste, l'album n'est rouvert qu'à l'expiration (même délai, `remplacants_spotify`).
+CLE_ID_SPOTIFY_MORT = cle_absence("spotify_web", "id_mort")
+
 #: Le constat « YouTube a répondu sans cette vidéo » : un par vidéo, sur la fiche.
 PREFIXE_VIDEO_MORTE = cle_absence("youtube_data", "video:")
 

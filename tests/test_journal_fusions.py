@@ -7,10 +7,10 @@ import pytest
 from sqlalchemy import text
 
 from scripts import defaire_fusion
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.utils import corrections_fiches, editions
 from src.utils import journal_fusions as jf
+from src.utils.observation import Observation
 
 
 def _contenu(base) -> dict:

@@ -7,10 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.services import politiques_revue, revue, revue_auto
 from src.utils import spotify_identity, titre_annee
+from src.utils.observation import Observation
 from src.utils.titre_annee import (
     EXCLUES_LRC,
     EXCLUES_SONGBPM,

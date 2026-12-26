@@ -55,6 +55,7 @@ from src.services.familles_audit.assemblage import (
     tableau,
 )
 from src.services.familles_audit.certifs import certifs, certifs_non_reliees, magasin_des_certifs
+from src.services.familles_audit.corrections import corrections_dementies
 from src.services.familles_audit.credits import (
     credit_graphie,
     credits_d_un_homonyme,
@@ -278,6 +279,7 @@ __all__ = [
     "compteurs_chez_une_version",
     "court_par_nature",
     "couverture_des_durees",
+    "corrections_dementies",
     "credit_graphie",
     "credits_d_un_homonyme",
     "credits_en_double",

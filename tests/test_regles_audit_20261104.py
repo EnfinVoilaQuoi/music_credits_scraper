@@ -9,7 +9,6 @@ par la publication de l'interprète principal.
 import pytest
 from sqlalchemy import text
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.models.track import TrackVideo
 from src.services import audit as au
@@ -17,6 +16,7 @@ from src.services import ecarts_deezer as ed
 from src.services import politiques_revue as pol
 from src.services import revue, revue_auto
 from src.utils import corrections_fiches as cf
+from src.utils.observation import Observation
 
 _A = Artist(name="Souffrance")
 

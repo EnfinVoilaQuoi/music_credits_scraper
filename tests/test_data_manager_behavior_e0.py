@@ -740,7 +740,7 @@ class TestLyricsSyncedObservations:
         # get_artist_tracks rend lyrics_synced = LRCLIB, confidence 2 (croisé).
         # Depuis le chantier A (lot 4), le verdict est calculé à l'ÉCRITURE et
         # lu en colonne : une observation glissée en SQL brut n'est plus vue.
-        from src.enrichment.observation import Observation
+        from src.utils.observation import Observation
 
         artist = _artiste(data_manager)
         track_id = _sauve_track(data_manager, artist, "Sync")

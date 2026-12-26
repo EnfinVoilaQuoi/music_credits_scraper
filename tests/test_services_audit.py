@@ -37,7 +37,7 @@ class TestInvariants:
     def test_colonne_qui_ne_suit_pas_ses_observations(self, data_manager, isha):
         """La colonne `duration` dit 999 s, ses observations disent 200 s."""
         _, t = isha
-        from src.enrichment.observation import Observation
+        from src.utils.observation import Observation
 
         data_manager.record_discography_observations(t.id, [Observation("duration", 200, "deezer")])
         _sql(data_manager, "UPDATE tracks SET duration = 999 WHERE id = :t", t=t.id)
@@ -340,7 +340,7 @@ class TestHausse:
         _, hausse, avait = au.apres_run(data_manager, a, tmp_path)
         assert hausse == {} and not avait
 
-        from src.enrichment.observation import Observation
+        from src.utils.observation import Observation
 
         # Une durée que fait une plateforme (sans elle : indécidable, hors critère).
         data_manager.record_discography_observations(t.id, [Observation("duration", 5, "deezer")])
@@ -423,7 +423,7 @@ def test_couverture_des_durees_hors_critere(data_manager, isha):
     """2026-11-09 : une durée qu'aucune source qui fait foi ne porte n'est pas
     une erreur, mais la part de ces durées se suit — une ligne du tableau, un
     champ de `vers_dict`, aucun cas."""
-    from src.enrichment.observation import Observation
+    from src.utils.observation import Observation
 
     a, t = isha
     for titre, sources in (("Vidéo", ["youtube_video"]), ("Discogs", ["discogs", "legacy"])):
@@ -714,7 +714,7 @@ def test_deux_pages_au_meme_texte_au_panneau(data_manager, isha):
 def test_lrc_minute_au_dela_de_la_duree(data_manager, isha):
     """Un LRC qui court après la fin du morceau : l'un des deux est faux, et
     l'audit dit si la durée était confirmée (2026-10-13)."""
-    from src.enrichment.observation import Observation
+    from src.utils.observation import Observation
 
     _, t = isha
     data_manager.record_discography_observations(
@@ -1008,7 +1008,7 @@ class TestIsrcDUnTitreJoint:
 
     def test_les_durees_lues_par_identifiant_seulement(self, data_manager, isha):
         """`durees_par_identifiant` ne lit que les catalogues lus par ID."""
-        from src.enrichment.observation import Observation
+        from src.utils.observation import Observation
 
         _, t = isha
         data_manager.record_discography_observations(
@@ -1119,7 +1119,7 @@ def test_duree_discogs_dementie_par_deezer_et_apple_hors_critere(data_manager, i
     2:14), pas dans le rapprochement par titre ; le run la repose. Discogs est
     FRAGILE (contredit, ne soutient jamais) et 7e des priorités : la colonne
     garde les catalogues, et l'audit ne compte rien au critère."""
-    from src.enrichment.observation import Observation
+    from src.utils.observation import Observation
 
     _, t = isha
     data_manager.record_discography_observations(
@@ -1433,7 +1433,7 @@ class TestFamillesNues:
 
     def test_des_paroles_heritees_ne_dementent_pas_deux_catalogues(self, data_manager, isha):
         """« Le monde de demain (Live à Paris-Bercy 2008) », 34 s (2026-11-25)."""
-        from src.enrichment.observation import Observation
+        from src.utils.observation import Observation
 
         _, t = isha
         regle = au.paroles_heritees_hors_debit
@@ -1485,8 +1485,8 @@ class TestFamillesNues:
         """Future « Like I Never Left » (2026-12-07) : 1 549 s sur Spotify seul,
         jugé indécidable à la main. Le cas reste compté, hors critère ; ses
         preuves changent, il revient."""
-        from src.enrichment.observation import Observation
         from src.utils import corrections_fiches as cf
+        from src.utils.observation import Observation
 
         a, t = isha
         _sql(data_manager, "UPDATE tracks SET duration = 1549 WHERE id = :t", t=t.id)
@@ -1744,7 +1744,7 @@ class TestFamillesNues:
 def test_date_ancienne_pour_information(data_manager, isha):
     """2026-11-09 : « Lacrimosa » 1792 (juste), « Suicide » 1861 chez Kanye West
     (douteux) — montrés avec leurs sources, hors critère."""
-    from src.enrichment.observation import Observation
+    from src.utils.observation import Observation
 
     a, t = isha
     recente = Track(title="Récente", artist=a)

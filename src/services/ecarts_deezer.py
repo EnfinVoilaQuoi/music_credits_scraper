@@ -40,7 +40,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from src.api.genius_api import QuotaGeniusAtteint
-from src.enrichment.observation import Observation
 from src.models import ReleaseObservation
 from src.models.track import Credit, CreditRole, Track
 from src.observability.issues import SansReponse
@@ -55,6 +54,7 @@ from src.utils.corrections_fiches import (
     memoriser_deezer_refuse,
 )
 from src.utils.logger import etape_de_flux, get_logger
+from src.utils.observation import Observation
 from src.utils.seuils_durees import AUTRE_VERSION_S, MEME_ENREGISTREMENT_S, MEME_FICHIER_S
 from src.utils.spotify_identity import meme_enregistrement_pour
 from src.utils.title_matching import (

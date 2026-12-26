@@ -12,8 +12,8 @@ Deux rôles :
 import sqlite3
 from contextlib import closing
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
+from src.utils.observation import Observation
 
 
 def _artiste_sauve(data_manager, name="Artiste Test") -> Artist:

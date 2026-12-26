@@ -16,6 +16,7 @@ import collections
 import sys
 
 from src.persistence import brut
+from src.utils import totaux_spotify_deduits as deduits
 from src.utils.data_manager import DataManager
 from src.utils.database_backup import get_backup_manager
 from src.utils.logger import configurer_journaux
@@ -57,9 +58,13 @@ def main() -> int:
     # Ce qui se déduit des fiches d'un disque, sur toute la base quel que soit le filtre.
     with dm.engine.connect() as conn:
         totaux = totaux_perimes(conn)
+        spotify = deduits.totaux_a_deduire(conn)
         places = pistes_a_numeroter(conn, brut.chemin_lu())
         places += fiches_a_numeroter(conn, brut.chemin_lu())
-    print(f"{len(totaux)} total(aux) YouTube Music de disque et {len(places)} numéro(s) à poser")
+    print(
+        f"{len(totaux)} total(aux) YouTube Music et {len(spotify)} total(aux) Spotify de disque, "
+        f"{len(places)} numéro(s) à poser"
+    )
     if not args.apply or not (changements or totaux or places):
         print("(à blanc — relancer avec --apply pour écrire)")
         return 0
@@ -70,7 +75,9 @@ def main() -> int:
     print(f"💾 Backup : {backup}")
     print(f"✅ {len(dm.rematerialiser(ids, appliquer=True))} fiche(s) recalculée(s).")
     print(
-        f"💿 {remettre_a_jour(dm.engine)} total(aux) de disque, 🔢 {numeroter(dm.engine)} numéro(s)."
+        f"💿 {remettre_a_jour(dm.engine)} total(aux) YouTube Music et "
+        f"{deduits.remettre_a_jour(dm.engine)} Spotify de disque, "
+        f"🔢 {numeroter(dm.engine)} numéro(s)."
     )
     return 0
 

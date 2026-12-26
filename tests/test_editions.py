@@ -5,9 +5,9 @@ version et remaster sont UN morceau ; la ligne de la fiche garde les données
 de l'original, chaque édition vit dans `track_editions`.
 """
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.utils import editions
+from src.utils.observation import Observation
 
 
 def _t(titre, id_=None, secondary_role=None, relationships=None):

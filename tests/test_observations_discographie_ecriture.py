@@ -7,9 +7,9 @@ Fixture `data_manager` (base tmp, schéma Alembic à jour), jamais de réseau.
 
 from sqlalchemy import text
 
-from src.enrichment.observation import Observation
-from src.enrichment.reconcile import Resolution, apply_resolutions
 from src.models import Artist, Track
+from src.utils.observation import Observation
+from src.utils.reconcile import Resolution, apply_resolutions
 
 
 def _artist(dm):

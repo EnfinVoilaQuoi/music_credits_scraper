@@ -95,8 +95,8 @@ class TestDurees:
         2026-11-23, 301 colonnes tenues par `spotify_web`, aucune isolée au
         vote. Un réordonnancement qui la ferait passer devant ces catalogues
         casse ce test."""
-        from src.enrichment.observation import Observation
-        from src.enrichment.reconcile import DISCOGRAPHY_PRIORITIES, resoudre_duree
+        from src.utils.observation import Observation
+        from src.utils.reconcile import DISCOGRAPHY_PRIORITIES, resoudre_duree
 
         durees = {"spotify_web": 78, "reccobeats": 275, **temoins}
         t = _t(spotify_id="SP", durations_observees=durees)
@@ -115,7 +115,7 @@ class TestDurees:
         plus UNE famille de catalogues solides et indépendants de la page
         (ni fragile, ni de la famille `spotify`) — deux ne peuvent donc jamais
         la démentir tant qu'elle tient la colonne."""
-        from src.enrichment.reconcile import DISCOGRAPHY_PRIORITIES
+        from src.utils.reconcile import DISCOGRAPHY_PRIORITIES
         from src.utils.vote_durees import FRAGILES, HORS_VOTE, famille
 
         ordre = DISCOGRAPHY_PRIORITIES["duration"]
@@ -668,7 +668,7 @@ class TestLienHorsDuDisque:
 
 
 def _ctx_mesures(track, champ, valeurs):
-    from src.enrichment.observation import Observation
+    from src.utils.observation import Observation
 
     obs = [Observation(champ, v, s) for s, v in valeurs.items()]
     return revue.contexte([track], {track.id: obs})
@@ -2112,7 +2112,7 @@ class TestSongbpmTitreContenu:
     MESURES = (("bpm", 140), ("key", 5), ("mode", 1), ("duration", 205))
 
     def _paire(self, court, long, titres=("Reste", "reste à vivre")):
-        from src.enrichment.observation import Observation
+        from src.utils.observation import Observation
 
         a = _t(titres[0], 10, durations_observees={**court, "songbpm": 205})
         b = _t(titres[1], 11, durations_observees={**long, "songbpm": 205})

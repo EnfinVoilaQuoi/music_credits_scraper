@@ -619,8 +619,8 @@ def test_la_fusion_re_arbitre_la_duree(data_manager):
     apportait cinq observations de durée, la colonne restait vide."""
     from sqlalchemy import text
 
-    from src.enrichment.observation import Observation
     from src.models import Artist, Track
+    from src.utils.observation import Observation
 
     a = Artist(name="Flynt")
     a.id = data_manager.save_artist(a)

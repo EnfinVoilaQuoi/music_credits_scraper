@@ -396,7 +396,7 @@ def test_seul_un_groupe_confirme_entre_dans_groupes_artiste(data_manager):
     écrit et le chargement lisent les mêmes groupes."""
     from sqlalchemy import text
 
-    from src.enrichment.observation import Observation
+    from src.utils.observation import Observation
 
     a = Artist(name="Soprano")
     a.id = data_manager.save_artist(a)

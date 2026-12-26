@@ -12,11 +12,9 @@ from src.services.familles_audit.modele import ERREUR, Cas, _lib
 from src.services.panneau.modele import RUN
 from src.utils import numeros_de_piste
 from src.utils.numeros_de_piste import pistes_a_numeroter
+from src.utils.totaux_spotify_deduits import MARGE_DU_TOTAL
 from src.utils.totaux_ytm import totaux_perimes
 
-#: Un total de disque sous une seule de ses pistes : lus à deux dates, les compteurs
-#: s'écartent un peu sans que rien soit faux.
-MARGE_DU_TOTAL = 1.1
 #: Une page Genius que l'étape Crédits n'a pas encore vue à cet âge ne le sera plus seule :
 #: la discographie qui l'a créée s'est arrêtée avant de planifier son run (30 jours
 #: jusqu'au 2026-12-25 : 28 pages vues sur 226). La veille lance alors leurs crédits.
@@ -28,8 +26,8 @@ SEUIL_D_UN_SAUT = 100_000
 def totaux_sous_une_piste(c, pistes) -> list[Cas]:
     """Le total Spotify d'un disque est SOUS le compteur d'une seule de ses pistes :
     impossible (Outkast « Ms. Jackson / Sole Sunday », 41 M contre 1,77 milliard).
-    Kworb ne compte que les parutions qu'il suit ; le total du lecteur web, la somme
-    des pistes, le remplace : à refaire par un run de streams complet."""
+    Chaque fin de run le déduit de ses fiches (`totaux_spotify_deduits`) ; un cas = un
+    écrivain qui ne passe pas par là."""
     par_id = {t["id"]: t for t in pistes}
     pires: dict[int, tuple[int, int, str, int]] = {}
     for r in c.execute(
@@ -68,7 +66,7 @@ def totaux_ytm_perimes(engine, pistes) -> list[Cas]:
             "total_ytm_perime",
             noms[p.artist_id],
             [premiere[(p.artist_id, p.titre)]] if (p.artist_id, p.titre) in premiere else [],
-            f"« {p.titre} » : {p.en_base or 0:,} vues en base, {p.total:,} pour ses fiches",
+            f"« {p.titre} » : {p.en_base or 0:,} vues en base, {p.total or 0:,} pour ses fiches",
             RUN,
         )
         for p in perimes

@@ -10,10 +10,10 @@ from contextlib import closing
 
 from sqlalchemy import text
 
-from src.enrichment.observation import Observation
 from src.models import Track
 from src.services import audit as au
 from src.utils.lrc_garde import audios_des_lrc
+from src.utils.observation import Observation
 from tests.aide_fiches import artiste_en_base as _artiste
 from tests.aide_fiches import colonne as _colonne
 

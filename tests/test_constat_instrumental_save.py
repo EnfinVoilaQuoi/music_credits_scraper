@@ -13,9 +13,9 @@ from datetime import datetime
 import pytest
 from sqlalchemy import text
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.services import audit
+from src.utils.observation import Observation
 
 _GENIUS = 5308116
 _LRC = "[00:01.00] une ligne\n[00:05.00] une autre"

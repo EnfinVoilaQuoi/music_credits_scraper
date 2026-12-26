@@ -8,14 +8,23 @@ from datetime import datetime
 from sqlalchemy import bindparam, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 
-from src.enrichment.observation import Observation
 from src.models import Track
 from src.persistence.schema import tracks
+from src.utils import reconcile as _reconcile
 from src.utils.journal_fusions import JournalDeFusion
 from src.utils.logger import get_logger
+from src.utils.observation import Observation
 from src.utils.paroles_genius import a_des_paroles
+from src.utils.reconcile import (
+    DISCOGRAPHY_PRIORITIES,
+    _reconcile_lyrics_synced,
+    resolve_by_priority,
+    resoudre_date_de_sortie,
+    resoudre_duree,
+)
 from src.utils.track_mapper import _clean_duration
 from src.utils.track_soeurs import (
+    SQL_MEME_ENREGISTREMENT_SANS_PAGE,
     aligner_dates_des_streams,
     aligner_lien_youtube_des_soeurs,
     ids_soeurs,
@@ -85,12 +94,6 @@ class DepotVerdicts:
         qui est le cas voulu après une purge (un ID retiré emporte ses
         conséquences, il ne les laisse pas en place sans preuve).
         """
-        from src.enrichment.reconcile import (
-            DISCOGRAPHY_PRIORITIES,
-            resolve_by_priority,
-            resoudre_date_de_sortie,
-            resoudre_duree,
-        )
         from src.utils.dates import completer as _completer
 
         observations = self._get_observations(conn, track_id)
@@ -153,8 +156,6 @@ class DepotVerdicts:
     def _durees_editions(conn, track_id: int) -> tuple[int, ...]:
         """Durées des éditions connues de la fiche (`track_editions`), pour le
         veto du vote — lues seulement s'il est levé (`reconcile.VETO_DU_VOTE`)."""
-        from src.enrichment import reconcile as _reconcile
-
         if not _reconcile.VETO_DU_VOTE:
             return ()
         return tuple(
@@ -306,7 +307,6 @@ class DepotVerdicts:
         par les paroles Genius, rien pour un instrumental constaté) écrit en
         colonne (chantier A, lot 4). Sans observation, ou si le moteur ne
         conclut pas, la colonne reste."""
-        from src.enrichment.reconcile import _reconcile_lyrics_synced
         from src.utils.concordance_paroles import paroles_de_reference
         from src.utils.lrc_garde import (
             CHAMP_DUREE_AUDIO,
@@ -427,28 +427,27 @@ class DepotVerdicts:
             gid = conn.execute(
                 text("SELECT genius_id FROM tracks WHERE id = :t"), {"t": tid}
             ).scalar()
-            if gid:
-                jumelles = ids_soeurs(conn, tid, gid)[0]
-                # Les observations de l'ENREGISTREMENT d'abord : un écrivain
-                # qui n'en pose que sur SA ligne laissait la sœur recalculer
-                # sans elles (« Outro » : 167 s chez Josman, 421 s chez Népal,
-                # 2026-10-29). Les retraits, eux, passent par
-                # `effacer_chez_les_soeurs` — garde : `test_retraits_d_observations`.
-                if jumelles:
-                    unir_observations(conn, [tid, *jumelles])
-                    # Les ÉDITIONS aussi : leur durée entre dans le verdict de
-                    # la durée (« Make Her Say » notée chez Kid Cudi, pas chez
-                    # Kanye, 2026-10-29).
-                    unir_editions(conn, [tid, *jumelles])
-                    # Les VIDÉOS et leur relevé : elles décrivent l'enregistrement
-                    # (« Mr No » chez Caballero, pas chez JeanJass, 2026-11-06).
-                    # Le partage et le jugement des vues restent par ligne.
-                    unir_videos(conn, [tid, *jumelles])
-                    # Le lien YouTube principal et sa NATURE : un relevé des
-                    # vues ne la posait que sur SA ligne (« In Common (Remix) »,
-                    # « audio » chez Kanye, « unknown » chez Travis, 2026-10-30).
-                    aligner_lien_youtube_des_soeurs(conn, tid)
-                a_faire.update(jumelles)
+            jumelles = ids_soeurs(conn, tid, gid)[0]
+            # Les observations de l'ENREGISTREMENT d'abord : un écrivain
+            # qui n'en pose que sur SA ligne laissait la sœur recalculer
+            # sans elles (« Outro » : 167 s chez Josman, 421 s chez Népal,
+            # 2026-10-29). Les retraits, eux, passent par
+            # `effacer_chez_les_soeurs` — garde : `test_retraits_d_observations`.
+            if jumelles:
+                unir_observations(conn, [tid, *jumelles])
+                # Les ÉDITIONS aussi : leur durée entre dans le verdict de
+                # la durée (« Make Her Say » notée chez Kid Cudi, pas chez
+                # Kanye, 2026-10-29).
+                unir_editions(conn, [tid, *jumelles])
+                # Les VIDÉOS et leur relevé : elles décrivent l'enregistrement
+                # (« Mr No » chez Caballero, pas chez JeanJass, 2026-11-06).
+                # Le partage et le jugement des vues restent par ligne.
+                unir_videos(conn, [tid, *jumelles])
+                # Le lien YouTube principal et sa NATURE : un relevé des
+                # vues ne la posait que sur SA ligne (« In Common (Remix) »,
+                # « audio » chez Kanye, « unknown » chez Travis, 2026-10-30).
+                aligner_lien_youtube_des_soeurs(conn, tid)
+            a_faire.update(jumelles)
         # Les AUTRES porteurs de leurs vidéos (même artiste) : une vidéo reçue
         # par l'union des sœurs peut devenir partagée avec une fiche hors de la
         # famille, dont le total change sans qu'elle ait été touchée
@@ -580,9 +579,12 @@ class DepotVerdicts:
                     )
         return divergences
 
-    def realigner_soeurs(self, *, appliquer: bool = False) -> dict[int, int]:
+    def realigner_soeurs(
+        self, *, appliquer: bool = False, sans_page: bool = False
+    ) -> dict[int, int]:
         """Rejoue `synchroniser_soeurs` sur chaque famille de lignes sœurs (même
-        `genius_id` chez plusieurs artistes), puis rematérialise ses membres —
+        `genius_id` chez plusieurs artistes, ou sans page, même ISRC et même ID
+        Deezer), puis rematérialise ses membres —
         rattrapage des familles divergées avant la règle « la lecture la plus
         récente de la page l'emporte » (2026-10-12), du lien YouTube arbitré
         (2026-10-26), de l'union des éditions (2026-10-29) et de celle des vidéos
@@ -596,16 +598,33 @@ class DepotVerdicts:
         d'écriture ne dure que le temps d'une famille (un run peut tourner à
         côté, cf. `rematerialiser`). Le recalcul de fin de transaction suit
         aussi les AUTRES porteurs des vidéos de la famille : une union qui
-        change le total d'une fiche hors famille est recalculée avec elle."""
+        change le total d'une fiche hors famille est recalculée avec elle.
+
+        `sans_page` : seulement les familles sans page Genius (quelques secondes, contre
+        plus de 6 min pour la base)."""
         changes: dict[int, int] = {}
         with self.engine.connect() as conn:
             try:
-                familles = conn.execute(
-                    text(
-                        "SELECT genius_id, MIN(id) FROM tracks WHERE genius_id IS NOT NULL "
-                        "GROUP BY genius_id HAVING COUNT(DISTINCT artist_id) > 1"
+                familles = (
+                    []
+                    if sans_page
+                    else conn.execute(
+                        text(
+                            "SELECT genius_id, MIN(id) FROM tracks WHERE genius_id IS NOT NULL "
+                            "GROUP BY genius_id HAVING COUNT(DISTINCT artist_id) > 1"
+                        )
+                    ).all()
+                )
+                familles += [
+                    (None, tid)
+                    for (tid,) in conn.execute(
+                        text(
+                            "SELECT DISTINCT a.id FROM tracks a JOIN tracks b "  # noqa: S608
+                            f"ON b.isrc = a.isrc AND b.id > a.id "
+                            f"WHERE {SQL_MEME_ENREGISTREMENT_SANS_PAGE}"
+                        )
                     )
-                ).all()
+                ]
                 conn.rollback()
                 for gid, tid in familles:
                     transaction = conn.begin()
@@ -638,7 +657,7 @@ class DepotVerdicts:
                         )
                     )
                     if reecrites:
-                        changes[gid] = reecrites
+                        changes[gid or f"#{tid}"] = reecrites
             except SQLAlchemyError as e:
                 # Les familles déjà COMMITÉES (avec `appliquer`) le restent :
                 # chacune est cohérente seule. Le compte rendu s'arrête là.

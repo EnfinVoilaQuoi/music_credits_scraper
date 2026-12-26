@@ -11,13 +11,13 @@ from datetime import datetime
 from src.api.deezer_api import DeezerAPI
 from src.enrichment.base import Capability
 from src.enrichment.context import EnrichmentContext
-from src.enrichment.observation import Observation
 from src.models import ReleaseObservation, Track
 from src.observability.issues import SansReponse
 from src.utils.bpm_vote import sanitize_bpm
 from src.utils.corrections_fiches import deezer_refuses, isrcs_refuses
 from src.utils.deezer_identity import albums_des_homonymes
 from src.utils.logger import get_logger
+from src.utils.observation import Observation
 from src.utils.spotify_identity import artistes_connus
 
 logger = get_logger(__name__)

@@ -140,11 +140,11 @@ def ids_soeurs(conn, track_id: int, genius_id) -> tuple[list[int], list[int]]:
     identiques — **le doublon deviendrait invisible**. D'où la séparation ici, et
     le signalement.
 
-    Rend `([], [])` si `genius_id` est NULL : le champ est nullable et rien ne
-    permet alors de rattacher la ligne à un enregistrement.
+    Sans page Genius (`genius_id` NULL), l'enregistrement se reconnaît à ses
+    identifiants : `_jumelles_sans_page`.
     """
     if genius_id is None or genius_id == "":
-        return [], []
+        return _jumelles_sans_page(conn, track_id), []
     from sqlalchemy import text
 
     lignes = (
@@ -172,6 +172,35 @@ def ids_soeurs(conn, track_id: int, genius_id) -> tuple[list[int], list[int]]:
             f"le partage ne les touche pas (il rendrait le doublon invisible)"
         )
     return jumelles, doublons
+
+
+#: Deux lignes SANS page (`a`, `b`) d'un même enregistrement : même ISRC ET même ID
+#: Deezer, chez deux artistes. Deux ID Spotify différents : à l'humain d'abord, les unir
+#: en choisirait un seul.
+SQL_MEME_ENREGISTREMENT_SANS_PAGE = (
+    "a.genius_id IS NULL AND b.genius_id IS NULL AND a.artist_id <> b.artist_id "
+    "AND a.isrc <> '' AND a.isrc = b.isrc AND a.deezer_id = b.deezer_id "
+    "AND COALESCE(NULLIF(a.spotify_id, ''), b.spotify_id, '') "
+    "= COALESCE(NULLIF(b.spotify_id, ''), a.spotify_id, '')"
+)
+
+
+def _jumelles_sans_page(conn, track_id: int) -> list[int]:
+    """Les lignes sans page du même enregistrement (validé par l'utilisateur le
+    2026-12-26) : une piste Deezer posée chez chaque artiste crédité, 67 paires dont 40
+    aux vues ou aux streams différents, chaque run n'écrivant que chez le sien."""
+    from sqlalchemy import text
+
+    return [
+        r[0]
+        for r in conn.execute(
+            text(
+                "SELECT b.id FROM tracks a JOIN tracks b ON b.isrc = a.isrc "  # noqa: S608
+                f"WHERE a.id = :tid AND {SQL_MEME_ENREGISTREMENT_SANS_PAGE} ORDER BY b.id"
+            ),
+            {"tid": track_id},
+        )
+    ]
 
 
 #: Données lues sur la PAGE Genius (même page pour toutes les sœurs) : la

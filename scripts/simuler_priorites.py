@@ -35,8 +35,8 @@ from datetime import date
 from pathlib import Path
 
 from src.config import DATA_DIR
-from src.enrichment.observation import Observation
-from src.enrichment.reconcile import (
+from src.utils.observation import Observation
+from src.utils.reconcile import (
     DISCOGRAPHY_PRIORITIES,
     resolve_by_priority,
     resoudre_date_de_sortie,

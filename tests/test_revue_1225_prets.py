@@ -6,7 +6,6 @@ import pytest
 from sqlalchemy import text
 
 from scripts import defaire_fusion
-from src.enrichment.observation import Observation
 from src.models import Artist, ArtistRelation, Track
 from src.models.track import TrackVideo
 from src.services import ecarts_deezer as ed
@@ -15,6 +14,7 @@ from src.services.panneau.detecteurs import videos, videos_partagees
 from src.utils import corrections_fiches as cf
 from src.utils import journal_fusions as jf
 from src.utils import update_ytmusic
+from src.utils.observation import Observation
 from tests.aide_fiches import artiste_en_base
 
 

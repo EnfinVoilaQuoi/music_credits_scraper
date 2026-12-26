@@ -27,9 +27,9 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track, TrackVideo
 from src.services import audit
+from src.utils.observation import Observation
 
 _LRC = {
     "a": "[00:01.00] premier\n[00:05.00] deuxième\n[00:09.00] troisième\n[00:13.00] fin",

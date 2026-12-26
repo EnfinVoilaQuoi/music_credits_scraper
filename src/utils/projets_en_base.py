@@ -810,7 +810,8 @@ def poser_streams_spotify(
 ) -> None:
     """Le total Spotify du disque, aux arbitrages d'`upsert_album` : un total
     Kworb n'écrase jamais un total `spotify_web` (Kworb ne somme que les
-    morceaux de l'artiste) ; les ID d'édition fusionnent toujours ; un
+    morceaux de l'artiste), un total déduit des `fiches` si (il n'est calculé que
+    quand l'autre est impossible, `totaux_spotify_deduits`) ; les ID d'édition fusionnent toujours ; un
     quotidien absent n'efface pas celui de Kworb. Le total de CHAQUE édition
     (`editions_json`, {ID d'album Spotify: total}) va sur l'édition."""
     ex = conn.execute(
@@ -821,7 +822,7 @@ def poser_streams_spotify(
         return
     quand = updated_at or datetime.now()
     valeurs = {"spotify_album_ids": _fusion_ids(ex[1], spotify_album_ids)}
-    if not (ex[0] == "spotify_web" and source != "spotify_web"):
+    if not (ex[0] == "spotify_web" and source not in ("spotify_web", "fiches")):
         valeurs.update(
             spotify_streams=streams, spotify_streams_updated=quand, spotify_streams_source=source
         )

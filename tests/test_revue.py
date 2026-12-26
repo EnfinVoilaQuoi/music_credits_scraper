@@ -2,10 +2,10 @@
 
 from types import SimpleNamespace
 
-from src.enrichment.observation import Observation
 from src.models import Artist, Track
 from src.models.track import Credit, CreditRole, TrackVideo
 from src.services import revue
+from src.utils.observation import Observation
 from tests.aide_invites import feats
 
 _A = Artist(name="A2H")
@@ -1957,7 +1957,7 @@ class TestConsensusDesVoix:
 
     @staticmethod
     def _cas(**bpms):
-        from src.enrichment.reconcile import _reconcile_bpm
+        from src.utils.reconcile import _reconcile_bpm
 
         obs = [Observation("bpm", v, s) for s, v in bpms.items()]
         t = _t("x", 1)
@@ -2005,7 +2005,7 @@ class TestTonaliteDesVoix:
     indépendantes ; le panneau ne montre plus ce que ce consensus tranche."""
 
     def test_erase_me(self):
-        from src.enrichment.reconcile import reconcile
+        from src.utils.reconcile import reconcile
 
         obs = [
             Observation(champ, valeur, source)

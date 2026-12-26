@@ -8,11 +8,11 @@ import asyncio
 from sqlalchemy import text
 
 from src.enrichment.context import EnrichmentContext
-from src.enrichment.observation import Observation
 from src.enrichment.providers import songbpm as mod
 from src.models import Artist, Track
 from src.services import audit as au
 from src.utils import corrections_fiches as cf
+from src.utils.observation import Observation
 
 
 def test_cle_et_lecture():

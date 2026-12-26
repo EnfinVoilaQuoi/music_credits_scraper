@@ -307,7 +307,7 @@ class TestJointureTardive:
 
 def _date(data_manager, track, valeur, source="genius"):
     """Pose une date AVEC SA PRÉCISION, comme le fait un producteur."""
-    from src.enrichment.observation import Observation
+    from src.utils.observation import Observation
 
     data_manager.record_discography_observations(
         track.id, [Observation(field="release_date", value=valeur, source=source)]

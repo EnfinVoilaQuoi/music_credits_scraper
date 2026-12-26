@@ -489,6 +489,8 @@ class TestFraicheurDesTotaux:
             "kworb": ("kworb", "2026-10-30T00:00:00"),
             "jamais": (None, None),
             "frais": ("spotify_web", "2026-10-30T00:00:00"),
+            # Déduit des fiches : la même page redonnerait le même total impossible.
+            "deduit": ("fiches", "2026-10-30T00:00:00"),
         }
         groupes = {c: [c] for c in totaux}
         assert albums_a_totaliser(groupes, totaux, now) == ["kworb", "jamais", "ancien", "recent"]

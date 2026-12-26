@@ -239,7 +239,7 @@ class TestObservationsOverride:
     observations réconciliées (colonnes droppées, plus de fallback)."""
 
     def _obs(self, field, value, source, confidence=None):
-        from src.enrichment.observation import Observation
+        from src.utils.observation import Observation
 
         return Observation(field=field, value=value, source=source, confidence=confidence)
 

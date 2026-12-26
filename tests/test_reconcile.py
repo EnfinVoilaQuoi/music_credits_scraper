@@ -1,4 +1,4 @@
-"""Tests du moteur de réconciliation (src/enrichment/reconcile).
+"""Tests du moteur de réconciliation (src/utils/reconcile).
 
 Le moteur est PUR : il prend des `Observation` et rend un verdict par champ.
 - BPM : on vérifie que la sémantique de `reconcile_bpm` (§8.3) est préservée à
@@ -9,15 +9,15 @@ Le moteur est PUR : il prend des `Observation` et rend un verdict par champ.
 
 import pytest
 
-from src.enrichment.observation import Observation
-from src.enrichment.reconcile import (
+from src.models import Artist, Track
+from src.utils.observation import Observation
+from src.utils.reconcile import (
     LEGACY_SOURCE,
     MANUAL_SOURCE,
     apply_resolutions,
     reconcile,
     reconcile_spotify_streams,
 )
-from src.models import Artist, Track
 from tests.lrc_verdict import verdict_lrc
 
 # Attrs routés vers le sous-objet track.audio par le helper _track (Phase 5).
@@ -572,14 +572,14 @@ class TestChampsDeclares:
     tranche pas — même avec deux sources, aucun verdict, aucun avertissement."""
 
     def test_le_champ_propose_par_songbpm_en_fait_partie(self):
-        from src.enrichment.reconcile import CHAMPS_DECLARES
+        from src.utils.reconcile import CHAMPS_DECLARES
         from src.utils.spotify_identity import CHAMP_ID_PROPOSE
 
         assert CHAMP_ID_PROPOSE in CHAMPS_DECLARES
 
     def test_jamais_arbitre(self, caplog):
-        from src.enrichment.observation import Observation
-        from src.enrichment.reconcile import reconcile
+        from src.utils.observation import Observation
+        from src.utils.reconcile import reconcile
 
         obs = [
             Observation("spotify_id_propose", "A" * 22, "songbpm"),
@@ -592,9 +592,9 @@ class TestChampsDeclares:
     def test_la_duree_audio_du_lrc_en_fait_partie(self, caplog):
         """2026-10-27 : la durée de l'audio d'un LRC se lit par source, dans la
         stratégie LRC ; LRCLIB et YTM ensemble ne la font pas trancher."""
-        from src.enrichment.observation import Observation
-        from src.enrichment.reconcile import reconcile
         from src.utils.lrc_garde import CHAMP_DUREE_AUDIO
+        from src.utils.observation import Observation
+        from src.utils.reconcile import reconcile
 
         obs = [
             Observation(CHAMP_DUREE_AUDIO, 212, "lrclib"),
@@ -611,8 +611,8 @@ class TestDureeYtmDementie:
 
     @staticmethod
     def _resoudre(**durees):
-        from src.enrichment.observation import Observation
-        from src.enrichment.reconcile import DISCOGRAPHY_PRIORITIES, resoudre_duree
+        from src.utils.observation import Observation
+        from src.utils.reconcile import DISCOGRAPHY_PRIORITIES, resoudre_duree
 
         obs = [Observation("duration", v, s) for s, v in durees.items()]
         return resoudre_duree(obs, DISCOGRAPHY_PRIORITIES["duration"], "Enfants terribles")
@@ -625,8 +625,8 @@ class TestDureeYtmDementie:
         assert r.value == 295
 
     def test_un_petit_ecart_ne_change_rien(self):
-        from src.enrichment.observation import Observation
-        from src.enrichment.reconcile import ytm_dementie_par_les_catalogues
+        from src.utils.observation import Observation
+        from src.utils.reconcile import ytm_dementie_par_les_catalogues
 
         assert not ytm_dementie_par_les_catalogues(
             240, [Observation("duration", 235, "spotify_web")]

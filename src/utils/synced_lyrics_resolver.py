@@ -15,7 +15,6 @@ n'est pas demandée) → testable offline avec des stubs. Son appelant est
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from src.enrichment.observation import Observation
 from src.utils.concordance_paroles import jugeable, lrc_dementi, paroles_de_reference
 from src.utils.corrections_fiches import (
     empreinte_lrc,
@@ -31,6 +30,7 @@ from src.utils.lrc_garde import (
     sans_lrc,
 )
 from src.utils.lyrics_sync import compare_synced, meme_minutage
+from src.utils.observation import Observation
 from src.utils.titre_annee import EXCLUES_LRC, garde_pour
 from src.utils.version_descriptors import meme_socle
 

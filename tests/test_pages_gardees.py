@@ -137,18 +137,20 @@ def test_sans_brut_rien_ne_se_dit(data_manager, isha, garder):
 
 class TestPlateformes:
     @pytest.mark.parametrize(
-        ("titre", "artiste", "vus"),
+        ("titre", "artiste", "dit"),
         [
-            ("Un", "Un Homonyme", 0),  # le titre suffit : l'interprète s'écrit autrement
-            ("Autre graphie", "ISHA", 0),
-            ("Autre", "Un Homonyme", 1),
+            ("Un", "Un Homonyme", ("artiste_de_la_page", "decision")),
+            ("Un", "Bs Adebisi", None),  # « B.S. Adebisi », principal de la fiche
+            ("Autre graphie", "ISHA", None),
+            ("Autre", "Un Homonyme", ("page_d_un_autre", au.ERREUR)),
         ],
     )
-    def test_la_page_d_un_autre(self, data_manager, isha, garder, titre, artiste, vus):
-        _fiche(data_manager, isha, "Un", deezer_id="1", spotify_id="SP")
+    def test_la_page_d_un_autre(self, data_manager, isha, garder, titre, artiste, dit):
+        ids = {"deezer_id": "1", "spotify_id": "SP", "primary_artist_name": "B.S. Adebisi"}
+        _fiche(data_manager, isha, "Un", **ids)
         _deezer(garder, titre=titre, artiste=artiste)
         _spotify(garder, titre=titre, artiste=artiste)
-        assert _cas(data_manager) == [("page_d_un_autre", au.ERREUR)] * 2 * vus
+        assert _cas(data_manager) == ([dit] * 2 if dit else [])
 
     def test_un_nom_des_credits_suffit(self, data_manager, isha, garder):
         """Le morceau d'un autre, où l'artiste n'est que producteur."""
@@ -262,3 +264,17 @@ def test_la_discographie_rend_le_principal(data_manager, isha):
     relues = {t.title: t for t in data_manager.get_artist_tracks(isha.id)}
     assert (relues["A"].primary_artist_name, relues["A"].is_featuring) == (None, False)
     assert relues["B"].primary_artist_name == "RIVKA" and relues["B"].is_featuring
+
+
+@pytest.mark.parametrize(("duree", "vus"), [(207, 0), (120, 1)])
+def test_la_page_embed_quand_il_n_y_a_qu_elle(data_manager, isha, garder, duree, vus):
+    """« 02:00 » de SCH : 120 s en base, le titre lu comme une durée ; 197 s sur la page."""
+    from src.scrapers.spotify_id_scraper_v2 import SpotifyIDScraper
+
+    f = _fiche(data_manager, isha, "Un", spotify_id="SP")
+    _mesure(data_manager, f, "duration", "spotify_web", duree)
+    entite = {"name": "Un", "duration": 197_000, "artists": [{"name": "Isha"}]}
+    page = {"props": {"pageProps": {"state": {"data": {"entity": entite}}}}}
+    html = f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(page)}</script>'
+    brut.consigner("spotify_embed", SpotifyIDScraper._url_embed("SP"), 200, html.encode())
+    assert _cas(data_manager) == [("mesure_dementie", au.ERREUR)] * vus

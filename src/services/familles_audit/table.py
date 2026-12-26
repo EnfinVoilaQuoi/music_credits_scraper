@@ -41,6 +41,8 @@ FAMILLES = {
     "compteur_saute": "compteur Spotify multiplié par neuf, ou divisé par cinq, d'une lecture à l'autre",
     "auditeurs_sautent": "auditeurs mensuels triplés, ou tombés au tiers, d'une lecture à l'autre",
     "page_d_un_autre": "la page derrière l'ID (piste ou album) est celle d'un autre",
+    "artiste_de_la_page": "la page derrière l'ID, au bon titre, est d'un artiste que la fiche ne "
+    "nomme pas (homonyme ?)",
     "mesure_dementie": "durée, compteur ou ISRC ≠ la dernière page gardée de la même source",
     "principal_de_la_page": "Genius fait de l'artiste le principal, la base en nomme un autre",
     "certif_en_double": "même certification deux fois sur une fiche",
@@ -100,6 +102,7 @@ FAMILLES_DECISION: tuple[str, ...] = (
     "disque_en_bloc",
     "projets_divergents",
     "video_morte_sans_preuve",
+    "artiste_de_la_page",
 )
 
 

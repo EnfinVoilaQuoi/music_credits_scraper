@@ -8,14 +8,16 @@ from contextlib import closing
 
 from src.persistence.brut import DonneesAbsentes
 from src.services.familles_audit.modele import Cas, _lib
-from src.services.panneau.modele import RUN
-from src.utils.pages_gardees import PagesGardees, credits_absents, page_d_un_autre
+from src.services.panneau.modele import DECISION, RUN
+from src.utils.pages_gardees import PagesGardees, artiste_inconnu, credits_absents, page_d_un_autre
 from src.utils.title_matching import normalize_name
 from src.utils.version_descriptors import meme_disque
 
 #: Une source arrondit sa durée d'une lecture à l'autre ; Deezer en a corrigé cinq de 2
 #: à 3 s sans que la base suive (2026-12-26).
 ECART_DUREE_PAGE_S = 3
+#: La page « embed » n'est lue qu'une fois : Spotify a pu changer de fichier depuis.
+ECART_DUREE_EMBED_S = 10
 #: Un compteur ne baisse pas : celui de la base, lu en même temps que la page ou après
 #: elle, ne peut pas être loin DESSOUS. Dessus, le morceau a grandi (« Bébé Lion » de
 #: Kaaris, 2 684 le jour de sa sortie).
@@ -35,7 +37,7 @@ def _noms_de_l_artiste(c) -> dict[str, set[str]]:
 
 
 def ecarts_avec_les_pages(c, pistes) -> list[Cas]:
-    """Quatre familles, une seule lecture du brut par fiche. Sans brut lisible (un
+    """Cinq familles, une seule lecture du brut par fiche. Sans brut lisible (un
     worktree, une base de test) : rien."""
     try:
         pages = PagesGardees()
@@ -71,7 +73,8 @@ def _ecarts(c, pistes, pages: PagesGardees) -> list[Cas]:
     cas = []
     for t in pistes:
         siens = credits[t["id"]]
-        noms = {t["artiste"], t["primary_artist_name"] or "", *formations[t["artiste"]]}
+        principal = t["primary_artist_name"] or ""
+        noms = {t["artiste"], principal, *formations[t["artiste"]], *formations.get(principal, ())}
         noms |= {nom for personnes in siens.values() for _, nom in personnes}
         for nom_source, source, page in (
             ("Deezer", "deezer", t["deezer_id"] and pages.deezer(t["deezer_id"])),
@@ -90,9 +93,14 @@ def _de_la_plateforme(t, nom_source: str, source: str, page, noms, mesures) -> l
         qui = ", ".join(page.artistes[:3])
         texte = f"{_lib(t)} : sa page {nom_source} est « {page.titre} » ({qui})"
         return [Cas("page_d_un_autre", t["artiste"], [t["id"]], texte)]
+    if artiste_inconnu(noms, page):
+        qui = ", ".join(page.artistes[:3])
+        texte = f"{_lib(t)} : sa page {nom_source} est de {qui}, que la fiche ne nomme pas"
+        return [Cas("artiste_de_la_page", t["artiste"], [t["id"]], texte, DECISION)]
     ecarts = []
     duree = mesures.get((t["id"], source, "duration"))
-    if duree and page.duree_s and abs(duree - page.duree_s) > ECART_DUREE_PAGE_S:
+    ecart_admis = ECART_DUREE_EMBED_S if page.embed else ECART_DUREE_PAGE_S
+    if duree and page.duree_s and abs(duree - page.duree_s) > ecart_admis:
         ecarts.append(f"durée {duree:.0f} s, {page.duree_s:.0f} s sur la page")
     lu = mesures.get((t["id"], source, "spotify_streams"))
     if lu and page.compteur and lu < TOLERANCE_COMPTEUR * page.compteur:

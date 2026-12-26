@@ -199,7 +199,8 @@ class TestNumeroDePiste:
         with closing(au._connexion(data_manager.db_path)) as c:
             cas = au.pistes_sans_numero(data_manager.engine, au._pistes(c, None))
         assert [x.famille for x in cas] == ["piste_sans_numero"] * 2
-        assert numeros_de_piste.numeroter(data_manager.engine) == 2
+        # Deux liens, puis les deux fiches.
+        assert numeros_de_piste.numeroter(data_manager.engine) == 4
         assert self._numeros(data_manager) == {"Par l'ID": 1, "Par l'ISRC": 2, "P3": None}
         assert numeros_de_piste.numeroter(data_manager.engine) == 0
 
@@ -209,7 +210,42 @@ class TestNumeroDePiste:
         _ranger(data_manager, parution, _fiche(data_manager, a, "En place"), numero=1)
         for titre, deezer in (("Prise", "101"), ("Double 1", "102"), ("Double 2", "102")):
             _ranger(data_manager, parution, _fiche(data_manager, a, titre, deezer_id=deezer))
-        assert numeros_de_piste.numeroter(data_manager.engine) == 0
+        assert numeros_de_piste.numeroter(data_manager.engine) == 1  # la fiche « En place »
+
+
+class TestNumeroDeLaFiche:
+    def _numeroter(self, dm) -> dict:
+        numeros_de_piste.numeroter(dm.engine)
+        assert numeros_de_piste.numeroter(dm.engine) == 0
+        return dict(tuple(r) for r in _lire(dm, "SELECT title, track_number FROM tracks"))
+
+    def test_le_numero_suit_l_album_de_la_fiche(self, data_manager, liste_deezer):
+        """Le « 1 » du single reste quand le morceau passe sur l'album (« 600K » de PLK)."""
+        a = artiste_en_base(data_manager, "PLK")
+        _, single = _disque(data_manager, a, "600K")
+        _, album = _disque(data_manager, a)
+        fiche = _fiche(data_manager, a, "600K", track_number=1)
+        _ranger(data_manager, single, fiche, numero=1)
+        _ranger(data_manager, album, fiche, numero=11)
+        _fiche(data_manager, a, "Sans lien", track_number=4)
+        assert self._numeroter(data_manager) == {"600K": 11, "Sans lien": 4}
+
+    def test_le_deuxieme_disque_continue_le_premier(self, data_manager, liste_deezer):
+        """La liste Deezer dit que le premier CD a 3 pistes, la base n'en a qu'une."""
+        a = artiste_en_base(data_manager, "IAM")
+        _, parution = _disque(data_manager, a, deezer=55)
+        for titre, disque in (("Un", 1), ("Deux", 2)):
+            _ranger(data_manager, parution, _fiche(data_manager, a, titre), 1, disque)
+        assert self._numeroter(data_manager) == {"Un": 1, "Deux": 4}
+
+    def test_l_edition_qui_place_le_plus_de_fiches(self, data_manager, liste_deezer):
+        a = artiste_en_base(data_manager, "ZKR")
+        (_, courte), (_, longue) = (_disque(data_manager, a) for _ in range(2))
+        un, deux = (_fiche(data_manager, a, t) for t in ("Un", "Deux"))
+        _ranger(data_manager, courte, un, 1)
+        _ranger(data_manager, longue, un, 7)
+        _ranger(data_manager, longue, deux, 8)
+        assert self._numeroter(data_manager) == {"Un": 7, "Deux": 8}
 
 
 class TestSauts:

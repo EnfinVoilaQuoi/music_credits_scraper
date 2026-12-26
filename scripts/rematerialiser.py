@@ -19,7 +19,7 @@ from src.persistence import brut
 from src.utils.data_manager import DataManager
 from src.utils.database_backup import get_backup_manager
 from src.utils.logger import configurer_journaux
-from src.utils.numeros_de_piste import numeroter, pistes_a_numeroter
+from src.utils.numeros_de_piste import fiches_a_numeroter, numeroter, pistes_a_numeroter
 from src.utils.totaux_ytm import remettre_a_jour, totaux_perimes
 
 
@@ -58,6 +58,7 @@ def main() -> int:
     with dm.engine.connect() as conn:
         totaux = totaux_perimes(conn)
         places = pistes_a_numeroter(conn, brut.chemin_lu())
+        places += fiches_a_numeroter(conn, brut.chemin_lu())
     print(f"{len(totaux)} total(aux) YouTube Music de disque et {len(places)} numéro(s) à poser")
     if not args.apply or not (changements or totaux or places):
         print("(à blanc — relancer avec --apply pour écrire)")

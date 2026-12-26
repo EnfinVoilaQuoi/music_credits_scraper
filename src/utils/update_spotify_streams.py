@@ -50,7 +50,7 @@ from src.scrapers.spotify_pathfinder_scraper import (
 )
 from src.utils.compteurs_partages import jumeaux
 from src.utils.logger import get_logger
-from src.utils.remplacants_spotify import remplacer_ids_bloques
+from src.utils.remplacants_spotify import remplacer_ids_bloques, remplacer_par_l_album
 from src.utils.title_matching import normalize_title
 from src.utils.totaux_albums_spotify import SOURCE as _SOURCE
 from src.utils.totaux_albums_spotify import (
@@ -96,6 +96,8 @@ class _ConstatsSansCompteur:
         self._dates = self._depot.dates_absences(self._cle) if self._depot else {}
         #: Les ID que Spotify ne sert plus et sans compteur (`remplacants_spotify`).
         self.bloques: set[str] = set()
+        #: Tous ceux qu'il ne sert plus : `{ID: (compteur ou None, durée)}`.
+        self.morts: dict[str, tuple[int | None, float | None]] = {}
 
     def tait(self, track) -> bool:
         """Le constat de `track` vaut encore : ne pas rouvrir sa page."""
@@ -109,6 +111,11 @@ class _ConstatsSansCompteur:
         compteur pour lui, le lève si elle en a un."""
         if data and data.get("indisponible") and data.get("sans_compteur"):
             self.bloques.add(spotify_id)
+        if data and data.get("indisponible"):
+            self.morts[spotify_id] = (
+                (data.get("playcounts") or {}).get(spotify_id),
+                (data.get("durations") or {}).get(spotify_id),
+            )
         if self._depot is None or not data:
             return
         fiches = [tid for tid, _aid in id_map.get(spotify_id) or []]
@@ -195,6 +202,7 @@ def resultat_vide() -> dict:
         "durees": 0,  # durées déclarées `spotify_web` (lot 4), par ID
         "ids_resolus": 0,  # fiches sans ID retrouvées sur une page album (6B)
         "sans_stream": 0,  # pages titre des morceaux à ID sans stream (6C)
+        "ids_morts": {},  # tous les ID injouables lus : `{ID: (compteur, durée)}`
         "ids_bloques": [],  # ID que Spotify ne sert plus, lus sans compteur
         "ids_remplaces": 0,  # dont remplacés par la parution d'aujourd'hui (même ISRC)
         "jumeaux": 0,  # lectures d'un compteur partagé, avec celui de sa paire
@@ -283,6 +291,15 @@ def update_spotify_streams(
                 budget=plafonds(scraper).par_run - result["pages"],
                 arret=stop_requested,
             )
+        if result["ids_morts"]:
+            result["ids_remplaces"] += remplacer_par_l_album(
+                artist,
+                data_manager,
+                scraper,
+                result,
+                budget=plafonds(scraper).par_run - result["pages"],
+                arret=stop_requested,
+            )
         result["ids_bloques"] = sorted(result["ids_bloques"])
         return result
     finally:
@@ -340,6 +357,7 @@ async def _crawl(
     releves: dict[str, int] = {}
     constats = _ConstatsSansCompteur(data_manager, now)
     result["ids_bloques"] = constats.bloques
+    result["ids_morts"] = constats.morts
 
     async with scraper.session() as sess:
         paires = _Jumeaux(

@@ -123,6 +123,21 @@ class DepotAlbums:
         with self.engine.connect() as conn:
             return projet_de(conn, artist_id, spotify_album_ids=spotify_album_ids, titre=titre)
 
+    def albums_spotify_de_la_fiche(self, track_id: int) -> list[str]:
+        """Les albums Spotify reliés aux disques de l'artiste qui portent cette fiche."""
+        with self.engine.connect() as conn:
+            lignes = conn.execute(
+                text(
+                    "SELECT DISTINCT p.spotify_album_ids FROM release_tracks rt "
+                    "JOIN releases r ON r.id = rt.release_id AND r.scope = 'own' "
+                    "JOIN projets p ON p.id = r.projet_id "
+                    "WHERE rt.track_id = :t AND p.spotify_album_ids IS NOT NULL ORDER BY p.id"
+                ),
+                {"t": track_id},
+            ).all()
+        ids = (i.strip() for (liste,) in lignes for i in liste.split(","))
+        return list(dict.fromkeys(i for i in ids if i))
+
     def compteurs_du_projet(self, projet_id: int) -> dict[int, dict]:
         """`{fiche: {streams, daily}}` des pistes des disques d'un projet qui ont un
         compteur Spotify en colonne (une fiche au compteur compté ailleurs n'en a pas)."""

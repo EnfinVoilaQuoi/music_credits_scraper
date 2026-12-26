@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import zlib
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,7 +36,8 @@ class Page:
     duree_s: float | None = None
     isrc: str | None = None
     compteur: int | None = None
-    date: str | None = None
+    #: Une page « embed », lue une fois à la recherche d'ID : sa durée peut dater.
+    embed: bool = False
 
 
 @dataclass(frozen=True)
@@ -61,16 +63,24 @@ class PagesGardees:
     def close(self) -> None:
         self._conn.close()
 
-    def _derniere(self, source: str, requete: str) -> dict | None:
-        """La dernière réponse LISIBLE (JSON sans erreur) de la requête."""
+    def _corps(self, source: str, requete: str) -> Iterator[bytes]:
+        """Les réponses gardées de la requête, la plus récente d'abord."""
         for (corps,) in self._conn.execute(
             "SELECT corps FROM brut WHERE source = ? AND requete = ? "
             "ORDER BY derniere_lecture DESC",
             (source, requete),
         ):
             try:
-                d = json.loads(zlib.decompress(corps))
-            except (zlib.error, ValueError):
+                yield zlib.decompress(corps)
+            except zlib.error:
+                continue
+
+    def _derniere(self, source: str, requete: str) -> dict | None:
+        """La dernière réponse LISIBLE (JSON sans erreur) de la requête."""
+        for corps in self._corps(source, requete):
+            try:
+                d = json.loads(corps)
+            except ValueError:
                 continue
             if isinstance(d, dict) and "error" not in d:
                 return d
@@ -98,6 +108,25 @@ class PagesGardees:
         return d["title"], frozenset(str(p["id"]) for p in pistes if p.get("id"))
 
     def spotify(self, spotify_id: str) -> Page | None:
+        """La piste du lecteur web, sinon la page « embed » de la recherche d'ID (la moitié
+        des fiches n'a que celle-là)."""
+        return self._piste_spotify(spotify_id) or self._embed_spotify(spotify_id)
+
+    def _embed_spotify(self, spotify_id: str) -> Page | None:
+        from src.scrapers.spotify_id_scraper_v2 import SpotifyIDScraper
+
+        for corps in self._corps("spotify_embed", SpotifyIDScraper._url_embed(spotify_id)):
+            lu = SpotifyIDScraper._identite_depuis_embed(corps.decode("utf-8", "replace"))
+            if lu and lu.get("name"):
+                return Page(
+                    titre=lu["name"],
+                    artistes=tuple(lu.get("artists") or ()),
+                    duree_s=lu.get("duration"),
+                    embed=True,
+                )
+        return None
+
+    def _piste_spotify(self, spotify_id: str) -> Page | None:
         """None aussi pour une piste retirée : Spotify la rend sans nom (« Spectre »)."""
         from src.api import spotify_pathfinder as sp
 

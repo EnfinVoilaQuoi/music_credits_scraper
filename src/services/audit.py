@@ -144,6 +144,7 @@ from src.services.familles_audit.modele import (
     _pistes,
 )
 from src.services.familles_audit.pages_gardees import (
+    ECART_DUREE_EMBED_S,
     ECART_DUREE_PAGE_S,
     TOLERANCE_COMPTEUR,
     albums_d_un_autre,
@@ -225,6 +226,7 @@ __all__ = [
     "PAGE_NON_LUE_JOURS",
     "SEUIL_D_UN_SAUT",
     "TOLERANCE_COMPTEUR",
+    "ECART_DUREE_EMBED_S",
     "ECART_DUREE_PAGE_S",
     "albums_d_un_autre",
     "ecarts_avec_les_pages",

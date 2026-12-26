@@ -328,3 +328,17 @@ def test_auditeurs_mensuels_libelle_inclusif(nom, attendu):
 )
 def test_auditeurs_mensuels_tous_les_libelles_connus(texte, attendu):
     assert parse.parse_monthly_listeners(f"<div><span>{texte}</span></div>") == attendu
+
+
+def test_un_titre_en_forme_de_duree_n_est_pas_la_duree():
+    """« 02:00 » de SCH : 120 s en base jusqu'au 2026-12-26, pour 197."""
+    ligne = (
+        '<div data-testid="tracklist-row"><div>4</div>'
+        '<div><a href="/track/3p0Y3ewrClI2TtrRoVkbBB">02:00</a></div><div>3:17</div></div>'
+    )
+    assert parse.parse_row_durations(ligne) == {"3p0Y3ewrClI2TtrRoVkbBB": 197}
+    entete = (
+        '<div><div><span data-testid="entityTitle"><h1><span>02:00</span></h1></span></div>'
+        "<div><span>2024</span><span>3:17</span></div></div>"
+    )
+    assert parse.parse_track_identity(entete)["duration"] == 197

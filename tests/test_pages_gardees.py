@@ -262,3 +262,17 @@ def test_la_discographie_rend_le_principal(data_manager, isha):
     relues = {t.title: t for t in data_manager.get_artist_tracks(isha.id)}
     assert (relues["A"].primary_artist_name, relues["A"].is_featuring) == (None, False)
     assert relues["B"].primary_artist_name == "RIVKA" and relues["B"].is_featuring
+
+
+@pytest.mark.parametrize(("duree", "vus"), [(207, 0), (120, 1)])
+def test_la_page_embed_quand_il_n_y_a_qu_elle(data_manager, isha, garder, duree, vus):
+    """« 02:00 » de SCH : 120 s en base, le titre lu comme une durée ; 197 s sur la page."""
+    from src.scrapers.spotify_id_scraper_v2 import SpotifyIDScraper
+
+    f = _fiche(data_manager, isha, "Un", spotify_id="SP")
+    _mesure(data_manager, f, "duration", "spotify_web", duree)
+    entite = {"name": "Un", "duration": 197_000, "artists": [{"name": "Isha"}]}
+    page = {"props": {"pageProps": {"state": {"data": {"entity": entite}}}}}
+    html = f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(page)}</script>'
+    brut.consigner("spotify_embed", SpotifyIDScraper._url_embed("SP"), 200, html.encode())
+    assert _cas(data_manager) == [("mesure_dementie", au.ERREUR)] * vus

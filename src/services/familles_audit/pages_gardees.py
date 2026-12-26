@@ -16,6 +16,8 @@ from src.utils.version_descriptors import meme_disque
 #: Une source arrondit sa durée d'une lecture à l'autre ; Deezer en a corrigé cinq de 2
 #: à 3 s sans que la base suive (2026-12-26).
 ECART_DUREE_PAGE_S = 3
+#: La page « embed » n'est lue qu'une fois : Spotify a pu changer de fichier depuis.
+ECART_DUREE_EMBED_S = 10
 #: Un compteur ne baisse pas : celui de la base, lu en même temps que la page ou après
 #: elle, ne peut pas être loin DESSOUS. Dessus, le morceau a grandi (« Bébé Lion » de
 #: Kaaris, 2 684 le jour de sa sortie).
@@ -92,7 +94,8 @@ def _de_la_plateforme(t, nom_source: str, source: str, page, noms, mesures) -> l
         return [Cas("page_d_un_autre", t["artiste"], [t["id"]], texte)]
     ecarts = []
     duree = mesures.get((t["id"], source, "duration"))
-    if duree and page.duree_s and abs(duree - page.duree_s) > ECART_DUREE_PAGE_S:
+    ecart_admis = ECART_DUREE_EMBED_S if page.embed else ECART_DUREE_PAGE_S
+    if duree and page.duree_s and abs(duree - page.duree_s) > ecart_admis:
         ecarts.append(f"durée {duree:.0f} s, {page.duree_s:.0f} s sur la page")
     lu = mesures.get((t["id"], source, "spotify_streams"))
     if lu and page.compteur and lu < TOLERANCE_COMPTEUR * page.compteur:

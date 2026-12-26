@@ -135,9 +135,10 @@ def parse_row_playcounts(html: str) -> dict[str, int]:
 
 
 def _row_duration(row) -> int | None:
-    """Durée d'une ligne de `tracklist-row` (cellule `m:ss`, jamais la première
-    — c'est le rang). En secondes, ou None."""
-    for cell in row.find_all(recursive=False)[1:]:
+    """Durée d'une ligne de `tracklist-row` : la DERNIÈRE cellule `m:ss`, jamais la
+    première (le rang). En secondes, ou None. Le titre vient avant : « 02:00 » de SCH
+    se lisait comme une durée de 120 s (2026-12-26)."""
+    for cell in reversed(row.find_all(recursive=False)[1:]):
         t = cell.get_text(strip=True)
         if _DURATION_RE.match(t):
             mn, sec = t.split(":")
@@ -391,7 +392,8 @@ def parse_track_identity(html: str) -> dict | None:
             album, album_id = a.get_text(strip=True) or None, m.group(1)
             break
     duration = None
-    for span in header.find_all("span"):
+    # La dernière : le titre et l'album viennent avant (« 02:00 » de SCH, 2026-12-26).
+    for span in reversed(header.find_all("span")):
         t = span.get_text(strip=True)
         if _DURATION_RE.match(t):
             mn, sec = t.split(":")

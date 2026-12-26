@@ -72,7 +72,11 @@ from src.services.familles_audit.modele import (
     _par_artiste,
     _pistes,
 )
-from src.services.familles_audit.pages_gardees import albums_d_un_autre, ecarts_avec_les_pages
+from src.services.familles_audit.pages_gardees import (
+    albums_d_un_autre,
+    ecarts_avec_les_pages,
+    profils_d_un_autre,
+)
 from src.services.familles_audit.panneau import (
     a_trancher,
     cas_indecidables_de,
@@ -206,7 +210,8 @@ def auditer(
                 "colonne_sans_provenance", lambda: colonnes_sans_provenance(c, pistes)
             )
             audit.cas += etape(
-                "id_spotify_sans_compteur", lambda: ids_spotify_sans_compteur(c, pistes)
+                "id_spotify_sans_compteur",
+                lambda: ids_spotify_sans_compteur(c, pistes, pages_desactivees(pistes)),
             )
             audit.cas += etape(
                 "fiche_sans_participation", lambda: fiches_sans_participation(c, pistes)
@@ -221,6 +226,7 @@ def auditer(
             audit.cas += etape("piste_sans_numero", lambda: pistes_sans_numero(dm.engine, pistes))
             audit.cas += etape("pages_gardees", lambda: ecarts_avec_les_pages(c, pistes))
             audit.cas += etape("page_d_un_autre", lambda: albums_d_un_autre(c, pistes))
+            audit.cas += etape("profil_d_un_autre", lambda: profils_d_un_autre(c, pistes))
             audit.cas += etape("compteur_saute", lambda: compteurs_qui_sautent(c, pistes))
             audit.cas += etape("auditeurs_sautent", lambda: auditeurs_qui_sautent(c, pistes))
             audit.cas += etape(

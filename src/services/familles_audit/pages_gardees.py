@@ -9,7 +9,13 @@ from contextlib import closing
 from src.persistence.brut import DonneesAbsentes
 from src.services.familles_audit.modele import Cas, _lib
 from src.services.panneau.modele import DECISION, RUN
-from src.utils.pages_gardees import PagesGardees, artiste_inconnu, credits_absents, page_d_un_autre
+from src.utils.pages_gardees import (
+    Page,
+    PagesGardees,
+    artiste_inconnu,
+    credits_absents,
+    page_d_un_autre,
+)
 from src.utils.title_matching import normalize_name
 from src.utils.version_descriptors import meme_disque
 
@@ -127,6 +133,30 @@ def _de_genius(t, page, siens, refuses: set[str], artistes: dict) -> list[Cas]:
     if a_lui and base and normalize_name(base) != normalize_name(page.principal):
         texte = f"{_lib(t)} : principal « {base} », « {page.principal} » sur Genius"
         cas.append(Cas("principal_de_la_page", t["artiste"], [t["id"]], texte))
+    return cas
+
+
+def profils_d_un_autre(c, pistes) -> list[Cas]:
+    """Le profil Spotify de l'artiste porte un autre nom : ni le sien, ni un alias, ni une
+    formation. « Jean XVI » menait à Jean-Michel Jarre : la recherche par nom rend le plus
+    connu quand l'artiste n'a pas de profil. Une seule lecture par artiste."""
+    voulus = {t["artist_id"]: t["artiste"] for t in pistes}
+    try:
+        pages = PagesGardees()
+    except DonneesAbsentes:
+        return []
+    formations = _noms_de_l_artiste(c)
+    cas = []
+    with closing(pages):
+        for aid, profil in c.execute(
+            "SELECT id, spotify_id FROM artists WHERE spotify_id IS NOT NULL "
+            "UNION SELECT artist_id, spotify_id FROM artist_spotify_ids ORDER BY 1, 2"
+        ):
+            nom = pages.profil_spotify(profil) if aid in voulus else None
+            page = nom and Page(titre="", artistes=(nom,))
+            if page and artiste_inconnu({voulus[aid], *formations[voulus[aid]]}, page):
+                texte = f"profil Spotify {profil} : « {nom} »"
+                cas.append(Cas("profil_d_un_autre", voulus[aid], [], texte))
     return cas
 
 

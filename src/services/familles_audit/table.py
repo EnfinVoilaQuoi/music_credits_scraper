@@ -41,6 +41,7 @@ FAMILLES = {
     "compteur_saute": "compteur Spotify multiplié par neuf, ou divisé par cinq, d'une lecture à l'autre",
     "auditeurs_sautent": "auditeurs mensuels triplés, ou tombés au tiers, d'une lecture à l'autre",
     "page_d_un_autre": "la page derrière l'ID (piste ou album) est celle d'un autre",
+    "profil_d_un_autre": "le profil Spotify de l'artiste est celui d'un autre",
     "artiste_de_la_page": "la page derrière l'ID, au bon titre, est d'un artiste que la fiche ne "
     "nomme pas (homonyme ?)",
     "mesure_dementie": "durée, compteur ou ISRC ≠ la dernière page gardée de la même source",

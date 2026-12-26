@@ -149,6 +149,7 @@ from src.services.familles_audit.pages_gardees import (
     TOLERANCE_COMPTEUR,
     albums_d_un_autre,
     ecarts_avec_les_pages,
+    profils_d_un_autre,
 )
 from src.services.familles_audit.panneau import (
     FAMILLES_PAR_LIGNE,
@@ -230,6 +231,7 @@ __all__ = [
     "ECART_DUREE_PAGE_S",
     "albums_d_un_autre",
     "ecarts_avec_les_pages",
+    "profils_d_un_autre",
     "RUN",
     "SOURCES_DE_TEXTE",
     "SOURCES_DUREE_PLATEFORME",

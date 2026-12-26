@@ -17,6 +17,7 @@ from src.persistence import brut
 from src.services import audit as au
 from src.utils import numeros_de_piste, totaux_spotify_deduits, totaux_ytm
 from src.utils.totaux_spotify_deduits import total_deduit
+from src.utils.totaux_ytm import projet_par_ses_fiches
 from tests.aide_fiches import artiste_en_base
 
 LUE = "2026-12-20 10:00:00"
@@ -117,8 +118,8 @@ class TestTotalYouTubeMusic:
         _fiche(data_manager, a, "Un", genius_id=1)
         assert totaux_ytm.remettre_a_jour(data_manager.engine) == 0
 
-    def test_deux_disques_au_meme_titre_ne_s_ecrivent_pas(self, data_manager):
-        """Rien ne dit lequel (`projet_de`) ; face à un single, c'est le disque."""
+    def test_deux_disques_a_egalite_de_fiches_ne_s_ecrivent_pas(self, data_manager):
+        """Rien ne dit lequel ; face à un single, c'est le disque."""
         a = artiste_en_base(data_manager, "Future")
         parutions = [_disque(data_manager, a, "FUTURE")[1] for _ in range(2)]
         fiches = [_fiche(data_manager, a, t, "FUTURE", i, 10) for i, t in enumerate("ABCD", 1)]
@@ -129,6 +130,34 @@ class TestTotalYouTubeMusic:
         _sql(data_manager, "UPDATE releases SET ytm_streams = NULL")
         _ranger(data_manager, parutions[1], fiches[3])
         assert totaux_ytm.remettre_a_jour(data_manager.engine) == 0
+
+    def test_au_meme_titre_le_disque_qui_a_les_fiches(self, data_manager):
+        """*FUTURE* : 20 de ses fiches sur l'un, 5 sur l'autre. *Loyal To The Game* : le
+        total était sur l'homonyme qui n'en a aucune."""
+        a = artiste_en_base(data_manager, "Future")
+        disque, sa_parution = _disque(data_manager, a, "FUTURE")
+        homonyme, autre = _disque(data_manager, a, "FUTURE", ytm=30)
+        for i, t in enumerate("ABC", 1):
+            _ranger(data_manager, sa_parution, _fiche(data_manager, a, t, "FUTURE", i, 10))
+        for i, t in enumerate("DE", 4):
+            _ranger(data_manager, autre, _fiche(data_manager, a, t, None, i, 10))
+        assert totaux_ytm.remettre_a_jour(data_manager.engine) == 2
+        totaux = dict(_lire(data_manager, "SELECT id, ytm_streams FROM projets"))
+        assert totaux == {disque: 30, homonyme: None}
+        assert totaux_ytm.remettre_a_jour(data_manager.engine) == 0
+
+    @pytest.mark.parametrize(
+        ("candidats", "projet"),
+        [
+            ({1: ({1, 2}, False, False), 2: ({1}, True, True)}, 1),
+            ({1: ({1, 2}, False, True), 2: ({1, 2}, True, False)}, 2),  # à lui d'abord
+            ({1: ({1, 2}, True, True), 2: ({1, 2}, True, False)}, 1),
+            ({1: ({1}, True, False), 2: ({2}, True, False)}, None),
+            ({1: ({8}, True, True), 2: ({9}, True, False)}, None),
+        ],
+    )
+    def test_quel_disque(self, candidats, projet):
+        assert projet_par_ses_fiches({1, 2}, candidats) == projet
 
     def test_le_projet_suit_la_somme_de_ses_editions(self, data_manager):
         a = artiste_en_base(data_manager, "Isha")

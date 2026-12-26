@@ -66,7 +66,7 @@ def totaux_ytm_perimes(engine, pistes) -> list[Cas]:
             "total_ytm_perime",
             noms[p.artist_id],
             [premiere[(p.artist_id, p.titre)]] if (p.artist_id, p.titre) in premiere else [],
-            f"« {p.titre} » : {p.en_base or 0:,} vues en base, {p.total:,} pour ses fiches",
+            f"« {p.titre} » : {p.en_base or 0:,} vues en base, {p.total or 0:,} pour ses fiches",
             RUN,
         )
         for p in perimes

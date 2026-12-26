@@ -150,7 +150,7 @@ def ytm(dm, artistes: dict[int, str], apply: bool) -> None:
         par_artiste[artistes[p.artist_id]].append(p)
     for nom, siens in sorted(par_artiste.items()):
         neufs = sum(p.en_base is None for p in siens)
-        haut = sum(p.en_base is not None and p.total > p.en_base for p in siens)
+        haut = sum(p.en_base is not None and (p.total or 0) > p.en_base for p in siens)
         print(
             f"  {nom} : {neufs} sans total, {haut} en hausse, {len(siens) - neufs - haut} en baisse"
         )

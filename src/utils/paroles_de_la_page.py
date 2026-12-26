@@ -44,9 +44,9 @@ def texte_de_la_page(page: str) -> str:
     return html.unescape(_BALISE.sub(" ", texte))
 
 
-def _jusqu_a_sa_fermeture(bloc: str) -> str:
+def _jusqu_a_sa_fermeture(bloc: str, balise: str = "div") -> str:
     profondeur = 1
-    for m in re.finditer(r"<(/?)div\b", bloc):
+    for m in re.finditer(rf"<(/?){balise}\b", bloc):
         profondeur += -1 if m[1] else 1
         if not profondeur:
             return bloc[bloc.find(">") + 1 : m.start()]
@@ -54,11 +54,14 @@ def _jusqu_a_sa_fermeture(bloc: str) -> str:
 
 
 def _sans_hors_texte(bloc: str) -> str:
-    """Sans l'en-tête (contributeurs, traductions, présentation) que la page exclut."""
+    """Sans l'en-tête (contributeurs, traductions, présentation) ni l'image que la page
+    exclut : un `<div>`, ou un `<span>` (« Laissez-moi » de Keny Arkana)."""
     while (i := bloc.find(_HORS_TEXTE)) >= 0:
-        dedans = _jusqu_a_sa_fermeture(bloc[i:])
+        debut = bloc.rfind("<", 0, i)
+        balise = re.match(r"<(\w+)", bloc[debut:])
+        dedans = _jusqu_a_sa_fermeture(bloc[i:], balise[1] if balise else "div")
         fin = bloc.find(dedans, i) + len(dedans)
-        bloc = bloc[: bloc.rfind("<", 0, i)] + bloc[max(fin, i + len(_HORS_TEXTE)) :]
+        bloc = bloc[:debut] + bloc[max(fin, i + len(_HORS_TEXTE)) :]
     return bloc
 
 

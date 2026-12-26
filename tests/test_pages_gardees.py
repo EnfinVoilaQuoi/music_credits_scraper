@@ -429,8 +429,9 @@ AUTRE_TEXTE = "Rien de commun avec cela, juste quelques vers sans aucun rapport 
 def _page_web(garder, paroles):
     corps = paroles.replace("\n", "<br/>")
     entete = '<div data-exclude-from-selection="true"><div>12 Contributors</div> Un Lyrics</div>'
+    image = '<span data-exclude-from-selection="true"><img src="x"/></span>'
     page = (
-        f'<html><div data-lyrics-container="true" class="x">{entete}{corps}</div>'
+        f'<html><div data-lyrics-container="true" class="x">{entete}{image}{corps}</div>'
         "<div>LyricsFooter You might also like autre chose</div></html>"
     )
     brut.consigner("genius_scrape", "https://genius.com/un", 200, page.encode())

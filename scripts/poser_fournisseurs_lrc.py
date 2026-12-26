@@ -18,7 +18,6 @@ if sys.platform == "win32":
 
 from sqlalchemy import text
 
-PAGES_DE_PAROLES = "https://music.youtube.com/youtubei/v1/browse?alt=json&browseId=MPLY"
 #: Fiches par transaction : un run peut écrire à côté.
 PAR_LOT = 500
 
@@ -74,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     from src.utils.data_manager import DataManager
 
     dm = DataManager()
-    connus = fournisseurs_du_brut(brut.parcourir("ytmusic", debut=PAGES_DE_PAROLES))
+    connus = fournisseurs_du_brut(brut.parcourir("ytmusic", debut=brut.PAGES_DE_PAROLES_YTM))
     with dm.engine.connect() as conn:
         sans = conn.execute(
             text(

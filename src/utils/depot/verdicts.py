@@ -434,11 +434,12 @@ class DepotVerdicts:
             # 2026-10-29). Les retraits, eux, passent par
             # `effacer_chez_les_soeurs` — garde : `test_retraits_d_observations`.
             if jumelles:
-                unir_observations(conn, [tid, *jumelles])
+                unir_observations(conn, [tid, *jumelles], sans_page=not gid)
                 # Les ÉDITIONS aussi : leur durée entre dans le verdict de
                 # la durée (« Make Her Say » notée chez Kid Cudi, pas chez
                 # Kanye, 2026-10-29).
-                unir_editions(conn, [tid, *jumelles])
+                if gid:
+                    unir_editions(conn, [tid, *jumelles])
                 # Les VIDÉOS et leur relevé : elles décrivent l'enregistrement
                 # (« Mr No » chez Caballero, pas chez JeanJass, 2026-11-06).
                 # Le partage et le jugement des vues restent par ligne.

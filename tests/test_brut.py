@@ -41,6 +41,32 @@ class TestLectures:
         corps = [lu["corps"] for lu in brut.lectures("deezer", URL, {"q": "x"})]
         assert corps == [b'{"v": 3}', b'{"v": 2}']
 
+    def test_une_seule_lecture_des_reponses_lourdes(self):
+        """Décision utilisateur 2026-12-26 ; `deezer` en garde toujours deux."""
+        page = "https://genius.com/x-lyrics"
+        for n in (1, 2, 3):
+            brut.consigner("genius_scrape", page, 200, b"page %d" % n * 100)
+        assert [lu["corps"][:6] for lu in brut.lectures("genius_scrape", page)] == [b"page 3"]
+        # Une page de défi, courte, ne chasse pas la vraie page ; la suivante, si.
+        brut.consigner("genius_scrape", page, 200, b"Just a moment")
+        assert len(brut.lectures("genius_scrape", page)) == 2
+        brut.consigner("genius_scrape", page, 200, b"page 4" * 100)
+        assert [lu["corps"][:6] for lu in brut.lectures("genius_scrape", page)] == [b"page 4"]
+
+    @pytest.mark.parametrize(
+        ("requete", "lignes", "de_trop"),
+        [
+            ("search", [(3, 200, 900), (2, 200, 1000), (1, 200, 1000)], [2, 1]),
+            ("search", [(3, 200, 10), (2, 200, 900), (1, 200, 1000)], [1]),
+            ("search", [(3, 503, 5000), (2, 200, 1000), (1, 200, 1000)], [1]),
+            ("search", [(3, 200, 0), (2, 429, 0)], [2]),
+            (brut.PAGES_DE_PAROLES_YTM + "t_1", [(2, 200, 900), (1, 200, 900)], []),
+            ("search", [], []),
+        ],
+    )
+    def test_les_lectures_de_trop(self, requete, lignes, de_trop):
+        assert brut.lectures_de_trop("ytmusic", requete, lignes) == de_trop
+
     def test_compresse_et_comptabilise(self):
         corps = b'{"data": [' + b'{"title": "Ratpi World"},' * 200 + b"{}]}"
         brut.consigner("deezer", URL, 200, corps, {"q": "booba"})

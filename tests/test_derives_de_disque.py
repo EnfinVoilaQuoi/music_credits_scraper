@@ -159,6 +159,34 @@ class TestTotalYouTubeMusic:
     def test_quel_disque(self, candidats, projet):
         assert projet_par_ses_fiches({1, 2}, candidats) == projet
 
+    def test_un_disque_qu_aucune_fiche_ne_nomme(self, data_manager):
+        """*Street Lourd*, dont la fiche dit *Street Lourd Hall Stars* : figé depuis la
+        migration des projets. À l'artiste : la somme de ses fiches ; à un tiers, sans vues
+        ou sans total : retiré, gardé, rien (décision utilisateur 2026-12-26)."""
+        a = artiste_en_base(data_manager, "Aketo")
+        projets = {}
+        for titre, ytm, scope, vues in (
+            ("Street Lourd", 54_733, "own", 54_736),
+            ("100 titres de RAP", 2_391, "appearance", 2_391),
+            ("Rap 2007", 397_911, "own", None),
+            ("Sans total", None, "own", 10),
+        ):
+            projet, parution = _disque(data_manager, a, titre)
+            _sql(data_manager, "UPDATE projets SET ytm_streams = :y WHERE id = :p", y=ytm, p=projet)
+            _sql(data_manager, "UPDATE releases SET scope = :s WHERE id = :r", s=scope, r=parution)
+            fiche = _fiche(data_manager, a, f"Piste de {titre}", f"{titre} Hall Stars", vues=vues)
+            _ranger(data_manager, parution, fiche)
+            projets[projet] = titre
+        assert totaux_ytm.remettre_a_jour(data_manager.engine) == 2
+        lus = _lire(data_manager, "SELECT id, ytm_streams FROM projets")
+        assert {projets[p]: n for p, n in lus} == {
+            "Street Lourd": 54_736,
+            "100 titres de RAP": None,
+            "Rap 2007": 397_911,
+            "Sans total": None,
+        }
+        assert totaux_ytm.remettre_a_jour(data_manager.engine) == 0
+
     def test_le_projet_suit_la_somme_de_ses_editions(self, data_manager):
         a = artiste_en_base(data_manager, "Isha")
         projet, _ = _disque(data_manager, a, ytm=700)

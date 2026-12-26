@@ -124,7 +124,8 @@ class DepotRelations:
                 gid = conn.execute(
                     text("SELECT genius_id FROM tracks WHERE id = :id"), {"id": track_id}
                 ).scalar()
-                jumelles, _ = ids_soeurs(conn, track_id, gid)
+                # Sans page Genius, les relations sont propres à la ligne.
+                jumelles = ids_soeurs(conn, track_id, gid)[0] if gid else []
                 if jumelles:
                     # Re-sérialisé sous LA forme stockée : deux sœurs se
                     # comparent comme des chaînes.
@@ -175,7 +176,8 @@ class DepotRelations:
                 gid = conn.execute(
                     text("SELECT genius_id FROM tracks WHERE id = :id"), {"id": track_id}
                 ).scalar()
-                jumelles, _ = ids_soeurs(conn, track_id, gid)
+                # Sans page Genius, les relations sont propres à la ligne.
+                jumelles = ids_soeurs(conn, track_id, gid)[0] if gid else []
                 # Chez une jumelle, la relation vise la ligne contenue de SON
                 # artiste : on la reconnaît à la page Genius du contenu.
                 urls = {

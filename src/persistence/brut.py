@@ -81,6 +81,11 @@ SOURCES_ACTIVES: frozenset[str] = frozenset(
 )
 #: Lectures DIFFÉRENTES gardées par requête.
 LECTURES_GARDEES = 2
+#: Une seule pour les réponses lourdes (décision utilisateur 2026-12-26 : 17 Go sur 20) …
+SOURCES_A_UNE_LECTURE = frozenset({"genius_scrape", "ytmusic"})
+#: … sauf les pages de paroles de YouTube Music, servies sous deux formes (avec et sans
+#: minutage) que `scripts/poser_fournisseurs_lrc.py` relit.
+PAGES_DE_PAROLES_YTM = "https://music.youtube.com/youtubei/v1/browse?alt=json&browseId=MPLY"
 #: Paramètres d'URL qui ne doivent JAMAIS être écrits.
 _SECRETS = ("key", "token", "secret", "password", "auth", "signature", "sig")
 #: Paramètres qui changent à CHAQUE appel sans désigner la donnée (horodatage
@@ -172,6 +177,20 @@ def fermer() -> None:
         _connexion, _chemin_ouvert = None, None
 
 
+def lectures_de_trop(source: str, requete: str, lignes) -> list[int]:
+    """PUR. Les lectures à retirer d'une requête ; `lignes` : `(id, statut, taille)`, la
+    plus récente d'abord. Une page de défi ou une réponse tronquée ne remplace pas la
+    vraie page : moins de la moitié d'une plus ancienne, les deux restent (3 033 requêtes
+    le 2026-12-26)."""
+    if source not in SOURCES_A_UNE_LECTURE or requete.startswith(PAGES_DE_PAROLES_YTM):
+        return [i for i, _s, _t in lignes[LECTURES_GARDEES:]]
+    repondues = [(i, t) for i, s, t in lignes if t and s != 429 and (s or 0) < 500]
+    entiere = max((t for _i, t in repondues), default=0) / 2
+    a_garder = {i for i, _s, _t in lignes[:1]}
+    a_garder |= {i for i, _t in [x for x in repondues if x[1] >= entiere][:1]}
+    return [i for i, _s, _t in lignes if i not in a_garder]
+
+
 def consigner(source: str, url: str, statut: int | None, corps: bytes, params=None) -> None:
     """Garde une réponse de `source` si elle est activée. Ne lève JAMAIS."""
     global _erreur_dite
@@ -210,11 +229,14 @@ def consigner(source: str, url: str, statut: int | None, corps: bytes, params=No
                         maintenant,
                     ),
                 )
-                conn.execute(
-                    "DELETE FROM brut WHERE source = ? AND requete = ? AND id NOT IN ("
-                    " SELECT id FROM brut WHERE source = ? AND requete = ?"
-                    " ORDER BY derniere_lecture DESC, id DESC LIMIT ?)",
-                    (source, requete, source, requete, LECTURES_GARDEES),
+                gardees = conn.execute(
+                    "SELECT id, statut, taille FROM brut WHERE source = ? AND requete = ? "
+                    "ORDER BY derniere_lecture DESC, id DESC",
+                    (source, requete),
+                ).fetchall()
+                conn.executemany(
+                    "DELETE FROM brut WHERE id = ?",
+                    [(i,) for i in lectures_de_trop(source, requete, gardees)],
                 )
             conn.commit()
     except (sqlite3.Error, OSError, DonneesAbsentes) as e:

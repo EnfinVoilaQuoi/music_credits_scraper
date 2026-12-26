@@ -121,7 +121,10 @@ def _de_la_plateforme(t, nom_source: str, source: str, page, noms, mesures) -> l
 
 def _de_genius(t, page, siens, refuses: set[str], artistes: dict) -> list[Cas]:
     cas = []
-    absents = credits_absents(page, siens, refuses)
+    # La page web, lue APRÈS la réponse de l'API, fait foi : Genius a retiré un crédit
+    # depuis (« SLIDE », Wheezy). Un témoin plus vieux que la fiche ne prouve rien.
+    depassee = str(t["last_scraped"] or "").replace(" ", "T") > page.lu_le.replace(" ", "T")
+    absents = [] if depassee else credits_absents(page, siens, refuses)
     # L'artiste de la fiche n'est pas son propre invité.
     absents = [(r, n) for r, n in absents if normalize_name(n) != normalize_name(t["artiste"])]
     if absents:

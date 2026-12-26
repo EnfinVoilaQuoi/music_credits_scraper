@@ -202,6 +202,13 @@ class TestGenius:
         assert (cas.famille, cas.nature) == ("credit_de_la_page", "run")
         assert "Nas (Featured Artist)" in cas.libelle and "Stan" not in cas.libelle
 
+    def test_une_page_web_plus_recente_fait_foi(self, data_manager, isha, garder):
+        f = _fiche(data_manager, isha, "Un", genius_id=5, last_scraped="2026-10-14 20:35:44")
+        _genius(garder, producteurs=[(1, "Wheezy")])
+        assert _cas(data_manager) == [("credit_de_la_page", "run")]
+        _sql(data_manager, "UPDATE tracks SET last_scraped = '2099-01-01' WHERE id = :i", i=f)
+        assert _cas(data_manager) == []
+
     def test_ce_qui_n_est_pas_un_manque(self, data_manager, isha, garder):
         f = _fiche(data_manager, isha, "Un", genius_id=5)
         _credit(data_manager, f, "Therapy 2093", "Producer")

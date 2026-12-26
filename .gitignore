@@ -229,6 +229,7 @@ scripts/*
 # Copie de la base À SOI, par l'API de sauvegarde (garde du 2026-10-30).
 !scripts/copie_base.py
 !scripts/corriger_dates_parutions.py
+!scripts/corriger_dates_remise_en_ligne.py
 # Durées Discogs posées sur une autre version ou une autre page (2026-10-30).
 !scripts/retirer_durees_discogs.py
 # Et le disque, la place et les crédits de la même piste (2026-11-02).

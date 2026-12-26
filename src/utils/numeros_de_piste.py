@@ -26,6 +26,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from src.utils.appartenance_disque import CatalogueDuBrut
 from src.utils.logger import get_logger
 from src.utils.title_matching import cle_album
+from src.utils.version_descriptors import meme_socle
 
 logger = get_logger(__name__)
 
@@ -87,6 +88,41 @@ def pistes_a_numeroter(
     return [places[0] for places in trouvees.values() if len(places) == 1]
 
 
+def pistes_mal_numerotees(
+    conn, chemin_brut: Path | str | None, artist_ids: Iterable[int] | None = None
+) -> list[tuple[Place, int, int]]:
+    """`[(place selon la liste Deezer, disque en base, numéro en base)]` des liens dont le
+    numéro, POSÉ depuis Deezer, n'est pas celui de la liste gardée. Un single range souvent
+    deux fois le morceau (« Clean », explicite) : l'une ou l'autre place est la sienne."""
+    limite = ""
+    if artist_ids is not None:
+        voulus = ",".join(str(int(a)) for a in sorted(set(artist_ids))) or "NULL"
+        limite = f"AND r.artist_id IN ({voulus}) "
+    liens = conn.execute(
+        text(
+            "SELECT rt.id, rt.track_id, r.title AS parution, r.deezer_album_id, t.title, "
+            "t.deezer_id, t.isrc, COALESCE(rt.disc_number, 1) AS disque, rt.track_number AS numero "
+            "FROM release_tracks rt JOIN releases r ON r.id = rt.release_id "
+            "JOIN tracks t ON t.id = rt.track_id WHERE rt.track_number IS NOT NULL "
+            "AND rt.position_source = 'deezer' AND r.deezer_album_id IS NOT NULL "
+            f"{limite}ORDER BY rt.id"
+        )
+    ).all()
+    if not liens:
+        return []
+    cat = CatalogueDuBrut(chemin_brut, albums={lien.deezer_album_id for lien in liens})
+    fausses = []
+    for lien in liens:
+        liste = cat.albums.get(str(lien.deezer_album_id)) or []
+        place = _place_dans_la_liste(liste, lien.deezer_id, lien.isrc)
+        titres = {(p["disque"] or 1, p["numero"]): p["title"] for p in liste}
+        ici = titres.get((lien.disque, lien.numero))
+        if place and place != (lien.disque, lien.numero) and not meme_socle(ici, titres[place]):
+            juste = Place(lien.id, lien.track_id, lien.title, lien.parution, *place)
+            fausses.append((juste, lien.disque, lien.numero))
+    return fausses
+
+
 def _debuts_de_disque(places: Iterable[tuple[int, int]]) -> dict[int, int]:
     """PUR. Ce qui précède chaque disque : le deuxième CD d'un album de 20 pistes
     commence à 21, comme Genius les numérote."""
@@ -139,6 +175,20 @@ def numeroter(engine, artist_ids: Iterable[int] | None = None) -> int:
         with engine.connect() as conn:
             chemin = brut.chemin_lu()
             places = pistes_a_numeroter(conn, chemin, artist_ids)
+            fausses = [p for p, _, _ in pistes_mal_numerotees(conn, chemin, artist_ids)]
+        if fausses:
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "UPDATE release_tracks SET disc_number = :d, track_number = :n, "
+                        "updated_at = :q WHERE id = :i"
+                    ),
+                    [
+                        {"d": p.disque, "n": p.numero, "q": datetime.now(), "i": p.lien_id}
+                        for p in fausses
+                    ],
+                )
+            logger.info(f"🔢 {len(fausses)} piste(s) remise(s) à leur place selon Deezer")
         if places:
             with engine.begin() as conn:
                 for p in places:
@@ -165,4 +215,4 @@ def numeroter(engine, artist_ids: Iterable[int] | None = None) -> int:
         logger.info(f"🔢 {len(places)} piste(s) numérotée(s) par la liste Deezer gardée")
     if fiches:
         logger.info(f"🔢 {len(fiches)} fiche(s) au numéro de leur disque")
-    return len(places) + len(fiches)
+    return len(places) + len(fausses) + len(fiches)

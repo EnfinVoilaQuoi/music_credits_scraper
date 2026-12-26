@@ -18,6 +18,7 @@ import requests
 from src.observability import source_usage
 from src.observability.issues import IssueKind, SansReponse
 from src.persistence import brut
+from src.utils.dates_parutions import date_de_piste_deezer
 from src.utils.deezer_identity import choisir_hit
 from src.utils.logger import get_logger
 
@@ -498,6 +499,11 @@ class DeezerAPI:
         # release_date : Deezer renvoie parfois "0000-00-00" (date inconnue) -> None
         raw_date = track_data.get("release_date")
         deezer_date = raw_date if (raw_date and not str(raw_date).startswith("0000")) else None
+        # Le jour où le label l'a remise en ligne n'est pas sa sortie (2026-12-26).
+        album = track_data.get("album") or {}
+        date_album = album.get("release_date")
+        if deezer_date and date_album and not str(date_album).startswith("0000"):
+            deezer_date = date_de_piste_deezer(deezer_date, date_album, album.get("title") or "")
 
         enriched_data = {
             "deezer_track_id": track_data.get("id"),

@@ -14,6 +14,7 @@ from src.services.familles_audit.angles_morts import (
     dates_futures_dementies,
     isrc_dementis,
     pages_jamais_lues,
+    pistes_mal_numerotees,
     pistes_sans_numero,
     totaux_sous_une_piste,
     totaux_ytm_perimes,
@@ -75,8 +76,11 @@ from src.services.familles_audit.modele import (
 from src.services.familles_audit.pages_gardees import (
     albums_d_un_autre,
     ecarts_avec_les_pages,
+    mesures_reccobeats,
+    parutions_remises_en_ligne,
     profils_d_un_autre,
 )
+from src.services.familles_audit.pages_paroles import lrc_d_un_autre, paroles_de_leur_page
 from src.services.familles_audit.panneau import (
     a_trancher,
     cas_indecidables_de,
@@ -225,6 +229,13 @@ def auditer(
             audit.cas += etape("total_ytm_perime", lambda: totaux_ytm_perimes(dm.engine, pistes))
             audit.cas += etape("piste_sans_numero", lambda: pistes_sans_numero(dm.engine, pistes))
             audit.cas += etape("pages_gardees", lambda: ecarts_avec_les_pages(c, pistes))
+            audit.cas += etape(
+                "date_de_remise_en_ligne", lambda: parutions_remises_en_ligne(c, pistes)
+            )
+            audit.cas += etape("mesures_reccobeats", lambda: mesures_reccobeats(c, pistes))
+            audit.cas += etape("paroles_de_la_page", lambda: paroles_de_leur_page(pistes))
+            audit.cas += etape("lrc_d_un_autre", lambda: lrc_d_un_autre(pistes))
+            audit.cas += etape("piste_de_la_page", lambda: pistes_mal_numerotees(dm.engine, pistes))
             audit.cas += etape("page_d_un_autre", lambda: albums_d_un_autre(c, pistes))
             audit.cas += etape("profil_d_un_autre", lambda: profils_d_un_autre(c, pistes))
             audit.cas += etape("compteur_saute", lambda: compteurs_qui_sautent(c, pistes))

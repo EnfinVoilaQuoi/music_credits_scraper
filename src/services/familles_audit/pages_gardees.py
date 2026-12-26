@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import collections
 import json
+import sqlite3
 from contextlib import closing
+from datetime import datetime
 
 from src.persistence.brut import DonneesAbsentes
-from src.services.familles_audit.modele import Cas, _lib
+from src.services.familles_audit.modele import ERREUR, Cas, _lib
 from src.services.panneau.modele import DECISION, RUN
+from src.utils.dates_parutions import date_de_piste_deezer, memes_jours
 from src.utils.pages_gardees import (
     Page,
     PagesGardees,
@@ -28,6 +31,10 @@ ECART_DUREE_EMBED_S = 10
 #: elle, ne peut pas être loin DESSOUS. Dessus, le morceau a grandi (« Bébé Lion » de
 #: Kaaris, 2 684 le jour de sa sortie).
 TOLERANCE_COMPTEUR = 0.8
+#: Un tempo s'arrondit à la pose.
+ECART_BPM = 1.5
+#: Une page web lue tant de jours après la réponse de l'API dit mieux qu'elle.
+MARGE_PAGE_WEB_J = 7
 
 
 def _noms_de_l_artiste(c) -> dict[str, set[str]]:
@@ -69,6 +76,7 @@ def _ecarts(c, pistes, pages: PagesGardees) -> list[Cas]:
         )
         if r["track_id"] in voulues
     }
+    dates = _dates_observees(c, voulues)
     refuses = collections.defaultdict(set)
     for gid, valeur in c.execute(
         "SELECT genius_id, valeur FROM refus WHERE nature = 'credit' AND genius_id IS NOT NULL"
@@ -88,8 +96,11 @@ def _ecarts(c, pistes, pages: PagesGardees) -> list[Cas]:
         ):
             if page:
                 cas += _de_la_plateforme(t, nom_source, source, page, noms, mesures)
+                if source == "deezer":
+                    cas += _date_deezer(t, page, dates)
         genius = t["genius_id"] and pages.genius(t["genius_id"])
         if genius:
+            cas += _date_genius(t, genius, dates.get((t["id"], "genius")))
             cas += _de_genius(t, genius, siens, refuses[int(t["genius_id"])], artistes)
     return cas
 
@@ -119,11 +130,166 @@ def _de_la_plateforme(t, nom_source: str, source: str, page, noms, mesures) -> l
     ]
 
 
+def _dates_observees(c, voulues: set[int]) -> dict[tuple[int, str], tuple[str, str]]:
+    """{(fiche, source) : (date, vue le)}."""
+    return {
+        (r["track_id"], r["source"]): (str(r["value"]), _instant(r["seen_at"]))
+        for r in c.execute(
+            "SELECT track_id, source, value, seen_at FROM observations "
+            "WHERE field = 'release_date' AND value IS NOT NULL"
+        )
+        if r["track_id"] in voulues
+    }
+
+
+def dates_a_corriger(c, pistes) -> list[tuple[sqlite3.Row, str, str, str]]:
+    """`[(fiche, source, date en base, date juste)]` : les remises en ligne, et les dates
+    Genius que la page dément (`scripts/corriger_dates_remise_en_ligne.py`)."""
+    dates = _dates_observees(c, {t["id"] for t in pistes})
+    trouvees = []
+    with closing(PagesGardees()) as pages:
+        for t in pistes:
+            if (t["id"], "deezer") in dates and t["deezer_id"]:
+                page = pages.deezer(t["deezer_id"])
+                if page and any(
+                    x.famille == "date_de_remise_en_ligne" for x in _date_deezer(t, page, dates)
+                ):
+                    date = dates[(t["id"], "deezer")][0][:10]
+                    trouvees.append((t, "deezer", date, page.date_album))
+            if (t["id"], "genius") in dates and t["genius_id"]:
+                observee = dates[(t["id"], "genius")]
+                page = pages.genius(t["genius_id"])
+                ecarts = _date_genius(t, page, observee) if page else []
+                if any(x.nature == ERREUR for x in ecarts):
+                    trouvees.append((t, "genius", observee[0][:10], page.date))
+    return trouvees
+
+
+def parutions_a_corriger(c, artistes) -> list[tuple[int, int, str, str, str]]:
+    """`[(parution, artiste, titre, date en base, date de son album Deezer)]` : la parution
+    née de la date d'une piste remise en ligne. Une date Genius, ou celle que ses fiches
+    portent le plus (*Eat At Whitey's*, 2000, que Deezer dit de 1998), fait foi."""
+    portees = collections.defaultdict(collections.Counter)
+    for rid, jour in c.execute(
+        "SELECT x.release_id, substr(t.release_date, 1, 10) FROM release_tracks x "
+        "JOIN tracks t ON t.id = x.track_id WHERE t.release_date IS NOT NULL"
+    ):
+        portees[rid][jour] += 1
+    trouvees = []
+    with closing(PagesGardees()) as pages:
+        for rid, aid, titre, date, album in c.execute(
+            "SELECT id, artist_id, title, substr(release_date, 1, 10), deezer_album_id "
+            "FROM releases r WHERE status = 'confirmed' AND deezer_album_id IS NOT NULL "
+            "AND length(release_date) >= 10 AND NOT EXISTS (SELECT 1 FROM release_identifiers i "
+            "WHERE i.release_id = r.id AND i.source = 'genius') ORDER BY id"
+        ).fetchall():
+            if aid not in artistes or portees[rid][date] * 2 > sum(portees[rid].values()):
+                continue
+            juste = date_de_piste_deezer(date, pages.date_album_deezer(album), titre)
+            if juste != date:
+                trouvees.append((rid, aid, titre, date, juste))
+    return trouvees
+
+
+def parutions_remises_en_ligne(c, pistes) -> list[Cas]:
+    noms = {t["artist_id"]: t["artiste"] for t in pistes}
+    try:
+        trouvees = parutions_a_corriger(c, noms)
+    except DonneesAbsentes:
+        return []
+    return [
+        Cas(
+            "date_de_remise_en_ligne",
+            noms[aid],
+            [],
+            f"r{rid} « {titre} » : parution {date}, mais l'album Deezer est du {juste}",
+        )
+        for rid, aid, titre, date, juste in trouvees
+    ]
+
+
+def _jours_apres(lecture, page_lue_le: str) -> float:
+    try:
+        a, b = (datetime.fromisoformat(_instant(x)) for x in (lecture, page_lue_le))
+    except ValueError:
+        return 0.0
+    return (a.replace(tzinfo=None) - b.replace(tzinfo=None)).total_seconds() / 86_400
+
+
+def _instant(quand) -> str:
+    return str(quand or "").replace(" ", "T")
+
+
+def _date_genius(t, page, observee: tuple[str, str] | None) -> list[Cas]:
+    """La date Genius de la base, à la précision des deux. Écrite APRÈS la page gardée,
+    elle vient peut-être d'une lecture plus fraîche : à relire, pas une erreur."""
+    if not observee or not page.date:
+        return []
+    date = observee[0][:10]
+    if date.startswith(page.date) or page.date.startswith(date):
+        return []
+    texte = f"{_lib(t)} : Genius, sortie {date}, {page.date} sur la page"
+    nature = RUN if observee[1] > page.lu_le else ERREUR
+    return [Cas("mesure_dementie", t["artiste"], [t["id"]], texte, nature)]
+
+
+def _date_deezer(t, page, dates: dict) -> list[Cas]:
+    """La date Deezer que la FICHE porte. Une autre source fait foi avant elle : son
+    écart ne se verrait nulle part."""
+    observee = dates.get((t["id"], "deezer"))
+    autres = {(t["id"], "genius"), (t["id"], "manual")} & dates.keys()
+    if not observee or autres or observee[0][:10] != str(t["release_date"])[:10]:
+        return []
+    date = observee[0][:10]
+    juste = date_de_piste_deezer(date, page.date_album, page.album)
+    if juste != date:
+        texte = f"{_lib(t)} : sortie {date}, mais « {page.album} » est du {juste}"
+        return [Cas("date_de_remise_en_ligne", t["artiste"], [t["id"]], texte)]
+    lues = [d for d in (page.date, page.date_album) if d]
+    # Deezer déplace une date de quelques jours sans que ce soit une autre sortie.
+    if observee[1] > page.lu_le or not lues or any(memes_jours(date, d) for d in lues):
+        return []
+    texte = f"{_lib(t)} : Deezer, sortie {date}, {page.date} sur la page"
+    return [Cas("mesure_dementie", t["artiste"], [t["id"]], texte, RUN)]
+
+
+def mesures_reccobeats(c, pistes) -> list[Cas]:
+    """BPM et tonalité de ReccoBeats contre sa page gardée, par l'ID Spotify ou l'ISRC."""
+    try:
+        pages = PagesGardees()
+    except DonneesAbsentes:
+        return []
+    with closing(pages):
+        par_id, par_isrc = pages.reccobeats()
+    en_base = collections.defaultdict(dict)
+    for tid, champ, valeur in c.execute(
+        "SELECT track_id, field, value FROM observations WHERE source = 'reccobeats' "
+        "AND field IN ('bpm', 'key') AND value IS NOT NULL"
+    ):
+        en_base[tid][champ] = float(valeur)
+    cas = []
+    for t in pistes:
+        siennes = en_base.get(t["id"])
+        lues = [x for x in (par_id.get(t["spotify_id"]), par_isrc.get(t["isrc"])) if x]
+        if not siennes or not lues:
+            continue
+        bpm, ton = siennes.get("bpm"), siennes.get("key")
+        if bpm is not None and all(abs(bpm - x[0]) > ECART_BPM for x in lues):
+            dit = f"BPM {bpm:.0f}, {lues[0][0]:.0f} sur la page"
+        elif ton is not None and all(x[1] is not None and x[1] != ton for x in lues):
+            dit = f"tonalité {ton:.0f}, {lues[0][1]} sur la page"
+        else:
+            continue
+        texte = f"{_lib(t)} : ReccoBeats, {dit}"
+        cas.append(Cas("mesure_dementie", t["artiste"], [t["id"]], texte))
+    return cas
+
+
 def _de_genius(t, page, siens, refuses: set[str], artistes: dict) -> list[Cas]:
     cas = []
-    # La page web, lue APRÈS la réponse de l'API, fait foi : Genius a retiré un crédit
-    # depuis (« SLIDE », Wheezy). Un témoin plus vieux que la fiche ne prouve rien.
-    depassee = str(t["last_scraped"] or "").replace(" ", "T") > page.lu_le.replace(" ", "T")
+    # La page web, lue BIEN après la réponse de l'API, fait foi : Genius a retiré un crédit
+    # depuis (« SLIDE », Wheezy). Un même run lit l'API puis la page web, à quelques heures.
+    depassee = _jours_apres(t["last_scraped"], page.lu_le) > MARGE_PAGE_WEB_J
     absents = [] if depassee else credits_absents(page, siens, refuses)
     # L'artiste de la fiche n'est pas son propre invité.
     absents = [(r, n) for r, n in absents if normalize_name(n) != normalize_name(t["artiste"])]

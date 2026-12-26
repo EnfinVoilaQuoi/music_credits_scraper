@@ -6,6 +6,7 @@ Aucun écrivain ne remplaçait cette date. Module PUR."""
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Collection
 from datetime import date
@@ -23,9 +24,25 @@ MEME_SORTIE_JOURS = 7
 FICHES_MIN_APPUI = 4
 
 
+#: Deezer date une piste du jour où le label l'a REMISE en ligne ; l'album garde sa date.
+#: Au-delà d'un an, la piste d'un disque ne lui est pas postérieure.
+REMISE_EN_LIGNE_JOURS = 365
+#: … sauf sur une réédition, qui ajoute des pistes neuves à la date du disque d'origine
+#: (« The Marshall Mathers LP (25th Anniversary) », 2000, et ses lives de 2025).
+_REEDITION = re.compile(
+    r"\b(anniversar\w*|anniversaire|expanded|deluxe|reissue|remaster\w*|r[ée]{1,2}dition|bonus)\b",
+    re.I,
+)
+
+
 def _jours(a: str, b: str) -> int:
     """`a` - `b`, en jours."""
     return (date.fromisoformat(completer(a) or a) - date.fromisoformat(completer(b) or b)).days
+
+
+def memes_jours(a: str, b: str) -> bool:
+    """Deux dates d'une même sortie, à `ECART_DES_TEMOINS_JOURS` près."""
+    return abs(_jours(a, b)) <= ECART_DES_TEMOINS_JOURS
 
 
 def _date_commune(fiches: Collection[str]) -> str | None:
@@ -93,3 +110,12 @@ def date_juste(parution: str, genius: str | None, deezer: str | None, fiches: st
         elif abs((date.fromisoformat(g) - date.fromisoformat(d)).days) > ECART_DES_TEMOINS_JOURS:
             return None
     return juste if int(juste[:4]) - int(fiches[:4]) <= 1 else None
+
+
+def date_de_piste_deezer(piste: str | None, album: str | None, titre_album: str) -> str | None:
+    """La date de sortie que la page Deezer d'une piste prouve. *Sales Gones* d'Anton Serra
+    est de 2012 : dix de ses pistes disaient 2022, jour de leur remise en ligne
+    (134 fiches sans date Genius, 2026-12-26)."""
+    if not piste or not album or _REEDITION.search(titre_album or ""):
+        return piste
+    return album if _jours(piste, album) > REMISE_EN_LIGNE_JOURS else piste

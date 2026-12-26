@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta
 from src.observability.repository import ABSENCE_PAGE_GENIUS
 from src.services.familles_audit.modele import ERREUR, Cas, _lib
 from src.services.panneau.modele import RUN
+from src.utils import numeros_de_piste
 from src.utils.numeros_de_piste import pistes_a_numeroter
 from src.utils.totaux_ytm import totaux_perimes
 
@@ -95,6 +96,31 @@ def pistes_sans_numero(engine, pistes) -> list[Cas]:
             RUN,
         )
         for p in places
+        if p.track_id in par_id
+    ]
+
+
+def pistes_mal_numerotees(engine, pistes) -> list[Cas]:
+    """La liste Deezer du disque place la piste ailleurs que son lien."""
+    from src.persistence import brut
+
+    par_id = {t["id"]: t for t in pistes}
+    try:
+        with engine.connect() as conn:
+            fausses = numeros_de_piste.pistes_mal_numerotees(
+                conn, brut.chemin_lu(), {t["artist_id"] for t in pistes}
+            )
+    except brut.DonneesAbsentes:
+        return []
+    return [
+        Cas(
+            "piste_de_la_page",
+            par_id[p.track_id]["artiste"],
+            [p.track_id],
+            f"{_lib(par_id[p.track_id])} : piste {disque}.{numero} de « {p.parution} », "
+            f"{p.disque}.{p.numero} selon Deezer",
+        )
+        for p, disque, numero in fausses
         if p.track_id in par_id
     ]
 

@@ -44,7 +44,15 @@ FAMILLES = {
     "profil_d_un_autre": "le profil Spotify de l'artiste est celui d'un autre",
     "artiste_de_la_page": "la page derrière l'ID, au bon titre, est d'un artiste que la fiche ne "
     "nomme pas (homonyme ?)",
-    "mesure_dementie": "durée, compteur ou ISRC ≠ la dernière page gardée de la même source",
+    "mesure_dementie": "durée, date, compteur, ISRC, BPM ou tonalité ≠ la dernière page gardée "
+    "de la même source",
+    "date_de_remise_en_ligne": "date Deezer de la piste, postérieure de plus d'un an à celle de "
+    "son album : le jour de sa remise en ligne",
+    "piste_de_la_page": "numéro de piste ≠ la liste Deezer gardée du disque",
+    "paroles_de_la_page": "paroles d'un autre texte que leur page Genius gardée (tronquées ou "
+    "absentes : à relire)",
+    "lrc_d_un_autre": "LRC affiché que les paroles Genius démentent",
+    "lrc_au_titre_autre": "LRC sans paroles pour le juger, que LRCLIB range sous un autre titre",
     "principal_de_la_page": "Genius fait de l'artiste le principal, la base en nomme un autre",
     "certif_en_double": "même certification deux fois sur une fiche",
     # ── Hors critère (natures `RUN` et `INFORMATION`) ──
@@ -104,6 +112,7 @@ FAMILLES_DECISION: tuple[str, ...] = (
     "projets_divergents",
     "video_morte_sans_preuve",
     "artiste_de_la_page",
+    "lrc_au_titre_autre",
 )
 
 

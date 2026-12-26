@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
+from urllib.parse import urlencode
 
 from src.persistence import brut
 from src.utils.title_matching import contains_as_words, normalize_name
@@ -26,6 +27,8 @@ from src.utils.version_descriptors import (
 
 URL_DEEZER = "https://api.deezer.com/{genre}/{id}"
 URL_GENIUS = "https://api.genius.com/songs/{id}?text_format=plain"
+URL_LRCLIB = "https://lrclib.net/api"
+URL_RECCOBEATS = "https://api.reccobeats.com/v1/track/"
 
 
 @dataclass(frozen=True)
@@ -37,6 +40,11 @@ class Page:
     duree_s: float | None = None
     isrc: str | None = None
     compteur: int | None = None
+    #: La sortie de la piste, celle de son album et le titre de l'album (Deezer).
+    date: str | None = None
+    date_album: str | None = None
+    album: str = ""
+    lu_le: str = ""
     #: Une page « embed », lue une fois à la recherche d'ID : sa durée peut dater.
     embed: bool = False
 
@@ -50,6 +58,8 @@ class PageGenius:
     credits: dict[str, frozenset[tuple[int, str]]]
     #: La dernière fois que Genius a servi cette réponse.
     lu_le: str
+    #: À la précision de Genius (« 2011 », « 2006-02 »).
+    date: str | None = None
 
 
 class PagesGardees:
@@ -95,9 +105,11 @@ class PagesGardees:
         ).fetchone()[0]
 
     def deezer(self, deezer_id) -> Page | None:
-        d = self._derniere("deezer", URL_DEEZER.format(genre="track", id=deezer_id))
+        url = URL_DEEZER.format(genre="track", id=deezer_id)
+        d = self._derniere("deezer", url)
         if d is None or not d.get("title"):
             return None
+        album = d.get("album") or {}
         noms = [x.get("name") for x in d.get("contributors") or []]
         noms.append((d.get("artist") or {}).get("name"))
         return Page(
@@ -105,6 +117,10 @@ class PagesGardees:
             artistes=tuple(n for n in dict.fromkeys(noms) if n),
             duree_s=d.get("duration") or None,
             isrc=d.get("isrc") or None,
+            date=recevable_deezer(d.get("release_date")),
+            date_album=recevable_deezer(album.get("release_date")),
+            album=album.get("title") or "",
+            lu_le=self._lu_le("deezer", url),
         )
 
     def album_deezer(self, album_id) -> tuple[str, frozenset[str]] | None:
@@ -114,6 +130,10 @@ class PagesGardees:
             return None
         pistes = (d.get("tracks") or {}).get("data") or []
         return d["title"], frozenset(str(p["id"]) for p in pistes if p.get("id"))
+
+    def date_album_deezer(self, album_id) -> str | None:
+        d = self._derniere("deezer", URL_DEEZER.format(genre="album", id=album_id))
+        return recevable_deezer(d.get("release_date")) if d else None
 
     def spotify(self, spotify_id: str) -> Page | None:
         """La piste du lecteur web, sinon la page « embed » de la recherche d'ID (la moitié
@@ -172,6 +192,8 @@ class PagesGardees:
         s = (d.get("response") or d).get("song") if d else None
         if not isinstance(s, dict) or not s.get("title"):
             return None
+        from src.api.genius_api import GeniusAPI
+
         principal = s.get("primary_artist") or {}
         return PageGenius(
             titre=s["title"],
@@ -189,10 +211,63 @@ class PagesGardees:
                 )
             },
             lu_le=self._lu_le("genius_api", URL_GENIUS.format(id=genius_id)),
+            date=GeniusAPI._precision_du_detail(s),
         )
+
+    def reccobeats(self) -> tuple[dict[str, tuple], dict[str, tuple]]:
+        """`({ID Spotify : (BPM, tonalité)}, {ISRC : (BPM, tonalité)})` : une page de mesures
+        se demande par un ID interne à ReccoBeats, que la fiche ne garde pas."""
+        par_id, par_isrc = {}, {}
+        for (corps,) in self._conn.execute(
+            "SELECT corps FROM brut WHERE source = 'reccobeats' AND requete >= ? "
+            "AND requete < ? ORDER BY derniere_lecture",
+            (URL_RECCOBEATS, URL_RECCOBEATS + "~"),
+        ):
+            try:
+                d = json.loads(zlib.decompress(corps))
+            except (ValueError, zlib.error):
+                continue
+            if not isinstance(d, dict) or d.get("tempo") is None:
+                continue
+            mesure = (d["tempo"], d.get("key"))
+            if d.get("href"):
+                par_id[d["href"].rsplit("/", 1)[1]] = mesure
+            if d.get("isrc"):
+                par_isrc[d["isrc"]] = mesure
+        return par_id, par_isrc
+
+    def page_web(self, url: str) -> tuple[str, str] | None:
+        """(HTML, lue le) de la page Genius du morceau."""
+        for corps in self._corps("genius_scrape", url):
+            return corps.decode("utf-8", "replace"), self._lu_le("genius_scrape", url)
+        return None
+
+    def lrclib(self, artiste: str, album: str) -> Iterator[dict]:
+        """Les réponses LRCLIB pour cet artiste : ses recherches, puis ses lectures exactes
+        sur cet album."""
+        for debut in (
+            f"{URL_LRCLIB}/search?{urlencode({'artist_name': artiste})}&",
+            f"{URL_LRCLIB}/get?{urlencode({'album_name': album, 'artist_name': artiste})}&",
+        ):
+            for (corps,) in self._conn.execute(
+                "SELECT corps FROM brut WHERE source = 'lrclib' AND requete >= ? AND requete < ?",
+                (debut, debut + "~"),
+            ):
+                try:
+                    lu = json.loads(zlib.decompress(corps))
+                except (ValueError, zlib.error):
+                    continue
+                for x in lu if isinstance(lu, list) else [lu]:
+                    if isinstance(x, dict) and x.get("syncedLyrics"):
+                        yield x
 
 
 # ── Comparer (pur) ───────────────────────────────────────────────────────────
+def recevable_deezer(date: str | None) -> str | None:
+    """« 0000-00-00 » : Deezer ne sait pas."""
+    return date if date and not str(date).startswith("0000") else None
+
+
 def meme_personne(a: str, b: str) -> bool:
     """Un nom dans l'autre, en mots entiers (« Sniper » / « Tunisiano (Sniper) »)."""
     a, b = normalize_name(a), normalize_name(b)

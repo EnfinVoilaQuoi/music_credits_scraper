@@ -305,3 +305,239 @@ def test_le_profil_spotify_d_un_autre(data_manager, isha, garder, nom, vus):
     garder(sp.SOURCE, sp.URL_REQUETES, page, params)
     dits = _cas(data_manager, familles.profils_d_un_autre)
     assert dits == [("profil_d_un_autre", au.ERREUR)] * vus
+
+
+# ── Dates, BPM, paroles, LRC, numéros (2026-12-26) ──────────────────────────
+def _page_deezer(garder, piste, album, titre_album="Sales Gones"):
+    garder(
+        "deezer",
+        pg.URL_DEEZER.format(genre="track", id=1),
+        {
+            "title": "Un",
+            "artist": {"name": "Isha"},
+            "duration": 200,
+            "release_date": piste,
+            "album": {"title": titre_album, "release_date": album},
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("piste", "album", "titre", "vus"),
+    [
+        ("2022-09-10", "2012-03-22", "Sales Gones", [("date_de_remise_en_ligne", "erreur")]),
+        # Une réédition garde la date du disque d'origine et ajoute des pistes neuves.
+        ("2022-09-10", "2012-03-22", "Sales Gones (Expanded Edition)", []),
+        ("2012-11-01", "2012-03-22", "Sales Gones", []),
+        # Sa page dit maintenant tout autre chose.
+        ("2024-01-01", "2024-02-01", "Sales Gones", [("mesure_dementie", "run")]),
+        ("2022-09-20", "2022-10-01", "Sales Gones", []),
+        ("0000-00-00", "0000-00-00", "Sales Gones", []),
+    ],
+)
+def test_la_date_deezer(data_manager, isha, garder, piste, album, titre, vus):
+    date = "2012-11-01" if piste == "2012-11-01" else "2022-09-10"
+    f = _fiche(data_manager, isha, "Un", deezer_id=1, release_date=date)
+    _mesure(data_manager, f, "release_date", "deezer", date)
+    _page_deezer(garder, piste, album, titre)
+    assert _cas(data_manager) == vus
+    # Datée par Genius, la fiche ne porte pas la date de Deezer.
+    _mesure(data_manager, f, "release_date", "genius", date)
+    assert _cas(data_manager) == []
+
+
+def test_la_remise_en_ligne_n_entre_plus(monkeypatch):
+    from src.api.deezer_api import DeezerAPI
+
+    lue = {"id": 1, "release_date": "2022-09-10", "album": {"title": "Sales Gones"}}
+    lire = DeezerAPI.__new__(DeezerAPI).extract_enrichment_data
+    assert lire(lue)["deezer_release_date"] == "2022-09-10"
+    lue["album"]["release_date"] = "2012-03-22"
+    assert lire(lue)["deezer_release_date"] == "2012-03-22"
+
+
+def test_le_script_corrige_la_remise_en_ligne(data_manager, isha, garder, monkeypatch):
+    from scripts import corriger_dates_remise_en_ligne as script
+
+    f = _fiche(data_manager, isha, "Un", deezer_id=1, release_date="2022-09-10")
+    _mesure(data_manager, f, "release_date", "deezer", "2022-09-10")
+    _page_deezer(garder, "2022-09-10", "2012-03-22")
+    sauvegardes = []
+
+    class Sauvegarde:
+        def create_backup(self, nom):
+            return sauvegardes.append(nom) or nom
+
+    monkeypatch.setattr("src.utils.database_backup.get_backup_manager", Sauvegarde)
+    monkeypatch.setattr("src.utils.data_manager.DataManager", lambda: data_manager)
+    lire = text("SELECT substr(release_date, 1, 10) FROM tracks WHERE id = :i")
+
+    def en_base():
+        with data_manager.engine.connect() as c:
+            return c.execute(lire, {"i": f}).scalar()
+
+    assert script.main([]) == 0
+    assert (en_base(), sauvegardes) == ("2022-09-10", [])
+    assert script.main(["--apply"]) == 0
+    assert (en_base(), len(sauvegardes)) == ("2012-03-22", 1)
+    assert _cas(data_manager) == []
+
+
+@pytest.mark.parametrize(
+    ("affichee", "vue_le", "vus"),
+    [
+        ("May 4, 2015", "2026-12-01", [("mesure_dementie", "erreur")]),
+        ("2023", "2026-12-01", []),
+        # La date de la fiche est plus récente que la page gardée.
+        ("May 4, 2015", "2099-01-01", []),
+    ],
+)
+def test_la_date_genius(data_manager, isha, garder, affichee, vue_le, vus):
+    f = _fiche(data_manager, isha, "Un", genius_id=5, release_date="2023-01-01")
+    _mesure(data_manager, f, "release_date", "genius", "2023")
+    _sql(data_manager, "UPDATE observations SET seen_at = :v", v=vue_le)
+    song = {"title": "Un", "release_date_for_display": affichee, "primary_artist": {}}
+    garder("genius_api", GENIUS.format(id=5), {"response": {"song": song}})
+    assert _cas(data_manager) == vus
+
+
+@pytest.mark.parametrize(
+    ("bpm", "ton", "vus"),
+    [(90, 1, 0), (91, 1, 0), (180, 1, 1), (90, 6, 1)],
+)
+def test_les_mesures_de_reccobeats(data_manager, isha, garder, bpm, ton, vus):
+    f = _fiche(data_manager, isha, "Un", isrc="FR1")
+    _mesure(data_manager, f, "bpm", "reccobeats", bpm)
+    _mesure(data_manager, f, "key", "reccobeats", ton)
+    page = {"tempo": 89.96, "key": 1, "isrc": "FR1", "href": "https://open.spotify.com/track/s"}
+    garder("reccobeats", pg.URL_RECCOBEATS + "abc/audio-features", page)
+    assert len(_cas(data_manager, familles.mesures_reccobeats)) == vus
+
+
+COUPLET = "\n".join(f"Voici la ligne numero {n} du couplet {n * 7}" for n in range(20))
+
+
+AUTRE_TEXTE = "Rien de commun avec cela, juste quelques vers sans aucun rapport entre eux, vraiment"
+
+
+def _page_web(garder, paroles):
+    corps = paroles.replace("\n", "<br/>")
+    entete = '<div data-exclude-from-selection="true"><div>12 Contributors</div> Un Lyrics</div>'
+    page = (
+        f'<html><div data-lyrics-container="true" class="x">{entete}{corps}</div>'
+        "<div>LyricsFooter You might also like autre chose</div></html>"
+    )
+    brut.consigner("genius_scrape", "https://genius.com/un", 200, page.encode())
+
+
+@pytest.mark.parametrize(
+    ("titre", "en_base", "vus"),
+    [
+        ("Un", COUPLET, []),
+        ("Un", COUPLET[: len(COUPLET) // 2], ["run"]),
+        ("Un", None, ["run"]),
+        ("Un (Instrumental)", None, []),
+        ("Un", "\n".join(f"Un tout autre texte, vers {n}" for n in "abcdefghijkl"), ["erreur"]),
+    ],
+)
+def test_les_paroles_de_leur_page(data_manager, isha, garder, titre, en_base, vus):
+    source = "genius" if en_base else None
+    _fiche(
+        data_manager,
+        isha,
+        titre,
+        genius_url="https://genius.com/un",
+        lyrics=en_base,
+        lyrics_source=source,
+    )
+    _page_web(garder, COUPLET)
+    with closing(au._connexion(data_manager.db_path)) as c:
+        cas = au.paroles_de_leur_page(au._pistes(c, None))
+    assert [x.nature for x in cas] == vus
+
+
+@pytest.mark.parametrize(
+    ("paroles", "titre_lu", "duree", "vus"),
+    [
+        (COUPLET, "Un", None, []),
+        (AUTRE_TEXTE, "Un", None, ["erreur"]),
+        (None, "Un", None, []),
+        (None, "Deux", None, ["decision"]),
+        # La même durée : LRCLIB l'écrit autrement, c'est le même enregistrement.
+        (None, "Deux", 200, []),
+    ],
+)
+def test_le_lrc_d_un_autre(data_manager, isha, garder, paroles, titre_lu, duree, vus):
+    lrc = "\n".join(f"[00:{n:02d}.00]{x}" for n, x in enumerate(COUPLET.split("\n")))
+    _fiche(
+        data_manager,
+        isha,
+        "Un",
+        lyrics=paroles,
+        lyrics_source="genius" if paroles else None,
+        lyrics_synced=lrc,
+        lyrics_synced_source="LRCLIB",
+        duration=duree,
+    )
+    params = {"artist_name": "Isha", "track_name": "Un"}
+    reponse = [{"trackName": titre_lu, "artistName": "Isha", "duration": 201, "syncedLyrics": lrc}]
+    garder("lrclib", pg.URL_LRCLIB + "/search", reponse, params)
+    with closing(au._connexion(data_manager.db_path)) as c:
+        cas = au.lrc_d_un_autre(au._pistes(c, None))
+    assert [x.nature for x in cas] == vus
+
+
+@pytest.mark.parametrize(
+    ("en_base", "titre_en_place", "vus"),
+    [(10, "Un", 0), (1, "Autre", 1), (1, "Un (Clean)", 0)],
+)
+def test_le_numero_de_la_liste_deezer(data_manager, isha, garder, en_base, titre_en_place, vus):
+    f = _fiche(data_manager, isha, "Un", deezer_id=1)
+    r = _sql(
+        data_manager,
+        "INSERT INTO releases (artist_id, title, deezer_album_id, status, identity_key) "
+        "VALUES (:a, 'Disque', 9, 'confirmed', 'k9')",
+        a=isha.id,
+    )
+    _sql(
+        data_manager,
+        "INSERT INTO release_tracks (release_id, track_id, track_number, position_source) "
+        "VALUES (:r, :t, :n, 'deezer')",
+        r=r,
+        t=f,
+        n=en_base,
+    )
+    pistes = [
+        {"id": 7, "title": titre_en_place, "disk_number": 1, "track_position": 1},
+        {"id": 1, "title": "Un", "disk_number": 1, "track_position": 10},
+    ]
+    garder("deezer", "https://api.deezer.com/album/9/tracks", {"data": pistes}, {"limit": 100})
+    with closing(au._connexion(data_manager.db_path)) as c:
+        cas = au.pistes_mal_numerotees(data_manager.engine, au._pistes(c, None))
+    assert len(cas) == vus
+
+
+@pytest.mark.parametrize(
+    ("titre", "date_des_fiches", "vus"),
+    [
+        ("Sales Gones", "2012-03-22", 1),
+        # Ses fiches portent cette date : c'est l'album Deezer qui se trompe.
+        ("Eat At Whitey's", "2022-09-10", 0),
+        ("Sales Gones (Remastered 2022)", "2012-03-22", 0),
+    ],
+)
+def test_la_parution_remise_en_ligne(data_manager, isha, garder, titre, date_des_fiches, vus):
+    f = _fiche(data_manager, isha, "Un", release_date=date_des_fiches)
+    r = _sql(
+        data_manager,
+        "INSERT INTO releases (artist_id, title, deezer_album_id, status, identity_key, "
+        "release_date) VALUES (:a, :t, 9, 'confirmed', 'k9', '2022-09-10')",
+        a=isha.id,
+        t=titre,
+    )
+    _sql(
+        data_manager, "INSERT INTO release_tracks (release_id, track_id) VALUES (:r, :t)", r=r, t=f
+    )
+    page = {"title": titre, "release_date": "2012-03-22", "tracks": {"data": []}}
+    garder("deezer", pg.URL_DEEZER.format(genre="album", id=9), page)
+    assert len(_cas(data_manager, au.parutions_remises_en_ligne)) == vus

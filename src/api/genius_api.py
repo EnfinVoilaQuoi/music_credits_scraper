@@ -1065,7 +1065,7 @@ class GeniusAPI:
         changed = False
 
         # La date de la page, à sa précision : seule la LISTE de la discographie la
-        # déclarait, une page relue gardait l'ancienne (« Fœtus », 2009 puis 2010).
+        # déclarait : relue par l'étape Crédits, une page corrigée ne changeait rien.
         if date := self.precision_de_la_date(song):
             track.observations.append(Observation("release_date", date, "genius"))
 

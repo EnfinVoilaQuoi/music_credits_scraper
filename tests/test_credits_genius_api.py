@@ -260,7 +260,7 @@ class TestVoieApi:
         ],
     )
     def test_la_page_relue_declare_sa_date(self, api, page, dates):
-        """« Fœtus » (Booba) : la page relue disait 2010, la fiche gardait 2009."""
+        """Seule la liste de la discographie déclarait la date."""
         api.genius = _Genius({123: {**DETAIL, "release_date_for_display": None, **page}})
         t = Track(title="T")
         t.genius_id = 123

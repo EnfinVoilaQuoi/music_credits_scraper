@@ -1064,6 +1064,11 @@ class GeniusAPI:
         song = (data or {}).get("song") or {}
         changed = False
 
+        # La date de la page, à sa précision : seule la LISTE de la discographie la
+        # déclarait, une page relue gardait l'ancienne (« Fœtus », 2009 puis 2010).
+        if date := self.precision_de_la_date(song):
+            track.observations.append(Observation("release_date", date, "genius"))
+
         album = song.get("album")
         name = album.get("name") if isinstance(album, dict) else None
         album_id = album.get("id") if isinstance(album, dict) else None

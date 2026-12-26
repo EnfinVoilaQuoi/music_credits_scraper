@@ -251,6 +251,23 @@ def api(monkeypatch):
 
 
 class TestVoieApi:
+    @pytest.mark.parametrize(
+        ("page", "dates"),
+        [
+            ({"release_date": "2010-11-24"}, ["2010-11-24"]),
+            ({"release_date": None, "release_date_for_display": "2001"}, ["2001"]),
+            ({"release_date": None}, []),
+        ],
+    )
+    def test_la_page_relue_declare_sa_date(self, api, page, dates):
+        """« Fœtus » (Booba) : la page relue disait 2010, la fiche gardait 2009."""
+        api.genius = _Genius({123: {**DETAIL, "release_date_for_display": None, **page}})
+        t = Track(title="T")
+        t.genius_id = 123
+        api.apply_song_metadata(t)
+        vues = [o for o in t.observations if o.field == "release_date"]
+        assert [(o.value, o.source) for o in vues] == [(d, "genius") for d in dates]
+
     def test_la_fiche_detail_pose_ses_credits(self, api):
         api.genius = _Genius({123: DETAIL})
         t = Track(title="T")

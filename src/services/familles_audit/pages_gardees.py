@@ -6,9 +6,10 @@ import collections
 import json
 import sqlite3
 from contextlib import closing
+from datetime import datetime
 
 from src.persistence.brut import DonneesAbsentes
-from src.services.familles_audit.modele import Cas, _lib
+from src.services.familles_audit.modele import ERREUR, Cas, _lib
 from src.services.panneau.modele import DECISION, RUN
 from src.utils.dates_parutions import date_de_piste_deezer, memes_jours
 from src.utils.pages_gardees import (
@@ -32,6 +33,8 @@ ECART_DUREE_EMBED_S = 10
 TOLERANCE_COMPTEUR = 0.8
 #: Un tempo s'arrondit à la pose.
 ECART_BPM = 1.5
+#: Une page web lue tant de jours après la réponse de l'API dit mieux qu'elle.
+MARGE_PAGE_WEB_J = 7
 
 
 def _noms_de_l_artiste(c) -> dict[str, set[str]]:
@@ -156,7 +159,8 @@ def dates_a_corriger(c, pistes) -> list[tuple[sqlite3.Row, str, str, str]]:
             if (t["id"], "genius") in dates and t["genius_id"]:
                 observee = dates[(t["id"], "genius")]
                 page = pages.genius(t["genius_id"])
-                if page and _date_genius(t, page, observee):
+                ecarts = _date_genius(t, page, observee) if page else []
+                if any(x.nature == ERREUR for x in ecarts):
                     trouvees.append((t, "genius", observee[0][:10], page.date))
     return trouvees
 
@@ -204,20 +208,29 @@ def parutions_remises_en_ligne(c, pistes) -> list[Cas]:
     ]
 
 
+def _jours_apres(lecture, page_lue_le: str) -> float:
+    try:
+        a, b = (datetime.fromisoformat(_instant(x)) for x in (lecture, page_lue_le))
+    except ValueError:
+        return 0.0
+    return (a.replace(tzinfo=None) - b.replace(tzinfo=None)).total_seconds() / 86_400
+
+
 def _instant(quand) -> str:
     return str(quand or "").replace(" ", "T")
 
 
 def _date_genius(t, page, observee: tuple[str, str] | None) -> list[Cas]:
-    """La date Genius de la base, à la précision des deux. Lue APRÈS la page gardée (une
-    date partielle, la page web), elle n'est pas démentie par elle."""
-    if not observee or not page.date or observee[1] > page.lu_le:
+    """La date Genius de la base, à la précision des deux. Écrite APRÈS la page gardée,
+    elle vient peut-être d'une lecture plus fraîche : à relire, pas une erreur."""
+    if not observee or not page.date:
         return []
     date = observee[0][:10]
     if date.startswith(page.date) or page.date.startswith(date):
         return []
     texte = f"{_lib(t)} : Genius, sortie {date}, {page.date} sur la page"
-    return [Cas("mesure_dementie", t["artiste"], [t["id"]], texte)]
+    nature = RUN if observee[1] > page.lu_le else ERREUR
+    return [Cas("mesure_dementie", t["artiste"], [t["id"]], texte, nature)]
 
 
 def _date_deezer(t, page, dates: dict) -> list[Cas]:
@@ -274,9 +287,9 @@ def mesures_reccobeats(c, pistes) -> list[Cas]:
 
 def _de_genius(t, page, siens, refuses: set[str], artistes: dict) -> list[Cas]:
     cas = []
-    # La page web, lue APRÈS la réponse de l'API, fait foi : Genius a retiré un crédit
-    # depuis (« SLIDE », Wheezy). Un témoin plus vieux que la fiche ne prouve rien.
-    depassee = str(t["last_scraped"] or "").replace(" ", "T") > page.lu_le.replace(" ", "T")
+    # La page web, lue BIEN après la réponse de l'API, fait foi : Genius a retiré un crédit
+    # depuis (« SLIDE », Wheezy). Un même run lit l'API puis la page web, à quelques heures.
+    depassee = _jours_apres(t["last_scraped"], page.lu_le) > MARGE_PAGE_WEB_J
     absents = [] if depassee else credits_absents(page, siens, refuses)
     # L'artiste de la fiche n'est pas son propre invité.
     absents = [(r, n) for r, n in absents if normalize_name(n) != normalize_name(t["artiste"])]

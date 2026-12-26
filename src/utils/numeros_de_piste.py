@@ -89,12 +89,15 @@ def pistes_a_numeroter(
 
 
 def pistes_mal_numerotees(
-    conn, chemin_brut: Path | str | None, artist_ids: Iterable[int]
+    conn, chemin_brut: Path | str | None, artist_ids: Iterable[int] | None = None
 ) -> list[tuple[Place, int, int]]:
     """`[(place selon la liste Deezer, disque en base, numéro en base)]` des liens dont le
     numéro, POSÉ depuis Deezer, n'est pas celui de la liste gardée. Un single range souvent
     deux fois le morceau (« Clean », explicite) : l'une ou l'autre place est la sienne."""
-    voulus = ",".join(str(int(a)) for a in sorted(set(artist_ids))) or "NULL"
+    limite = ""
+    if artist_ids is not None:
+        voulus = ",".join(str(int(a)) for a in sorted(set(artist_ids))) or "NULL"
+        limite = f"AND r.artist_id IN ({voulus}) "
     liens = conn.execute(
         text(
             "SELECT rt.id, rt.track_id, r.title AS parution, r.deezer_album_id, t.title, "
@@ -102,7 +105,7 @@ def pistes_mal_numerotees(
             "FROM release_tracks rt JOIN releases r ON r.id = rt.release_id "
             "JOIN tracks t ON t.id = rt.track_id WHERE rt.track_number IS NOT NULL "
             "AND rt.position_source = 'deezer' AND r.deezer_album_id IS NOT NULL "
-            f"AND r.artist_id IN ({voulus}) ORDER BY rt.id"
+            f"{limite}ORDER BY rt.id"
         )
     ).all()
     if not liens:
@@ -172,6 +175,20 @@ def numeroter(engine, artist_ids: Iterable[int] | None = None) -> int:
         with engine.connect() as conn:
             chemin = brut.chemin_lu()
             places = pistes_a_numeroter(conn, chemin, artist_ids)
+            fausses = [p for p, _, _ in pistes_mal_numerotees(conn, chemin, artist_ids)]
+        if fausses:
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "UPDATE release_tracks SET disc_number = :d, track_number = :n, "
+                        "updated_at = :q WHERE id = :i"
+                    ),
+                    [
+                        {"d": p.disque, "n": p.numero, "q": datetime.now(), "i": p.lien_id}
+                        for p in fausses
+                    ],
+                )
+            logger.info(f"🔢 {len(fausses)} piste(s) remise(s) à leur place selon Deezer")
         if places:
             with engine.begin() as conn:
                 for p in places:
@@ -198,4 +215,4 @@ def numeroter(engine, artist_ids: Iterable[int] | None = None) -> int:
         logger.info(f"🔢 {len(places)} piste(s) numérotée(s) par la liste Deezer gardée")
     if fiches:
         logger.info(f"🔢 {len(fiches)} fiche(s) au numéro de leur disque")
-    return len(places) + len(fiches)
+    return len(places) + len(fausses) + len(fiches)

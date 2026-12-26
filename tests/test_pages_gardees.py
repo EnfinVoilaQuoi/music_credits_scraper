@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from contextlib import closing
+from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import text
@@ -13,6 +14,7 @@ from src.persistence import brut
 from src.services import audit as au
 from src.services.familles_audit import pages_gardees as familles
 from src.utils import pages_gardees as pg
+from src.utils.numeros_de_piste import numeroter
 from tests.aide_fiches import artiste_en_base
 
 GENIUS = pg.URL_GENIUS
@@ -206,6 +208,10 @@ class TestGenius:
         f = _fiche(data_manager, isha, "Un", genius_id=5, last_scraped="2026-10-14 20:35:44")
         _genius(garder, producteurs=[(1, "Wheezy")])
         assert _cas(data_manager) == [("credit_de_la_page", "run")]
+        # Le même run lit l'API, puis la page web : elle n'en sait pas plus.
+        peu_apres = (datetime.now() + timedelta(hours=3)).isoformat(" ")
+        _sql(data_manager, "UPDATE tracks SET last_scraped = :q WHERE id = :i", q=peu_apres, i=f)
+        assert _cas(data_manager) == [("credit_de_la_page", "run")]
         _sql(data_manager, "UPDATE tracks SET last_scraped = '2099-01-01' WHERE id = :i", i=f)
         assert _cas(data_manager) == []
 
@@ -388,8 +394,8 @@ def test_le_script_corrige_la_remise_en_ligne(data_manager, isha, garder, monkey
     [
         ("May 4, 2015", "2026-12-01", [("mesure_dementie", "erreur")]),
         ("2023", "2026-12-01", []),
-        # La date de la fiche est plus récente que la page gardée.
-        ("May 4, 2015", "2099-01-01", []),
+        # Écrite après la page gardée : à relire.
+        ("May 4, 2015", "2099-01-01", [("mesure_dementie", "run")]),
     ],
 )
 def test_la_date_genius(data_manager, isha, garder, affichee, vue_le, vus):
@@ -515,6 +521,10 @@ def test_le_numero_de_la_liste_deezer(data_manager, isha, garder, en_base, titre
     with closing(au._connexion(data_manager.db_path)) as c:
         cas = au.pistes_mal_numerotees(data_manager.engine, au._pistes(c, None))
     assert len(cas) == vus
+    # La fin de run remet la piste à sa place.
+    assert numeroter(data_manager.engine) == vus
+    with closing(au._connexion(data_manager.db_path)) as c:
+        assert not au.pistes_mal_numerotees(data_manager.engine, au._pistes(c, None))
 
 
 @pytest.mark.parametrize(

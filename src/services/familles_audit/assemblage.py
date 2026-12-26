@@ -20,6 +20,7 @@ from src.services.familles_audit.angles_morts import (
     totaux_ytm_perimes,
 )
 from src.services.familles_audit.certifs import certifs, certifs_non_reliees, magasin_des_certifs
+from src.services.familles_audit.corrections import corrections_dementies
 from src.services.familles_audit.credits import (
     credit_graphie,
     credits_d_un_homonyme,
@@ -256,6 +257,8 @@ def auditer(
             if not noms:
                 # Tout le brut Genius (~6 s) : base entière seulement.
                 audit.cas += etape("pochette_photo", lambda: pochettes_photo(c, pistes))
+                if revue:
+                    audit.cas += etape("correction_dementie", lambda: corrections_dementies(dm, c))
             # Le brut Deezer et iTunes (~2 s) : ~10 s sur la base, ~2,5 s par artiste.
             audit.cas += etape(
                 "hors_du_disque", lambda: hors_du_disque(c, pistes, pages_desactivees(pistes))

@@ -57,6 +57,8 @@ FAMILLES = {
     "lrc_au_titre_autre": "LRC sans paroles pour le juger, que LRCLIB range sous un autre titre",
     "principal_de_la_page": "Genius fait de l'artiste le principal, la base en nomme un autre",
     "certif_en_double": "même certification deux fois sur une fiche",
+    "correction_dementie": "piste Deezer rangée par une règle, que la règle d'aujourd'hui donne à "
+    "une autre fiche",
     # ── Hors critère (natures `RUN` et `INFORMATION`) ──
     "total_sous_une_piste": "total Spotify d'un disque sous le compteur d'une seule de ses pistes",
     "total_ytm_perime": "total YouTube Music d'un disque ≠ somme de ses fiches (à refaire en fin "
@@ -110,6 +112,7 @@ FAMILLES = {
 #: `hors_du_disque` non plus (2026-11-11) : sortir une fiche de son disque se
 #: décide au panneau (`revue:hors_du_disque`), qui a l'action et la mémoire.
 FAMILLES_DECISION: tuple[str, ...] = (
+    "correction_dementie",
     "soeur_non_reliee",
     "disque_en_bloc",
     "projets_divergents",

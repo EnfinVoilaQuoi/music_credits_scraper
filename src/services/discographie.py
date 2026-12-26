@@ -20,7 +20,7 @@ from src.utils.credits_genius_api import SOURCE_API
 from src.utils.credits_genius_api import unir as unir_credits
 from src.utils.logger import etape_de_flux, get_logger
 from src.utils.pages_genius import page_non_morceau, pistes_du_catalogue
-from src.utils.title_matching import cle_album
+from src.utils.title_matching import cle_album, normalize_name
 from src.utils.version_descriptors import (
     titre_generique,
     titre_sans_son_disque,
@@ -756,6 +756,7 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
     coupee = ""
     if isinstance(liste, MorceauxListes):
         coupee = liste.coupee
+        _rendre_a_l_artiste(dm, artist, existants, liste.a_lui)
         listees |= {int(i) for i in liste.non_verifies if i}
         if coupee:
             bilan.signaler(f"liste Genius coupée ({coupee}, {len(liste)} morceau(x) lus)")
@@ -929,6 +930,27 @@ def _rendre_les_pages(runtime: Runtime, artist: Artist, pages_mortes, hooks, bil
         bilan.pages_reactivees += reactiver_pages_revenues(runtime, artist, artist.tracks)
     if pages_mortes:
         _remplacer_les_pages_mortes(runtime, artist, pages_mortes, hooks, bilan)
+
+
+def _rendre_a_l_artiste(dm, artist: Artist, existants: list[Track], a_lui: set[int]) -> int:
+    """Genius refait d'un titre celui de l'artiste (« Ordinaire », de RIVKA à Akhenaton) :
+    le principal de la fiche redevient vide. `save_track` ne le savait pas, un champ vide
+    n'y remplace rien (2026-12-26 : 10 fiches)."""
+    n = 0
+    for t in existants:
+        if not t.genius_id or int(t.genius_id) not in a_lui or not t.primary_artist_name:
+            continue
+        if normalize_name(t.primary_artist_name) == normalize_name(artist.name):
+            continue
+        logger.info(
+            f"👤 {t.title} : principal « {t.primary_artist_name} » → {artist.name} (Genius)"
+        )
+        if dm.record_relation_artiste(
+            t.id, is_featuring=False, primary_artist_name=None, secondary_role=None
+        ):
+            t.is_featuring, t.primary_artist_name, t.secondary_role = False, None, None
+            n += 1
+    return n
 
 
 def _constater_les_pages_mortes(runtime, artist, tracks, listees, hooks) -> list[int]:

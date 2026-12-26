@@ -65,8 +65,12 @@ def retenu(fiche, essais: list[str], compteurs: dict[str, int], gate: Callable) 
     return None
 
 
-async def _lire_compteurs(scraper, essais: list[str], budget: int, result: dict, arret) -> dict:
+async def _lire_les_pages(
+    scraper, essais: list[str], budget: int, result: dict, arret
+) -> tuple[dict[str, int], dict[str, float]]:
+    """({ID: compteur}, {ID: durée}) des pressings essayés."""
     compteurs: dict[str, int] = {}
+    durees: dict[str, float] = {}
     async with scraper.session() as sess:
         for sid in essais[: max(budget, 0)]:
             if arret and arret():
@@ -75,7 +79,8 @@ async def _lire_compteurs(scraper, essais: list[str], budget: int, result: dict,
             result["pages"] += 1
             if data and not data.get("indisponible") and data["playcounts"].get(sid):
                 compteurs[sid] = data["playcounts"][sid]
-    return compteurs
+                durees |= data.get("durations") or {}
+    return compteurs, durees
 
 
 def remplacer_ids_bloques(
@@ -100,7 +105,7 @@ def remplacer_ids_bloques(
     if not essais:
         return 0
     file = list(dict.fromkeys(sid for sids in essais.values() for sid in sids))
-    compteurs = async_loop.run_sync(_lire_compteurs(scraper, file, budget, result, arret))
+    compteurs, durees = async_loop.run_sync(_lire_les_pages(scraper, file, budget, result, arret))
     remplaces = 0
     for t in fiches:
         sid = retenu(t, essais.get(t.id, []), compteurs, gate or valider_par_isrc)
@@ -111,7 +116,11 @@ def remplacer_ids_bloques(
         if not dm.changer_id_spotify_principal(t.id, sid):
             continue
         t.spotify_id = sid
-        dm.record_spotify_streams(t.id, compteurs[sid], "spotify_web", datetime.now())
+        lu_le = datetime.now()
+        dm.record_spotify_streams(t.id, compteurs[sid], "spotify_web", lu_le)
+        if durees.get(sid):
+            # Celle de l'ancien ID restait (« Fœtus » : 270 s pour 295, 2026-12-26).
+            dm.record_duration_observation(t.id, durees[sid], "spotify_web", lu_le)
         remplaces += 1
         logger.info(
             f"🔁 « {t.title} » : l'ID Spotify {ancien} n'est plus servi, {sid} (même ISRC) "

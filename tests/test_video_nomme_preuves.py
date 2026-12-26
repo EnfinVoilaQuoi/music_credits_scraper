@@ -3,6 +3,8 @@ d'un interprète ou page d'album YTM, ET durée indépendante à 2 s (2026-11-06
 
 from types import SimpleNamespace
 
+import pytest
+
 from src.utils.video_nommee import video_nomme
 
 
@@ -116,3 +118,36 @@ def test_un_juge_change_recalcule_les_totaux_des_videos_genius(data_manager):
             text("SELECT ytm_streams FROM tracks WHERE id = :t"), {"t": fiche.id}
         ).scalar()
     assert total == 9
+
+
+@pytest.mark.parametrize(
+    ("titre", "artiste", "video", "nommee"),
+    [
+        ("Cinq ans de répit", "Faf Larage", "N.A.P. - 5 Ans de répit (1998)", True),
+        ("A 2 doigts", "Furax Barbarossa", "FRESH GORDON FEAT FURAX - À deux doigts", True),
+        ("Doomsday Pt. 2", "Eminem", "Eminem - Doomsday 2 (Official Music Video)", True),
+        ("Doomsday Pt. 2", "Eminem", "Eminem - Doomsday 3", False),
+        ("19h26 - La mort du disque", "Casseurs Flowters", "La mort du disque", True),
+        ("Sopico - John Doe ∅ 32", "Sopico", "John Doe ∅ 32", True),
+        ("Sopico - John Doe ∅ 32", "Sopico", "John Doe ∅ 4", False),
+        ("III - Para", "Ninho", "Para", True),
+        ("III - Para", "Ninho", "Ninho - Para bellum", False),
+        # Le nom de la série, celui de l'artiste, un volume : pas le morceau.
+        (
+            "Foot 2 Rue - Générique de la série “Foot 2 Rue”",
+            "Akhenaton",
+            "Foot 2 Rue - S1 EP 1 : Duel au vieux port",
+            False,
+        ),
+        (
+            "#Frenchmen - Saison 1 - Demi Portion",
+            "Demi Portion",
+            "#Frenchmen 2 - Le Freestyle de Demi Portion, l'artisan du bic",
+            False,
+        ),
+        ("VOLUME 1 - 1985", "J. Cole", "G YAMAZAWA - Good Writtens vol. 1 (1985)", False),
+    ],
+)
+def test_nombres_en_lettres_et_cotes_d_un_tiret(titre, artiste, video, nommee):
+    """22 vidéos rendues sur la base, relues une à une (2026-12-27)."""
+    assert video_nomme(_fiche(titre, artiste, {}), _video(video, "genius_media")) is nommee

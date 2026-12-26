@@ -21,6 +21,7 @@ Deux rôles :
 """
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
@@ -318,29 +319,97 @@ def sync_error(lrc: str, duration: float | None) -> float | None:
 
 
 def _line_offsets(lrc_a: str, lrc_b: str) -> list[float]:
-    """Décalages temporels (a - b) des lignes de texte communes aux deux LRC."""
-    b_index = {}
-    for tm, txt in parse_lrc(lrc_b):
-        nt = _norm2(txt)
-        if nt and nt not in b_index:
-            b_index[nt] = tm
-    offs = []
-    for tm, txt in parse_lrc(lrc_a):
-        nt = _norm2(txt)
-        if nt and nt in b_index:
-            offs.append(tm - b_index[nt])
-    return offs
+    """Décalages temporels (a - b) des lignes communes, UNIQUES dans chaque LRC. Un refrain
+    chanté trois fois se comparait à sa première occurrence : 11 272 paires concordantes
+    sur 14 516 passaient pour divergentes (2026-12-26)."""
+
+    def uniques(lrc: str) -> dict[str, float]:
+        lignes = [(t, _norm2(x)) for t, x in parse_lrc(lrc)]
+        compte = Counter(x for _, x in lignes)
+        return {x: t for t, x in lignes if x and compte[x] == 1}
+
+    a, b = uniques(lrc_a), uniques(lrc_b)
+    return [a[x] - b[x] for x in a.keys() & b.keys()]
+
+
+#: Deux LRC à moins de ça l'un de l'autre, ligne à ligne, ont le même minutage.
+MEME_MINUTAGE_S = 2.0
+#: Part des lignes communes qui doivent tomber ensemble.
+PART_ENSEMBLE = 0.8
+#: L'audio d'un LRC à moins de ça de la durée de la fiche est le sien.
+MEME_AUDIO_S = 3
+#: Lignes communes qu'il faut pour comparer deux minutages.
+LIGNES_COMMUNES_MIN = 3
+
+
+def decalage(lrc_a: str | None, lrc_b: str | None) -> tuple[float, float] | None:
+    """PUR. (décalage médian de `a` sur `b` en secondes, part des lignes communes qui
+    tombent ensemble) ; None s'il y a trop peu de lignes communes."""
+    offs = sorted(_line_offsets(lrc_a or "", lrc_b or ""))
+    if len(offs) < LIGNES_COMMUNES_MIN:
+        return None
+    ensemble = sum(abs(o) <= MEME_MINUTAGE_S for o in offs)
+    return offs[len(offs) // 2], ensemble / len(offs)
+
+
+def meme_minutage(lrc_a: str | None, lrc_b: str | None) -> bool | None:
+    """PUR. Les deux LRC tombent ensemble, quelques lignes à part (un écho noté ailleurs) ;
+    None si on ne peut pas le dire."""
+    ecart = decalage(lrc_a, lrc_b)
+    return None if ecart is None else ecart[1] >= PART_ENSEMBLE
+
+
+def _arbitrer(lrclib_lrc, ytm_lrc, duration, deezer_lrc, audios) -> dict | None:
+    """PUR. Deux LRC qui se contredisent (206 fiches le 2026-12-26 : « Mon p'tit loup » de
+    Chilla, 9 s d'écart). Celui dont Deezer, lu par l'ID du morceau, confirme le minutage ;
+    si Deezer les dément tous deux, le sien ; sans lui, celui dont l'audio a la durée de la
+    fiche quand l'autre ne l'a pas (décision utilisateur 2026-12-26)."""
+    candidats = (("LRCLIB", "lrclib", lrclib_lrc), ("YouTube Music", "ytmusic", ytm_lrc))
+    if deezer_lrc:
+        accords = [meme_minutage(lrc, deezer_lrc) for _, _, lrc in candidats]
+        for (libelle, _, lrc), accord in zip(candidats, accords, strict=True):
+            if accord:
+                note = "divergent → Deezer confirme"
+                return {"lrc": lrc, "source": libelle, "confidence": 2, "note": note}
+        if accords == [False, False]:
+            note = "divergent → Deezer dément les deux"
+            return {"lrc": deezer_lrc, "source": "Deezer", "confidence": 1, "note": note}
+    if not duration or not audios:
+        return None
+    ecarts = [
+        abs(audios[source] - float(duration)) if audios.get(source) else None
+        for _, source, _ in candidats
+    ]
+    if None in ecarts or (ecarts[0] <= MEME_AUDIO_S) == (ecarts[1] <= MEME_AUDIO_S):
+        return None
+    libelle, _, lrc = candidats[0 if ecarts[0] <= MEME_AUDIO_S else 1]
+    note = "divergent → l'audio de l'autre n'a pas la durée du morceau"
+    return {"lrc": lrc, "source": libelle, "confidence": 1, "note": note}
+
+
+def minutage_contredit(lrclib_lrc, ytm_lrc, duration, deezer_lrc=None, audios=None) -> bool:
+    """PUR. Les deux LRC se contredisent et rien ne dit lequel est décalé."""
+    if meme_minutage(lrclib_lrc, ytm_lrc) is not False:
+        return False
+    return _arbitrer(lrclib_lrc, ytm_lrc, duration, deezer_lrc, audios) is None
 
 
 def compare_synced(
-    lrclib_lrc: str | None, ytm_lrc: str | None, duration: float | None = None
+    lrclib_lrc: str | None,
+    ytm_lrc: str | None,
+    duration: float | None = None,
+    *,
+    deezer_lrc: str | None = None,
+    audios: dict[str, float] | None = None,
 ) -> dict | None:
     """
     Croise LRCLIB (source 1) et YTM (source 2) et choisit le LRC à conserver.
 
     Renvoie `{'lrc', 'source', 'confidence', 'note'}` ou None si aucune synchro :
     - **2 sources concordantes** (même timeline) → `confidence=2`, on garde LRCLIB ;
-    - **divergence** → départage par la durée réelle (`sync_error`), `confidence=1` ;
+    - **divergence** → un minutage contredit se tranche par Deezer, puis par l'audio de
+      chaque LRC (`_arbitrer`), à défaut par la durée réelle (`sync_error`),
+      `confidence=1` ;
     - **une seule source** → `confidence=1`.
 
     `confidence` suit la sémantique du BPM (nb de sources concordantes) : 2 = croisé/validé,
@@ -366,18 +435,18 @@ def compare_synced(
         }
 
     # Les deux présentes : concordance = décalage global faible + dispersion faible.
-    offs = _line_offsets(lrclib_lrc, ytm_lrc)
-    if len(offs) >= 3:
-        offs_sorted = sorted(offs)
-        median = offs_sorted[len(offs_sorted) // 2]
-        spread = sum(abs(o - median) for o in offs) / len(offs)
-        if abs(median) <= 2.0 and spread <= 1.5:
-            return {
-                "lrc": lrclib_lrc,
-                "source": "LRCLIB",
-                "confidence": 2,
-                "note": f"concordant avec YTM ({len(offs)} lignes communes)",
-            }
+    accord = meme_minutage(lrclib_lrc, ytm_lrc)
+    if accord:
+        return {
+            "lrc": lrclib_lrc,
+            "source": "LRCLIB",
+            "confidence": 2,
+            "note": "concordant avec YTM",
+        }
+    if accord is False:
+        tranche = _arbitrer(lrclib_lrc, ytm_lrc, duration, deezer_lrc, audios)
+        if tranche:
+            return tranche
 
     # Divergence → départage par la durée réelle.
     el = sync_error(lrclib_lrc, duration)

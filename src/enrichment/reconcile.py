@@ -807,7 +807,14 @@ def _reconcile_lyrics_synced(
             s for s in croisees if recul_du_minutage(by_source[s].value) <= RECUL_FAUTIF_S
         ] or croisees
         textes = {s: en_ordre(by_source[s].value) for s in suivies}
-        verdict = compare_synced(textes.get("lrclib"), textes.get("ytmusic"), track_duration)
+        temoin = by_source.get("deezer_paroles")
+        verdict = compare_synced(
+            textes.get("lrclib"),
+            textes.get("ytmusic"),
+            track_duration,
+            deezer_lrc=en_ordre(temoin.value) if temoin is not None else None,
+            audios=audios,
+        )
         if verdict is None:
             return None
         return Resolution(
@@ -815,8 +822,8 @@ def _reconcile_lyrics_synced(
         )
     deezer = by_source.get("deezer_paroles")
     if deezer is not None:
-        # Lu par l'ID du morceau, sans recherche (2026-12-24) : jamais croisé,
-        # il ne sert que si LRCLIB et YTM n'ont rien.
+        # Lu par l'ID du morceau, sans recherche (2026-12-24) : il sert si LRCLIB et YTM
+        # n'ont rien, et d'arbitre quand leurs minutages se contredisent (2026-12-26).
         return Resolution(LYRICS_SYNCED_FIELD, en_ordre(deezer.value), "Deezer", 1.0)
     mxm = by_source.get("musixmatch")
     if mxm is not None:

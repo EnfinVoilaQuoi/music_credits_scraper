@@ -189,6 +189,54 @@ def projets_divergents(c, pistes) -> list[Cas]:
     ]
 
 
+def projets_sans_lien(engine, c, pistes) -> list[Cas]:
+    """Un projet réunit deux éditions sans AUCUN morceau commun, ni code-barres, que rien
+    ne rapproche : ni leur titre, ni (sur le disque d'un autre) leurs interprètes. Une paire
+    réunie à la main n'est pas jugée (décision utilisateur 2026-12-26)."""
+    from src.utils.codes_barres import cle_upc
+    from src.utils.projets_disques import Edition, interpretes_etrangers
+    from src.utils.projets_en_base import reunies_a_la_main
+    from src.utils.version_descriptors import meme_disque, meme_disque_a_la_graphie_pres
+
+    noms = {t["artist_id"]: t["artiste"] for t in pistes}
+    fiches, interpretes = collections.defaultdict(set), collections.defaultdict(set)
+    for r in c.execute(
+        "SELECT x.release_id, x.track_id, t.primary_artist_name FROM release_tracks x "
+        "JOIN tracks t ON t.id = x.track_id"
+    ):
+        fiches[r[0]].add(r[1])
+        if r[2]:
+            interpretes[r[0]].add(r[2])
+    projets = collections.defaultdict(list)
+    for r in c.execute(
+        "SELECT id, artist_id, projet_id, title, scope, upc FROM releases "
+        "WHERE status = 'confirmed' AND projet_id IS NOT NULL ORDER BY id"
+    ):
+        if r["artist_id"] in noms and fiches[r["id"]]:
+            projets[r["projet_id"]].append(r)
+    cas = []
+    for editions in projets.values():
+        reference = max(editions, key=lambda r: len(fiches[r["id"]]))
+        for r in editions:
+            if fiches[r["id"]] & fiches[reference["id"]]:
+                continue
+            if r["upc"] and reference["upc"] and cle_upc(r["upc"]) == cle_upc(reference["upc"]):
+                continue
+            a, b = (
+                Edition(x["id"], x["title"] or "", interpretes=frozenset(interpretes[x["id"]]))
+                for x in (reference, r)
+            )
+            titre = meme_disque(a.titre, b.titre) or meme_disque_a_la_graphie_pres(a.titre, b.titre)
+            if titre and (r["scope"] == "own" or not interpretes_etrangers(a, b)):
+                continue
+            with engine.connect() as conn:
+                if frozenset((a.id, b.id)) in reunies_a_la_main(conn, r["artist_id"]):
+                    continue
+            texte = f"« {a.titre} » (r{a.id}) et « {b.titre} » (r{b.id}) réunis sans morceau commun"
+            cas.append(Cas("projet_sans_lien", noms[r["artist_id"]], [], texte))
+    return cas
+
+
 def disques_homonymes(
     pistes, credite_un_profil_connu=None, parutions=None, acceptes=frozenset(), embed_lu=None
 ) -> list[Cas]:
@@ -473,8 +521,9 @@ def editions_separees(c, pistes) -> list[Cas]:
     editions: dict[int, dict] = {}
     for r in c.execute(
         "SELECT r.id, r.artist_id, r.title, r.record_type, r.mb_live, r.projet_id, "
-        "r.credited_artist_name, r.release_date, rt.track_id FROM releases r "
-        "JOIN release_tracks rt ON rt.release_id = r.id "
+        "r.credited_artist_name, r.release_date, rt.track_id, t.primary_artist_name "
+        "FROM releases r JOIN release_tracks rt ON rt.release_id = r.id "
+        "JOIN tracks t ON t.id = rt.track_id "
         "WHERE r.scope = 'appearance' AND r.status = 'confirmed' AND r.projet_id IS NOT NULL"
     ):
         if r["artist_id"] not in artistes or single.search(r["title"] or ""):
@@ -490,9 +539,12 @@ def editions_separees(c, pistes) -> list[Cas]:
                 "credit": r["credited_artist_name"],
                 "date": str(r["release_date"])[:10] if r["release_date"] else None,
                 "pistes": set(),
+                "interpretes": set(),
             },
         )
         e["pistes"].add(r["track_id"])
+        if r["primary_artist_name"]:
+            e["interpretes"].add(r["primary_artist_name"])
     # Par artiste et par premier mot du nom sans parenthèse (« Stankonia (25th
     # Anniversary) » se normalise en « stankonia25th … ») : on ne compare que des voisins.
     paquets: dict[tuple, list[int]] = collections.defaultdict(list)
@@ -503,7 +555,16 @@ def editions_separees(c, pistes) -> list[Cas]:
 
     def edition(rid):
         e = editions[rid]
-        return Edition(rid, e["titre"], e["rt"], None, e["live"], e["date"], frozenset(e["pistes"]))
+        return Edition(
+            rid,
+            e["titre"],
+            e["rt"],
+            None,
+            e["live"],
+            e["date"],
+            frozenset(e["pistes"]),
+            interpretes=frozenset(e["interpretes"]),
+        )
 
     # L'hôte en base : le crédit de l'édition, à défaut l'artiste de l'album
     # Genius le plus fréquent de ses fiches (`projets_en_base._hotes_des_apparitions`).

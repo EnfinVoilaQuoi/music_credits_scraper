@@ -409,3 +409,9 @@ def meme_album(album: str | None, autre: str | None) -> bool:
         return False
     a, b = (re.sub(r"(?<=\d) (?=[a-z])", "", cle_album(x)) for x in (album, autre))
     return base_album_key(a, {b}) is not None or base_album_key(b, {a}) is not None
+
+
+def meme_personne(a: str, b: str) -> bool:
+    """Un nom dans l'autre, en mots entiers (« Sniper » / « Tunisiano (Sniper) »)."""
+    a, b = normalize_name(a), normalize_name(b)
+    return bool(a and b) and (a == b or contains_as_words(a, b) or contains_as_words(b, a))

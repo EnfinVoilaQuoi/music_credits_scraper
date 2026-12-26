@@ -1,6 +1,8 @@
 """Projets d'éditions (e67) : les règles du regroupement, sur les cas réels de
 la simulation du 2026-11-20 (plan `projets_albums_2026-11-20.md`)."""
 
+import pytest
+
 from src.utils.projets_disques import (
     Edition,
     cas_a_trancher,
@@ -431,6 +433,23 @@ class TestVerdictDApparitions:
     def test_credits_incompatibles_deux_disques(self):
         a, b = _app(1, "Swim Good Radio", "2021-01-01"), _app(2, "Swim Good Radio", "2021-01-01")
         assert verdict_d_apparitions(a, b, "Gina Jeanz", "Cho Room", hote_en_base=False) is False
+
+    @pytest.mark.parametrize(
+        ("x", "y", "verdict"),
+        [
+            # Deux reprises du même titre, la même année (2026-12-26).
+            ("William Singe", "Fame on Fire", False),
+            ("¥$, Kanye West & Ty Dolla $ign", "Ty Dolla $ign", True),
+            ("JID", None, True),
+        ],
+    )
+    def test_des_interpretes_sans_rapport_deux_disques(self, x, y, verdict):
+        def edition(i, nom):
+            noms = frozenset({nom} if nom else ())
+            return _app(i, "God's Plan", "2018-01-01", interpretes=noms)
+
+        a, b = edition(1, x), edition(2, y)
+        assert verdict_d_apparitions(a, b, None, None, hote_en_base=False) is verdict
 
     def test_credits_par_inclusion_ou_anonymes(self):
         assert credits_compatibles("Boîte noire & Ninho", "Boîte noire")

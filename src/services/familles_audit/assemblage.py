@@ -38,6 +38,7 @@ from src.services.familles_audit.disques import (
     hors_du_disque,
     parutions_deezer_des_fiches,
     projets_divergents,
+    projets_sans_lien,
     singles_fondus,
     studio_sur_live,
 )
@@ -95,6 +96,7 @@ from src.services.familles_audit.panneau import (
 from src.services.familles_audit.paroles import (
     instrumentaux,
     lrc,
+    lrc_decales,
     paroles_identiques,
     tetes_fabriquees,
 )
@@ -209,6 +211,7 @@ def auditer(
             audit.cas += etape("disque_homonyme", _disques_homonymes)
             audit.cas += etape("disque_en_bloc", lambda: disques_en_bloc(c, pistes))
             audit.cas += etape("projets_divergents", lambda: projets_divergents(c, pistes))
+            audit.cas += etape("projet_sans_lien", lambda: projets_sans_lien(dm.engine, c, pistes))
             audit.cas += etape("date_d_album", lambda: dates_d_album(c, pistes))
             audit.cas += etape(
                 "colonne_sans_provenance", lambda: colonnes_sans_provenance(c, pistes)
@@ -234,6 +237,7 @@ def auditer(
             )
             audit.cas += etape("mesures_reccobeats", lambda: mesures_reccobeats(c, pistes))
             audit.cas += etape("paroles_de_la_page", lambda: paroles_de_leur_page(pistes))
+            audit.cas += etape("lrc_decale", lambda: lrc_decales(c, pistes))
             audit.cas += etape("lrc_d_un_autre", lambda: lrc_d_un_autre(pistes))
             audit.cas += etape("piste_de_la_page", lambda: pistes_mal_numerotees(dm.engine, pistes))
             audit.cas += etape("page_d_un_autre", lambda: albums_d_un_autre(c, pistes))

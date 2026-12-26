@@ -60,7 +60,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from src.utils.codes_barres import cle_upc
-from src.utils.title_matching import normalize_title
+from src.utils.title_matching import meme_personne, normalize_title
 from src.utils.version_descriptors import (
     meme_disque,
     meme_disque_a_la_graphie_pres,
@@ -117,6 +117,8 @@ class Edition:
     #: `own` (disque de l'artiste) ou `appearance` (disque d'un autre où il
     #: figure : ses streams d'album en dépendent aussi). Jamais mêlés.
     scope: str = "own"
+    #: Les interprètes principaux de ses fiches (celles qui en nomment un).
+    interpretes: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -503,6 +505,15 @@ def credits_compatibles(a: str | None, b: str | None) -> bool:
     return not sa or not sb or sa <= sb or sb <= sa
 
 
+def interpretes_etrangers(a: Edition, b: Edition) -> bool:
+    """PUR. Les fiches des deux éditions nomment des interprètes, et pas un commun (« ¥$,
+    Kanye West & Ty Dolla $ign » et « Ty Dolla $ign » le sont). Une édition muette ne
+    prouve rien."""
+    return bool(a.interpretes and b.interpretes) and not any(
+        meme_personne(x, y) for x in a.interpretes for y in b.interpretes
+    )
+
+
 def verdict_d_apparitions(
     a: Edition, b: Edition, credit_a: str | None, credit_b: str | None, *, hote_en_base: bool
 ) -> bool | None:
@@ -517,6 +528,9 @@ def verdict_d_apparitions(
     - l'hôte est en base → c'est son regroupement qui fait foi
       (`projets_en_base.reunies_par_l_hote`), la règle n'a rien à dire ;
     - crédits incompatibles (`credits_compatibles`) → deux disques ;
+    - aucun interprète commun → deux disques (décision utilisateur 2026-12-26) : deux
+      reprises du même titre, « God's Plan » par William Singe et par Fame on Fire, ou
+      deux « Spotify Singles » ;
     - années différentes : le marqueur d'édition (« Deluxe », « 25th
       Anniversary », « Extended », « Bonus ») sur la plus RÉCENTE seule → même disque (une réédition,
       ce que le juge de l'hôte réunirait sur les titres) ; marqueur sur la plus
@@ -529,6 +543,8 @@ def verdict_d_apparitions(
     if not meme_disque_edition(a.titre, b.titre) or _jamais_ensemble(a, b):
         return False
     if hote_en_base or not credits_compatibles(credit_a, credit_b):
+        return False
+    if interpretes_etrangers(a, b):
         return False
 
     def nombres(t: str) -> set[str]:

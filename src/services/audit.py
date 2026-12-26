@@ -77,6 +77,7 @@ from src.services.familles_audit.disques import (
     hors_du_disque,
     parutions_deezer_des_fiches,
     projets_divergents,
+    projets_sans_lien,
     singles_fondus,
     studio_sur_live,
 )
@@ -176,6 +177,7 @@ from src.services.familles_audit.panneau import (
 from src.services.familles_audit.paroles import (
     instrumentaux,
     lrc,
+    lrc_decales,
     paroles_identiques,
     tetes_fabriquees,
 )
@@ -240,6 +242,7 @@ __all__ = [
     "albums_d_un_autre",
     "ecarts_avec_les_pages",
     "lrc_d_un_autre",
+    "lrc_decales",
     "ECART_BPM",
     "MARGE_PAGE_WEB_J",
     "dates_a_corriger",
@@ -333,6 +336,7 @@ __all__ = [
     "pochettes_photo",
     "profils_spotify_connus",
     "projets_divergents",
+    "projets_sans_lien",
     "refus_vivants",
     "resume_fin_de_run",
     "sans_informations_justes",

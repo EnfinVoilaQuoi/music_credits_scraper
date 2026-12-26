@@ -552,3 +552,65 @@ def test_la_parution_remise_en_ligne(data_manager, isha, garder, titre, date_des
     page = {"title": titre, "release_date": "2012-03-22", "tracks": {"data": []}}
     garder("deezer", pg.URL_DEEZER.format(genre="album", id=9), page)
     assert len(_cas(data_manager, au.parutions_remises_en_ligne)) == vus
+
+
+# ── Projets sans lien, LRC décalés (décisions utilisateur 2026-12-26) ───────
+def _edition(dm, artiste, projet, titre, fiches, scope="own"):
+    r = _sql(
+        dm,
+        "INSERT INTO releases (artist_id, title, status, identity_key, projet_id, scope) "
+        "VALUES (:a, :t, 'confirmed', :k, :p, :s)",
+        a=artiste.id,
+        t=titre,
+        k=f"k{titre}{fiches}",
+        p=projet,
+        s=scope,
+    )
+    for f in fiches:
+        _sql(dm, "INSERT INTO release_tracks (release_id, track_id) VALUES (:r, :t)", r=r, t=f)
+
+
+@pytest.mark.parametrize(
+    ("titre", "scope", "interpretes", "communs", "vus"),
+    [
+        ("Un autre disque", "own", ("Isha", "Isha"), False, 1),
+        ("Un autre disque", "own", ("Isha", "Isha"), True, 0),
+        ("Le disque (Deluxe)", "own", ("Isha", "Isha"), False, 0),
+        ("Le disque", "appearance", ("William Singe", "Fame on Fire"), False, 1),
+        ("Le disque", "appearance", ("Drake", "Drake"), False, 0),
+    ],
+)
+def test_un_projet_sans_lien(data_manager, isha, titre, scope, interpretes, communs, vus):
+    f, g = (
+        _fiche(data_manager, isha, t, primary_artist_name=n)
+        for t, n in zip(("Un", "Deux"), interpretes, strict=True)
+    )
+    _sql(data_manager, "INSERT INTO projets (id, artist_id, titre) VALUES (1, :a, 'D')", a=isha.id)
+    _edition(data_manager, isha, 1, "Le disque", [f], scope)
+    _edition(data_manager, isha, 1, titre, [f, g] if communs else [g], scope)
+    with closing(au._connexion(data_manager.db_path)) as c:
+        cas = au.projets_sans_lien(data_manager.engine, c, au._pistes(c, None))
+    assert len(cas) == vus
+
+
+@pytest.mark.parametrize(
+    ("colonnes", "deezer", "ytm", "vus"),
+    [
+        ({"deezer_id": 1}, None, 19, ["run"]),
+        ({}, None, 19, ["indecidable"]),
+        ({"deezer_id": 1}, 19, 19, []),
+        ({"deezer_id": 1}, None, 1, []),
+    ],
+)
+def test_un_lrc_decale(data_manager, isha, colonnes, deezer, ytm, vus):
+    def lrc(decalage):
+        return "\n".join(
+            f"[00:{n * 2 + decalage:02d}.00]{x}" for n, x in enumerate(COUPLET.split("\n"))
+        )
+
+    f = _fiche(data_manager, isha, "Un", lyrics_synced=lrc(0), **colonnes)
+    _mesure(data_manager, f, "lyrics_synced", "lrclib", lrc(0))
+    _mesure(data_manager, f, "lyrics_synced", "ytmusic", lrc(ytm))
+    if deezer:
+        _mesure(data_manager, f, "lyrics_synced", "deezer_paroles", lrc(deezer))
+    assert [n for _, n in _cas(data_manager, au.lrc_decales)] == vus

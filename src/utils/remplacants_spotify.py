@@ -91,6 +91,10 @@ async def _lire_les_pages(
 
 
 def _poser(dm, t, sid: str, source: str, compteur: int, duree) -> bool:
+    from src.utils.corrections_fiches import ids_refuses
+
+    if sid in ids_refuses(t):
+        return False
     dm.update_track_spotify_id(t.id, sid, source=source)
     if not dm.changer_id_spotify_principal(t.id, sid):
         return False

@@ -12,7 +12,7 @@ from src.utils.seuils_durees import MEME_FICHIER_S
 #: Les gestes qui rangent une piste Deezer sur une fiche ou en édition : une fois rangée,
 #: la piste est « connue » et ne ressort plus, même quand la règle s'est améliorée ou que
 #: sa vraie fiche est née depuis.
-ACTIONS_REJUGEES = (
+_ACTIONS_REJUGEES = (
     "regle:deezer_edition",
     "regle:deezer_rattacher_edition",
     "regle:deezer_rattacher_fiche",
@@ -62,9 +62,9 @@ def corrections_dementies(dm, c) -> list[Cas]:
     par_artiste = collections.defaultdict(list)
     for r in c.execute(
         "SELECT artist_id, detecteur, morceau, annulation FROM revue_corrections "
-        f"WHERE retablie_at IS NULL AND action IN ({','.join('?' * len(ACTIONS_REJUGEES))}) "
+        f"WHERE retablie_at IS NULL AND action IN ({','.join('?' * len(_ACTIONS_REJUGEES))}) "
         "ORDER BY id",
-        ACTIONS_REJUGEES,
+        _ACTIONS_REJUGEES,
     ):
         ecart, tid = _ecart_de(r["annulation"])
         # Déjà défaite, ou reprise à la main : rien à rejuger.

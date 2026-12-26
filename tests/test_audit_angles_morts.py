@@ -80,6 +80,14 @@ def test_une_page_oubliee_se_voit(data_manager, isha):
     _sql(data_manager, "UPDATE tracks SET lyrics_scraped_at = '2026-02-01' WHERE id = :i", i=lue.id)
     (cas,) = _cas(data_manager, am.pages_jamais_lues, {desactivee.id})
     assert cas.pistes == [oubliee.id] and cas.nature == RUN
+    # Supprimée par Genius : lue, le constat le dit (183 des 226 cas du 2026-12-25).
+    _sql(
+        data_manager,
+        "INSERT INTO source_track_absences (track_id, source_key, premiere_absence, "
+        "derniere_absence) VALUES (:i, 'genius_scrape:page', '2026-12-18', '2026-12-18')",
+        i=oubliee.id,
+    )
+    assert _cas(data_manager, am.pages_jamais_lues, {desactivee.id}) == []
 
 
 def test_un_morceau_ecoute_est_sorti(data_manager, isha):

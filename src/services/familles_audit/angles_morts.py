@@ -7,6 +7,7 @@ import collections
 import json
 from datetime import date, datetime, timedelta
 
+from src.observability.repository import ABSENCE_PAGE_GENIUS
 from src.services.familles_audit.modele import ERREUR, Cas, _lib
 from src.services.panneau.modele import RUN
 from src.utils.numeros_de_piste import pistes_a_numeroter
@@ -170,9 +171,16 @@ def auditeurs_qui_sautent(c, pistes) -> list[Cas]:
 def pages_jamais_lues(c, pistes, desactivees: set[int] = frozenset()) -> list[Cas]:
     """Une page Genius en base depuis plus de `PAGE_NON_LUE_JOURS` jours, dont ni les
     crédits ni les paroles n'ont jamais été lus : le run s'est arrêté avant elle, et
-    rien ne le disait (Akhenaton, 31 pages)."""
+    rien ne le disait. Une page que Genius a SUPPRIMÉE a été lue : le constat est en base
+    (183 des 226 cas du 2026-12-25, dont ceux d'Akhenaton)."""
     lues = {
         r[0] for r in c.execute("SELECT DISTINCT track_id FROM credits WHERE source = 'genius'")
+    } | {
+        r[0]
+        for r in c.execute(
+            "SELECT track_id FROM source_track_absences WHERE source_key = ?",
+            (ABSENCE_PAGE_GENIUS,),
+        )
     }
     limite = (datetime.now() - timedelta(days=PAGE_NON_LUE_JOURS)).isoformat(sep=" ")
     return [

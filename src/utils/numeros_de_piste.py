@@ -1,6 +1,11 @@
 """Le numéro d'une piste que son disque connaît et que la fiche n'a pas.
 
-La place se pose quand la discographie lit la liste Deezer du disque. Une fiche dont
+Deux magasins : le LIEN fiche → parution (disque, numéro) et la colonne de la fiche,
+`tracks.track_number`, que lisent le studio et CustomTkinter. La colonne se DÉDUIT du
+lien (`fiches_a_numeroter`) : 22 000 étaient vides, d'autres gardaient le « 1 » du single
+paru avant l'album (2026-12-26).
+
+La place du lien se pose quand la discographie lit la liste Deezer du disque. Une fiche dont
 l'identifiant Deezer n'est venu qu'APRÈS cette lecture restait sans numéro pour de bon :
 le disque est connu, aucun run ne relit sa liste (155 pistes le 2026-12-26, « Desiigner »
 sur *LMF*, « Mannschaft » sur *JVLIVS II*). La liste est gardée dans le brut : la place
@@ -20,6 +25,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from src.utils.appartenance_disque import CatalogueDuBrut
 from src.utils.logger import get_logger
+from src.utils.title_matching import cle_album
 
 logger = get_logger(__name__)
 
@@ -81,13 +87,58 @@ def pistes_a_numeroter(
     return [places[0] for places in trouvees.values() if len(places) == 1]
 
 
+def _debuts_de_disque(places: Iterable[tuple[int, int]]) -> dict[int, int]:
+    """PUR. Ce qui précède chaque disque : le deuxième CD d'un album de 20 pistes
+    commence à 21, comme Genius les numérote."""
+    derniers: dict[int, int] = collections.defaultdict(int)
+    for disque, numero in places:
+        derniers[disque] = max(derniers[disque], numero)
+    return {d: sum(n for e, n in derniers.items() if e < d) for d in derniers}
+
+
+def fiches_a_numeroter(conn, chemin_brut: Path | str | None) -> list[tuple[int, int]]:
+    """`[(fiche, numéro)]` là où la colonne n'est pas la place de la fiche sur SON album
+    (le titre de la parution est celui de l'album). Plusieurs éditions : celle qui place
+    le plus de fiches, pour que tout l'album suive le même ordre."""
+    liens = collections.defaultdict(list)
+    for r in conn.execute(
+        text(
+            "SELECT rt.release_id, r.title, r.deezer_album_id, COALESCE(rt.disc_number, 1) AS "
+            "disque, rt.track_number AS numero, t.id, t.album, t.track_number AS colonne "
+            "FROM release_tracks rt JOIN releases r ON r.id = rt.release_id "
+            "JOIN tracks t ON t.id = rt.track_id AND t.artist_id = r.artist_id "
+            "WHERE rt.track_number IS NOT NULL AND t.album IS NOT NULL ORDER BY rt.release_id"
+        )
+    ):
+        liens[r.release_id].append(r)
+    multiples = {
+        str(ls[0].deezer_album_id)
+        for ls in liens.values()
+        if ls[0].deezer_album_id and any(x.disque > 1 for x in ls)
+    }
+    listes = CatalogueDuBrut(chemin_brut, albums=multiples).albums if multiples else {}
+    choisies: dict[int, tuple[int, int, int | None]] = {}
+    for ls in sorted(liens.values(), key=len, reverse=True):
+        # La liste entière si on l'a : la dernière piste d'un CD peut manquer en base.
+        liste = listes.get(str(ls[0].deezer_album_id)) or []
+        places = [(p["disque"] or 1, p["numero"]) for p in liste if p["numero"]]
+        debuts = _debuts_de_disque(places + [(x.disque, x.numero) for x in ls])
+        cle = cle_album(ls[0].title)
+        for x in ls:
+            if x.id not in choisies and cle_album(x.album) == cle:
+                choisies[x.id] = (x.id, debuts[x.disque] + x.numero, x.colonne)
+    return sorted((i, n) for i, n, colonne in choisies.values() if n != colonne)
+
+
 def numeroter(engine, artist_ids: Iterable[int] | None = None) -> int:
-    """Pose les numéros retrouvés ; rend leur nombre. Ne lève pas : fin de run."""
+    """Pose les numéros retrouvés, sur les liens puis sur les fiches ; rend leur nombre.
+    Ne lève pas : fin de run."""
     from src.persistence import brut
 
     try:
         with engine.connect() as conn:
-            places = pistes_a_numeroter(conn, brut.chemin_lu(), artist_ids)
+            chemin = brut.chemin_lu()
+            places = pistes_a_numeroter(conn, chemin, artist_ids)
         if places:
             with engine.begin() as conn:
                 for p in places:
@@ -99,9 +150,19 @@ def numeroter(engine, artist_ids: Iterable[int] | None = None) -> int:
                         ),
                         {"d": p.disque, "n": p.numero, "q": datetime.now(), "i": p.lien_id},
                     )
+        with engine.connect() as conn:
+            fiches = fiches_a_numeroter(conn, chemin)
+        if fiches:
+            with engine.begin() as conn:
+                conn.execute(
+                    text("UPDATE tracks SET track_number = :n WHERE id = :i"),
+                    [{"n": n, "i": i} for i, n in fiches],
+                )
     except (SQLAlchemyError, OSError, brut.DonneesAbsentes):
         logger.exception("Numéros de piste non relus")
         return 0
     if places:
         logger.info(f"🔢 {len(places)} piste(s) numérotée(s) par la liste Deezer gardée")
-    return len(places)
+    if fiches:
+        logger.info(f"🔢 {len(fiches)} fiche(s) au numéro de leur disque")
+    return len(places) + len(fiches)

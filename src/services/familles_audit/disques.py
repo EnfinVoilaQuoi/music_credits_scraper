@@ -155,7 +155,7 @@ def dates_d_album(c, pistes, brut_lu: Path | None = None) -> list[Cas]:
             "date_d_album",
             noms[d.artist_id],
             [],
-            f"« {d.titre} » (parution {d.release_id}) : {d.date}, date d'une piste ; "
+            f"« {d.titre} » (parution {d.release_id}) : {d.date}, plus ancienne que le disque ; "
             f"album du {d.juste} (Genius {d.genius or '—'}, Deezer {d.deezer or '—'})",
         )
         for d in dates_dementies(c, brut_lu, set(noms))

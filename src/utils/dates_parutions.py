@@ -85,6 +85,63 @@ def date_d_album(
     return juste if _jours(juste, parution) > MEME_SORTIE_JOURS else None
 
 
+#: Une réédition sort au moins six mois après le disque (`REEDITION_MIN_DAYS` du studio).
+REEDITION_JOURS = 180
+#: Un fuseau ou une veille de vendredi : la même date.
+MEME_JOUR_JOURS = 2
+#: Titres ajoutés qu'il faut à une réédition pour que leur date la dise.
+AJOUTS_MIN = 2
+
+
+def _commune_precise(fiches: Collection[str], minimum: int) -> str | None:
+    """La date qu'au moins la moitié de `fiches` (`minimum` au moins) portent, au jour."""
+    if len(fiches) < minimum:
+        return None
+    jour, n = Counter(fiches).most_common(1)[0]
+    return jour if n * 2 >= len(fiches) and not jour.endswith("-01-01") else None
+
+
+def date_confirmee(
+    parution: str | None,
+    genius: str | None,
+    deezer: str | None,
+    fiches: Collection[str],
+    ajouts: Collection[str] = (),
+    hors_deezer: Collection[str] = (),
+) -> str | None:
+    """La date d'album que Genius ou Deezer donne ET que les pistes confirment, quand la
+    parution porte une date plus ancienne ; None sinon (décision utilisateur 2026-12-27).
+
+    Une parution garde la plus ancienne date vue : un single, un 1er janvier par défaut,
+    ou l'original quand c'est une réédition l'ont vieillie. Aucun des deux témoins ne
+    suffit seul (Deezer date une arrivée tardive, une piste a la date de son single) ;
+    à `MEME_SORTIE_JOURS` près l'un de l'autre, ils se prouvent. Sauf quand la date des
+    pistes vient ELLE AUSSI de Deezer : au-delà d'un an, il faut qu'une autre source la
+    dise (`hors_deezer` : NTM *Live*, 1995, mis en ligne en 2009). `ajouts` : les dates des
+    titres que cette édition ajoute à l'original (*Bitume Caviar (vol.1)*, 2023 pour sa
+    réédition de décembre 2024) ; l'original garde la sienne, Deezer y suffit. On ne
+    vieillit jamais une parution."""
+    if not parution:
+        return None
+    parution = parution[:10]
+    genius, deezer = (
+        d if d and len(d) == 10 and not d.endswith("-01-01") else None for d in (genius, deezer)
+    )
+    commune = _commune_precise([f[:10] for f in fiches if f], FICHES_MIN_APPUI)
+    neuve = _commune_precise([f[:10] for f in ajouts if f], AJOUTS_MIN)
+    autre_source = _commune_precise([f[:10] for f in hors_deezer if f], FICHES_MIN_APPUI)
+    for pistes, ecart in ((neuve, REEDITION_JOURS), (commune, MEME_JOUR_JOURS)):
+        if pistes is None or _jours(pistes, parution) <= ecart:
+            continue
+        tardive = pistes is commune and _jours(pistes, parution) > REMISE_EN_LIGNE_JOURS
+        temoins = (genius, None if tardive and autre_source != pistes else deezer)
+        proches = [d for d in temoins if d and abs(_jours(d, pistes)) <= MEME_SORTIE_JOURS]
+        juste = pistes if pistes in proches else min(proches, default=parution)
+        if _jours(juste, parution) > MEME_JOUR_JOURS:
+            return juste
+    return None
+
+
 def date_juste(parution: str, genius: str | None, deezer: str | None, fiches: str) -> str | None:
     """La date à poser, ou None si rien ne prouve que `parution` est fausse.
 

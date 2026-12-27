@@ -4,8 +4,9 @@
     python scripts/corriger_dates_parutions.py --base copie.db  # à blanc sur une copie
     python scripts/corriger_dates_parutions.py --apply          # backup + écriture
 
-Deux juges de `utils.dates_parutions` : `date_d_album` (la parution porte la
-date d'une de ses pistes, 2026-12-22) et `date_juste` (une année que Genius ET
+Trois juges de `utils.dates_parutions` : `date_d_album` (la parution porte la
+date d'une de ses pistes, 2026-12-22), `date_confirmee` (une date d'album que les
+pistes confirment, rééditions comprises, 2026-12-27) et `date_juste` (une année que Genius ET
 Deezer démentent). Les témoins sont lus hors ligne dans le brut.
 """
 

@@ -15,12 +15,16 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from src.persistence import brut
-from src.utils.dates_parutions import date_d_album
+from src.utils.dates_parutions import date_confirmee, date_d_album
 
 _PARUTIONS = """
-SELECT id, artist_id, title, substr(release_date, 1, 10), deezer_album_id FROM releases
+SELECT id, artist_id, title, substr(release_date, 1, 10), deezer_album_id, scope FROM releases
 WHERE status = 'confirmed' AND release_date IS NOT NULL ORDER BY id
 """
+
+
+#: Sources d'une date de piste qui ne sont pas une mise en ligne.
+SOURCES_HORS_PLATEFORME = ("genius", "manual", "discogs", "musicbrainz")
 
 
 @dataclass(frozen=True)
@@ -64,6 +68,28 @@ def date_genius(conn, ids: str | None) -> str | None:
     return min(dates, default=None)
 
 
+def _ajouts_des_reeditions(base: sqlite3.Connection) -> dict[int, list[str]]:
+    """`{parution: dates des titres qu'elle ajoute à l'original}` : l'original est la
+    plus ancienne édition du projet, la plus courte à date égale."""
+    projets: dict[int, dict[int, tuple[str, dict[int, str | None]]]] = defaultdict(dict)
+    for projet, rid, jour, tid, sortie in base.execute(
+        "SELECT r.projet_id, r.id, substr(r.release_date, 1, 10), t.id, "
+        "substr(t.release_date, 1, 10) FROM releases r "
+        "JOIN release_tracks x ON x.release_id = r.id JOIN tracks t ON t.id = x.track_id "
+        "WHERE r.projet_id IS NOT NULL AND r.scope = 'own' AND r.status = 'confirmed' "
+        "AND r.release_date IS NOT NULL"
+    ):
+        projets[projet].setdefault(rid, (jour, {}))[1][tid] = sortie
+    ajouts = {}
+    for editions in projets.values():
+        original = min(editions, key=lambda r: (editions[r][0], len(editions[r][1]), r))
+        for rid, (_jour, pistes) in editions.items():
+            if rid != original:
+                neuves = [d for t, d in pistes.items() if d and t not in editions[original][1]]
+                ajouts[rid] = neuves
+    return ajouts
+
+
 def dates_dementies(
     base: sqlite3.Connection, chemin_brut: Path | None = None, artistes=None
 ) -> list[DateDementie]:
@@ -83,10 +109,25 @@ def dates_dementies(
         "SELECT release_id, external_id FROM release_identifiers WHERE source = 'genius'"
     ):
         genius[rid].append(str(album_id))
+    ajouts = _ajouts_des_reeditions(base)
+    # Les dates de pistes qu'un autre que les plateformes donne : elles seules
+    # confirment Deezer quand il date une mise en ligne tardive.
+    hors_deezer: dict[int, list[str]] = defaultdict(list)
+    for rid, jour, _fiche in base.execute(
+        "SELECT DISTINCT x.release_id, substr(o.value, 1, 10), o.track_id FROM release_tracks x "
+        "JOIN observations o ON o.track_id = x.track_id WHERE o.field = 'release_date' "
+        f"AND o.source IN ({', '.join('?' * len(SOURCES_HORS_PLATEFORME))})",
+        SOURCES_HORS_PLATEFORME,
+    ):
+        hors_deezer[rid].append(jour)
     trouvees = []
     with closing(sqlite3.connect(f"file:{Path(chemin).as_posix()}?mode=ro", uri=True)) as lu:
-        for rid, artiste, titre, jour, album in base.execute(_PARUTIONS).fetchall():
-            if jour not in fiches[rid] or (artistes is not None and artiste not in artistes):
+        for rid, artiste, titre, jour, album, scope in base.execute(_PARUTIONS).fetchall():
+            if artistes is not None and artiste not in artistes:
+                continue
+            # Sur le disque d'un tiers, les fiches ne sont qu'une part des pistes.
+            sien = scope == "own" and any(f > jour for f in fiches[rid])
+            if jour not in fiches[rid] and not sien:
                 continue
             g = date_genius(lu, ",".join(genius[rid]))
             d = (
@@ -97,7 +138,11 @@ def dates_dementies(
                 else None
             )
             d = None if not d or d.startswith("0000") else d
-            juste = date_d_album(jour, g, d, fiches[rid])
+            juste = date_d_album(jour, g, d, fiches[rid]) if jour in fiches[rid] else None
+            if juste is None and sien:
+                juste = date_confirmee(
+                    jour, g, d, fiches[rid], ajouts.get(rid, ()), hors_deezer[rid]
+                )
             if juste:
                 trouvees.append(DateDementie(rid, artiste, titre, jour, g, d, juste))
     return trouvees

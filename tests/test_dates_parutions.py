@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.utils.dates_parutions import date_d_album, date_juste
+from src.utils.dates_parutions import date_confirmee, date_d_album, date_juste
 
 
 @pytest.mark.parametrize(
@@ -114,3 +114,46 @@ def test_genius_sans_date_d_album_ne_donne_pas_celle_du_morceau():
     for fichier in ("src/api/genius_api.py", "src/services/tracklists_genius.py"):
         assert "date_de_l_album(album) or" not in Path(fichier).read_text(encoding="utf-8")
         assert "date_de_l_album(album_data) or" not in Path(fichier).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("parution", "genius", "deezer", "fiches", "ajouts", "attendu"),
+    [
+        # 1995 *La suite* : 1er janvier par défaut.
+        ("2012-01-01", "2012-03-05", None, ["2012-03-05"] * 7 + ["2012-01-20"], [], "2012-03-05"),
+        # Alpha Wann *don dada mixtape* : la date d'un single.
+        ("2020-12-14", None, "2020-12-18", ["2020-12-18"] * 16 + ["2020-12-14"], [], "2020-12-18"),
+        # Le témoin à un jour des pistes : sa date à lui, c'est une date d'album.
+        ("2020-01-01", None, "2020-05-07", ["2020-05-08"] * 6, [], "2020-05-07"),
+        # *Bitume Caviar (vol.1)* : la réédition à la date de l'original, dite par ses ajouts.
+        (
+            "2023-12-01",
+            None,
+            "2024-12-01",
+            ["2023-12-01"] * 11 + ["2024-12-01"] * 2,
+            ["2024-12-01", "2024-12-01", "2022-06-24"],
+            "2024-12-01",
+        ),
+        # Les pistes seules, ou un témoin seul (arrivée tardive), ne prouvent rien.
+        ("2010-06-18", None, None, ["2010-12-06"] * 15, [], None),
+        ("2013-04-10", None, "2022-09-10", ["2013-04-10"] * 9, [], None),
+        ("2010-06-02", "2010-06-02", "2010-06-02", ["2010-06-21"] * 13, [], None),
+        # NTM *Live* : pistes et album datés par Deezer du jour de la mise en ligne.
+        ("1995-12-11", None, "2009-03-31", ["2009-03-31"] * 12, [], None),
+        # Un témoin imprécis ne confirme pas ; une parution plus tardive ne vieillit pas.
+        ("2012-01-01", "2012", None, ["2012-03-05"] * 8, [], None),
+        ("2016-08-19", None, "2008-11-24", ["2008-11-24"] * 10, [], None),
+        # Moins de la moitié des pistes ; un seul titre ajouté.
+        ("2016-01-01", None, "2016-05-05", ["2016-05-05"] * 2 + ["2015-01-02"] * 3, [], None),
+        ("2018-11-09", None, "2019-10-10", ["2018-11-09"] * 9, ["2019-10-10"], None),
+    ],
+)
+def test_date_confirmee(parution, genius, deezer, fiches, ajouts, attendu):
+    assert date_confirmee(parution, genius, deezer, fiches, ajouts) == attendu
+
+
+def test_une_autre_source_confirme_un_ecart_de_plus_d_un_an():
+    """Booba *Ouest Side* : 2005 par défaut, Deezer et les pages Genius disent 2006."""
+    pistes = ["2006-02-12"] * 13
+    assert date_confirmee("2005-01-01", None, "2006-02-13", pistes) is None
+    assert date_confirmee("2005-01-01", None, "2006-02-12", pistes, (), pistes) == "2006-02-12"

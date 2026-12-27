@@ -568,7 +568,7 @@ class DepotStreams:
 
     def _compteur_partage(self, conn, track_id: int) -> bool:
         """L'ID Spotify PRINCIPAL de la fiche a son compteur refusé ici
-        (`corrections_fiches.compteurs_refuses`) : il compte sur une autre fiche."""
+        (`corrections_fiches.memoriser_compteur_refuse`) : il compte sur une autre fiche."""
         principal = conn.execute(
             text("SELECT spotify_id FROM tracks WHERE id = :id"), {"id": track_id}
         ).scalar()

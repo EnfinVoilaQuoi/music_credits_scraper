@@ -363,41 +363,6 @@ class Credit:
             "source": self.source,
         }
 
-    @staticmethod
-    def from_role_and_names(role: str, names: list[str]) -> list["Credit"]:
-        """Crée une liste de crédits à partir d'un rôle (texte) et de noms"""
-        credits = []
-
-        # Mapper le rôle texte vers l'enum
-        try:
-            # Essayer de trouver le rôle exact
-            credit_role = None
-            for role_enum in CreditRole:
-                if role_enum.value.lower() == role.lower():
-                    credit_role = role_enum
-                    break
-
-            if not credit_role:
-                # Si pas trouvé, utiliser OTHER
-                credit_role = CreditRole.OTHER
-
-        except (ValueError, AttributeError):
-            credit_role = CreditRole.OTHER
-
-        # Créer un crédit pour chaque nom
-        for name in names:
-            name = name.strip()
-            if name:  # S'assurer que le nom n'est pas vide
-                credit = Credit(
-                    name=name,
-                    role=credit_role,
-                    role_detail=role if credit_role == CreditRole.OTHER else None,
-                    source="genius",
-                )
-                credits.append(credit)
-
-        return credits
-
 
 @dataclass
 class Audio:
@@ -786,13 +751,6 @@ class Track:
     # transaction (triple écriture). Toujours vide après une lecture DB (le mapper
     # ne le peuple pas). Peuplé par les providers migrés `fetch()` (E5c-2).
     observations: list["Observation"] = field(default_factory=list, repr=False)
-
-    # Signal transitoire d'EFFACEMENT audio (E7-D1) : posé par les chemins de
-    # nettoyage (clear_track_data) pour que save_track
-    # SUPPRIME les observations audio persistées (bpm/key/mode/…) dans SA
-    # transaction — sinon la réconciliation les ressusciterait à la lecture. Non
-    # une colonne ; toujours False après une lecture DB.
-    clear_audio_observations: bool = field(default=False, repr=False)
 
     # Certifications (plus haute + listes détaillées) regroupées en sous-objet
     # `certs` (Phase 5) : accès via track.certs.level / .date / .entries …

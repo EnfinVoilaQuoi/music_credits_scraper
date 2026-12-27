@@ -102,28 +102,6 @@ def test_la_page_relue_chez_une_soeur_vaut_chez_toutes(data_manager, soeurs):
     assert _divergences(data_manager) == []
 
 
-def test_reparation_retire_les_cles_locales(data_manager, soeurs):
-    kanye, cudi = soeurs
-    with data_manager.engine.begin() as conn:  # l'état laissé par l'ancien code
-        conn.execute(
-            text("UPDATE tracks SET relationships = :r WHERE id = :t"),
-            {"r": json.dumps([{**_SAMPLE, "cover_path": "covers/x.jpg"}]), "t": kanye.id},
-        )
-        conn.execute(
-            text("UPDATE tracks SET relationships = :r WHERE id = :t"),
-            {"r": json.dumps([_SAMPLE]), "t": cudi.id},
-        )
-    assert _divergences(data_manager)
-
-    assert data_manager.retirer_cles_locales_des_relations() == [kanye.id]
-    assert "cover_path" in _relations(data_manager, kanye.id)  # à blanc : rien écrit
-
-    assert data_manager.retirer_cles_locales_des_relations(appliquer=True) == [kanye.id]
-    assert _relations(data_manager, kanye.id) == _relations(data_manager, cudi.id)
-    assert _divergences(data_manager) == []
-    assert data_manager.retirer_cles_locales_des_relations() == []
-
-
 def test_une_relation_vers_une_fiche_disparue_se_voit_et_se_repointe(data_manager):
     """13 en base le 2026-12-23, invisibles : le lien vit dans un JSON (A7)."""
     from contextlib import closing

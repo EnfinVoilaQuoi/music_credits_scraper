@@ -9,7 +9,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from src.persistence.schema import tracks
 from src.utils.logger import get_logger
 from src.utils.track_soeurs import (
-    CLES_LOCALES_DES_RELATIONS,
     avec_relations_manuelles,
     ids_soeurs,
     relations_a_stocker,
@@ -85,21 +84,6 @@ class DepotRelations:
             return True
         except SQLAlchemyError as e:
             logger.error(f"Erreur record_relation_artiste({track_id}): {e}")
-            return False
-
-    def record_secondary_role(self, track_id: int, role: str | None) -> bool:
-        """Écrit VERBATIM le rôle secondaire (`save_track` le passe en COALESCE :
-        il ne sait pas le remplacer par un rôle plus juste, « Writer » → « Cover »)."""
-        try:
-            with self.engine.begin() as conn:
-                conn.execute(
-                    update(tracks)
-                    .where(tracks.c.id == track_id)
-                    .values(secondary_role=role, updated_at=datetime.now())
-                )
-            return True
-        except SQLAlchemyError as e:
-            logger.error(f"Erreur record_secondary_role({track_id}): {e}")
             return False
 
     def record_relationships(self, track_id: int, relationships: list) -> bool:
@@ -214,36 +198,3 @@ class DepotRelations:
         except SQLAlchemyError as e:
             logger.error(f"Erreur retirer_contenus({track_id}): {e}")
             return 0
-
-    def retirer_cles_locales_des_relations(self, *, appliquer: bool = False) -> list[int]:
-        """Réparation : retire des `relationships` stockées les clés locales à
-        la machine (`CLES_LOCALES_DES_RELATIONS`, le `cover_path` des samples
-        posé par `media_enricher` jusqu'au 2026-10-19). Rend les fiches
-        concernées ; n'écrit qu'avec `appliquer` (sinon : lecture seule).
-        L'alignement des sœurs suit par `realigner_soeurs`."""
-        motifs = " OR ".join(
-            f"relationships LIKE :m{n}" for n in range(len(CLES_LOCALES_DES_RELATIONS))
-        )
-        params = {f"m{n}": f'%"{c}"%' for n, c in enumerate(CLES_LOCALES_DES_RELATIONS)}
-        a_reecrire: dict[int, str] = {}
-        with self.engine.connect() as conn:
-            for tid, brut in conn.execute(
-                text(f"SELECT id, relationships FROM tracks WHERE {motifs}"), params  # noqa: S608
-            ):
-                try:
-                    relations = json.loads(brut)
-                except (TypeError, ValueError):
-                    continue
-                propres = relations_a_stocker(relations)
-                if propres != relations:
-                    # LA forme stockée : deux sœurs se comparent comme des chaînes.
-                    a_reecrire[tid] = serialiser_relations(propres)
-        if appliquer and a_reecrire:
-            # Aucun verdict ne dépend des relations : rien à recalculer.
-            with self._ecrire() as conn:
-                for tid, brut in a_reecrire.items():
-                    conn.execute(
-                        text("UPDATE tracks SET relationships = :r WHERE id = :t"),
-                        {"r": brut, "t": tid},
-                    )
-        return sorted(a_reecrire)

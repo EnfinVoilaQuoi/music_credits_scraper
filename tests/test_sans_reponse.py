@@ -203,33 +203,6 @@ def test_genius_200_sans_fiche_n_est_pas_un_morceau_sans_album(monkeypatch):
     assert GeniusAPI.album_du_morceau(object.__new__(GeniusAPI), 1) is None
 
 
-def test_oublier_constat_spotify_soeurs_comprises_jamais_avec_un_id(data_manager):
-    """Colonne PARTAGÉE : restée chez une sœur, la synchronisation la recopierait."""
-    ids = []
-    for nom in ("Swing", "Isha"):
-        artist = Artist(name=nom)
-        artist.id = data_manager.save_artist(artist)
-        track = Track(title="Grünt #33", artist=artist)
-        track.genius_id = 4242
-        track.spotify_id_checked_at = "2026-09-18T10:00:00"
-        data_manager.save_track(track)
-        ids.append(track.id)
-    autre = Track(title="Avec ID", artist=artist)
-    autre.spotify_id = _BON
-    autre.spotify_id_checked_at = "2026-09-18T10:00:00"
-    data_manager.save_track(autre)
-
-    assert data_manager.oublier_constat_spotify(ids[0])
-    assert data_manager.oublier_constat_spotify(autre.id)
-
-    from sqlalchemy import text
-
-    with data_manager.engine.connect() as conn:
-        dates = dict(conn.execute(text("SELECT id, spotify_id_checked_at FROM tracks")).all())
-    assert dates[ids[0]] is None and dates[ids[1]] is None
-    assert dates[autre.id] is not None  # un ID en place est un constat
-
-
 # ── Deezer ───────────────────────────────────────────────────────────────────
 
 

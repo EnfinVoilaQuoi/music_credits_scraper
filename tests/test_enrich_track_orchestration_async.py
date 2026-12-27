@@ -278,7 +278,6 @@ def test_forcer_sans_reponse_n_efface_rien():
 
     assert "cleaned" not in results
     assert (track.audio.bpm, track.duration) == (95, 200)
-    assert not track.clear_audio_observations
 
 
 def test_source_absente_ou_indisponible_non_appelee():

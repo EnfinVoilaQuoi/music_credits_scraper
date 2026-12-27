@@ -187,17 +187,6 @@ def test_une_anecdote_plus_riche_n_est_pas_remplacee_par_une_plus_courte():
     assert t.anecdotes == "Une bio longue et complète déjà en base."
 
 
-def test_l_ecrivain_du_role_secondaire_remplace(data_manager):
-    a = Artist(name="Travis Scott")
-    a.id = data_manager.save_artist(a)
-    t = Track(title="Astrothunder", artist=a)
-    t.is_featuring = True
-    t.secondary_role = "Writer"
-    tid = data_manager.save_track(t)
-    assert data_manager.record_secondary_role(tid, "Cover")
-    assert data_manager.get_artist_tracks(a.id)[0].secondary_role == "Cover"
-
-
 def test_un_titre_distribue_n_est_jamais_non_musique():
     """C7 (2026-12-22) : Deezer ou Spotify distribue la piste, c'est un morceau."""
     from src.models import Track

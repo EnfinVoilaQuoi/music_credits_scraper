@@ -66,7 +66,6 @@ MOTIFS_CREDITS = ("DELETE FROM credits",)
 EXCEPTIONS_CREDITS = {
     "delete_track": "ligne supprimée",
     "_fusionner_credits": "ligne absorbée par une autre",
-    "purger_credits_relations_deguisees": "toute la base",
     "reclasser_credits": "par ID de crédit : l'appelant désigne les lignes des sœurs",
     "forget_discogs_credits": "boucle sur la famille",
     "remplacer_credits_youtube": "boucle sur la famille",

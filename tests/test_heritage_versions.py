@@ -229,18 +229,16 @@ class TestInstrumentalDUnRemix:
         assert socle_parmi("Boulbi (Remix) [Instrumental]", [_original()]) is None
 
 
-def test_ecrivains_de_reparation(data_manager):
+def test_un_constat_instrumental_se_leve(data_manager):
     a = Artist(name="Flynt")
     a.id = data_manager.save_artist(a)
     v = Track(title="Haut la main (Acapella)", artist=a)
-    v.observations += [Observation("bpm", 156, "heritage"), Observation("bpm", 90, "songbpm")]
     vid = data_manager.save_track(v)
     data_manager.constater_instrumental(vid)
 
-    assert data_manager.retirer_mesures_heritees(vid) == 1
     assert data_manager.lever_constat_instrumental(vid)
     relue = {t.id: t for t in data_manager.get_artist_tracks(a.id)}[vid]
-    assert relue.lyrics.instrumental is None and relue.audio.bpm_source == "songbpm"
+    assert relue.lyrics.instrumental is None
 
 
 def test_rien_a_heriter_quand_la_version_a_ses_propres_auteurs():

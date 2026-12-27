@@ -489,15 +489,6 @@ class DepotVideos:
             logger.error(f"Erreur get_track_videos({track_id}): {e}")
             return []
 
-    def get_artist_track_videos(self, artist_id: int) -> dict[int, list[TrackVideo]]:
-        """Vidéos de TOUS les morceaux d'un artiste, groupées par `track_id`."""
-        try:
-            with self.engine.connect() as conn:
-                return self._videos_by_artist(conn, artist_id)
-        except SQLAlchemyError as e:
-            logger.error(f"Erreur get_artist_track_videos({artist_id}): {e}")
-            return {}
-
     def _videos_by_artist(self, conn, artist_id: int) -> dict[int, list[TrackVideo]]:
         """Vidéos de tous les morceaux d'un artiste, en UNE requête (pas de N+1)."""
         rows = (

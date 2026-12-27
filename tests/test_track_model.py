@@ -7,28 +7,6 @@ from src.models.artist import Artist
 from src.models.track import Credit, CreditRole, Track
 
 
-class TestCreditFromRoleAndNames:
-    def test_role_connu(self):
-        credits = Credit.from_role_and_names("Producer", ["Kore", "Katrina Squad"])
-        assert len(credits) == 2
-        assert all(c.role == CreditRole.PRODUCER for c in credits)
-        assert credits[0].name == "Kore"
-        assert credits[0].role_detail is None
-
-    def test_role_insensible_a_la_casse(self):
-        (credit,) = Credit.from_role_and_names("mixing engineer", ["X"])
-        assert credit.role == CreditRole.MIXING_ENGINEER
-
-    def test_role_inconnu_devient_other_avec_detail(self):
-        (credit,) = Credit.from_role_and_names("Rôle Exotique", ["X"])
-        assert credit.role == CreditRole.OTHER
-        assert credit.role_detail == "Rôle Exotique"
-
-    def test_noms_vides_filtres(self):
-        credits = Credit.from_role_and_names("Producer", ["Kore", "  ", ""])
-        assert [c.name for c in credits] == ["Kore"]
-
-
 class TestAddCredit:
     def test_ajout_et_deduplication(self):
         track = Track(title="Test")

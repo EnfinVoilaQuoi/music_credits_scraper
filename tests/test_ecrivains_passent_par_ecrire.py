@@ -74,7 +74,6 @@ EXCEPTIONS: dict[str, str] = {
     "forget_credit": _CREDITS,
     "forget_discogs_credits": _CREDITS,
     "remplacer_credits_youtube": _CREDITS,
-    "purger_credits_relations_deguisees": _CREDITS + " (purge par lots)",
     "reclasser_credits": _CREDITS + " (reclassement par lots)",
     "reclasser_credits_d_album": _CREDITS_ALBUM,
     "remplacer_credits": _CREDITS + " (rôles rejoués, rattrapage par lots)",
@@ -82,11 +81,10 @@ EXCEPTIONS: dict[str, str] = {
     # ── Données propres à la ligne ──
     # (Titre, album repère et interprète principal n'en sont PLUS, 2026-10-29 :
     # la durée lit le titre, le total YTM et les streams lisent titre, album et
-    # principal — `rename_track`, `clear_track_album`, `renommer_album`,
+    # principal — `rename_track`, `clear_track_album`,
     # `set_track_reference_release`, `unlink_track_from_release` et
     # `record_relation_artiste` passent par `_ecrire`.)
     "record_certifications": _LIGNE + " (certifs : refus et rattachement à la ligne)",
-    "record_secondary_role": _LIGNE + " (rôle de CET artiste ; aucun verdict ne le lit)",
     # ── Recalculs ──
     # (`rearbitrer_duree_et_date` et `combler_isrc_vides` passent par `_ecrire`
     # depuis le 2026-10-29 : un recalcul partiel laissait les sœurs en retard.)

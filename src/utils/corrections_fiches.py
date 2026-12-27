@@ -99,19 +99,6 @@ def designe(designation: dict, *, genius_id, titre: str | None, album: str | Non
     return True
 
 
-def entrees_du_morceau(track) -> list[dict]:
-    artiste = track.artist.name if track.artist else None
-    if not artiste:
-        return []
-    return [
-        e
-        for e in charger().get(artiste, [])
-        if designe(
-            e.get("fiche") or {}, genius_id=track.genius_id, titre=track.title, album=track.album
-        )
-    ]
-
-
 # ── Les REFUS, en base (table `refus`, e48 — chantier C lot 2, 2026-10-12) ─────
 
 #: Moteur de la base, posé par `DataManager` à sa construction (même motif que
@@ -1518,13 +1505,6 @@ def memoriser_video_refusee(track, video_id: str, origine: str | None = None) ->
 def oublier_video_refusee(track, video_id: str) -> bool:
     """Pendant : une vidéo retirée par une règle, qu'on RÉTABLIT."""
     return _oublier(track, "video", video_id)
-
-
-def compteurs_refuses(track) -> set[str]:
-    """ID Spotify dont le COMPTEUR ne compte pas sur cette fiche : Spotify le
-    partage avec une autre fiche, qui le porte (règle 2a, 2026-10-27). L'ID
-    reste ; seul le compteur sort de la colonne `spotify_streams`."""
-    return {r["valeur"] for r in _lignes(track, "compteur_spotify")}
 
 
 def memoriser_compteur_refuse(

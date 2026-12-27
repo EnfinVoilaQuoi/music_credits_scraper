@@ -18,12 +18,10 @@ stable entre les runs malgré ponctuation/casse.
 Stockage : EN BASE (table `kworb_decisions`, e50 — chantier C lot 3,
 2026-10-12) dès qu'une base est ouverte (`moteur`, posé par `DataManager`).
 Les fichiers `data/kworb_links/<artiste>.json` — ignorés par git, donc ni
-versionnés ni sauvegardés avec la base — ne servent plus que sans base, et de
-source à `migrer_vers_la_base`.
+versionnés ni sauvegardés avec la base — ne servent plus que sans base.
 """
 
 import re
-import shutil
 from datetime import datetime
 from pathlib import Path
 
@@ -217,57 +215,3 @@ class KworbLinksManager:
             ecrire_atomique(self._path(artist_name), data, indent=1)
         except (OSError, TypeError) as e:
             logger.error(f"Sauvegarde décisions Kworb échouée ({artist_name}): {e}")
-
-
-def migrer_vers_la_base(base_dir: str | None = None, moteur_base=None) -> dict[str, int]:
-    """Verse les fichiers `kworb_links/*.json` dans `kworb_decisions`, puis les
-    DÉPLACE dans `kworb_links.avant_base_<horodatage>/` (décision utilisateur
-    2026-10-12 : comme les refus — retirés, copie gardée). Le nom d'artiste est
-    celui du fichier, retrouvé parmi `artistes` connus de la base. Un fichier
-    illisible ou d'artiste inconnu reste en place. IDEMPOTENT. Rend les comptes."""
-    m = moteur_base if moteur_base is not None else moteur
-    if m is None:
-        raise RuntimeError("aucune base ouverte (construire un DataManager d'abord)")
-    source = KworbLinksManager(base_dir or str(Path(DATA_DIR) / "kworb_links"))
-    fichiers = sorted(source.base_dir.glob("*.json"))
-    if not fichiers:
-        return {}
-    from sqlalchemy import text
-
-    with m.connect() as conn:
-        noms = [r[0] for r in conn.execute(text("SELECT name FROM artists"))]
-    par_fichier = {source._path(n).name: n for n in noms}
-    comptes = {"confirme": 0, "rejete": 0, "decision": 0, "fichiers": 0}
-    cible = KworbLinksManager(moteur_base=m)
-    a_deplacer = []
-    with m.begin() as conn:
-        for f in fichiers:
-            artiste = par_fichier.get(f.name)
-            if artiste is None:
-                logger.error(f"Décisions Kworb : artiste introuvable pour {f.name} — laissé")
-                continue
-            data = source._load_fichier(artiste)
-            if data.get("_illisible"):
-                continue
-            for titre, tid in data["confirmed"].items():
-                cible._ecrire_base(artiste, titre, "lien", "confirme", tid, conn=conn)
-                comptes["confirme"] += 1
-            for titre in data["rejected"]:
-                cible._ecrire_base(artiste, titre, "lien", "rejete", None, conn=conn)
-                comptes["rejete"] += 1
-            for titre, d in data["decisions"].items():
-                cible._ecrire_base(
-                    artiste, titre, "decision", d.get("kind"), d.get("track_id"), conn=conn
-                )
-                comptes["decision"] += 1
-            comptes["fichiers"] += 1
-            a_deplacer.append(f)
-    if a_deplacer:
-        copie = source.base_dir.with_name(
-            f"{source.base_dir.name}.avant_base_{datetime.now():%Y%m%d_%H%M%S}"
-        )
-        copie.mkdir(parents=True)
-        for f in a_deplacer:
-            shutil.move(str(f), copie / f.name)
-        logger.info(f"🗂️ Décisions Kworb versées en base : {comptes} (copie : {copie.name})")
-    return comptes

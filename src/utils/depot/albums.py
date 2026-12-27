@@ -565,58 +565,6 @@ class DepotAlbums:
             par_projet.setdefault(pid, {})[ext] = total
         return {pid: json.dumps(d, sort_keys=True) for pid, d in par_projet.items()}
 
-    def renommer_album(self, artist_id: int, ancien: str, nouveau: str) -> tuple[int, int]:
-        """Renomme un disque partout où son TITRE est stocké, pour un artiste.
-
-        Deux magasins portent ce titre en clair — `tracks.album` (l'album
-        REPÈRE) et `releases.title` (le catalogue des parutions) — et les
-        laisser diverger ferait deux disques là où il y en a un (le titre du
-        projet suit son édition de référence au prochain regroupement). Rend (morceaux, parutions) touchés.
-
-        `album_override` n'est PAS posé : ce n'est pas une saisie humaine mais
-        le nettoyage d'une convention de Genius, et le marquer en manuel
-        empêcherait toute correction ultérieure par la source.
-
-        Par `_ecrire` (2026-10-29) : l'album entre dans le total YTM (score de
-        la recherche, `_videos_exclues`) — les morceaux du disque (quelques
-        dizaines au plus) sont recalculés.
-        """
-        if not ancien or not nouveau or ancien == nouveau:
-            return 0, 0
-        try:
-            with self._ecrire() as conn:
-                self._toucher(
-                    conn,
-                    *(
-                        r[0]
-                        for r in conn.execute(
-                            text(
-                                "SELECT id FROM tracks WHERE artist_id = :aid AND album = :ancien"
-                            ),
-                            {"aid": artist_id, "ancien": ancien},
-                        )
-                    ),
-                )
-                morceaux = conn.execute(
-                    text(
-                        "UPDATE tracks SET album = :nouveau, updated_at = :now "
-                        "WHERE artist_id = :aid AND album = :ancien"
-                    ),
-                    {"nouveau": nouveau, "ancien": ancien, "aid": artist_id, "now": datetime.now()},
-                ).rowcount
-                parutions = conn.execute(
-                    text(
-                        "UPDATE releases SET title = :nouveau, updated_at = :now "
-                        "WHERE artist_id = :aid AND title = :ancien"
-                    ),
-                    {"nouveau": nouveau, "ancien": ancien, "aid": artist_id, "now": datetime.now()},
-                ).rowcount
-            logger.info(f"💿 Album renommé : {ancien!r} → {nouveau!r} ({morceaux} morceau(x))")
-            return int(morceaux or 0), int(parutions or 0)
-        except SQLAlchemyError as e:
-            logger.error(f"Erreur renommer_album({ancien!r} → {nouveau!r}): {e}")
-            return 0, 0
-
     def update_album_ytm_streams(
         self, artist_id: int, title: str, streams: int, updated_at=None
     ) -> bool:

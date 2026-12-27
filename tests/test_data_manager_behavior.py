@@ -184,37 +184,6 @@ class TestUpdateNonDestructif:
         assert lu.relationships == []
 
 
-class TestClearAudio:
-    """E7-D1/D2 : un save avec `clear_audio_observations` efface DÉFINITIVEMENT
-    l'audio (observations supprimées ; colonnes déjà droppées en D2) → aucune
-    résurrection à la relecture."""
-
-    def test_clear_supprime_obs_et_colonne(self, data_manager):
-        artist = _artiste_sauve(data_manager)
-        t = Track(title="X", artist=artist)
-        t.audio.bpm = 142
-        t.observations = [
-            Observation("bpm", 142, "songbpm"),
-            Observation("key", 5, "songbpm"),
-            Observation("mode", 1, "songbpm"),
-        ]
-        data_manager.save_track(t)
-        (lu,) = data_manager.get_artist_tracks(artist.id)
-        assert lu.audio.bpm == 142  # présent via l'observation
-
-        wipe = Track(title="X", artist=artist)
-        wipe.clear_audio_observations = True
-        data_manager.save_track(wipe)
-
-        (apres,) = data_manager.get_artist_tracks(artist.id)
-        assert apres.audio.bpm is None
-        assert apres.audio.key is None
-        assert apres.audio.mode is None
-        # Les observations audio ont bien été supprimées en base.
-        obs = {o.field for o in data_manager.get_observations(t.id)}
-        assert obs.isdisjoint({"bpm", "key", "mode", "bpm_alt", "time_signature"})
-
-
 class TestConversionDuree:
     """Le mapper ligne → Track doit convertir une durée texte « 3:48 » en 228 s
     (données héritées : certaines lignes historiques stockent la durée en MM:SS)."""

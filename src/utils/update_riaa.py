@@ -18,7 +18,7 @@ if sys.platform == "win32" and "pytest" not in sys.modules:
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 # Import du scraper principal (patchright v2 — remplace l'ancien Selenium ;
-# API compatible : init_driver/close_driver/scrape_by_date_range/scrape_by_artist)
+# API compatible : scrape_by_date_range/scrape_by_artist)
 from src.observability import repository as usage_repository
 from src.observability.registry import Flow
 from src.scrapers.riaa_scraper_v2 import RIAAScraperV2 as RIAAScraper

@@ -1,17 +1,9 @@
-"""Effacement des données audio et unicité des Spotify ID (`DataEnricher`).
+"""Unicité des Spotify ID (`DataEnricher.validate_spotify_id_unique`).
 
-`clear_track_data` est un chemin DESTRUCTIF (46 statements) qui n'était couvert
-par aucun test, alors qu'il porte deux promesses fortes :
-  · il ne touche QU'AUX données musicales — jamais au titre, à l'artiste ni à
-    l'album (une erreur ici viderait la fiche du morceau) ;
-  · il pose `clear_audio_observations`, sans quoi les valeurs effacées
-    RESSUSCITENT à la relecture par la réconciliation (piège E7-D1).
-
-Harnais `DataEnricher.__new__` : le `__init__` réel monterait tout le pipeline
-pour rien (même approche que test_enrich_track_orchestration.py). Depuis le
-2026-09-08, `validate_spotify_id_unique` a deux collaborateurs — l'accès base
-(portée GLOBALE : un `spotify_id` est mondial, pas propre à un artiste) et le
-journal de ses refus — que la fixture pose à la main.
+Harnais `DataEnricher.__new__` : le `__init__` réel monterait tout le pipeline pour
+rien. Le validateur a deux collaborateurs depuis le 2026-09-08 — l'accès base (portée
+GLOBALE : un `spotify_id` est mondial) et le journal de ses refus — que la fixture
+pose à la main.
 """
 
 import pytest
@@ -37,106 +29,6 @@ class _BaseFictive:
 
     def lignes_du_spotify_id(self, spotify_id):
         return [ligne for ligne in self._lignes if ligne["spotify_id"] == spotify_id]
-
-
-def _track_rempli(**kw):
-    t = Track(title=kw.get("title", "Bande organisée"))
-    t.artist = kw.get("artist", "Jul")
-    t.album = "Mon Album"
-    t.audio.bpm = 140
-    t.audio.key = 5
-    t.audio.mode = 1
-    t.audio.musical_key = "Fa majeur"
-    t.duration = 214
-    t.spotify_id = "SP1"
-    return t
-
-
-class TestEffacement:
-    def test_efface_les_donnees_audio(self, enricher):
-        t = _track_rempli()
-        assert enricher.clear_track_data(t) is True
-        assert t.audio.bpm is None
-        assert t.audio.key is None
-        assert t.audio.mode is None
-        assert t.audio.musical_key is None
-        assert t.duration is None
-
-    def test_ne_touche_pas_a_l_identite_du_morceau(self, enricher):
-        """LA promesse du module : nettoyer les données musicales ne doit jamais
-        vider la fiche. Un morceau sans titre ni artiste est irrécupérable."""
-        t = _track_rempli()
-        enricher.clear_track_data(t)
-        assert t.title == "Bande organisée"
-        assert t.artist == "Jul"
-        assert t.album == "Mon Album"
-
-    def test_spotify_id_conserve_par_defaut(self, enricher):
-        """Le Spotify ID coûte un scrape à retrouver : on ne l'efface que sur
-        demande explicite."""
-        t = _track_rempli()
-        enricher.clear_track_data(t)
-        assert t.spotify_id == "SP1"
-
-    def test_spotify_id_efface_sur_demande(self, enricher):
-        t = _track_rempli()
-        assert enricher.clear_track_data(t, clear_spotify_id=True) is True
-        assert t.spotify_id is None
-
-    def test_observations_marquees_pour_suppression(self, enricher):
-        """Piège E7-D1 : sans ce drapeau, la réconciliation ressuscite les
-        valeurs effacées à la relecture — l'effacement paraît sans effet."""
-        t = _track_rempli()
-        enricher.clear_track_data(t)
-        assert t.clear_audio_observations is True
-
-    def test_rien_a_effacer(self, enricher):
-        """Aucune donnée audio : False, et surtout PAS de drapeau posé (rien à
-        supprimer côté observations)."""
-        t = Track(title="Vide")
-        t.artist = "Jul"
-        assert enricher.clear_track_data(t) is False
-        assert getattr(t, "clear_audio_observations", False) is False
-
-    def test_effacement_partiel(self, enricher):
-        """Un seul champ renseigné suffit à déclencher un nettoyage effectif."""
-        t = Track(title="Partiel")
-        t.artist = "Jul"
-        t.audio.bpm = 90
-        assert enricher.clear_track_data(t) is True
-        assert t.audio.bpm is None
-
-    def test_spotify_id_seul_deja_vide(self, enricher):
-        t = Track(title="Partiel")
-        t.artist = "Jul"
-        assert enricher.clear_track_data(t, clear_spotify_id=True) is False
-
-
-class TestGardeFous:
-    def test_morceau_sans_titre_refuse(self, enricher):
-        """Un track sans titre est le signe d'un objet corrompu : on n'y touche
-        pas, plutôt que d'effacer des champs sur une fiche déjà cassée."""
-        t = _track_rempli()
-        t.title = ""
-        assert enricher.clear_track_data(t) is False
-        assert t.audio.bpm == 140  # rien n'a été effacé
-
-    def test_artiste_disparu_apres_nettoyage(self, enricher):
-        """Vérification POST-nettoyage : si l'artiste a disparu en cours de
-        route, on le signale par un False même si l'effacement a eu lieu."""
-
-        class _TrackPiege(Track):
-            @property
-            def artist(self):
-                return None
-
-            @artist.setter
-            def artist(self, v):
-                pass
-
-        t = _TrackPiege(title="Piégé")
-        t.audio.bpm = 140
-        assert enricher.clear_track_data(t) is False
 
 
 class TestUniciteSpotifyId:

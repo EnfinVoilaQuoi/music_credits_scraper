@@ -131,32 +131,6 @@ class DepotMesures:
             logger.error(f"Erreur retirer_mesures_source({track_id}, {source}): {e}")
             return 0
 
-    def retirer_mesures_heritees(self, track_id: int) -> int:
-        """Retire le BPM et la tonalité HÉRITÉS d'une fiche (observations
-        `heritage`), sœurs comprises — quand la famille ne les héritait pas (une
-        a cappella n'a pas de beat, 2026-09-27). Les colonnes audio se lisent des
-        observations : les retirer suffit. Rend le nombre retiré."""
-        total = [0]
-        try:
-            with self._ecrire() as conn:  # chantier A : recalcul en fin de transaction
-                self._toucher(conn, track_id)
-
-                def retirer(tid: int) -> None:
-                    total[0] += conn.execute(
-                        text(
-                            "DELETE FROM observations WHERE track_id = :id "
-                            "AND source = 'heritage' AND field IN ('bpm', 'key', 'mode')"
-                        ),
-                        {"id": tid},
-                    ).rowcount
-
-                retirer(track_id)
-                effacer_chez_les_soeurs(conn, track_id, retirer)
-            return total[0]
-        except SQLAlchemyError as e:
-            logger.error(f"Erreur retirer_mesures_heritees({track_id}): {e}")
-            return 0
-
     def retirer_heritage(
         self,
         track_id: int,

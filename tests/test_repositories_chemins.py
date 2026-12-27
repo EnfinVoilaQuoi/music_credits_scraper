@@ -128,14 +128,12 @@ class TestStreams:
 
 
 class TestVideos:
-    def test_enregistrer_lire_oublier(self, data_manager, morceau, artiste):
+    def test_enregistrer_lire_oublier(self, data_manager, morceau):
         v1 = TrackVideo(video_id="abcdefghijk", url="https://youtu.be/abcdefghijk", views=10)
         v2 = TrackVideo(video_id="lmnopqrstuv", kind="audio", views=500)
         assert data_manager.record_track_videos(morceau.id, [v1, v2]) == 2
         vus = data_manager.get_track_videos(morceau.id)
         assert [v.video_id for v in vus] == ["lmnopqrstuv", "abcdefghijk"]  # plus vues d'abord
-        par_artiste = data_manager.get_artist_track_videos(artiste.id)
-        assert set(par_artiste) == {morceau.id} and len(par_artiste[morceau.id]) == 2
         assert data_manager.forget_track_video(morceau.id, "abcdefghijk") is True
         assert data_manager.forget_track_video(morceau.id, "abcdefghijk") is False
         assert [v.video_id for v in data_manager.get_track_videos(morceau.id)] == ["lmnopqrstuv"]
@@ -146,4 +144,3 @@ class TestVideos:
         assert data_manager.record_track_videos(morceau.id, [v]) == 0
         assert data_manager.forget_track_video(morceau.id, "abcdefghijk") is False
         assert data_manager.get_track_videos(morceau.id) == []
-        assert data_manager.get_artist_track_videos(artiste.id) == {}

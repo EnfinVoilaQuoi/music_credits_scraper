@@ -230,40 +230,6 @@ def test_en_base_par_defaut_quand_une_base_est_ouverte(data_manager, tmp_path):
     assert KworbLinksManager().load("Jul")["confirmed"] == {"matrix": 7}
 
 
-def test_migration_des_fichiers_vers_la_base(data_manager, tmp_path):
-    """Décision utilisateur 2026-10-12 (comme les refus) : versés, puis les
-    fichiers DÉPLACÉS dans une copie ; relus identiques ; un fichier d'artiste
-    inconnu reste en place ; un second passage ne fait rien."""
-    from src.models import Artist
-    from src.utils.kworb_links_manager import migrer_vers_la_base
-
-    data_manager.save_artist(Artist(name="Jul"))
-    dossier = tmp_path / "kworb_links"
-    fichiers = KworbLinksManager(str(dossier))
-    fichiers.confirm("Jul", "Bande organisée", 1)
-    fichiers.reject("Jul", "Matrix (Intro)")
-    fichiers.decide("Jul", "DKR - Bonus Track", "edition", 3)
-    fichiers.confirm("Inconnu", "X", 2)
-    avant = fichiers.load("Jul")
-
-    assert migrer_vers_la_base(str(dossier)) == {
-        "confirme": 1,
-        "rejete": 1,
-        "decision": 1,
-        "fichiers": 1,
-    }
-    assert KworbLinksManager().load("Jul") == avant
-    assert not (dossier / "Jul.json").exists()
-    assert (dossier / "Inconnu.json").exists()
-    assert list(tmp_path.glob("kworb_links.avant_base_*/Jul.json"))
-    assert migrer_vers_la_base(str(dossier)) == {
-        "confirme": 0,
-        "rejete": 0,
-        "decision": 0,
-        "fichiers": 0,
-    }
-
-
 def test_une_fusion_fait_suivre_la_decision(data_manager):
     """Une ligne Kworb confirmée vers une fiche absorbée vaut pour la gardée."""
     from src.models import Artist, Track

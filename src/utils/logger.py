@@ -476,11 +476,6 @@ def get_logger(name: str) -> logging.Logger:
     return Logger.get_logger(name)
 
 
-def log_error(track_title: str, error: str, source: str):
-    """Raccourci pour logger une erreur de scraping"""
-    Logger.log_scraping_error(track_title, error, source)
-
-
 def log_api(api_name: str, endpoint: str, success: bool):
     """Raccourci pour logger un appel API"""
     Logger.log_api_call(api_name, endpoint, success)

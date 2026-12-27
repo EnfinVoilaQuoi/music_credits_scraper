@@ -31,7 +31,6 @@ from src.utils.credits_genius_api import sans_provisoires_couverts
 from src.utils.credits_genius_api import unir as unir_credits
 from src.utils.depot.albums import DepotAlbums
 from src.utils.depot.commun import (
-    _AUDIO_OBS_FIELDS,
     _HOMONYME_INTERDIT,
     CHAMP_COMPTEURS_YTM,
     COMPTEUR_SANS_VIDEO,
@@ -519,16 +518,6 @@ class TrackRepository(
                 )
                 track.release_observations.clear()
 
-            # E7-D1 : nettoyage audio demandé → supprimer les observations audio
-            # persistées DANS la même transaction. Sans ça, la réconciliation du
-            # mapper les ressusciterait à la lecture (l'attribut mis à None ne
-            # suffit plus : la vérité vit dans `observations`, pas dans la colonne).
-            if track.id and track.clear_audio_observations:
-                for obs_field in _AUDIO_OBS_FIELDS:
-                    self._delete_observations(conn, track.id, obs_field)
-                # E7-D2 : plus de colonnes audio à vider (droppées) — la suppression
-                # des observations suffit (le mapper n'a plus de fallback colonne).
-
             # Lignes SŒURS (lot C) : un même enregistrement existe une fois par
             # artiste crédité, et ces lignes étaient enrichies indépendamment —
             # « Grünt #33 » portait 36 crédits chez Swing et 0 chez Isha. La
@@ -971,37 +960,6 @@ class TrackRepository(
         except SQLAlchemyError as e:
             logger.error(f"Erreur record_unreleased (track_id={track_id}): {e}")
             return False
-
-    def titre_deja_pris(
-        self,
-        artist_id: int,
-        titre: str,
-        sauf_id: int | None = None,
-        *,
-        homonyme_genius: bool = False,
-    ) -> int | None:
-        """L'id du morceau de CET artiste qui porte déjà ce titre, ou None.
-
-        `UNIQUE(title, artist_id)` le refuserait de toute façon — mais un
-        renommage qui échoue en silence laisse un marqueur dans le titre ET un
-        constat posé, c'est-à-dire un état que personne n'a voulu. On regarde
-        AVANT, et on le DIT.
-        """
-        try:
-            with self.engine.connect() as conn:
-                ligne = conn.execute(
-                    text(
-                        "SELECT id FROM tracks WHERE artist_id = :aid AND title = :t "
-                        "AND (:sauf IS NULL OR id != :sauf)"
-                        + (" AND " + _HOMONYME_INTERDIT if homonyme_genius else "")
-                        + " LIMIT 1"
-                    ),
-                    {"aid": artist_id, "t": clean_stored_title(titre), "sauf": sauf_id},
-                ).scalar()
-            return int(ligne) if ligne is not None else None
-        except SQLAlchemyError as e:
-            logger.error(f"Erreur titre_deja_pris({titre!r}): {e}")
-            return None
 
     def rename_track(self, track_id: int, new_title: str, *, homonyme_genius: bool = False) -> bool:
         """Renomme un morceau en base (ex. « Matrix (Intro) » → « Matrix » pour

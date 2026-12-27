@@ -290,7 +290,6 @@ class TestApresChaqueEcrivain:
             base["isha"].id, is_featuring=False, primary_artist_name=None, secondary_role=None
         )
         data_manager.clear_track_album(base["durag"].id)
-        data_manager.renommer_album(base["durag"].artist.id, "X", "Y")
         data_manager.rearbitrer_duree_et_date(base["durag"].id)
         data_manager.combler_isrc_vides(appliquer=True)
         assert _invariants(data_manager) == {}

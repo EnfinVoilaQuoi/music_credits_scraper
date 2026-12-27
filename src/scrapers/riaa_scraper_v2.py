@@ -470,13 +470,6 @@ class RIAAScraperV2:
             self.lecture_echouee = True
         return []
 
-    # Compat ancienne API
-    def init_driver(self):  # no-op : patchright gère le navigateur à la volée
-        pass
-
-    def close_driver(self):
-        pass
-
     # ------------------------------------------------------------------ rendu
     def _render(self, url: str, load_all: bool, get_details: bool) -> str | None:
         # Pont F4 : rendu sur LA boucle applicative (plus d'asyncio.run par appel).

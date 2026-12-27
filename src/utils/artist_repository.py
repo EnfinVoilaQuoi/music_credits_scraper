@@ -153,6 +153,14 @@ class ArtistRepository:
         "identite_deezer": ("deezer_id", "deezer_checked_at"),
     }
 
+    #: Une recherche Spotify qui n'a RIEN rendu, après le constat ou à dix minutes près
+    #: (le registre et la fiche ne s'écrivent pas dans le même geste).
+    _SPOTIFY_N_A_RIEN_RENDU = (
+        " AND NOT EXISTS (SELECT 1 FROM source_track_absences s WHERE s.track_id = tracks.id "
+        "AND s.source_key = 'spotify_embed' "
+        "AND datetime(s.derniere_absence) >= datetime(spotify_id_checked_at, '-10 minutes'))"
+    )
+
     def _noter_a_rejuger(self, conn) -> None:
         """Le REJUGEMENT, dans la transaction de la décision (validé par
         l'utilisateur le 2026-10-20, coûts mesurés) :
@@ -160,7 +168,11 @@ class ArtistRepository:
           rejoué hors ligne en fin du prochain run (10 à 40 s par artiste) ;
         - `identite_spotify` / `identite_deezer` : les constats « pas sur
           Spotify / Deezer » de ses fiches sans ID expirent — le prochain run
-          `identite` les redemande (réseau ; jusqu'à ~2 700 fiches pour Kanye) ;
+          `identite` les redemande (réseau ; jusqu'à ~2 700 fiches pour Kanye).
+          Pour Spotify, seulement celles dont un ID trouvé avait été REFUSÉ (décision
+          utilisateur 2026-12-27) : la recherche part du nom de l'artiste, un alias ou
+          une formation n'y change rien, mais le gate peut accepter ce qu'il refusait.
+          Sauf si le NOM change (tous les portiers) : là, tout se recherche ;
         - `identite_discogs` : aucun constat stocké, le run suivant relit.
         Un artiste pas encore en base (insertion) n'a rien à rejuger."""
         from src.utils.regles_a_rejouer import marquer_a_rejouer
@@ -180,11 +192,17 @@ class ArtistRepository:
                 faits.append("vues des vidéos recomptées au prochain run")
             for portier, (id_col, constat) in self._CONSTATS_D_IDENTITE.items():
                 if portier in portiers:
+                    renomme = portiers >= set(PORTIERS_DE_L_ARTISTE)
+                    vaines = (
+                        self._SPOTIFY_N_A_RIEN_RENDU
+                        if portier == "identite_spotify" and not renomme
+                        else ""
+                    )
                     n = conn.execute(
                         text(
                             f"UPDATE tracks SET {constat} = NULL "  # noqa: S608 - colonnes fixes
                             f"WHERE artist_id = :a AND {constat} IS NOT NULL "
-                            f"AND ({id_col} IS NULL OR {id_col} = '')"
+                            f"AND ({id_col} IS NULL OR {id_col} = ''){vaines}"
                         ),
                         {"a": artist_id},
                     ).rowcount

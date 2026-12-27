@@ -17,6 +17,7 @@ dont aucun portier ne dépend.
 from pathlib import Path
 
 import pytest
+from sqlalchemy import text
 
 from src.models import ArtistRelation
 from tests.test_ecrivains_passent_par_ecrire import _appels_de_transaction, _methodes
@@ -276,6 +277,48 @@ def test_un_alias_confirme_rejuge_certifs_et_constats(data_manager):
     constats = _constats(data_manager, absent.id, trouve.id)
     assert constats[absent.id] == (None, None)  # redemandée au prochain run
     assert constats[trouve.id][0] == "2026-10-01T00:00:00"  # elle a son ID : rien à rejuger
+
+
+def _absence_spotify(dm, track_id, le):
+    with dm.engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO source_track_absences "
+                "(track_id, source_key, premiere_absence, derniere_absence) "
+                "VALUES (:t, 'spotify_embed', :le, :le)"
+            ),
+            {"t": track_id, "le": le},
+        )
+
+
+def test_un_alias_ne_refait_pas_les_recherches_spotify_vaines(data_manager):
+    """Drake : 1 124 recherches expirées juste après avoir été faites (2026-11-29).
+    Spotify n'avait rien rendu, et la recherche part du nom de l'artiste."""
+    artiste = _artiste(data_manager)
+    le = "2026-10-01T00:00:00"
+    vaine, refusee, ancienne = (
+        _fiche(data_manager, artiste, t, spotify_id_checked_at=le, deezer_checked_at=le)
+        for t in ("Vaine", "Refusée", "Ancienne")
+    )
+    _absence_spotify(data_manager, vaine.id, "2026-09-30T23:59:58")
+    # Rien en août, un ID trouvé puis refusé en octobre : à redemander.
+    _absence_spotify(data_manager, ancienne.id, "2026-08-01T00:00:00")
+    ids = (vaine.id, refusee.id, ancienne.id)
+
+    data_manager.record_artist_relations(artiste.id, [_alias()])
+
+    constats = _constats(data_manager, *ids)
+    assert [constats[i] for i in ids] == [(le, None), (None, None), (None, None)]
+
+
+def test_un_artiste_renomme_refait_toutes_ses_recherches(data_manager):
+    artiste = _artiste(data_manager)
+    le = "2026-10-01T00:00:00"
+    vaine = _fiche(data_manager, artiste, "Vaine", spotify_id_checked_at=le)
+    _absence_spotify(data_manager, vaine.id, le)
+    artiste.name = "Un autre nom"
+    data_manager.save_artist(artiste)
+    assert _constats(data_manager, vaine.id)[vaine.id][0] is None
 
 
 def test_un_id_deezer_change_n_expire_que_les_constats_deezer(data_manager):

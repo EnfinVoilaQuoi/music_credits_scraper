@@ -142,7 +142,8 @@ def construire(
             f"Mesuré : {fmt.nombre(mesure)} (Spotify + YouTube Music, publiés par les "
             f"plateformes).\nEstimé toutes plateformes : ≈ {fmt.nombre(estime)} — hypothèse : "
             f"Spotify ≈ {round(SPOTIFY_SHARE * 100)} % et YouTube Music ≈ "
-            f"{round(YTM_SHARE * 100)} % du marché du streaming en France."
+            f"{round(YTM_SHARE * 100)} % du marché du streaming en France ; une source "
+            "manquante est estimée au rapport des deux chez l'artiste."
         )
 
     alias, groupes, collectifs = formations_confirmees(relations)

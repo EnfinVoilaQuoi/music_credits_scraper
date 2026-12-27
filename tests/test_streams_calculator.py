@@ -97,6 +97,52 @@ class TestVariantes:
         )
 
 
+class TestRapportDeLArtiste:
+    """Une source manquante s'estime au rapport YTM / Spotify de l'artiste (décision
+    utilisateur 2026-12-27)."""
+
+    def _t(self, sp, yt, gid=None):
+        from src.models.track import Track
+
+        t = Track(title="X", genius_id=gid)
+        t.streams.spotify_streams, t.streams.ytm_streams = sp, yt
+        return t
+
+    def test_le_rapport_des_morceaux_aux_deux_sources(self):
+        from src.utils.streams_calculator import RAPPORT_PAR_DEFAUT, rapport_youtube
+
+        deux = [self._t(1000, 280, i) for i in range(1, 6)]
+        seuls = [self._t(9_000_000, None, 90), self._t(None, 9_000_000, 91)]
+        # La ligne sœur (même page) ne pèse pas deux fois.
+        assert rapport_youtube([*deux, self._t(1000, 9999, 1), *seuls]) == 0.28
+        assert rapport_youtube(deux[:4]) == RAPPORT_PAR_DEFAUT == 0.625
+
+    def test_les_vues_habituelles_ne_changent_plus_le_total(self):
+        assert calculate_total_streams(1000, None, 0.28) == calculate_total_streams(1000, 280)
+        assert calculate_total_streams(None, 280, 0.28) == calculate_total_streams(1000, 280)
+        # Avec les parts de marché, la même arrivée faisait perdre 500 streams.
+        assert calculate_total_streams(1000, None) == 2500 > calculate_total_streams(1000, 280)
+
+    def test_un_morceau_absent_de_spotify_garde_les_parts_de_marche(self):
+        from src.utils.streams_calculator import rapport_pour
+
+        freestyle = self._t(None, 1000)
+        assert rapport_pour(freestyle, 0.08) == 0.625
+        freestyle.spotify_id = "S"  # connu, compteur pas encore lu : lui manque
+        assert rapport_pour(freestyle, 0.08) == 0.08
+
+    def test_la_discographie_prend_son_rapport(self):
+        from src.utils.streams_calculator import total_discographie
+
+        deux = [self._t(1000, 280, i) for i in range(1, 6)]
+        # 6e titre sans vues relevées (compteur à lui : un compteur égal compte une fois).
+        for i, t in enumerate(deux):
+            t.streams.spotify_streams += i * 100
+            t.streams.ytm_streams = round(0.28 * t.streams.spotify_streams)
+        attendu = total_discographie(deux) + calculate_total_streams(2000, 560)
+        assert abs(total_discographie([*deux, self._t(2000, None, 6)]) - attendu) <= 1
+
+
 class TestCumulSelonLaParticipation:
     """Le bandeau et la Timeline ont la même règle (2026-09-25)."""
 
@@ -161,7 +207,8 @@ class TestUnEnregistrementUneFois:
         from src.utils.streams_calculator import calculate_total_streams, total_discographie
 
         tous = [self._t(4000, gid=1, sid="A", ytm=100), self._t(4000, gid=2, sid="A", ytm=50)]
-        attendu = calculate_total_streams(4000, 100) + calculate_total_streams(None, 50)
+        # Le Spotify de la seconde est connu et déjà compté : on ne l'extrapole pas.
+        attendu = calculate_total_streams(4000, 100) + int(50 / 0.65)
         assert total_discographie(tous) == attendu
 
 

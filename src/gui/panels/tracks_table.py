@@ -159,6 +159,7 @@ def populate_tracks_table(app):
     _par_titre = Counter((t.title or "").casefold() for t in app.current_artist.tracks)
 
     # Ajouter les morceaux au tableau
+    rapport = None  # YTM / Spotify de l'artiste, mesuré au premier morceau
     for i, track in enumerate(app.current_artist.tracks):
         try:
             # Déterminer si le morceau est désactivé (par ID, pas par index)
@@ -305,12 +306,17 @@ def populate_tracks_table(app):
                 from src.utils.streams_calculator import (
                     calculate_total_streams,
                     format_streams,
+                    rapport_pour,
+                    rapport_youtube,
                     streams_source_label,
                 )
 
+                if rapport is None:
+                    rapport = rapport_youtube(app.current_artist.tracks)
+
                 sp = track.streams.spotify_streams
                 yt = track.streams.ytm_streams
-                streams_total = calculate_total_streams(sp, yt)
+                streams_total = calculate_total_streams(sp, yt, rapport_pour(track, rapport))
                 streams_display = format_streams(streams_total, streams_source_label(sp, yt))
             except Exception:
                 streams_display = ""
@@ -1005,12 +1011,18 @@ def sort_column(app, col):
             sort_key = get_cert_value
         elif col == "Streams":
             # Total estimé (même calcul que l'affichage) ; sans données → -1 (en bas)
+            from src.utils.streams_calculator import rapport_pour, rapport_youtube
+
+            rapport = rapport_youtube(app.current_artist.tracks)
+
             def get_streams_total(t):
                 try:
                     from src.utils.streams_calculator import calculate_total_streams
 
                     total = calculate_total_streams(
-                        t.streams.spotify_streams, t.streams.ytm_streams
+                        t.streams.spotify_streams,
+                        t.streams.ytm_streams,
+                        rapport_pour(t, rapport),
                     )
                     return total if total is not None else -1
                 except Exception:

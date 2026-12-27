@@ -6,11 +6,13 @@ Parts de marché streaming France 2025 :
   YT Music  ~25 %
   Ensemble  ~65 %
 
-Optimisation : si une seule source est disponible, on extrapole via
-sa part individuelle (plus précis que diviser par 65 %).
-  - Spotify seul  → total = spotify / 0.40
-  - YTM seul      → total = ytm    / 0.25
-  - Les deux      → total = (spotify + ytm) / 0.65
+Le total est toujours (Spotify + YTM) / 0.65. Quand une source manque, on
+l'estime d'abord au RAPPORT YTM / Spotify de l'artiste, mesuré sur ses morceaux
+qui ont les deux (`rapport_youtube`, décision utilisateur 2026-12-27). Sans ce
+rapport, celui des parts de marché (0.25 / 0.40 = 0,625) : Spotify seul / 0.40,
+YTM seul / 0.25, comme avant. Il était faux pour presque tous : 0,28 en médiane,
+si bien qu'un morceau de 100 écoutes Spotify valait 250, puis 197 dès que ses
+28 vues habituelles arrivaient.
 """
 
 from src.utils.title_matching import cle_album
@@ -19,13 +21,40 @@ from src.utils.title_matching import cle_album
 SPOTIFY_SHARE = 0.40
 YTM_SHARE = 0.25
 COMBINED_SHARE = SPOTIFY_SHARE + YTM_SHARE  # 0.65
+#: YTM / Spotify quand rien de mesuré ne le dit.
+RAPPORT_PAR_DEFAUT = YTM_SHARE / SPOTIFY_SHARE
+#: Morceaux aux deux sources qu'il faut pour croire le rapport d'un artiste.
+RAPPORT_MORCEAUX_MIN = 5
+
+
+def rapport_youtube(tracks) -> float:
+    """PUR. YTM / Spotify de l'artiste, sur ses morceaux qui ont les deux (une page
+    Genius une fois) ; `RAPPORT_PAR_DEFAUT` s'il en a trop peu."""
+    vus, spotify, ytm, n = set(), 0, 0, 0
+    for t in tracks:
+        sp, yt = t.streams.spotify_streams or 0, t.streams.ytm_streams or 0
+        if sp <= 0 or yt <= 0 or (t.genius_id and t.genius_id in vus):
+            continue
+        vus.add(t.genius_id)
+        spotify, ytm, n = spotify + sp, ytm + yt, n + 1
+    return ytm / spotify if n >= RAPPORT_MORCEAUX_MIN else RAPPORT_PAR_DEFAUT
+
+
+def rapport_pour(track, rapport: float) -> float:
+    """PUR. Le rapport à appliquer à CE morceau : celui de l'artiste si Spotify le
+    connaît. Un freestyle qui n'est que sur YouTube n'a pas un compteur manquant, il
+    n'est pas sur Spotify : lui prêter les habitudes de l'artiste en faisait douze
+    fois ses vues (Absolem, rapport 0,08). Il garde les parts de marché."""
+    return rapport if track.spotify_id or track.streams.spotify_streams else RAPPORT_PAR_DEFAUT
 
 
 def calculate_total_streams(
     spotify_streams: int | None,
     ytm_streams: int | None,
+    rapport: float = RAPPORT_PAR_DEFAUT,
 ) -> int | None:
-    """Estime le nombre total de streams toutes plateformes.
+    """Estime le nombre total de streams toutes plateformes. `rapport` : celui de
+    l'artiste (`rapport_youtube`), pour la source qui manque.
 
     Returns:
         int estimé, ou None si aucune donnée disponible.
@@ -36,9 +65,9 @@ def calculate_total_streams(
     if sp and yt:
         return int((sp + yt) / COMBINED_SHARE)
     if sp:
-        return int(sp / SPOTIFY_SHARE)
+        return int(round(sp * (1 + rapport) / COMBINED_SHARE, 3))
     if yt:
-        return int(yt / YTM_SHARE)
+        return int(round(yt * (1 + 1 / rapport) / COMBINED_SHARE, 3))
     return None
 
 
@@ -71,7 +100,13 @@ def morceaux_comptes(tracks, noms=(), formations=(), *, prods: bool = False) -> 
 
 
 def total_discographie(
-    tracks, noms=(), formations=(), *, prods: bool = False, mesure: bool = False
+    tracks,
+    noms=(),
+    formations=(),
+    *,
+    prods: bool = False,
+    mesure: bool = False,
+    rapport: float | None = None,
 ) -> int:
     """Cumul estimé d'une discographie : chaque morceau COMPTÉ (`morceaux_comptes`
     — Spotify + YTM, cf. `calculate_total_streams`) plus ses variantes
@@ -80,12 +115,18 @@ def total_discographie(
     `mesure=True` rend le cumul MESURÉ — la somme des compteurs publiés, sans
     l'extrapolation par part de marché (décision utilisateur 2026-10-11 : le
     bandeau montre d'abord ce que les plateformes publient). Mêmes règles de
-    dédoublonnage dans les deux cas."""
+    dédoublonnage dans les deux cas.
 
-    def cumul(sp, yt):
+    `rapport` : YTM / Spotify de l'artiste, mesuré sur `tracks` par défaut. Un cumul
+    par étapes (Timeline) passe celui de toute la carrière, le même à chaque point."""
+    comptes = morceaux_comptes(tracks, noms, formations, prods=prods)
+    if rapport is None:
+        rapport = rapport_youtube(comptes)
+
+    def cumul(t, sp, yt):
         if mesure:
             return (sp or 0) + (yt or 0)
-        return calculate_total_streams(sp, yt) or 0
+        return calculate_total_streams(sp, yt, rapport_pour(t, rapport)) or 0
 
     total = 0
     # CORRECTIFS 1.11 (2026-10-09) : un enregistrement ne compte qu'UNE fois.
@@ -96,7 +137,7 @@ def total_discographie(
     # YouTube Music n'a pas ce défaut : le run n'attribue une vidéo portée par
     # plusieurs fiches à AUCUNE.
     pages, ids, compteurs = set(), set(), set()
-    for t in morceaux_comptes(tracks, noms, formations, prods=prods):
+    for t in comptes:
         if t.genius_id:
             if t.genius_id in pages:
                 continue
@@ -107,15 +148,16 @@ def total_discographie(
             ids.add(t.spotify_id)
         if sp and sp > 1000:
             compteurs.add(sp)
-        total += cumul(None if deja else sp, t.streams.ytm_streams)
-        if not deja:
-            total += cumul(streams_variantes(t), None)
+        if deja:
+            # Son Spotify est connu et déjà compté : ses vues seules, sans l'extrapoler.
+            yt = t.streams.ytm_streams or 0
+            total += yt if mesure else int(yt / COMBINED_SHARE)
+            continue
+        total += cumul(t, sp, t.streams.ytm_streams) + cumul(t, streams_variantes(t), None)
     # Les clips DOUBLES (une vidéo, plusieurs morceaux du même album) ne sont
     # comptés par aucun morceau : ils le sont ici, une fois. Des vues YouTube
     # de morceaux qui ont presque toujours Spotify aussi : la part COMBINÉE.
-    vues_clips = sum(
-        clips_doubles(morceaux_comptes(tracks, noms, formations, prods=prods)).values()
-    )
+    vues_clips = sum(clips_doubles(comptes).values())
     total += vues_clips if mesure else int(vues_clips / COMBINED_SHARE)
     return total
 

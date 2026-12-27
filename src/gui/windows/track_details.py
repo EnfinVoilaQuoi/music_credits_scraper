@@ -269,12 +269,16 @@ class TrackDetailsWindow:
             from src.utils.streams_calculator import (
                 calculate_total_streams,
                 format_streams,
+                rapport_pour,
+                rapport_youtube,
                 streams_source_label,
             )
 
             sp = track.streams.spotify_streams
             yt = track.streams.ytm_streams
-            total_est = calculate_total_streams(sp, yt)
+            total_est = calculate_total_streams(
+                sp, yt, rapport_pour(track, rapport_youtube(app.current_artist.tracks))
+            )
             if total_est:
                 suffix = streams_source_label(sp, yt)
                 label_text = f"📊 Streams : {format_streams(total_est)}{suffix} (estimé)"
@@ -1298,10 +1302,10 @@ class TrackDetailsWindow:
         try:
             from src.utils.streams_calculator import (
                 COMBINED_SHARE,
-                SPOTIFY_SHARE,
-                YTM_SHARE,
                 calculate_total_streams,
                 format_streams,
+                rapport_pour,
+                rapport_youtube,
                 streams_source_label,
             )
 
@@ -1309,7 +1313,8 @@ class TrackDetailsWindow:
             yt = track.streams.ytm_streams
             sp_upd = track.streams.spotify_streams_updated
             yt_upd = track.streams.ytm_streams_updated
-            total_est = calculate_total_streams(sp, yt)
+            rapport = rapport_pour(track, rapport_youtube(app.current_artist.tracks))
+            total_est = calculate_total_streams(sp, yt, rapport)
             suffix = streams_source_label(sp, yt)
 
             streams_content = ctk.CTkFrame(streams_frame, fg_color="transparent")
@@ -1357,9 +1362,9 @@ class TrackDetailsWindow:
                 if sp and yt:
                     formula = f"({format_streams(sp)} Sp + {format_streams(yt)} YT) ÷ {COMBINED_SHARE:.0%}"
                 elif sp:
-                    formula = f"{format_streams(sp)} Sp ÷ {SPOTIFY_SHARE:.0%} (Spotify seul)"
+                    formula = f"({format_streams(sp)} Sp + YT estimé à {rapport:.0%} de Sp) ÷ {COMBINED_SHARE:.0%}"
                 else:
-                    formula = f"{format_streams(yt)} YT ÷ {YTM_SHARE:.0%} (YT Music seul)"
+                    formula = f"({format_streams(yt)} YT + Sp estimé, YT = {rapport:.0%} de Sp) ÷ {COMBINED_SHARE:.0%}"
                 ctk.CTkLabel(
                     streams_content,
                     text=f"Formule : {formula}",

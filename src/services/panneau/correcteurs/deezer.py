@@ -222,11 +222,22 @@ def _deezer_rattacher_prise(
     return _rattacher_a(dm, artiste, preuve, fiche, "prise_portee")
 
 
+def _lever_si_refusee(fiche, piste_id) -> None:
+    """Un correcteur AUTOMATIQUE ne repose jamais un ID refusé, quelle que soit la
+    règle qui a désigné la fiche. L'humain le peut (`revue_actions`) : le single de
+    « Gangsta Shit », refusé en principal, est noté en édition par sa décision."""
+    from src.utils.corrections_fiches import fiches_refusant_deezer
+
+    if fiches_refusant_deezer(piste_id, [fiche]):
+        raise LookupError(f"« {fiche.title} » refuse la piste Deezer {piste_id}")
+
+
 def _rattacher_a(dm, artiste, preuve: dict, fiche, matched_by: str) -> tuple[str, dict]:
     """Le lien de la piste Deezer à `fiche` (`creer_lignes`), défait par
     `retablir` (type `lien_deezer`)."""
     from src.services import ecarts_deezer
 
+    _lever_si_refusee(fiche, (preuve.get("piste") or {}).get("id"))
     ctx = _contexte_action(dm, artiste)
     ecart = ecarts_deezer.ecart_depuis(preuve, ctx.tracks)
     ecart.nature, ecart.existing_track, ecart.matched_by = "link", fiche, matched_by
@@ -281,6 +292,7 @@ def _deezer_edition(
         )
     if socle is None:
         raise LookupError("le morceau d'origine n'est plus identifiable")
+    _lever_si_refusee(socle, piste.get("id"))
     editions.rattacher(
         dm,
         socle,

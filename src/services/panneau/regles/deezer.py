@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 import functools
 
+from src.services.panneau.detecteurs.analyse import cibles_des_rattachements
 from src.services.panneau.modele import A_L_HUMAIN
 from src.services.panneau.regles.deezer_credits import (
     _nom_de_l_artiste,
@@ -111,7 +113,35 @@ REGLES_DEEZER = frozenset(
 )
 
 
-def arbitrage_deezer(
+def arbitrage_deezer(cas, track, ctx, *args, **kwargs):
+    """`_arbitrer`, sans les fiches qui REFUSENT la piste : une règle ne repose pas,
+    en principal ni en édition, un ID retiré à la main (Eminem « 313 » et « Tonite »,
+    les remixes de l'*Infinite EP* rendus aux originaux par `fiche_du_meme_disque`,
+    2026-12-27). Une autre fiche peut encore la recevoir ; sinon l'humain, jamais une
+    création : le refus ne dit pas si la piste est un autre enregistrement ou une
+    édition (Vald « Quidam », 274 s avec son morceau caché)."""
+    from src.utils.corrections_fiches import fiches_refusant_deezer
+
+    piste = ((cas.preuves or {}).get("ecart") or {}).get("piste") or {}
+    fiches = cibles_des_rattachements(ctx) if ctx is not None else []
+    if track is not None and all(t is not track for t in fiches):
+        fiches = [*fiches, track]
+    refusent = fiches_refusant_deezer(piste.get("id"), fiches)
+    if not refusent:
+        return _arbitrer(cas, track, ctx, *args, **kwargs)
+    if ctx is not None:
+        ctx = copy.copy(ctx)
+        ctx.disco = [t for t in ctx.disco if t.id not in refusent]
+        ctx.pages_supprimees = {i: t for i, t in ctx.pages_supprimees.items() if i not in refusent}
+    arbitrage = _arbitrer(cas, track, ctx, *args, **kwargs)
+    if arbitrage is None or arbitrage is A_L_HUMAIN or arbitrage.action == "normal":
+        return arbitrage
+    if arbitrage.cible_id is None or arbitrage.cible_id in refusent:
+        return A_L_HUMAIN
+    return arbitrage
+
+
+def _arbitrer(
     cas,
     track,
     ctx,

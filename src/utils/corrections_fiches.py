@@ -620,6 +620,28 @@ def deezer_refuses(track) -> set[int]:
     return {int(r["valeur"]) for r in _lignes(track, "id_deezer")}
 
 
+def fiches_refusant_deezer(piste_id, fiches) -> set[int]:
+    """Les ID des `fiches` qui refusent la piste Deezer `piste_id`. Une lecture pour
+    toute la discographie : presque aucune piste n'est refusée quelque part."""
+    if moteur is None or not str(piste_id or "").isdigit():
+        return set()
+    from sqlalchemy import text
+    from sqlalchemy.exc import SQLAlchemyError
+
+    try:
+        with moteur.connect() as conn:
+            refusee = conn.execute(
+                text("SELECT 1 FROM refus WHERE nature = 'id_deezer' AND valeur = :v LIMIT 1"),
+                {"v": str(int(piste_id))},
+            ).first()
+    except SQLAlchemyError as e:
+        logger.warning(f"Refus illisibles (id_deezer) : {e} — rien d'appliqué")
+        return set()
+    if refusee is None:
+        return set()
+    return {t.id for t in fiches if int(piste_id) in deezer_refuses(t)}
+
+
 def discogs_refuses(track) -> set[int]:
     """Les disques Discogs (`tracks.discogs_id`) refusés pour la fiche : la
     recherche Discogs les saute (`DiscogsAPI._search_track_body`)."""

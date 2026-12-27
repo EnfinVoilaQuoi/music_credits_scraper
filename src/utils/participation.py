@@ -262,7 +262,9 @@ SIGNATAIRES_MAX = 3
 
 def _signe(credit, noms, formations) -> bool:
     """L'artiste signe-t-il ce crédit ? En tête, toujours. Nommé ensuite, s'il le
-    COSIGNE : trois signataires au plus, dont aucun n'est une de ses formations."""
+    COSIGNE : trois signataires au plus, dont aucun n'est une de ses formations.
+    Son propre nom n'en est pas une : « JeanJass » est dans « Caballero & JeanJass »,
+    et « Jungle Jack & JeanJass » passait pour un disque de son duo (2026-12-27)."""
     signataires = [s for s in _SEPARATEURS_DU_CREDIT.split(credit or "") if s and s.strip()]
     if not signataires:
         return False
@@ -271,7 +273,9 @@ def _signe(credit, noms, formations) -> bool:
     return (
         len(signataires) <= SIGNATAIRES_MAX
         and any(_est_l_artiste(s, noms) for s in signataires)
-        and not any(_est_l_artiste(s, formations) for s in signataires)
+        and not any(
+            _est_l_artiste(s, formations) and not _est_l_artiste(s, noms) for s in signataires
+        )
     )
 
 

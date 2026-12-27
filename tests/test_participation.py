@@ -297,3 +297,14 @@ class TestVoixAdditionnelle:
     def test_vocal_samples_n_est_jamais_un_feat(self):
         """« Vocal Samples » tombait en VOCALS, donc en feat (2026-09-26)."""
         assert participation(self._voix("Vocal Samples"), self.CUDI) == Participation.SECONDAIRE
+
+
+def test_son_nom_dans_celui_de_son_duo_ne_le_prive_pas_de_ses_disques():
+    """« Jungle Jack & JeanJass » : « JeanJass » est dans « Caballero & JeanJass »
+    (revue du 2026-12-27). Le disque d'une formation reste à elle."""
+    from src.utils.participation import signe_son_disque
+
+    noms, duo = ("JeanJass",), ("Caballero & JeanJass", "JACKBOYS")
+    assert signe_son_disque([("Cognacs & Cigarettes", "Jungle Jack & JeanJass")], noms, duo)
+    assert not signe_son_disque([("X", "JACKBOYS & JeanJass")], noms, duo)
+    assert not signe_son_disque([("X", "Jungle Jack")], noms, duo)

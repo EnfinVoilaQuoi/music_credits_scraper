@@ -113,6 +113,7 @@ METHODES_DATA_MANAGER: dict[str, list[str]] = {
     "get_artist_relations": ["artist_id", "status"],
     # Timeline : la discographie du bandeau, groupes et alias compris.
     "discographie_reunie": ["artist"],
+    "get_artist_tracks": ["artist_id"],
     "noms_de_lartiste": ["artist_id", "nom"],
     "noms_des_formations": ["artist_id"],
     "membres_de_formation": ["related_name"],

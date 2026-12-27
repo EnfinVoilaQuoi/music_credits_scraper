@@ -74,16 +74,20 @@ CONTRAT: dict[str, dict[str, list[str] | None]] = {
         "compte_comme_sien": ["p", "prods"],
         "est_inedit": ["track"],  # heatmap de l'Analyse : discographie sans inédits
         "participation": ["track", "noms", "formations"],
+        "Participation": None,
+        "signe_son_disque": ["signatures", "noms", "formations"],  # Timeline : son album ?
     },
     "src.utils.streams_calculator": {
         "SPOTIFY_SHARE": None,
         "calculate_total_streams": ["spotify_streams", "ytm_streams"],
         "calculate_total_monthly_listeners": ["spotify_listeners", "ytm_listeners"],
         "streams_variantes": ["track"],
+        "total_discographie": ["tracks", "noms", "formations"],  # cumul de la Timeline
     },
     "src.utils.title_matching": {
         "clean_display_title": ["title"],
         "contains_as_words": ["needle", "haystack"],  # Analyse : album commun
+        "normalize_name": ["s"],
         "normalize_title": ["s"],
         "split_title_paren": ["title"],
     },
@@ -105,6 +109,10 @@ METHODES_DATA_MANAGER: dict[str, list[str]] = {
     "get_albums_for_artist": ["artist_id"],
     # Analyse, page 3 : « membre de GROUPE » / « Duo X » (formations de l'artiste).
     "get_artist_relations": ["artist_id", "status"],
+    # Timeline : la discographie du bandeau, groupes et alias compris.
+    "discographie_reunie": ["artist"],
+    "noms_de_lartiste": ["artist_id", "nom"],
+    "noms_des_formations": ["artist_id"],
     "membres_de_formation": ["related_name"],
     "get_projets_for_artist": ["artist_id"],
     "get_track_releases": ["track_id"],

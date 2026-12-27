@@ -209,7 +209,11 @@ class TestLiensDeezer:
             durations_observees={"spotify_web": 265, "apple_music": 265, "youtube": 159},
         )
         arb = pol.politique_liens_deezer(self._cas(t, "J'éclaire ma ville", 159), t, None)
-        assert arb is None or arb.sens != "rattacher"
+        assert arb is None
+        # Le même, sans le témoin contraire de la fiche : il se rattache.
+        t = _t("J'éclaire ma ville", durations_observees={"spotify_web": 159, "youtube": 159})
+        arb = pol.politique_liens_deezer(self._cas(t, "J'éclaire ma ville", 159), t, None)
+        assert arb.sens == "rattacher"
 
     def test_meme_isrc_meme_titre(self):
         t = _t("Playmate", isrc="FR1")
@@ -245,7 +249,9 @@ class TestLiensDeezer:
     def test_seconde_page_d_une_version_reste_a_l_humain(self):
         cas, t = self._clic_clic(titre="Clic clic (Remix)")
         arb = pol.politique_liens_deezer(cas, t, None)
-        assert arb is None or arb.action != "deezer_appliquer"
+        assert arb is None
+        cas, t = self._clic_clic()
+        assert pol.politique_liens_deezer(cas, t, None) is not None
 
 
 class TestGeneriqueNommeParSonDisque:
@@ -291,7 +297,8 @@ class TestGeneriqueNommeParSonDisque:
     def test_la_duree_dementie_ne_rattache_pas(self):
         t = self._fiche()
         arb = pol.politique_liens_deezer(self._cas(t, duree=120), t, self._ctx(t))
-        assert arb is None or arb.sens != "rattacher"
+        assert arb is None
+        assert pol.politique_liens_deezer(self._cas(t), t, self._ctx(t)).sens == "rattacher"
 
 
 class TestPlaceRestante:
@@ -352,19 +359,31 @@ class TestPlaceRestante:
         ctx = self._disque(sans_place=("Interlude 2 (HLM Rezidants)", "Interlude 3"))
         cas, interlude = self._cas(ctx)
         arb = pol.politique_liens_deezer(cas, interlude, ctx)
-        assert arb is None or arb.action != "deezer_rattacher_fiche"
+        assert arb is None
+        temoin = self._disque()
+        cas, interlude = self._cas(temoin)
+        arb = pol.politique_liens_deezer(cas, interlude, temoin)
+        assert arb.action == "deezer_rattacher_fiche"
 
     def test_une_autre_place_libre_laisse_a_l_humain(self):
         ctx = self._disque()
         cas, interlude = self._cas(ctx, total=17)
         arb = pol.politique_liens_deezer(cas, interlude, ctx)
-        assert arb is None or arb.action != "deezer_rattacher_fiche"
+        assert arb is None
+        temoin = self._disque()
+        cas, interlude = self._cas(temoin)
+        arb = pol.politique_liens_deezer(cas, interlude, temoin)
+        assert arb.action == "deezer_rattacher_fiche"
 
     def test_une_autre_duree_laisse_a_l_humain(self):
         ctx = self._disque()
         cas, interlude = self._cas(ctx, duree=60)
         arb = pol.politique_liens_deezer(cas, interlude, ctx)
-        assert arb is None or arb.action != "deezer_rattacher_fiche"
+        assert arb is None
+        temoin = self._disque()
+        cas, interlude = self._cas(temoin)
+        arb = pol.politique_liens_deezer(cas, interlude, temoin)
+        assert arb.action == "deezer_rattacher_fiche"
 
 
 class TestNonMusique:
@@ -893,7 +912,7 @@ class TestRegleA1:
     def test_une_version_n_a_pas_de_titre_de_base(self):
         socle = self._socle("Shake That", isrc="X1", durations_observees={"spotify_web": 275})
         arb = self._juger("deezer_version", "Shake That (Live)", [socle], isrc="X2", duree=275)
-        assert arb is None or arb.action != "deezer_rattacher_edition"
+        assert arb.regle == "deezer.version_disque_de_versions"
 
     def test_live_qu_aucune_fiche_ne_porte_devient_fiche_secondaire(self):
         arb = self._juger("deezer_version", "The King and I (Live)", [self._socle()], duree=240)
@@ -910,7 +929,7 @@ class TestRegleA1:
         loin = self._juger("deezer_version", "The King and I (Live)", fiches, duree=280)
         assert loin is None
         isrc = self._juger("deezer_version", "The King and I (Live 2005)", fiches, isrc="USIR1")
-        assert isrc is None or isrc.action != "deezer_appliquer"
+        assert isrc is None
 
     def test_le_live_d_un_autre_morceau_ne_porte_pas_la_version(self):
         """The Game (2026-11-03) : « Crack Music (Live at Abbey Road Studios) »
@@ -1196,14 +1215,14 @@ class TestEditionALaDureeDeLIdSpotify:
     def test_sans_page_spotify_lue(self):
         fiche = self._fiche(durations_observees={"deezer": 581, "reccobeats": 537})
         arbitrage = self._juger(fiche)
-        assert arbitrage is None or arbitrage.action != "deezer_rattacher_edition"
+        assert arbitrage.regle == "lien_deezer.meme_isrc"
 
     def test_une_page_refusee_n_est_pas_rattachee(self, monkeypatch):
         from src.utils import corrections_fiches
 
         monkeypatch.setattr(corrections_fiches, "deezer_refuses", lambda _t: {9})
         arbitrage = self._juger(self._fiche())
-        assert arbitrage is None or arbitrage.action != "deezer_rattacher_edition"
+        assert arbitrage.regle == "lien_deezer.meme_isrc"
 
     def test_regle_listee(self):
         assert ("deezer_link_candidate", "deezer_rattacher_edition") in pol.REGLES_DEEZER
@@ -1214,7 +1233,7 @@ class TestEditionALaDureeDeLIdSpotify:
         de la fiche ; l'ID Spotify à sa durée était lui-même celui de
         *92.2012* (JOURNAL 2026-11-14 (9))."""
         arbitrage = self._juger(self._fiche(), isrc="FR9W11201876")
-        assert arbitrage is None or arbitrage.action != "deezer_rattacher_edition"
+        assert arbitrage is None
 
     def test_un_autre_isrc_a_dix_secondes_reste_une_edition(self):
         fiche = self._fiche(durations_observees={"deezer": 545, "spotify_web": 537, "youtube": 546})
@@ -1263,7 +1282,10 @@ class TestVarianteKworb:
     def test_une_duree_lue_par_le_meme_id_ne_temoigne_pas(self):
         remix = _t("Back dans les bacs (Remix)", 2, durations_observees={"spotify_web": 208})
         arbitrage = self._existant("Back dans les bacs - Remix", [remix], 208)
-        assert arbitrage is None or arbitrage.action != "kworb_sommer"
+        assert arbitrage is None
+        remix.durations_observees = {"deezer": 208}
+        arbitrage = self._existant("Back dans les bacs - Remix", [remix], 208)
+        assert arbitrage.action == "kworb_sommer"
 
     def test_un_featuring_se_somme_aussi(self):
         """« The Hills - Remix » (Eminem invité) : 264 s contre 263 s."""

@@ -353,7 +353,7 @@ class TestSegmentDeDjMix:
             "collectionName": "Ushuaïa Ibiza: Sep 2, 2024 (DJ Mix)",
         }
         ok, motif = fiche_concorde(t, fiche)
-        assert not ok and "titre" in motif or "DJ mix" in motif
+        assert not ok and ("titre" in motif or "DJ mix" in motif)
 
     def test_apple_garde_le_segment_sur_une_fiche_de_segment(self):
         from src.utils.apple_identity import fiche_concorde

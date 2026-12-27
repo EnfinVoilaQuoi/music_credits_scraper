@@ -262,7 +262,10 @@ class TestVersionsLaisseesParA1:
         Egypt) », à 1 s près."""
         egypte = _t("Choc frontal (Live en Egypt)", tid=6, duration=281)
         arb = self._juger("Choc frontal (Live)", 280, (egypte,))
-        assert arb is None or arb.action != "deezer_rattacher_version"
+        assert arb is None
+        sans_lieu = _t("Choc frontal (Live)", tid=6, duration=281)
+        arb = self._juger("Choc frontal (Live)", 280, (sans_lieu,))
+        assert arb.action == "deezer_rattacher_version"
 
 
 def test_instrumental_deezer_cree_en_fiche_secondaire_puis_retabli(data_manager):
@@ -768,7 +771,7 @@ class TestApparitionCrediteeParDeezer:
 
     def test_un_isrc_connu_se_rattache(self):
         arb = self._juger("600K", [[self.PLK, "PLK"]], isrcs={"FRX762622179": "600K"})
-        assert arb is None or arb.action != "deezer_appliquer"
+        assert arb.action == "deezer_rattacher_isrc"
 
     def test_une_version_hors_disque_de_versions_est_creee(self):
         """Décision utilisateur 2026-12-22 : créditée par Deezer à l'artiste, et

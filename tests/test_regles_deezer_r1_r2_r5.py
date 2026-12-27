@@ -204,7 +204,7 @@ class TestCreditsDeComplaisance:
         arb = pol.arbitrage_deezer(
             cas, None, revue.contexte([]), {}, {self.KSG}, lire_deezer=_lire(self.SPAM)
         )
-        assert arb is None or arb.action != "deezer_appliquer"
+        assert arb is None
 
     def test_da2_ne_cree_pas(self):
         piste = {
@@ -217,4 +217,4 @@ class TestCreditsDeComplaisance:
         arb = pol.arbitrage_deezer(
             cas, None, revue.contexte([]), {}, {self.KSG}, lire_deezer=_lire(self.SPAM)
         )
-        assert arb is None or arb.action != "deezer_appliquer"
+        assert arb is None

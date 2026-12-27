@@ -510,6 +510,11 @@ class TestVideos:
             assert revue.video_etrangere(_t(titre, videos=[self._v(video)])) is None, titre
         # Un mois seul n'est pas une date : « Mars » ne nomme pas « Mai ».
         assert revue.video_etrangere(_t("Mars", videos=[self._v("Mai")])) is not None
+        # Confirmée à la main (« 🖖🏾 » pour « VIE » de Damso) : plus de doute.
+        assert revue.video_etrangere(_t("VIE", videos=[self._v("🖖🏾")])) is not None
+        confirmee = self._v("🖖🏾")
+        confirmee.source = "manual"
+        assert revue.video_etrangere(_t("VIE", videos=[confirmee])) is None
 
     def test_le_sigle_du_titre_le_nomme(self):
         """2026-09-28, relevé en échantillon : « LMLVSB », « BBHMM », « TGIF ».

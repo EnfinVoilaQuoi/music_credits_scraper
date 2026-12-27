@@ -394,7 +394,9 @@ def video_etrangere(track, ctx=None):
     PORTÉE PAR PLUSIEURS FICHES se juge une fois, au niveau de l'artiste
     (`video_partagee`) — un « album entier » faisait un cas par titre. La vidéo
     du disque ENTIER (« FULL EP ») n'en est pas un : reconnue, comptée à
-    l'album (`contenants.video_de_disque`, 2026-10-29)."""
+    l'album (`contenants.video_de_disque`, 2026-10-29). Un lien confirmé à la main
+    (`manual`, le ✔️ de la fiche) ne se conteste plus : « VIE » de Damso, dont la
+    vidéo s'appelle « 🖖🏾 », revenait à chaque run (2026-12-27)."""
     from src.utils.contenants import video_de_disque
 
     proprietaires = _proprietaires_des_videos(ctx) if ctx is not None else {}
@@ -402,6 +404,7 @@ def video_etrangere(track, ctx=None):
         v
         for v in track.videos or []
         if v.title
+        and v.source != "manual"
         and _nombre_de_pages(proprietaires, v.video_id) < 2
         and not video_nomme(track, v)
         and not video_de_disque(v.title, track.album)

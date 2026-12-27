@@ -304,10 +304,9 @@ def populate_tracks_table(app):
             # Streams estimés
             try:
                 from src.utils.streams_calculator import (
-                    calculate_total_streams,
                     format_streams,
-                    rapport_pour,
                     rapport_youtube,
+                    streams_estimes,
                     streams_source_label,
                 )
 
@@ -316,7 +315,7 @@ def populate_tracks_table(app):
 
                 sp = track.streams.spotify_streams
                 yt = track.streams.ytm_streams
-                streams_total = calculate_total_streams(sp, yt, rapport_pour(track, rapport))
+                streams_total = streams_estimes(track, rapport)
                 streams_display = format_streams(streams_total, streams_source_label(sp, yt))
             except Exception:
                 streams_display = ""
@@ -1011,19 +1010,13 @@ def sort_column(app, col):
             sort_key = get_cert_value
         elif col == "Streams":
             # Total estimé (même calcul que l'affichage) ; sans données → -1 (en bas)
-            from src.utils.streams_calculator import rapport_pour, rapport_youtube
+            from src.utils.streams_calculator import rapport_youtube, streams_estimes
 
             rapport = rapport_youtube(app.current_artist.tracks)
 
             def get_streams_total(t):
                 try:
-                    from src.utils.streams_calculator import calculate_total_streams
-
-                    total = calculate_total_streams(
-                        t.streams.spotify_streams,
-                        t.streams.ytm_streams,
-                        rapport_pour(t, rapport),
-                    )
+                    total = streams_estimes(t, rapport)
                     return total if total is not None else -1
                 except Exception:
                     return -1

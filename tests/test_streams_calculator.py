@@ -123,13 +123,21 @@ class TestRapportDeLArtiste:
         # Avec les parts de marché, la même arrivée faisait perdre 500 streams.
         assert calculate_total_streams(1000, None) == 2500 > calculate_total_streams(1000, 280)
 
-    def test_un_morceau_absent_de_spotify_garde_les_parts_de_marche(self):
-        from src.utils.streams_calculator import rapport_pour
+    def test_un_morceau_sur_youtube_seulement_vaut_ses_vues(self):
+        from src.models import TrackVideo
+        from src.utils.streams_calculator import streams_estimes, total_discographie
 
         freestyle = self._t(None, 1000)
-        assert rapport_pour(freestyle, 0.08) == 0.625
-        freestyle.spotify_id = "S"  # connu, compteur pas encore lu : lui manque
-        assert rapport_pour(freestyle, 0.08) == 0.08
+        assert streams_estimes(freestyle, 0.08) == 1000 == total_discographie([freestyle])
+        # Sur une autre plateforme, sans ID Spotify : les parts de marché.
+        freestyle.deezer_id = 9
+        assert streams_estimes(freestyle, 0.08) == 4000
+        freestyle.deezer_id = None
+        freestyle.videos = [TrackVideo(video_id="V", views=1000, source="ytm_album")]
+        assert streams_estimes(freestyle, 0.08) == 4000
+        # Connu de Spotify, compteur pas encore lu : lui manque.
+        freestyle.spotify_id = "S"
+        assert streams_estimes(freestyle, 0.28) == int(1000 * (1 + 1 / 0.28) / 0.65)
 
     def test_la_discographie_prend_son_rapport(self):
         from src.utils.streams_calculator import total_discographie

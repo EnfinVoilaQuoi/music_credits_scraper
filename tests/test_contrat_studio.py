@@ -80,8 +80,8 @@ CONTRAT: dict[str, dict[str, list[str] | None]] = {
     "src.utils.streams_calculator": {
         "SPOTIFY_SHARE": None,
         "calculate_total_streams": ["spotify_streams", "ytm_streams", "rapport"],
-        "rapport_pour": ["track", "rapport"],
         "rapport_youtube": ["tracks"],
+        "streams_estimes": ["track", "rapport"],
         "calculate_total_monthly_listeners": ["spotify_listeners", "ytm_listeners"],
         "streams_variantes": ["track"],
         "total_discographie": ["tracks", "noms", "formations", "rapport"],  # cumul de la Timeline

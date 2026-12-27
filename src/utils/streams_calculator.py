@@ -10,7 +10,8 @@ Le total est toujours (Spotify + YTM) / 0.65. Quand une source manque, on
 l'estime d'abord au RAPPORT YTM / Spotify de l'artiste, mesuré sur ses morceaux
 qui ont les deux (`rapport_youtube`, décision utilisateur 2026-12-27). Sans ce
 rapport, celui des parts de marché (0.25 / 0.40 = 0,625) : Spotify seul / 0.40,
-YTM seul / 0.25, comme avant. Il était faux pour presque tous : 0,28 en médiane,
+YTM seul / 0.25, comme avant. Un morceau qui n'est QUE sur YouTube vaut ses vues
+(`streams_estimes`). Ce rapport-là était faux pour presque tous : 0,28 en médiane,
 si bien qu'un morceau de 100 écoutes Spotify valait 250, puis 197 dès que ses
 28 vues habituelles arrivaient.
 """
@@ -40,14 +41,6 @@ def rapport_youtube(tracks) -> float:
     return ytm / spotify if n >= RAPPORT_MORCEAUX_MIN else RAPPORT_PAR_DEFAUT
 
 
-def rapport_pour(track, rapport: float) -> float:
-    """PUR. Le rapport à appliquer à CE morceau : celui de l'artiste si Spotify le
-    connaît. Un freestyle qui n'est que sur YouTube n'a pas un compteur manquant, il
-    n'est pas sur Spotify : lui prêter les habitudes de l'artiste en faisait douze
-    fois ses vues (Absolem, rapport 0,08). Il garde les parts de marché."""
-    return rapport if track.spotify_id or track.streams.spotify_streams else RAPPORT_PAR_DEFAUT
-
-
 def calculate_total_streams(
     spotify_streams: int | None,
     ytm_streams: int | None,
@@ -69,6 +62,35 @@ def calculate_total_streams(
     if yt:
         return int(round(yt * (1 + 1 / rapport) / COMBINED_SHARE, 3))
     return None
+
+
+def sur_youtube_seulement(track) -> bool:
+    """PUR. Aucune plateforme de streaming ne connaît ce morceau : ni ID Spotify, Deezer
+    ou Apple, ni compteur Spotify, ni audio d'album YouTube Music. Un clip long, une
+    mi-temps de Super Bowl, un freestyle."""
+    return not (
+        track.spotify_id
+        or track.streams.spotify_streams
+        or track.deezer_id
+        or track.apple_music_id
+        or any(v.source == "ytm_album" for v in track.videos or [])
+    )
+
+
+def streams_estimes(track, rapport: float = RAPPORT_PAR_DEFAUT) -> int | None:
+    """Le total estimé d'UN morceau (hors variantes), ou None. `rapport` : celui de
+    l'artiste (`rapport_youtube`).
+
+    Un morceau qui n'est que sur YouTube vaut ses vues, telles quelles : il n'y a rien
+    à estimer ailleurs (décision utilisateur 2026-12-27 ; le clip long de « Stan »
+    valait quatre fois ses 881 M de vues). Sans ID Spotify mais sur une autre
+    plateforme, il garde les parts de marché : rien ne dit son Spotify."""
+    sp, yt = track.streams.spotify_streams, track.streams.ytm_streams
+    if sur_youtube_seulement(track):
+        return yt or None
+    return calculate_total_streams(
+        sp, yt, rapport if track.spotify_id or sp else RAPPORT_PAR_DEFAUT
+    )
 
 
 def streams_variantes(track) -> int:
@@ -123,11 +145,6 @@ def total_discographie(
     if rapport is None:
         rapport = rapport_youtube(comptes)
 
-    def cumul(t, sp, yt):
-        if mesure:
-            return (sp or 0) + (yt or 0)
-        return calculate_total_streams(sp, yt, rapport_pour(t, rapport)) or 0
-
     total = 0
     # CORRECTIFS 1.11 (2026-10-09) : un enregistrement ne compte qu'UNE fois.
     # Deux pages Genius du même morceau portent le même compteur Spotify (Kid
@@ -153,7 +170,12 @@ def total_discographie(
             yt = t.streams.ytm_streams or 0
             total += yt if mesure else int(yt / COMBINED_SHARE)
             continue
-        total += cumul(t, sp, t.streams.ytm_streams) + cumul(t, streams_variantes(t), None)
+        variantes = streams_variantes(t)
+        if mesure:
+            total += (sp or 0) + (t.streams.ytm_streams or 0) + variantes
+        else:
+            total += streams_estimes(t, rapport) or 0
+            total += calculate_total_streams(variantes, None, rapport) or 0
     # Les clips DOUBLES (une vidéo, plusieurs morceaux du même album) ne sont
     # comptés par aucun morceau : ils le sont ici, une fois. Des vues YouTube
     # de morceaux qui ont presque toujours Spotify aussi : la part COMBINÉE.

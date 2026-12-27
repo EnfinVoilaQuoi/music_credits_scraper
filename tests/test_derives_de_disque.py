@@ -112,10 +112,14 @@ class TestTotalYouTubeMusic:
             _fiche(data_manager, artiste, "Commun", genius_id=7, vues=50)
         assert totaux_ytm.remettre_a_jour(data_manager.engine) == 2
 
-    def test_sans_vues_le_total_en_place_reste(self, data_manager):
+    def test_sans_vue_comptee_le_total_part(self, data_manager):
+        """Damso *OKLM Freestyles* : la vidéo est écartée, l'ancien total la comptait
+        encore (décision utilisateur 2026-12-27)."""
         a = artiste_en_base(data_manager, "Isha")
-        _disque(data_manager, a, ytm=100)
+        projet, _ = _disque(data_manager, a, ytm=100)
         _fiche(data_manager, a, "Un", genius_id=1)
+        assert totaux_ytm.remettre_a_jour(data_manager.engine) == 1
+        assert _lire(data_manager, "SELECT ytm_streams FROM projets") == [(None,)]
         assert totaux_ytm.remettre_a_jour(data_manager.engine) == 0
 
     def test_deux_disques_a_egalite_de_fiches_ne_s_ecrivent_pas(self, data_manager):
@@ -161,8 +165,8 @@ class TestTotalYouTubeMusic:
 
     def test_un_disque_qu_aucune_fiche_ne_nomme(self, data_manager):
         """*Street Lourd*, dont la fiche dit *Street Lourd Hall Stars* : figé depuis la
-        migration des projets. À l'artiste : la somme de ses fiches ; à un tiers, sans vues
-        ou sans total : retiré, gardé, rien (décision utilisateur 2026-12-26)."""
+        migration des projets. À l'artiste : la somme de ses fiches ; à un tiers, ou sans
+        vues : retiré ; sans total : rien (décisions utilisateur 2026-12-26 et 27)."""
         a = artiste_en_base(data_manager, "Aketo")
         projets = {}
         for titre, ytm, scope, vues in (
@@ -177,12 +181,12 @@ class TestTotalYouTubeMusic:
             fiche = _fiche(data_manager, a, f"Piste de {titre}", f"{titre} Hall Stars", vues=vues)
             _ranger(data_manager, parution, fiche)
             projets[projet] = titre
-        assert totaux_ytm.remettre_a_jour(data_manager.engine) == 2
+        assert totaux_ytm.remettre_a_jour(data_manager.engine) == 3
         lus = _lire(data_manager, "SELECT id, ytm_streams FROM projets")
         assert {projets[p]: n for p, n in lus} == {
             "Street Lourd": 54_736,
             "100 titres de RAP": None,
-            "Rap 2007": 397_911,
+            "Rap 2007": None,
             "Sans total": None,
         }
         assert totaux_ytm.remettre_a_jour(data_manager.engine) == 0

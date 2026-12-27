@@ -96,13 +96,14 @@ def _projets_mal_sommes(conn, artist_ids: set[int] | None) -> list[Perime]:
 
 
 def _disques_sans_nom(conn, par_artiste, nommes) -> list[Perime]:
-    """Les disques à total dont AUCUNE fiche ne porte le titre : rien ne les remettait à
-    jour (518 le 2026-12-26, restés aux valeurs d'octobre et novembre ; *Street Lourd*,
+    """Les disques à total qu'aucune fiche ne justifie : aucune ne porte leur titre, ou
+    celles qui le portent n'ont pas de vue comptée. Rien ne les remettait à jour (518 le 2026-12-26, restés aux valeurs d'octobre et novembre ; *Street Lourd*,
     dont la fiche dit *Street Lourd Hall Stars*). Décision utilisateur 2026-12-26 : le
     disque de l'artiste vaut la somme des fiches qui y sont rangées ; sur celui d'un tiers,
     un ou deux morceaux ne font pas un total, il se retire. Un disque sans total n'en
-    reçoit pas, et des fiches sans vues laissent celui en place. `nommes` : `{(artiste,
-    clé de titre)}` que porte une fiche."""
+    reçoit pas. Aucune vue comptée sur ses fiches (vidéo écartée par `vues_comptees`, ou
+    retirée) : l'ancien total comptait ce qui ne compte plus, il part aussi (2026-12-27).
+    `nommes` : `{(artiste, clé de titre)}` qui ont un total calculé."""
     disques: dict[int, dict] = {}
     for r in conn.execute(
         text(
@@ -130,8 +131,6 @@ def _disques_sans_nom(conn, par_artiste, nommes) -> list[Perime]:
                 if t.id in d["fiches"]
             ]
             total = sum(n for _, n in totaux_albums_ytm(siennes).values()) or None
-            if total is None:
-                continue
             lus = [str(t.streams.ytm_streams_updated or "") for t in siennes]
             lu_le = max(lus, default="") or lu_le
         if total != p.ytm_streams:
@@ -189,12 +188,13 @@ def totaux_perimes(conn, artist_ids: Iterable[int] | None = None) -> list[Perime
         for t in fiches:
             if t.album:
                 par_cle[cle_album(t.album)].add(t.id)
-        nommes |= {(artist_id, cle) for cle in par_cle}
         for t in fiches:
             if t.album and t.streams.ytm_streams_updated:
                 cle = cle_album(t.album)
                 dates[cle] = max(dates.get(cle, ""), str(t.streams.ytm_streams_updated))
         for cle, (titres, total) in totaux_albums_ytm(fiches).items():
+            if total > 0:
+                nommes.add((artist_id, cle))
             siennes = editions.get((artist_id, cle), [])
             if total <= 0 or all(n == total for _, n in siennes):
                 continue

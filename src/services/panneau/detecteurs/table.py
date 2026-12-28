@@ -207,7 +207,7 @@ DETECTEURS: tuple[Detecteur, ...] = (
         creee_sans_trace,
     ),
     Detecteur(
-        "morceau_cache", "Morceau caché annoncé par les paroles", "🤫", morceau_cache_annonce
+        "morceau_cache", "Morceau caché annoncé (paroles ou Discogs)", "🤫", morceau_cache_annonce
     ),
     Detecteur(
         "annotee", "Page « Non-Music » sans sortie officielle", "🏷️", page_annotee_sans_trace

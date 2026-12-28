@@ -70,6 +70,11 @@ CONTRAT: dict[str, dict[str, list[str] | None]] = {
     "src.utils.media_enricher": {
         "apply_images": ["artist", "tracks", "deezer", "genius", "force", "should_stop", "progress"]
     },
+    "src.utils.morceaux_caches": {
+        "debut_dans_le_lrc": ["lrc", "paroles_cache"],
+        "principaux_par_cache": ["tracks"],
+        "separer_lrc": ["lrc", "debut"],
+    },
     "src.utils.participation": {
         "compte_comme_sien": ["p", "prods"],
         "est_inedit": ["track"],  # heatmap de l'Analyse : discographie sans inédits

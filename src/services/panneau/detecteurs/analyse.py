@@ -67,6 +67,35 @@ def cibles_des_rattachements(ctx: Contexte) -> list:
     return [*ctx.disco, *ctx.pages_supprimees.values()]
 
 
+def caches_de_discogs(tracks) -> dict[int, str | None]:
+    """`{fiche: titre du morceau caché, ou None}` : ce que la page Discogs GARDÉE du
+    disque de chaque fiche annonce (`morceaux_caches.annonces_discogs`), sans réseau."""
+    import json
+
+    from src.persistence import brut
+    from src.utils.morceaux_caches import annonces_discogs
+    from src.utils.version_descriptors import titres_confondus
+
+    par_disque: dict[int, list] = {}
+    for t in tracks:
+        if t.id and t.discogs_id:
+            par_disque.setdefault(int(t.discogs_id), []).append(t)
+    trouves: dict[int, str | None] = {}
+    for disque, fiches in par_disque.items():
+        lues = brut.corps_gardes("discogs", f"https://api.discogs.com/releases/{disque}")
+        if not lues or not (b"idden" in lues[-1] or b"host" in lues[-1] or b"cach" in lues[-1]):
+            continue
+        try:
+            annonces = annonces_discogs(json.loads(lues[-1]))
+        except ValueError:
+            continue
+        for principal, cache in annonces:
+            memes = [t for t in fiches if titres_confondus(principal, t.title)]
+            if len(memes) == 1:
+                trouves.setdefault(memes[0].id, cache)
+    return trouves
+
+
 def charger_contexte(data_manager, artiste) -> Contexte:
     """Le contexte des détecteurs, lu UNE fois (lectures seules) — celui
     qu'`analyser` juge, et que les politiques d'arbitrage relisent. Sans les
@@ -91,6 +120,7 @@ def charger_contexte(data_manager, artiste) -> Contexte:
     ctx.fusions = data_manager.fusions_a_decider([t.id for t in tracks if t.id])
     _paires_pages_recreees(ctx, data_manager, artiste)
     ctx.pages_candidates = data_manager.pages_candidates()
+    ctx.caches_discogs = caches_de_discogs(tracks)
     ctx.hors_disque = data_manager.hors_du_disque_a_decider([t.id for t in tracks if t.id])
     refs = _references_bigrammes(ctx)
     textes = {

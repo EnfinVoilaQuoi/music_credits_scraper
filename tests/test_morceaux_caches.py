@@ -188,3 +188,88 @@ def test_une_relation_a_la_main_ne_bloque_pas_celles_de_genius():
     assert relations_de_la_page(None, [sample]) == [sample]
     assert relations_de_la_page([sample, manuelle], [sample]) is None
     assert relations_de_la_page([manuelle], []) is None
+
+
+def _disque(*pistes, notes=""):
+    return {
+        "tracklist": [{"position": p, "title": t, "type_": "track"} for p, t in pistes],
+        "notes": notes,
+    }
+
+
+@pytest.mark.parametrize(
+    ("disque", "attendu"),
+    [
+        # Sinik, *La main sur le cœur* : « 13b ».
+        (
+            _disque(("13", "100 Mesures De Haine"), ("13b", "(Hidden Bonus Track)")),
+            [("100 Mesures De Haine", None)],
+        ),
+        # *Double Hélice 2*, CD : la piste les joint, la note le redit.
+        (
+            _disque(
+                ("13", "Voler / Blessé (Hidden Track)"),
+                notes='Track 13 include a hidden track named "Blessé" exclusive to CD release',
+            ),
+            [("Voler", "Blessé")],
+        ),
+        (
+            _disque(("18", "On S'en Sort Bien"), notes="Track 18 contains a hidden track (18.2)."),
+            [("On S'en Sort Bien", None)],
+        ),
+        (
+            _disque(("10", "C'est Ici Que La Vie Commence"), notes="10b is a hidden track"),
+            [("C'est Ici Que La Vie Commence", None)],
+        ),
+        # Kanye, *Late Registration* : « Late » a sa place et son titre.
+        (
+            _disque(("20", "We Can Make It"), ("21", "Late"), notes="Track 21 is a hidden track."),
+            [],
+        ),
+        (_disque(("42", "Late (Hidden Track)")), []),
+        (_disque(("1", "Hidden Sign")), []),
+        (_disque(("1", "Titre")), []),
+    ],
+)
+def test_ce_que_discogs_annonce(disque, attendu):
+    assert mc.annonces_discogs(disque) == attendu
+
+
+def test_le_panneau_lit_discogs_une_seule_fois_par_lien(data_manager, vald):
+    taga = _fiche(data_manager, vald, paroles=TEXTE)
+    ctx = revue.contexte([taga])
+    assert revue.morceau_cache_annonce(taga, ctx) is None
+    ctx.caches_discogs = {taga.id: None}
+    motif, preuves = revue.morceau_cache_annonce(taga, ctx)
+    assert "Discogs" in motif and preuves["titre"] is None
+    service.creer(data_manager, vald, taga)
+    assert revue.morceau_cache_annonce(_relue(data_manager, vald, taga.id), ctx) is None
+
+
+LRC = """[00:01.00] j'ai du taga pour mon anniv
+[01:00.00] ta gueule quand on arrive
+[03:18.00] je suis un poisson dans l'eau
+[03:20.00] je nage dans l'ocean bleu
+[03:22.00] et j'aime les algues vertes
+[03:24.00] personne ne me voit passer"""
+VERS = """[Refrain : Vald]
+Je suis un poisson, dans l'eau
+Je nage dans l'océan bleu
+[Couplet]
+Et j'aime les algues vertes
+Personne ne me voit passer"""
+
+
+@pytest.mark.parametrize("entete", ["", "Refrain/intro:\n"])  # « Poisson »
+def test_les_paroles_synchronisees_se_separent(entete):
+    debut = mc.debut_dans_le_lrc(LRC, entete + VERS)
+    assert debut == 198.0
+    principal, cache = mc.separer_lrc(LRC, debut)
+    assert principal.splitlines()[-1] == "[01:00.00] ta gueule quand on arrive"
+    assert cache.splitlines()[0] == "[00:00.00] je suis un poisson dans l'eau"
+    assert cache.splitlines()[-1].startswith("[00:06.00]")
+
+
+@pytest.mark.parametrize("paroles", [None, "[Refrain]\nUn seul vers", "a\nb\nc\nd\ne"])
+def test_un_lrc_du_seul_principal_ne_se_coupe_pas(paroles):
+    assert mc.debut_dans_le_lrc(LRC, paroles) is None

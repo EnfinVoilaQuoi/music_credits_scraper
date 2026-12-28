@@ -19,6 +19,7 @@ même relation (comme `utils.extraits`). Ce qui en découle au recalcul de la fi
 from __future__ import annotations
 
 import re
+from difflib import SequenceMatcher
 
 from src.utils.title_matching import normalize_title
 
@@ -67,6 +68,51 @@ def titre_annonce(ligne: str) -> str | None:
     return texte.strip(" \t:-–—\"'“”«»") or None
 
 
+# ── Ce qu'en dit Discogs ─────────────────────────────────────────────────────
+
+_CACHE_DISCOGS = re.compile(r"hidden|ghost track|(?:piste|morceau|titre) cach[ée]e?", re.IGNORECASE)
+#: « Track 18 contains a hidden track », « Track 13 include a hidden track named "Blessé" ».
+#: Pas « Track 21 is a hidden track » : elle a sa propre place, donc sa propre piste.
+_NOTE_CONTIENT = re.compile(
+    r"track\s+([A-Z]?\d+)\b[^.\n]{0,60}?\b(?:contains?|includes?)\s+(?:a|an)?\s*hidden\s+"
+    r"(?:track|song)(?:\s+(?:named|titled|called)?\s*[\"“]([^\"”]+)[\"”])?",
+    re.IGNORECASE,
+)
+#: « 15b is a hidden track », « 10b is a hidden track starting after… ».
+_NOTE_BIS = re.compile(r"\b(\d+)\s*b\s+is\s+a\s+hidden\s+(?:track|song)", re.IGNORECASE)
+_MOTS_DISCOGS = re.compile(
+    r"\(?\s*(?:hidden|ghost|unlisted)\s*(?:bonus\s*)?(?:track|song)?s?\s*\)?", re.IGNORECASE
+)
+
+
+def annonces_discogs(disque: dict) -> list[tuple[str, str | None]]:
+    """`[(titre du principal, titre du caché ou None)]` d'une page Discogs : une piste
+    « (Hidden Bonus Track) » suit son principal (Sinik, « 13b »), « Voler / Blessé (Hidden
+    Track) » les joint, ou les notes du disque le disent (113, « 10b is a hidden track »).
+    Une piste cachée qui a sa place et son titre est un morceau comme un autre."""
+    pistes = [p for p in disque.get("tracklist") or [] if (p.get("type_") or "track") == "track"]
+    par_place = {str(p.get("position") or "").upper(): p for p in pistes}
+    trouvees: list[tuple[str, str | None]] = []
+    for avant, p in zip([None, *pistes], pistes, strict=False):
+        titre = p.get("title") or ""
+        if not _CACHE_DISCOGS.search(titre):
+            continue
+        reste = _MOTS_DISCOGS.sub("", titre).strip(' -–—:"')
+        if " / " in reste:
+            principal, _, cache = reste.partition(" / ")
+            trouvees.append((principal.strip(), cache.strip() or None))
+        elif not reste and avant is not None:
+            trouvees.append((avant.get("title") or "", None))
+    notes = disque.get("notes") or ""
+    for m in _NOTE_CONTIENT.finditer(notes):
+        if hote := par_place.get(m.group(1).upper()):
+            trouvees.append((_MOTS_DISCOGS.sub("", hote.get("title") or "").strip(), m.group(2)))
+    for m in _NOTE_BIS.finditer(notes):
+        if hote := par_place.get(m.group(1)) or par_place.get(f"{m.group(1)}A"):
+            trouvees.append((hote.get("title") or "", None))
+    return list(dict.fromkeys((h.partition(" / ")[0].strip(), c) for h, c in trouvees if h))
+
+
 def titre_par_defaut(principal: str) -> str:
     return f"Morceau caché ({principal})"
 
@@ -103,6 +149,61 @@ def separer_paroles(paroles: str | None, coupures) -> tuple[str | None, str | No
         return paroles, None
     place = min(places)
     return paroles[:place].rstrip(), paroles[place:].strip()
+
+
+#: Vers du morceau caché cherchés d'affilée dans le LRC du fichier, et leur ressemblance.
+_VERS_DE_REPERE = 4
+_RESSEMBLANCE_MIN = 0.7
+
+
+def debut_dans_le_lrc(lrc: str | None, paroles_cache: str | None) -> float | None:
+    """La seconde où commence le morceau caché dans le LRC du fichier commun : là où ses
+    premiers vers se suivent. None s'ils n'y sont pas (LRC du seul principal)."""
+    from src.utils.lyrics_sync import parse_lrc
+
+    lignes = [(t, n) for t, texte in parse_lrc(lrc or "") if (n := normalize_title(texte))]
+    vers = [
+        n
+        for v in (paroles_cache or "").splitlines()
+        # « [Refrain] », et « Refrain/intro: » des vieilles pages, ne sont pas des vers.
+        if not v.lstrip().startswith("[")
+        and not v.rstrip().endswith(":")
+        and (n := normalize_title(v))
+    ][:_VERS_DE_REPERE]
+    if len(vers) < _VERS_DE_REPERE:
+        return None
+    repere, meilleur, place = " ".join(vers), _RESSEMBLANCE_MIN, None
+    # La première ligne du LRC serait le début du principal : jamais le caché.
+    for i in range(1, len(lignes) - _VERS_DE_REPERE + 1):
+        fenetre = " ".join(n for _, n in lignes[i : i + _VERS_DE_REPERE])
+        note = SequenceMatcher(None, repere, fenetre).ratio()
+        if note > meilleur:
+            meilleur, place = note, i
+    if place is None:
+        return None
+    # La fenêtre peut prendre un dernier vers du principal (« Taga ») : le premier vers
+    # du caché, s'il s'y reconnaît, dit la ligne exacte.
+    for t, n in lignes[place : place + _VERS_DE_REPERE]:
+        if SequenceMatcher(None, vers[0], n).ratio() >= _RESSEMBLANCE_MIN:
+            return t
+    return lignes[place][0]
+
+
+def separer_lrc(lrc: str, debut: float) -> tuple[str, str]:
+    """`(LRC du principal, LRC du caché)`, le second ramené à zéro."""
+    from src.utils.lyrics_sync import parse_lrc
+
+    def ecrire(lignes, origine=0.0):
+        return "\n".join(
+            f"[{int((t - origine) // 60):02d}:{(t - origine) % 60:05.2f}] {texte}"
+            for t, texte in lignes
+        )
+
+    lignes = parse_lrc(lrc)
+    return (
+        ecrire([x for x in lignes if x[0] < debut]),
+        ecrire([x for x in lignes if x[0] >= debut], debut),
+    )
 
 
 def coupures(relations) -> list[str]:

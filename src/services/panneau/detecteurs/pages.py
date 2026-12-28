@@ -128,17 +128,23 @@ def creee_sans_trace(track, ctx=None):
     )
 
 
-def morceau_cache_annonce(track, _ctx=None):
-    """Les paroles Genius annoncent un MORCEAU CACHÉ au bout de celui-ci (« [Morceau
+def morceau_cache_annonce(track, ctx=None):
+    """Les paroles Genius, ou la page Discogs du disque, annoncent un MORCEAU CACHÉ au bout de celui-ci (« [Morceau
     caché - "Poisson"] », Vald « Taga ») : il a droit à sa fiche (décision utilisateur
     2026-12-28). L'humain la crée ou la relie ; le texte coupé, l'annonce disparaît."""
-    from src.utils.morceaux_caches import annonce, titre_annonce
+    from src.utils.morceaux_caches import annonce, relations_cache, titre_annonce
 
-    if track.lyrics.source not in (None, "genius"):
-        return None
-    ligne = annonce(track.lyrics.text)
+    genius = track.lyrics.source in (None, "genius")
+    ligne = annonce(track.lyrics.text) if genius else None
     if ligne is None:
-        return None
+        if ctx is None or track.id not in ctx.caches_discogs or relations_cache(track):
+            return None
+        titre = ctx.caches_discogs[track.id]
+        return (
+            "Discogs annonce un morceau caché au bout de cette piste"
+            + (f" : « {titre} »" if titre else ", sans titre"),
+            {"annonce": None, "titre": titre, "empreinte": f"cache:discogs:{titre or ''}"},
+        )
     titre = titre_annonce(ligne)
     return (
         f"les paroles annoncent un morceau caché : {ligne}",

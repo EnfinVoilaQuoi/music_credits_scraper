@@ -109,6 +109,9 @@ class Contexte:
     #: `{track_id: {suite de clé}}` : pages Genius qui remplacent peut-être la
     #: page supprimée de la fiche (`pages_supprimees.Candidate`).
     pages_candidates: dict = field(default_factory=dict)
+    #: `{track_id: titre du morceau caché, ou None}` que la page Discogs du disque annonce
+    #: (`caches_de_discogs`), lus par `charger_contexte` : le détecteur reste pur.
+    caches_discogs: dict = field(default_factory=dict)
     #: Fiches rangées sur un disque dont la liste Deezer ne les contient pas,
     #: leur piste Deezer sur un autre disque (`appartenance_disque.a_decider`),
     #: lues par `charger_contexte` : le détecteur reste pur.

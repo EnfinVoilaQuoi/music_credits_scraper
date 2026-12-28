@@ -263,6 +263,7 @@ class VueFiche(QWidget):
             ligne.contenu_dans,
             editions,
             fiches,
+            cache_dans=ligne.cache_dans,
             **({"decisions": self.decisions(ligne.track)} if modifiable else {}),
         )
         self.titre.setText(f.titre)

@@ -18,6 +18,7 @@ from enum import StrEnum
 from src.presentation import format as fmt
 from src.utils.contenants import contenants_par_contenu
 from src.utils.dates import completer
+from src.utils.morceaux_caches import principaux_par_cache
 from src.utils.pages_genius import titre_affiche
 from src.utils.participation import (
     Participation,
@@ -133,6 +134,8 @@ class LigneMorceau:
     texte_recherche: str = ""
     #: Les fiches (medleys) qui contiennent celle-ci (`utils.contenants`).
     contenu_dans: tuple = ()
+    #: Les fiches au bout desquelles celle-ci est cachée (`utils.morceaux_caches`).
+    cache_dans: tuple = ()
     #: Live, ou version instrumentale d'un morceau en base (`utils.titres_studio`).
     hors_studio: bool = False
 
@@ -297,10 +300,12 @@ def construire_lignes(
     noms, formations = tuple(noms), tuple(formations)
     homonymes = Counter((t.title or "").casefold() for t in tracks)
     contenants = contenants_par_contenu(tracks)
+    principaux = principaux_par_cache(tracks)
     lignes = [construire_ligne(t, ctx, noms, formations, homonymes) for t in tracks]
     hors_studio = titres_hors_studio(tracks)
     for ligne in lignes:
         ligne.contenu_dans = tuple(contenants.get(ligne.id, ()))
+        ligne.cache_dans = tuple(principaux.get(ligne.id, ()))
         ligne.hors_studio = id(ligne.track) in hors_studio
     return lignes
 

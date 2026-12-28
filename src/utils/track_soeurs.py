@@ -259,6 +259,16 @@ def hors_page(relation: dict) -> bool:
     return origine == ORIGINE_MANUELLE or origine.startswith("regle:")
 
 
+def relations_de_la_page(actuelles, lues: list) -> list | None:
+    """PUR. Les relations de la fiche une fois sa page Genius lue (`lues`) : la première
+    lecture les pose, à côté de celles posées hors page, qui ne prouvent pas que la page
+    a été lue. None si la page n'apporte rien ou a déjà donné les siennes."""
+    actuelles = list(actuelles or [])
+    if not lues or not all(hors_page(r) for r in actuelles):
+        return None
+    return [*lues, *actuelles]
+
+
 def avec_relations_manuelles(relations_json: str | None, toutes: list) -> str | None:
     """PUR. Les relations de la page qui gagne, PLUS les relations manuelles de
     toute la famille qu'elles n'ont pas déjà (même type, même titre). Sans

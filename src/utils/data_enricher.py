@@ -16,6 +16,7 @@ from src.observability import source_usage
 from src.observability.registry import Flow
 from src.utils.bpm_vote import BpmBallot
 from src.utils.logger import get_logger
+from src.utils.morceaux_caches import relations_cache
 from src.utils.observation import Observation
 from src.utils.reconcile import apply_resolutions, reconcile
 from src.utils.title_matching import normalize_title
@@ -349,6 +350,7 @@ class DataEnricher:
                 paroles=paroles_de_reference(track.lyrics.text, track.lyrics.source),
                 titre=track.title,
                 rythme_streams=track.streams.spotify_daily_streams,
+                fichier_commun=bool(relations_cache(track)),
             ),
         )
         logger.info(

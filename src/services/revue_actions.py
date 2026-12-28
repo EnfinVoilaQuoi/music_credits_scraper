@@ -888,6 +888,42 @@ def _pour_kworb_proposition(cas: Cas) -> list[Action]:
     ]
 
 
+def _separer_morceau_cache(ctx: ContexteAction, cas: Cas) -> str:
+    """La fiche du morceau caché : celle qui porte déjà son titre, sinon une neuve."""
+    from src.services import morceaux_caches
+    from src.utils.version_descriptors import meme_titre_normalise
+
+    principal, titre = ctx.tracks[cas.track_id], cas.preuves.get("titre")
+    memes = [
+        t
+        for t in ctx.tracks.values()
+        if titre and t is not principal and meme_titre_normalise(t.title, titre)
+    ]
+    if len(memes) > 1:
+        raise ValueError(f"plusieurs fiches s'appellent « {titre} »")
+    coupure = cas.preuves["annonce"]
+    if memes:
+        morceaux_caches.relier(
+            ctx.data_manager, principal, memes[0], ctx.artiste.name, coupure=coupure
+        )
+        return f"« {memes[0].title} » relié à « {principal.title} »"
+    cree = morceaux_caches.creer(ctx.data_manager, ctx.artiste, principal, titre, coupure=coupure)
+    return f"« {cree.title} » créé, morceau caché de « {principal.title} »"
+
+
+def _pour_morceau_cache(cas: Cas) -> list[Action]:
+    nom = cas.preuves.get("titre") or "sans titre connu"
+    return [
+        Action(
+            "separer_morceau_cache",
+            "🤫 Lui donner sa fiche",
+            _separer_morceau_cache,
+            f"Donner sa fiche au morceau caché ({nom}) ? Une fiche déjà à ce titre est "
+            "reliée au lieu d'être recréée, et son texte quitte ces paroles.",
+        )
+    ]
+
+
 def _pour_ecart_deezer(cas: Cas) -> list[Action] | None:
     d = cas.detecteur
     if not cas.preuves.get("ecart"):
@@ -960,6 +996,7 @@ _PROPOSITIONS: dict[str, tuple[Callable[[Cas], list[Action] | None], ...]] = {
     "profils_genius": (_pour_profils_genius,),
     "page_remplacante": (_pour_page_remplacante,),
     "hors_du_disque": (_pour_hors_du_disque,),
+    "morceau_cache": (_pour_morceau_cache,),
     "liens_proposes": (_pour_liens_proposes,),
     **dict.fromkeys(("lrc_douteux", "lrc_autre_fiche", "lrc_original", "lrc_live"), (_pour_lrc,)),
     "paroles_autre_fiche": (_pour_paroles_autre_fiche,),

@@ -36,6 +36,7 @@ from src.services.panneau.detecteurs.lrc import (
 from src.services.panneau.detecteurs.mesures import bpm_desaccord, tonalite_desaccord
 from src.services.panneau.detecteurs.pages import (
     creee_sans_trace,
+    morceau_cache_annonce,
     page_annotee_sans_trace,
     page_remplacante,
     page_sans_info,
@@ -204,6 +205,9 @@ DETECTEURS: tuple[Detecteur, ...] = (
         "Fiche créée par règle, ni sur Spotify ni en vidéo",
         "🌱",
         creee_sans_trace,
+    ),
+    Detecteur(
+        "morceau_cache", "Morceau caché annoncé par les paroles", "🤫", morceau_cache_annonce
     ),
     Detecteur(
         "annotee", "Page « Non-Music » sans sortie officielle", "🏷️", page_annotee_sans_trace

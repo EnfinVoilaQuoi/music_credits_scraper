@@ -128,6 +128,24 @@ def creee_sans_trace(track, ctx=None):
     )
 
 
+def morceau_cache_annonce(track, _ctx=None):
+    """Les paroles Genius annoncent un MORCEAU CACHÉ au bout de celui-ci (« [Morceau
+    caché - "Poisson"] », Vald « Taga ») : il a droit à sa fiche (décision utilisateur
+    2026-12-28). L'humain la crée ou la relie ; le texte coupé, l'annonce disparaît."""
+    from src.utils.morceaux_caches import annonce, titre_annonce
+
+    if track.lyrics.source not in (None, "genius"):
+        return None
+    ligne = annonce(track.lyrics.text)
+    if ligne is None:
+        return None
+    titre = titre_annonce(ligne)
+    return (
+        f"les paroles annoncent un morceau caché : {ligne}",
+        {"annonce": ligne, "titre": titre, "empreinte": f"cache:{ligne}"},
+    )
+
+
 def page_remplacante(track, ctx):
     """La page Genius de la fiche est supprimée et la recherche a trouvé une ou
     plusieurs pages au même titre, sans pouvoir trancher : plusieurs candidates,

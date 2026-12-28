@@ -26,6 +26,7 @@ from typing import Any
 from src.utils.bpm_vote import BPM_SOURCE_RANK, reconcile_bpm, sanitize_bpm
 from src.utils.logger import get_logger
 from src.utils.lyrics_sync import RECUL_FAUTIF_S, compare_synced, en_ordre, recul_du_minutage
+from src.utils.morceaux_caches import durees_du_morceau_seul
 from src.utils.seuils_durees import AUTRE_VERSION_S, MEME_ENREGISTREMENT_S, MEME_FICHIER_S
 from src.utils.sources_par_id import CATALOGUES
 
@@ -350,6 +351,7 @@ def resoudre_duree(
     lrc_obs: list | None = None,
     voisines=None,
     colonne=_ECRIVAIN,
+    fichier_commun: bool = False,
 ) -> Resolution | None:
     """Verdict `duration` : `resolve_by_priority`, deux vidéos ordinaires
     écartées (2026-10-27) :
@@ -376,7 +378,10 @@ def resoudre_duree(
     titre contient celui-ci) arment DT1 (`_video_dementie_par_le_lrc`) : le
     repository, qui écrit la colonne, passe les deux ; `reconcile` (lecture
     d'une fiche) passe `lrc_obs` et la `colonne` écrite, à laquelle il s'en
-    remet quand elle porte encore la vidéo."""
+    remet quand elle porte encore la vidéo.
+
+    `fichier_commun` : un morceau caché suit celui-ci dans son fichier ; les durées des
+    deux ensemble sont écartées (`morceaux_caches.durees_du_morceau_seul`)."""
     from src.utils.duree_youtube import (
         DUREE_MIN_MORCEAU,
         court_par_nature,
@@ -405,6 +410,8 @@ def resoudre_duree(
         return (court or d >= DUREE_MIN_MORCEAU) and not dementie_par_les_paroles(d, paroles)
 
     retenues = [o for o in observations if recevable(o)]
+    if fichier_commun:
+        retenues = durees_du_morceau_seul(retenues)
     if VETO_DU_VOTE if veto is None else veto:
         retenues = _veto_du_vote(retenues, ordre, editions)
     return resolve_by_priority(retenues, "duration", ordre)
@@ -938,6 +945,7 @@ def reconcile(
     paroles: str | None = None,
     titre: str | None = None,
     rythme_streams: int | None = None,
+    fichier_commun: bool = False,
 ) -> dict[str, Resolution]:
     """Arbitre les observations d'UN morceau → verdict par champ.
 
@@ -995,6 +1003,7 @@ def reconcile(
                 paroles,
                 lrc_obs=by_field.get(LYRICS_SYNCED_FIELD, []) + by_field.get("lrc_duree_audio", []),
                 colonne=track_duration,
+                fichier_commun=fichier_commun,
             )
             if res is None and resolve_by_priority(obs_list, field, ordre) is not None:
                 # Toutes écartées (extraits) : le verdict est « pas de durée »

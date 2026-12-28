@@ -297,18 +297,23 @@ _RELATIONS = (
     ("contient", "Contient", "Contient", "disc"),
     # Le même lien dans l'autre sens, calculé (`contenants_par_contenu`).
     ("contenu_dans", "Contenu dans", "Contenu dans", "disc"),
+    # Un second morceau au bout du même fichier (`utils.morceaux_caches`), et l'inverse.
+    ("morceau_cache", "Morceau caché", "Morceaux cachés", "disc"),
+    ("cache_dans", "Caché dans", "Caché dans", "disc"),
 )
 
 
-def onglet_samples(track, contenu_dans=()) -> Onglet:
-    """`contenu_dans` : les fiches (medleys) qui contiennent celle-ci."""
+def onglet_samples(track, contenu_dans=(), cache_dans=()) -> Onglet:
+    """`contenu_dans` : les fiches (medleys) qui contiennent celle-ci ; `cache_dans` :
+    celles au bout desquelles elle est cachée."""
     par_type: dict[str, list] = defaultdict(list)
     for r in track.relationships or []:
         par_type[r.get("type")].append(r)
-    for c in contenu_dans:
-        par_type["contenu_dans"].append(
-            {"title": c.title, "artist": c.get_display_artist(), "url": c.genius_url}
-        )
+    for cle, porteuses in (("contenu_dans", contenu_dans), ("cache_dans", cache_dans)):
+        for c in porteuses:
+            par_type[cle].append(
+                {"title": c.title, "artist": c.get_display_artist(), "url": c.genius_url}
+            )
     sections, bandeau = [], []
     for cle, titre, pluriel, icone in _RELATIONS:
         items = par_type.get(cle) or []
@@ -420,10 +425,13 @@ def onglet_certifs(track, decisions: Decisions = RIEN_DE_TRANCHE) -> Onglet:
 # ── Onglet Streams ───────────────────────────────────────────────────────────
 
 
-def onglet_streams(track) -> Onglet:
+def onglet_streams(track, cache_dans=()) -> Onglet:
     st = track.streams
     if st.compte_sur and not st.spotify_streams:
         sp_entrees = [Entree(f"Compté sur « {st.compte_sur} » (même compteur Spotify)")]
+    elif cache_dans and not st.spotify_streams:
+        # Le fichier commun compte au principal : rien à ajouter ici.
+        sp_entrees = [Entree(f"Compté avec « {cache_dans[0].title} » (morceau caché)")]
     else:
         sp_entrees = [Entree(f"{fmt.nombre(st.spotify_streams) or '—'} streams")]
     if st.spotify_daily_streams:
@@ -734,6 +742,7 @@ def construire(
     editions=(),
     fiches=(),
     decisions: Decisions = RIEN_DE_TRANCHE,
+    cache_dans=(),
 ) -> Fiche:
     return Fiche(
         titre=track.title or "",
@@ -742,10 +751,10 @@ def construire(
         onglets=(
             onglet_credits(track),
             onglet_paroles(track, decisions),
-            onglet_samples(track, contenu_dans),
+            onglet_samples(track, contenu_dans, cache_dans),
             onglet_versions(track, editions, fiches),
             onglet_certifs(track, decisions),
-            onglet_streams(track),
+            onglet_streams(track, cache_dans),
             onglet_technique(track, decisions),
         ),
         pied=pied(constat),

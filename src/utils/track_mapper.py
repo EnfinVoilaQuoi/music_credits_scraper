@@ -17,6 +17,7 @@ from datetime import datetime
 
 from src.models import Artist, Track
 from src.utils.logger import get_logger
+from src.utils.morceaux_caches import relations_cache
 from src.utils.reconcile import apply_resolutions, reconcile
 
 logger = get_logger(__name__)
@@ -309,6 +310,7 @@ def track_from_row(row, artist: Artist, observations=None) -> Track | None:
                 paroles=paroles_de_reference(track.lyrics.text, track.lyrics.source),
                 titre=track.title,
                 rythme_streams=track.streams.spotify_daily_streams,
+                fichier_commun=bool(relations_cache(track)),
             ),
         )
         track.durations_observees = {

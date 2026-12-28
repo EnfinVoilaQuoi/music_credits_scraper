@@ -2,6 +2,7 @@
 fiche touchée, de ses sœurs et des porteurs de ses vidéos.
 """
 
+import json
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -10,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from src.models import Track
 from src.persistence.schema import tracks
+from src.utils import morceaux_caches
 from src.utils import reconcile as _reconcile
 from src.utils.journal_fusions import JournalDeFusion
 from src.utils.logger import get_logger
@@ -100,7 +102,10 @@ class DepotVerdicts:
         from src.utils.concordance_paroles import paroles_de_reference
 
         fiche = conn.execute(
-            text("SELECT title, lyrics, lyrics_source, artist_id FROM tracks WHERE id = :id"),
+            text(
+                "SELECT title, lyrics, lyrics_source, artist_id, relationships "
+                "FROM tracks WHERE id = :id"
+            ),
             {"id": track_id},
         ).first()
         titre = fiche.title if fiche is not None else None
@@ -133,6 +138,8 @@ class DepotVerdicts:
                     voisines=lambda: self._durees_des_titres_parents(
                         conn, track_id, fiche.artist_id, titre
                     ),
+                    fichier_commun=fiche is not None
+                    and f'"{morceaux_caches.TYPE}"' in (fiche.relationships or ""),
                 )
             else:
                 verdict = resolve_by_priority(obs_du_champ, field, ordre)
@@ -300,6 +307,29 @@ class DepotVerdicts:
         return duree_confirmee(
             SimpleNamespace(duration=_clean_duration(duree), durations_observees=observees)
         )
+
+    @staticmethod
+    def _separer_paroles_cachees(conn, track_id: int) -> None:
+        """Retire des paroles d'un principal le texte de son morceau caché
+        (`morceaux_caches`, décision utilisateur 2026-12-28). Au recalcul et non à la
+        pose : la page Genius porte les deux textes, chaque relecture les rendrait."""
+        ligne = conn.execute(
+            text(
+                "SELECT lyrics, relationships FROM tracks WHERE id = :t AND lyrics IS NOT NULL "
+                "AND relationships LIKE :motif"
+            ),
+            {"t": track_id, "motif": f'%"{morceaux_caches.TYPE}"%'},
+        ).first()
+        if ligne is None:
+            return
+        principal, cache = morceaux_caches.separer_paroles(
+            ligne.lyrics, morceaux_caches.coupures(json.loads(ligne.relationships))
+        )
+        if cache is not None:
+            conn.execute(
+                text("UPDATE tracks SET lyrics = :p WHERE id = :t"),
+                {"p": principal, "t": track_id},
+            )
 
     def _rearbitrer_lrc(self, conn, track_id: int) -> None:
         """Le verdict LRC (`reconcile._reconcile_lyrics_synced` — la MÊME
@@ -472,6 +502,7 @@ class DepotVerdicts:
         mesurées), `has_lyrics` (paroles), `is_primary` (colonne Spotify).
         Amorce du chantier A de l'audit du 2026-10-11 : UN point de calcul,
         que les écrivains pourront appeler au lieu de chacun son recalcul."""
+        self._separer_paroles_cachees(conn, track_id)
         self._rearbitrer_duree_et_date(conn, track_id)
         self._ecrire_colonnes_discographie(
             conn,

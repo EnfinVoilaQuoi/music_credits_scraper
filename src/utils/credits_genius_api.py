@@ -28,9 +28,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from src.models.track import Credit, CreditRole
-from src.utils.credit_normalize import role_et_libelle
+from src.utils.credit_normalize import cle_de_doublon, role_et_libelle
 from src.utils.credit_roles import LIBELLES_HORS_CREDITS, map_role, valeur_vide
-from src.utils.title_matching import normalize_name
+from src.utils.title_matching import meme_personne, normalize_name
 
 SOURCE_API = "genius_api"
 SOURCE_SCRAPE = "genius"
@@ -152,14 +152,51 @@ def transmettre_confirmations(remplace, remplacant) -> None:
         remplacant.confirmations = remplacant.confirmations | tierces
 
 
+def est_credite(credits: list[Credit], nom: str, role: str, genius_id: int | None) -> bool:
+    """PUR. La réponse (`credits_du_detail`) crédite-t-elle cette personne à ce rôle ?
+    Par son ID Genius, sinon par son nom (graphies décidées comprises)."""
+    cle = cle_de_doublon(nom, role)
+    return any(
+        x.role.value == role
+        and (
+            (genius_id and genius_id == x.genius_artist_id)
+            or meme_personne(x.name, nom)
+            or cle_de_doublon(x.name, role) == cle
+        )
+        for x in credits
+    )
+
+
+def sans_voix_perimee(credits: list, song: dict) -> list:
+    """Les crédits sans la voix de l'API que sa dernière réponse ne donne plus : elle ne
+    confirme plus rien, et un crédit qu'elle portait seule part. Sans quoi un producteur
+    ôté par Genius restait après la relecture de la page (141 crédits, 2026-12-29)."""
+    from src.utils.credit_sources import retirer_source
+
+    frais = credits_du_detail(song)
+    if not frais:
+        return list(credits)
+    out = []
+    for c in credits:
+        perimee = SOURCE_API in c.sources and not est_credite(
+            frais, c.name, c.role.value, c.genius_artist_id
+        )
+        out += retirer_source([c], SOURCE_API) if perimee else [c]
+    return out
+
+
 def poser(track, song: dict) -> bool:
     """Pose sur la fiche les crédits de la réponse détail, s'ils sont utiles.
 
-    Jamais sur une fiche déjà scrapée (ses `genius_api` sont les compléments
-    retenus au scrape, rien ne les rafraîchit sans un nouveau scrape) ; sinon les `genius_api` précédents cèdent la place aux frais —
-    une réponse plus récente de la même source. Rend True si la fiche change."""
+    Une fiche déjà scrapée n'en reçoit aucun, elle perd seulement la voix périmée de
+    l'API (`sans_voix_perimee`) ; sinon les `genius_api` précédents cèdent la place aux
+    frais — une réponse plus récente de la même source. Rend True si la fiche change."""
     if a_des_credits_scrapes(track.credits):
-        return False
+        avant = [(c.name, c.source, c.confirmations) for c in track.credits]
+        track.credits = sans_voix_perimee(track.credits, song)
+        change = avant != [(c.name, c.source, c.confirmations) for c in track.credits]
+        track._credits_api_frais = track._credits_api_frais or change
+        return change
     frais = credits_du_detail(song)
     if not frais:
         return False

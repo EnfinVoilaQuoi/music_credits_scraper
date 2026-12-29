@@ -17,7 +17,10 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from urllib.parse import urlencode
 
+from src.models.track import Credit
 from src.persistence import brut
+from src.utils.credit_normalize import cle_de_doublon
+from src.utils.credits_genius_api import credits_du_detail, est_credite
 from src.utils.title_matching import meme_personne, normalize_name
 from src.utils.version_descriptors import (
     meme_socle,
@@ -54,12 +57,15 @@ class PageGenius:
     titre: str
     principal_id: int | None
     principal: str
-    #: {rôle de la base : {(ID Genius, nom)}}, producteurs et invités seulement.
-    credits: dict[str, frozenset[tuple[int, str]]]
+    #: Tous les crédits de la réponse (`credits_du_detail`).
+    credits: tuple[Credit, ...]
     #: La dernière fois que Genius a servi cette réponse.
     lu_le: str
     #: À la précision de Genius (« 2011 », « 2006-02 »).
     date: str | None = None
+    #: Samples, reprises, remixes, à la forme de `tracks.relationships` ; None si la
+    #: réponse n'en dit rien.
+    relations: tuple[dict, ...] | None = None
 
 
 class PagesGardees:
@@ -187,10 +193,15 @@ class PagesGardees:
             return None
         return artiste.nom if artiste else None
 
-    def genius(self, genius_id) -> PageGenius | None:
+    def chanson_genius(self, genius_id) -> dict | None:
+        """La clé `song` de la dernière réponse de l'API."""
         d = self._derniere("genius_api", URL_GENIUS.format(id=genius_id))
         s = (d.get("response") or d).get("song") if d else None
-        if not isinstance(s, dict) or not s.get("title"):
+        return s if isinstance(s, dict) and s.get("title") else None
+
+    def genius(self, genius_id) -> PageGenius | None:
+        s = self.chanson_genius(genius_id)
+        if s is None:
             return None
         from src.api.genius_api import GeniusAPI
 
@@ -199,19 +210,12 @@ class PagesGardees:
             titre=s["title"],
             principal_id=principal.get("id"),
             principal=principal.get("name") or "",
-            credits={
-                role: frozenset(
-                    (int(x["id"]), x["name"])
-                    for x in s.get(champ) or []
-                    if x.get("id") and x.get("name")
-                )
-                for role, champ in (
-                    ("Producer", "producer_artists"),
-                    ("Featured Artist", "featured_artists"),
-                )
-            },
+            credits=tuple(credits_du_detail(s)),
             lu_le=self._lu_le("genius_api", URL_GENIUS.format(id=genius_id)),
             date=GeniusAPI._precision_du_detail(s),
+            relations=(
+                tuple(GeniusAPI._extract_relationships(s)) if s.get("song_relationships") else None
+            ),
         )
 
     def reccobeats(self) -> tuple[dict[str, tuple], dict[str, tuple]]:
@@ -304,17 +308,35 @@ def credits_absents(
     """`[(rôle, nom)]` que la page crédite et que la fiche n'a pas : ni par l'ID Genius,
     ni par le nom, ni parmi les crédits refusés à la main."""
     absents = []
-    for role, personnes in sorted(page.credits.items()):
-        siens = en_base.get(role, set())
-        ids = {i for i, _ in siens if i}
-        noms = {normalize_name(n) for _, n in siens}
-        for i, nom in sorted(personnes, key=lambda p: p[1]):
-            if i in ids or compte_supprime(nom) or normalize_name(nom) in refuses:
-                continue
-            if any(meme_personne(nom, n) for n in noms):
-                continue
-            absents.append((role, nom))
-    return absents
+    for c in sorted(page.credits, key=lambda c: (c.role.value, c.name)):
+        role, nom = c.role.value, c.name
+        if compte_supprime(nom) or normalize_name(nom) in refuses:
+            continue
+        cle = cle_de_doublon(nom, role)
+        if any(
+            (i and i == c.genius_artist_id)
+            or meme_personne(nom, n)
+            or cle_de_doublon(n, role) == cle
+            for i, n in en_base.get(role, ())
+        ):
+            continue
+        absents.append((role, nom))
+    return list(dict.fromkeys(absents))
+
+
+def credits_en_trop(
+    page: PageGenius, de_genius: list[tuple[str, str, int | None]]
+) -> list[tuple[str, str]]:
+    """`[(rôle, nom)]` des crédits `(nom, rôle, ID Genius)` que la fiche ne tient que de
+    Genius et que la page n'a plus. Sans ID, la personne n'a pas de page : l'API ne la
+    donne jamais, son silence ne dit rien."""
+    if not page.credits:
+        return []
+    return sorted(
+        (role, nom)
+        for nom, role, gid in de_genius
+        if gid and not est_credite(page.credits, nom, role, gid)
+    )
 
 
 def compte_supprime(nom: str) -> bool:

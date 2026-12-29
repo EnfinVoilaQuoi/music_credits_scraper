@@ -320,6 +320,7 @@ class TrackRepository(
                         for frais, source in (
                             (track._credits_genius_frais, "genius"),
                             (track._credits_discogs_frais, "discogs"),
+                            (track._credits_api_frais, "genius_api"),
                         )
                         if frais
                     }
@@ -551,6 +552,7 @@ class TrackRepository(
                 for frais, source in (
                     ("_credits_genius_frais", "genius"),
                     ("_credits_discogs_frais", "discogs"),
+                    ("_credits_api_frais", "genius_api"),
                 ):
                     if not getattr(track, frais):
                         continue

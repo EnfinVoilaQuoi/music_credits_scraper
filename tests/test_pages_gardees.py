@@ -107,7 +107,15 @@ def _spotify(garder, titre="Un", artiste="Isha", ms=200_000, compteur="1000"):
     )
 
 
-def _genius(garder, principal=(7, "Isha"), producteurs=(), invites=()):
+_LABELS = [(3, "Bendo Music"), (4, "DKZ Record")]
+
+
+def _samples(*titres):
+    chansons = [{"title": t, "url": f"https://genius.com/{t}"} for t in titres]
+    return {"relationship_type": "samples", "songs": chansons}
+
+
+def _genius(garder, principal=(7, "Isha"), producteurs=(), invites=(), **autres):
     personnes = lambda ps: [{"id": i, "name": n} for i, n in ps]  # noqa: E731
     garder(
         "genius_api",
@@ -119,6 +127,7 @@ def _genius(garder, principal=(7, "Isha"), producteurs=(), invites=()):
                     "primary_artist": {"id": principal[0], "name": principal[1]},
                     "producer_artists": personnes(producteurs),
                     "featured_artists": personnes(invites),
+                    **autres,
                 }
             }
         },
@@ -195,7 +204,7 @@ class TestPlateformes:
 class TestGenius:
     def test_les_credits_que_la_page_a_en_plus(self, data_manager, isha, garder):
         """« We Major » : ni Nas ni Really Doe."""
-        f = _fiche(data_manager, isha, "Un", genius_id=5)
+        f = _fiche(data_manager, isha, "Un", genius_id=5, last_scraped=datetime.now())
         _credit(data_manager, f, "Stan", "Producer", 1)
         _credit(data_manager, f, "Nas", "Writer", 2)
         _genius(garder, producteurs=[(1, "Stan Smith")], invites=[(2, "Nas")])
@@ -228,6 +237,61 @@ class TestGenius:
             garder,
             producteurs=[(3, "Therapy"), (4, "Deleted Artist 2"), (6, "Refusé à la main")],
             invites=[(7, "Isha")],
+        )
+        assert _cas(data_manager) == []
+
+    def test_tous_les_roles_se_comparent(self, data_manager, isha, garder):
+        """« DKZ Record » (Label) disparu de 13 fiches de Django, sans un mot de l'audit."""
+        f = _fiche(data_manager, isha, "Un", genius_id=5)
+        _credit(data_manager, f, "Bendo Music", "Label", 3)
+        label = {"label": "Label", "artists": [{"id": i, "name": n} for i, n in _LABELS]}
+        _genius(garder, custom_performances=[label])
+        with closing(au._connexion(data_manager.db_path)) as c:
+            (cas,) = familles.ecarts_avec_les_pages(c, au._pistes(c, None))
+        assert cas.famille == "credit_de_la_page"
+        assert "DKZ Record (Label)" in cas.libelle and "Bendo" not in cas.libelle
+
+    @pytest.mark.parametrize(
+        ("scrape", "source", "autres", "gid", "vus"),
+        [
+            ("2026-10-14 20:35:44", "genius", None, 2, 1),
+            ("2026-10-14 20:35:44", "genius", "genius_api", 2, 1),
+            # Lue avant que la date se note (« Freestyle Couvre Feu » de Damso).
+            (None, "genius", None, 2, 1),
+            # Discogs le donne aussi : il ne dépend plus de Genius.
+            ("2026-10-14 20:35:44", "genius", "discogs", 2, 0),
+            # Sans page Genius : l'API ne donne jamais cette personne.
+            ("2026-10-14 20:35:44", "genius", None, None, 0),
+            # La page web, plus récente, le porte encore.
+            ("2099-01-01", "genius", None, 2, 0),
+        ],
+    )
+    def test_ce_que_genius_a_retire(
+        self, data_manager, isha, garder, scrape, source, autres, gid, vus
+    ):
+        """« FRIED » : Ty Dolla $ign, producteur que la page n'a plus."""
+        f = _fiche(data_manager, isha, "Un", genius_id=5, last_scraped=scrape)
+        _credit(data_manager, f, "Stan", "Producer", 1)
+        _credit(data_manager, f, "Ty Dolla $ign", "Producer", gid)
+        _sql(
+            data_manager,
+            "UPDATE credits SET source = :s, confirme_par = :c WHERE name LIKE 'Ty%'",
+            s=source,
+            c=autres,
+        )
+        _genius(garder, producteurs=[(1, "Stan")])
+        assert _cas(data_manager) == [("credit_retire_de_la_page", "run")] * vus
+
+    def test_les_samples_de_la_page(self, data_manager, isha, garder):
+        f = _fiche(data_manager, isha, "Un", genius_id=5)
+        _genius(garder, song_relationships=[_samples("Neuf")])
+        assert _cas(data_manager) == [("lien_de_la_page", "run")]
+        posee = {"type": "samples", "title": "Neuf", "url": "https://genius.com/Neuf"}
+        _sql(
+            data_manager,
+            "UPDATE tracks SET relationships = :r WHERE id = :i",
+            r=json.dumps([posee]),
+            i=f,
         )
         assert _cas(data_manager) == []
 

@@ -644,6 +644,9 @@ class Track:
     # (2026-10-10, *808s & Heartbreak* chez Kanye et Kid Cudi : chaque ligne
     # relue récupérait par l'union les crédits hors piste de l'autre).
     _credits_discogs_frais: bool = field(default=False, repr=False)
+    # Et pour l'API Genius, quand sa dernière réponse a ôté un crédit
+    # (`credits_genius_api.poser`) : la sœur le rendait par l'union (2026-12-29).
+    _credits_api_frais: bool = field(default=False, repr=False)
     # Parutions vues pendant le run. Consommées et vidées par ``save_track``.
     release_observations: list["ReleaseObservation"] = field(default_factory=list, repr=False)
 

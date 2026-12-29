@@ -10,6 +10,9 @@ RENSEIGNÉ, elle ne vide jamais une sœur* — et c'est elle qui rend l'ordre
 d'écriture inoffensif.
 """
 
+import json
+from datetime import datetime
+
 import pytest
 from sqlalchemy import text
 
@@ -397,6 +400,44 @@ def test_un_disque_discogs_relu_vaut_pour_les_soeurs(data_manager, famille):
             )
         }
     assert noms == {"No I.D."}
+
+
+def test_un_credit_ote_par_genius_part_aussi_des_soeurs(data_manager, famille):
+    """2026-12-29 : 86 des 318 fiches au crédit ôté par Genius ont une sœur, où la voix
+    de l'ancienne réponse de l'API le tenait encore ; l'union le rendait à la fiche."""
+    from src.utils.credits_genius_api import poser
+
+    riche, pauvre = famille
+    ote = {"role": CreditRole.PRODUCER, "name": "Ty Dolla $ign", "genius_artist_id": 2}
+    garde = {"role": CreditRole.PRODUCER, "name": "Stan", "genius_artist_id": 1}
+    pauvre.credits = [
+        Credit(source="genius", confirmations=frozenset({"genius_api"}), **c) for c in (ote, garde)
+    ]
+    data_manager.save_track(pauvre)
+    # La page web est relue : l'ancienne voix de l'API porte seule le crédit ôté.
+    riche.credits = [Credit(source="genius", **garde), Credit(source="genius_api", **ote)]
+    riche._credits_genius_frais = True
+    data_manager.save_track(riche)
+    assert poser(riche, {"producer_artists": [{"id": 1, "name": "Stan"}]})
+    data_manager.save_track(riche)
+    with data_manager.engine.connect() as conn:
+        lignes = conn.execute(text("SELECT track_id, name FROM credits")).fetchall()
+    assert sorted(map(tuple, lignes)) == sorted([(riche.id, "Stan"), (pauvre.id, "Stan")])
+
+
+def test_un_sample_ote_par_genius_part_aussi_des_soeurs(data_manager, famille):
+    riche, pauvre = famille
+    ancien = [{"type": "samples", "title": "Ôté", "url": "u1"}]
+    for t in (pauvre, riche):
+        data_manager.record_relationships(t.id, ancien)
+    riche.relationships = [{"type": "samples", "title": "Neuf", "url": "u2"}]
+    riche.last_scraped = datetime.now()
+    data_manager.save_track(riche)
+    data_manager.record_relationships(riche.id, riche.relationships)
+    for t in (riche, pauvre):
+        assert [r["title"] for r in json.loads(_colonne(data_manager, t.id, "relationships"))] == [
+            "Neuf"
+        ]
 
 
 def test_le_total_youtube_de_la_soeur_suit_ses_videos(data_manager, famille):

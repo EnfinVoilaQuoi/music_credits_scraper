@@ -11,15 +11,18 @@ from datetime import datetime
 from src.persistence.brut import DonneesAbsentes
 from src.services.familles_audit.modele import ERREUR, Cas, _lib
 from src.services.panneau.modele import DECISION, RUN
+from src.utils.credit_sources import lire as lire_confirmations
 from src.utils.dates_parutions import date_de_piste_deezer, memes_jours
 from src.utils.pages_gardees import (
     Page,
     PagesGardees,
     artiste_inconnu,
     credits_absents,
+    credits_en_trop,
     page_d_un_autre,
 )
 from src.utils.title_matching import normalize_name
+from src.utils.track_soeurs import relations_de_la_page
 from src.utils.version_descriptors import meme_disque
 
 #: Une source arrondit sa durée d'une lecture à l'autre ; Deezer en a corrigé cinq de 2
@@ -35,6 +38,8 @@ TOLERANCE_COMPTEUR = 0.8
 ECART_BPM = 1.5
 #: Une page web lue tant de jours après la réponse de l'API dit mieux qu'elle.
 MARGE_PAGE_WEB_J = 7
+#: La page web et l'API : un crédit qu'une autre source confirme ne dépend plus d'elles.
+SOURCES_GENIUS = frozenset({"genius", "genius_api"})
 
 
 def _noms_de_l_artiste(c) -> dict[str, set[str]]:
@@ -50,7 +55,7 @@ def _noms_de_l_artiste(c) -> dict[str, set[str]]:
 
 
 def ecarts_avec_les_pages(c, pistes) -> list[Cas]:
-    """Cinq familles, une seule lecture du brut par fiche. Sans brut lisible (un
+    """Sept familles, une seule lecture du brut par fiche. Sans brut lisible (un
     worktree, une base de test) : rien."""
     try:
         pages = PagesGardees()
@@ -63,11 +68,14 @@ def ecarts_avec_les_pages(c, pistes) -> list[Cas]:
 def _ecarts(c, pistes, pages: PagesGardees) -> list[Cas]:
     voulues = {t["id"] for t in pistes}
     credits = collections.defaultdict(lambda: collections.defaultdict(set))
-    for tid, nom, role, gid in c.execute(
-        "SELECT track_id, name, role, genius_artist_id FROM credits"
+    de_genius = collections.defaultdict(list)
+    for tid, nom, role, gid, source, autres in c.execute(
+        "SELECT track_id, name, role, genius_artist_id, source, confirme_par FROM credits"
     ):
         if tid in voulues:
             credits[tid][role].add((gid, nom))
+            if {source, *lire_confirmations(autres)} <= SOURCES_GENIUS:
+                de_genius[tid].append((nom, role, gid))
     mesures = {
         (r["track_id"], r["source"], r["field"]): float(r["value"])
         for r in c.execute(
@@ -102,6 +110,7 @@ def _ecarts(c, pistes, pages: PagesGardees) -> list[Cas]:
         if genius:
             cas += _date_genius(t, genius, dates.get((t["id"], "genius")))
             cas += _de_genius(t, genius, siens, refuses[int(t["genius_id"])], artistes)
+            cas += _retires_par_genius(t, genius, de_genius[t["id"]])
     return cas
 
 
@@ -302,6 +311,31 @@ def _de_genius(t, page, siens, refuses: set[str], artistes: dict) -> list[Cas]:
     if a_lui and base and normalize_name(base) != normalize_name(page.principal):
         texte = f"{_lib(t)} : principal « {base} », « {page.principal} » sur Genius"
         cas.append(Cas("principal_de_la_page", t["artiste"], [t["id"]], texte))
+    return cas
+
+
+def _retires_par_genius(t, page, de_genius) -> list[Cas]:
+    """Ce que la fiche garde d'une page que Genius a changée depuis sa lecture : la page
+    web relue tranche (`credits --force-credits --fiches`). Les liens entre morceaux ne
+    viennent que de l'API, la même relecture les reprend."""
+    cas = []
+    # Sans date, la page web fut lue avant qu'on la note, ou jamais (l'API seule).
+    changee = (
+        not t["last_scraped"] or _jours_apres(page.lu_le, t["last_scraped"]) > MARGE_PAGE_WEB_J
+    )
+    partis = credits_en_trop(page, de_genius) if changee else []
+    if partis:
+        dits = ", ".join(f"{nom} ({role})" for role, nom in partis[:5])
+        texte = f"{_lib(t)} : que Genius ne crédite plus, {dits}"
+        cas.append(Cas("credit_retire_de_la_page", t["artiste"], [t["id"]], texte, RUN))
+    actuelles = json.loads(t["relationships"] or "[]")
+    lues = None if page.relations is None else list(page.relations)
+    neuves = relations_de_la_page(actuelles, lues)
+    if neuves is not None:
+        dits = [f"+ {r['title']} ({r['type']})" for r in neuves if r not in actuelles]
+        dits += [f"- {r['title']} ({r['type']})" for r in actuelles if r not in neuves]
+        texte = f"{_lib(t)} : liens changés sur Genius, {', '.join(dits[:5])}"
+        cas.append(Cas("lien_de_la_page", t["artiste"], [t["id"]], texte, RUN))
     return cas
 
 

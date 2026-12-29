@@ -89,11 +89,8 @@ class DepotRelations:
     def record_relationships(self, track_id: int, relationships: list) -> bool:
         """Écrit la colonne `relationships` VERBATIM, `[]` compris.
 
-        Pendant de `record_certifications`, pour la même raison de fond. Nuance
-        honnête : le producteur (`genius_api.apply_song_metadata`) est ADDITIF
-        (`if rels and not track.relationships`), donc aucune victime connue — on
-        aligne pour la cohérence et pour rendre le vidage POSSIBLE, pas pour
-        réparer un défaut constaté.
+        Pendant de `record_certifications` : un retrait doit pouvoir s'écrire (un sample
+        que Genius a ôté, `relations_de_la_page`).
 
         Écrit sur UNE ligne, donc deux règles des sœurs s'appliquent ici
         (2026-10-19, `soeurs_divergentes` 10 → 48) : jamais de clé locale à la

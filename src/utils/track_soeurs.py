@@ -259,14 +259,36 @@ def hors_page(relation: dict) -> bool:
     return origine == ORIGINE_MANUELLE or origine.startswith("regle:")
 
 
-def relations_de_la_page(actuelles, lues: list) -> list | None:
-    """PUR. Les relations de la fiche une fois sa page Genius lue (`lues`) : la première
-    lecture les pose, à côté de celles posées hors page, qui ne prouvent pas que la page
-    a été lue. None si la page n'apporte rien ou a déjà donné les siennes."""
-    actuelles = list(actuelles or [])
-    if not lues or not all(hors_page(r) for r in actuelles):
+#: Les types que seule la page Genius pose : elle seule peut les retirer. « remix_of » et
+#: « version_of » viennent aussi de nos règles, sans marque d'origine sur les anciennes.
+_TYPES_DE_LA_PAGE = frozenset({"samples", "interpolates", "cover_of", "translation_fr"})
+
+
+def relations_de_la_page(actuelles, lues: list | None) -> list | None:
+    """PUR. Les relations de la fiche une fois sa page Genius lue (`lues`, None si la
+    réponse n'en dit rien) : la dernière lecture fait foi, une relation gardée garde son
+    année. Reste ce que la page ne donne pas : posé à la main ou par une règle. Un
+    « remix_of » ne cède qu'à celui de la page. None si rien ne change (jusqu'au
+    2026-12-29, la première lecture figeait les samples : 123 fiches)."""
+    if lues is None:
         return None
-    return [*lues, *actuelles]
+
+    def cle(r):
+        return r.get("type"), r.get("url") or r.get("title")
+
+    actuelles = list(actuelles or [])
+    siennes = {cle(r): r for r in actuelles}
+    donnees = {cle(r): siennes.get(cle(r), r) for r in lues}
+    remplacables = _TYPES_DE_LA_PAGE | ({"remix_of"} & {type_ for type_, _ in donnees})
+    restent = [
+        r
+        for r in actuelles
+        if cle(r) not in donnees
+        and (hors_page(r) or r.get("track_id") or r.get("type") not in remplacables)
+    ]
+    if donnees.keys() <= siennes.keys() and len(donnees) + len(restent) >= len(siennes):
+        return None
+    return [*donnees.values(), *restent]
 
 
 def avec_relations_manuelles(relations_json: str | None, toutes: list) -> str | None:

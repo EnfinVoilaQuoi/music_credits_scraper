@@ -16,6 +16,7 @@ from datetime import datetime, timedelta
 from src.models import Artist, Track
 from src.models.track import _PRODUCER_ROLES, _WRITER_ROLES
 from src.observability import source_usage
+from src.services.detail_genius_garde import rafraichir
 from src.services.runtime import (
     ABSENCE_CREDITS_DISCOGS,
     ABSENCE_CREDITS_GENIUS,
@@ -725,6 +726,15 @@ def _phase_genius(p: _Passage) -> None:
             should_stop=p.hooks.should_stop,
         )
     p.au_fil.sauver()
+    # Les pages LUES dans ce passage, pas celles qui ont échoué.
+    rafraichir(
+        [
+            t
+            for t in a_lire
+            if isinstance(t.last_scraped, datetime)
+            and t.last_scraped.replace(tzinfo=None) >= debut_lecture
+        ]
+    )
     # « Page not found » : une RÉPONSE, constat daté ; une page LUE lève
     # le constat d'une page revenue (`pages_supprimees`).
     introuvables = set(bilan.genius.get("introuvables") or ())

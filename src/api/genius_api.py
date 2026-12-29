@@ -1124,7 +1124,10 @@ class GeniusAPI:
             changed = True
 
         rels = self._extract_relationships(song)
-        posees = relations_de_la_page(track.relationships, rels)
+        # Sans la clé, la réponse ne dit rien des liens : elle n'en retire aucun.
+        posees = relations_de_la_page(
+            track.relationships, rels if song.get("song_relationships") else None
+        )
         if posees is not None:
             track.relationships = posees
             # `save_track` n'écrit plus la colonne : c'est

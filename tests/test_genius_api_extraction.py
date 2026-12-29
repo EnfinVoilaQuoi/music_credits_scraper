@@ -474,13 +474,23 @@ class TestApplicationDesMetadonnees:
         assert t.youtube_url == "https://officiel"
         assert t.youtube_url_source == "genius_media"
 
-    def test_relations_existantes_non_ecrasees(self):
+    def test_les_relations_suivent_la_page_sans_perdre_les_notres(self):
         api = self._api_avec(
             {"song_relationships": [{"relationship_type": "samples", "songs": [{"title": "X"}]}]}
         )
-        t = _track(relationships=[{"type": "deja", "title": "Là"}])
-        api.apply_song_metadata(t)
-        assert t.relationships[0]["title"] == "Là"
+        t = _track(
+            relationships=[
+                {"type": "version_of", "title": "La nôtre"},
+                {"type": "samples", "title": "Ôté par Genius"},
+            ]
+        )
+        assert api.apply_song_metadata(t) is True
+        assert [r["title"] for r in t.relationships] == ["X", "La nôtre"]
+
+    def test_une_reponse_sans_liens_n_en_retire_aucun(self):
+        t = _track(relationships=[{"type": "samples", "title": "Là"}])
+        self._api_avec({}).apply_song_metadata(t)
+        assert [r["title"] for r in t.relationships] == ["Là"]
 
     def test_pochettes_ne_declenchent_pas_de_sauvegarde(self):
         """Les pochettes ne sont pas persistées (aucune colonne) : elles sont

@@ -177,7 +177,9 @@ def dates_a_corriger(c, pistes) -> list[tuple[sqlite3.Row, str, str, str]]:
 def parutions_a_corriger(c, artistes) -> list[tuple[int, int, str, str, str]]:
     """`[(parution, artiste, titre, date en base, date de son album Deezer)]` : la parution
     née de la date d'une piste remise en ligne. Une date Genius, ou celle que ses fiches
-    portent le plus (*Eat At Whitey's*, 2000, que Deezer dit de 1998), fait foi."""
+    portent le plus (*Eat At Whitey's*, 2000, que Deezer dit de 1998), fait foi. Un 1er
+    janvier de Deezer antérieur à tous ses morceaux aussi se trompe : « Prototype / Ghetto
+    Musick » au 2001-01-01, deux titres de 2003."""
     portees = collections.defaultdict(collections.Counter)
     for rid, jour in c.execute(
         "SELECT x.release_id, substr(t.release_date, 1, 10) FROM release_tracks x "
@@ -195,7 +197,8 @@ def parutions_a_corriger(c, artistes) -> list[tuple[int, int, str, str, str]]:
             if aid not in artistes or portees[rid][date] * 2 > sum(portees[rid].values()):
                 continue
             juste = date_de_piste_deezer(date, pages.date_album_deezer(album), titre)
-            if juste != date:
+            avant_ses_morceaux = juste.endswith("-01-01") and juste < min(portees[rid], default="")
+            if juste != date and not avant_ses_morceaux:
                 trouvees.append((rid, aid, titre, date, juste))
     return trouvees
 

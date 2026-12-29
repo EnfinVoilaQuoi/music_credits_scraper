@@ -26,7 +26,7 @@ from typing import Any
 from src.utils.bpm_vote import BPM_SOURCE_RANK, reconcile_bpm, sanitize_bpm
 from src.utils.logger import get_logger
 from src.utils.lyrics_sync import RECUL_FAUTIF_S, compare_synced, en_ordre, recul_du_minutage
-from src.utils.morceaux_caches import durees_du_morceau_seul
+from src.utils.morceaux_caches import LABEL_LRC, SOURCE_LRC, durees_du_morceau_seul
 from src.utils.seuils_durees import AUTRE_VERSION_S, MEME_ENREGISTREMENT_S, MEME_FICHIER_S
 from src.utils.sources_par_id import CATALOGUES
 
@@ -727,6 +727,7 @@ def _reconcile_lyrics_synced(
       - sinon Deezer (`deezer_paroles`, lu par ID) → verdict direct `confidence=1` ;
       - sinon si Musixmatch a répondu → verdict direct `confidence=1` (source 4,
         asymétrie assumée : jamais croisée) ;
+      - sinon, pour un morceau caché, sa part du LRC de son principal (`fichier_commun`) ;
       - sinon le CALAGE des paroles sur l'audio (`calage`), une estimation.
     `Resolution.source` = LABEL du verdict (`LRCLIB`/`YouTube Music`/`Deezer`/`Musixmatch`/
     `Calage audio`)
@@ -839,6 +840,10 @@ def _reconcile_lyrics_synced(
     mxm = by_source.get("musixmatch")
     if mxm is not None:
         return Resolution(LYRICS_SYNCED_FIELD, en_ordre(mxm.value), "Musixmatch", 1.0)
+    commun = by_source.get(SOURCE_LRC)
+    if commun is not None:
+        # La part d'un morceau caché dans le LRC de son principal (2026-12-29).
+        return Resolution(LYRICS_SYNCED_FIELD, commun.value, LABEL_LRC, 1.0)
     calage = by_source.get("calage")
     if calage is not None:
         # Paroles Genius calées sur l'audio par `scripts/caler_paroles.py`
@@ -854,7 +859,9 @@ def _reconcile_lyrics_synced(
 
 
 #: Sources dont une observation `lyrics_synced` est un LRC candidat.
-_SOURCES_LRC = frozenset({"lrclib", "ytmusic", "deezer_paroles", "musixmatch", "calage"})
+_SOURCES_LRC = frozenset(
+    {"lrclib", "ytmusic", "deezer_paroles", "musixmatch", SOURCE_LRC, "calage"}
+)
 
 
 def apply_resolutions(track, resolutions: dict[str, Resolution]) -> None:

@@ -15,6 +15,7 @@ from src.utils import morceaux_caches
 from src.utils import reconcile as _reconcile
 from src.utils.journal_fusions import JournalDeFusion
 from src.utils.logger import get_logger
+from src.utils.lyrics_sync import en_ordre
 from src.utils.observation import Observation
 from src.utils.paroles_genius import a_des_paroles
 from src.utils.reconcile import (
@@ -37,6 +38,9 @@ from src.utils.track_soeurs import (
 )
 
 logger = get_logger(__name__)
+
+#: La source dont un morceau caché prend sa part, dans l'ordre du verdict.
+_SOURCES_DE_LA_PART = ("lrclib", "ytmusic", "deezer_paroles", "musixmatch")
 
 
 class DepotVerdicts:
@@ -371,6 +375,8 @@ class DepotVerdicts:
         )
         if ligne is None:
             return
+        audios = audios_des_lrc(lues)
+        obs = self._separer_lrc_caches(conn, track_id, obs, audios, lues)
         res = _reconcile_lyrics_synced(
             obs,
             _clean_duration(ligne["duration"]),
@@ -378,7 +384,7 @@ class DepotVerdicts:
             bool(ligne["instrumental"]),
             duree_confirmee=self._duree_confirmee(conn, track_id, ligne["duration"]),
             titre=ligne["title"],
-            audios=audios_des_lrc(lues),
+            audios=audios,
             fournisseurs=fournisseurs_des_lrc(lues),
             catalogues={o.source: o.value for o in lues if o.field == "duration"},
         )
@@ -399,6 +405,83 @@ class DepotVerdicts:
             ),
             {"v": res.value, "s": res.source, "c": conf, "t": track_id},
         )
+
+    def _separer_lrc_caches(self, conn, track_id: int, obs: list, audios: dict, lues: list):
+        """Les LRC d'un principal, sans la part de ses morceaux cachés ; chaque caché
+        reçoit la sienne (`morceaux_caches.decouper_lrc`, 2026-12-29 : « Taga », 190 s,
+        gardait un LRC de 304 s ; « Quidam » n'en avait plus aucun). Les observations
+        restent entières, seul le verdict lit la coupe. `audios` perd ceux des LRC
+        coupés : ils décrivent le fichier commun."""
+        brutes = conn.execute(
+            text("SELECT relationships FROM tracks WHERE id = :t AND relationships LIKE :motif"),
+            {"t": track_id, "motif": f'%"{morceaux_caches.TYPE}"%'},
+        ).scalar()
+        if not brutes:
+            return obs
+        durees = [_clean_duration(o.value) for o in lues if o.field == "duration"]
+        durees += audios.values()
+        # Le dernier du fichier d'abord : le précédent se cherche dans ce qui reste.
+        for relation in reversed(json.loads(brutes)):
+            if not isinstance(relation, dict) or relation.get("type") != morceaux_caches.TYPE:
+                continue
+            caches = self._fiches_du_cache(conn, track_id, relation)
+            paroles = next((c.lyrics for c in caches if c.lyrics), None)
+            duree = next((d for c in caches if (d := _clean_duration(c.duration))), None)
+            parts = {}
+            for i, o in enumerate(obs):
+                coupe = morceaux_caches.decouper_lrc(en_ordre(o.value), paroles, durees, duree)
+                if coupe is not None:
+                    obs[i] = Observation(o.field, coupe[0], o.source, o.confidence, o.seen_at)
+                    parts[o.source] = coupe[1]
+                    audios.pop(o.source, None)
+            if parts:
+                source = next((s for s in _SOURCES_DE_LA_PART if s in parts), min(parts))
+                for c in caches:
+                    self._donner_sa_part(conn, c.id, parts[source])
+        return obs
+
+    @staticmethod
+    def _fiches_du_cache(conn, track_id: int, relation: dict) -> list:
+        """Les fiches (sœurs comprises) du morceau caché d'une relation : par sa page,
+        sinon par son titre chez l'artiste du principal ou de ses lignes sœurs."""
+        colonnes = "SELECT id, lyrics, duration FROM tracks"
+        if relation.get("url"):
+            return conn.execute(
+                text(f"{colonnes} WHERE genius_url = :u ORDER BY id"), {"u": relation["url"]}
+            ).all()
+        gid = conn.execute(
+            text("SELECT genius_id FROM tracks WHERE id = :t"), {"t": track_id}
+        ).scalar()
+        lignes = [track_id, *ids_soeurs(conn, track_id, gid)[0]]
+        return conn.execute(
+            text(
+                f"{colonnes} WHERE title = :titre AND id NOT IN :ids AND artist_id IN "
+                "(SELECT artist_id FROM tracks WHERE id IN :ids) ORDER BY id"
+            ).bindparams(bindparam("ids", expanding=True)),
+            {"titre": relation.get("title"), "ids": lignes},
+        ).all()
+
+    def _donner_sa_part(self, conn, cache_id: int, lrc: str) -> None:
+        """Pose la part du morceau caché en observation, et recalcule son LRC."""
+        cle = {"t": cache_id, "s": morceaux_caches.SOURCE_LRC}
+        en_base = conn.execute(
+            text(
+                "SELECT value FROM observations "
+                "WHERE track_id = :t AND field = 'lyrics_synced' AND source = :s"
+            ),
+            cle,
+        ).scalar()
+        if en_base != lrc:
+            conn.execute(
+                text(
+                    "INSERT INTO observations (track_id, field, value, source, seen_at) "
+                    "VALUES (:t, 'lyrics_synced', :v, :s, :now) "
+                    "ON CONFLICT(track_id, field, source) "
+                    "DO UPDATE SET value = excluded.value, seen_at = excluded.seen_at"
+                ),
+                {**cle, "v": lrc, "now": datetime.now()},
+            )
+        self._rearbitrer_lrc(conn, cache_id)
 
     # ── Chantier A : recalcul en fin de transaction ─────────────────────────────
     #: Clé de `Connection.info` : les fiches dont un FAIT a bougé dans la

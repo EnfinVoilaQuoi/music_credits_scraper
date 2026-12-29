@@ -90,6 +90,9 @@ def sauvegarder(
     dossier.mkdir(parents=True, exist_ok=True)
     if not forcer and not a_faire(dossier, maintenant, jours):
         return None
+    if _copie_en_cours(dossier, maintenant):
+        logger.info("Copie du brut déjà en cours dans un autre programme : rien à faire")
+        return None
     besoin = source.stat().st_size * _MARGE
     libre = shutil.disk_usage(dossier).free
     if libre < besoin:
@@ -120,6 +123,15 @@ def sauvegarder(
     return cible
 
 
+def _copie_en_cours(dossier: Path, maintenant: datetime) -> bool:
+    """Un autre programme copie-t-il déjà ? Quatre audits finis ensemble en lançaient
+    quatre, 45 Go et le disque saturé (2026-12-29)."""
+    return any(
+        maintenant - datetime.fromtimestamp(p.stat().st_mtime) < _COPIE_VIVANTE
+        for p in dossier.glob(f"{_PREFIXE}*{_SUFFIXE}.part")
+    )
+
+
 def _oter_les_copies_interrompues(dossier: Path, maintenant: datetime) -> None:
     """Les `.part` d'une copie tuée, jusqu'à 21 Go que rien ne retirait. Celle de
     moins d'un jour peut être en cours."""
@@ -129,6 +141,9 @@ def _oter_les_copies_interrompues(dossier: Path, maintenant: datetime) -> None:
             partielle.unlink()
             logger.info(f"🧹 Copie du brut interrompue, retirée : {partielle.name}")
 
+
+#: Un `.part` écrit depuis moins longtemps que ça : la copie tourne encore.
+_COPIE_VIVANTE = timedelta(minutes=10)
 
 #: Pages copiées par tranche (4 Kio la page : 32 Mio par tranche).
 _PAGES_PAR_TRANCHE = 8192

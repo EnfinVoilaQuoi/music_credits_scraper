@@ -163,7 +163,7 @@ def _pauvre_et_etranger(paroles: str | None, lrc: str | None) -> bool:
     return len(paires) >= PAIRES_MIN_PAUVRE and not paires & bigrammes(paroles)
 
 
-def _part_des_paires(paroles: str | None, lrc: str | None) -> float:
+def part_des_paires(paroles: str | None, lrc: str | None) -> float:
     """Part des paires de mots du LRC que portent les paroles."""
     siennes = bigrammes(lrc)
     return len(siennes & bigrammes(paroles)) / len(siennes) if siennes else 1.0
@@ -182,7 +182,7 @@ def _deborde_en_etranger(paroles: str | None, lrc: str | None, duree) -> bool:
     if part >= SEUIL_FAUX and (
         # Des paroles Genius PARTIELLES n'ont pas les paires du LRC complet.
         len(mots(paroles)) < MOTS_MIN_FACE_AU_PAUVRE
-        or _part_des_paires(paroles, lrc) >= SEUIL_PAIRES_DEBORDEMENT
+        or part_des_paires(paroles, lrc) >= SEUIL_PAIRES_DEBORDEMENT
     ):
         return False
     from src.utils.lrc_garde import fin_du_lrc

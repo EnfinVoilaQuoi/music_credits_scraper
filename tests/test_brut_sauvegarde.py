@@ -77,6 +77,15 @@ def test_sans_place_rien_n_est_ecrit(source, tmp_path, monkeypatch):
     assert copies(tmp_path / "copies") == []
 
 
+def test_une_seule_copie_a_la_fois(source, tmp_path):
+    """Quatre audits lancés ensemble copiaient chacun le brut (2026-12-29)."""
+    dossier = tmp_path / "copies"
+    dossier.mkdir()
+    (dossier / "brut_20261229_012335.db.part").write_bytes(b"en cours")
+    assert sauvegarder(source, dossier) is None
+    assert copies(dossier) == []
+
+
 def test_sans_brut_rien_a_copier(tmp_path):
     assert sauvegarder(tmp_path / "absent.db", tmp_path / "copies", maintenant=T0) is None
 

@@ -12,6 +12,9 @@ même relation (comme `utils.extraits`). Ce qui en découle au recalcul de la fi
   début exact du second, les sépare ; relire la page ne les recolle pas ;
 - DURÉE : une source qui mesure le fichier commun ne donne pas la durée du principal
   quand une autre le mesure seul (`durees_du_morceau_seul`) ;
+- PAROLES SYNCHRONISÉES : le LRC du fichier commun se coupe au même endroit
+  (`decouper_lrc`), et le caché reçoit sa part, ramenée à zéro. Les observations du
+  principal gardent le LRC entier, tel que la source le sert ;
 - STREAMS : ceux du fichier commun restent au principal. Le caché n'en a que s'il a sa
   propre piste (« Samedi soir » de MC Solaar) : rien ne se compte deux fois.
 """
@@ -25,6 +28,11 @@ from src.utils.title_matching import normalize_title
 
 #: Type de la relation, du principal vers le morceau caché.
 TYPE = "morceau_cache"
+
+#: Source de l'observation `lyrics_synced` du caché : sa part du LRC de son principal.
+#: Elle cède à tout LRC publié pour lui seul.
+SOURCE_LRC = "fichier_commun"
+LABEL_LRC = "Fichier commun"
 
 #: Écart (s) au-delà duquel deux durées ne mesurent pas le même contenu : le plus court
 #: morceau caché connu ajoute une minute ; deux masterings diffèrent de quelques secondes.
@@ -171,7 +179,7 @@ def debut_dans_le_lrc(lrc: str | None, paroles_cache: str | None) -> float | Non
         and (n := normalize_title(v))
     ][:_VERS_DE_REPERE]
     if len(vers) < _VERS_DE_REPERE:
-        return None
+        return _debut_apres_un_silence(lrc, paroles_cache)
     repere, meilleur, place = " ".join(vers), _RESSEMBLANCE_MIN, None
     # La première ligne du LRC serait le début du principal : jamais le caché.
     for i in range(1, len(lignes) - _VERS_DE_REPERE + 1):
@@ -180,7 +188,7 @@ def debut_dans_le_lrc(lrc: str | None, paroles_cache: str | None) -> float | Non
         if note > meilleur:
             meilleur, place = note, i
     if place is None:
-        return None
+        return _debut_apres_un_silence(lrc, paroles_cache)
     # La fenêtre peut prendre un dernier vers du principal (« Taga ») : le premier vers
     # du caché, s'il s'y reconnaît, dit la ligne exacte.
     for t, n in lignes[place : place + _VERS_DE_REPERE]:
@@ -189,20 +197,78 @@ def debut_dans_le_lrc(lrc: str | None, paroles_cache: str | None) -> float | Non
     return lignes[place][0]
 
 
+#: Le silence (s) qui sépare deux morceaux d'un fichier, au moins.
+_SILENCE_MIN_S = 10
+#: Part des paires de mots de la fin du LRC qui sont dans les paroles du caché, au moins ;
+#: et de son début, au plus.
+_PART_DU_CACHE_MIN = 0.6
+_PART_DU_PRINCIPAL_MAX = 0.3
+
+
+def _debut_apres_un_silence(lrc: str | None, paroles_cache: str | None) -> float | None:
+    """Repli quand les premiers vers ne se retrouvent pas (« Règlement de compte » de
+    Sinik : l'intro parlée est écrite autrement sur Genius) : le silence après lequel le
+    LRC porte les paroles du caché, et avant lequel il ne les porte pas."""
+    from src.utils.concordance_paroles import part_des_paires
+    from src.utils.lyrics_sync import parse_lrc
+
+    lignes = [(t, texte) for t, texte in parse_lrc(lrc or "") if texte.strip()]
+    meilleur, debut = 0.0, None
+    for i in range(1, len(lignes)):
+        if lignes[i][0] - lignes[i - 1][0] < _SILENCE_MIN_S:
+            continue
+        avant = part_des_paires(paroles_cache, "\n".join(x for _, x in lignes[:i]))
+        apres = part_des_paires(paroles_cache, "\n".join(x for _, x in lignes[i:]))
+        if apres < _PART_DU_CACHE_MIN or avant > _PART_DU_PRINCIPAL_MAX:
+            continue
+        if apres - avant > meilleur:
+            meilleur, debut = apres - avant, lignes[i][0]
+    return debut
+
+
+def decouper_lrc(
+    lrc: str | None, paroles_cache: str | None, durees, duree_cache=None
+) -> tuple[str, str] | None:
+    """`(LRC du principal, LRC du caché)`, ou None si le LRC ne porte pas le caché.
+    `durees` : celles connues du fichier et du principal seul ; le fichier est la plus
+    courte qui contient le LRC. Le caché commence où sa durée le place, musique d'avant
+    le chant comprise, sinon à son premier vers. Sa part finit par un horodatage vide :
+    la fin du fichier, donc sa durée."""
+    from src.utils.lyrics_sync import parse_lrc
+
+    debut = debut_dans_le_lrc(lrc, paroles_cache)
+    if debut is None:
+        return None
+    lignes = parse_lrc(lrc)
+    fin = lignes[-1][0]
+    fichier = min((float(d) for d in durees if d and float(d) >= fin), default=fin)
+    dernier = max((t for t, texte in lignes if t < debut and texte.strip()), default=0.0)
+    origine = debut
+    if duree_cache and dernier <= fichier - float(duree_cache) <= debut:
+        origine = fichier - float(duree_cache)
+    principal, _ = separer_lrc(lrc, debut)
+    du_cache = [(t - origine, texte) for t, texte in lignes if t >= debut]
+    if fichier > fin:
+        du_cache.append((fichier - origine, ""))
+    return principal, _ecrire_lrc(du_cache)
+
+
+def _ecrire_lrc(lignes) -> str:
+    centiemes = [(round(t * 100), texte) for t, texte in lignes]
+    return "\n".join(
+        f"[{c // 6000:02d}:{c % 6000 // 100:02d}.{c % 100:02d}] {texte}".rstrip()
+        for c, texte in centiemes
+    )
+
+
 def separer_lrc(lrc: str, debut: float) -> tuple[str, str]:
     """`(LRC du principal, LRC du caché)`, le second ramené à zéro."""
     from src.utils.lyrics_sync import parse_lrc
 
-    def ecrire(lignes, origine=0.0):
-        return "\n".join(
-            f"[{int((t - origine) // 60):02d}:{(t - origine) % 60:05.2f}] {texte}"
-            for t, texte in lignes
-        )
-
     lignes = parse_lrc(lrc)
     return (
-        ecrire([x for x in lignes if x[0] < debut]),
-        ecrire([x for x in lignes if x[0] >= debut], debut),
+        _ecrire_lrc([x for x in lignes if x[0] < debut]),
+        _ecrire_lrc([(t - debut, texte) for t, texte in lignes if t >= debut]),
     )
 
 

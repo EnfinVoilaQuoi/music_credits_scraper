@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from contextlib import closing
 
 from src.persistence.brut import DonneesAbsentes
 from src.services.familles_audit.modele import Cas, _lib
 from src.services.panneau.modele import DECISION, RUN
 from src.utils.concordance_paroles import lrc_dementi, paroles_de_reference, recouvrement
+from src.utils.morceaux_caches import coupures
 from src.utils.pages_gardees import PagesGardees
 from src.utils.paroles_de_la_page import ecart_de_paroles
 from src.utils.seuils_durees import MEME_FICHIER_S
@@ -33,6 +35,9 @@ def paroles_de_leur_page(pistes) -> list[Cas]:
             if ecart == "autre":
                 texte = f"{_lib(t)} : ses paroles ne sont pas celles de sa page Genius"
                 cas.append(Cas("paroles_de_la_page", t["artiste"], [t["id"]], texte))
+            elif ecart == "tronquées" and coupures(json.loads(t["relationships"] or "[]")):
+                # Le texte de son morceau caché, ôté exprès : le relire ne le rendrait pas.
+                continue
             elif ecart:
                 texte = f"{_lib(t)} : paroles {ecart} en base, présentes sur sa page Genius"
                 cas.append(Cas("paroles_de_la_page", t["artiste"], [t["id"]], texte, RUN))

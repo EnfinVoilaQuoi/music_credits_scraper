@@ -273,3 +273,66 @@ def test_les_paroles_synchronisees_se_separent(entete):
 @pytest.mark.parametrize("paroles", [None, "[Refrain]\nUn seul vers", "a\nb\nc\nd\ne"])
 def test_un_lrc_du_seul_principal_ne_se_coupe_pas(paroles):
     assert mc.debut_dans_le_lrc(LRC, paroles) is None
+
+
+# ── Le LRC du fichier commun, coupé au recalcul (2026-12-29) ─────────────────
+
+VERS_CACHES = """[Refrain : Vald]
+Je suis un poisson dans l'eau
+Je nage dans l'ocean bleu
+Et j'aime les algues vertes
+Personne ne me voit passer"""
+VERS_DU_PRINCIPAL = "[Couplet]\nPremier couplet du morceau principal\nVoici le dernier vers ici"
+LRC_COMMUN = "\n".join(
+    [
+        "[00:10.00] premier couplet du morceau principal",
+        "[02:30.00] voici le dernier vers ici",
+        "[03:20.00] je suis un poisson dans l'eau",
+        "[03:24.00] je nage dans l'ocean bleu",
+        "[03:28.00] et j'aime les algues vertes",
+        "[03:32.00] personne ne me voit passer",
+    ]
+)
+
+
+def _avec_lrc_commun(dm, vald, duree_cache=(124, "deezer")):
+    cache = _fiche(
+        dm, vald, "Poisson", VERS_CACHES, [duree_cache] if duree_cache else (), genius_id=2
+    )
+    taga = _fiche(dm, vald, "Taga", VERS_DU_PRINCIPAL, [(315, "deezer"), (190, "discogs")])
+    dm.upsert_observations(taga.id, [Observation("lyrics_synced", LRC_COMMUN, "lrclib")])
+    assert service.relier(dm, taga, cache, "Vald")
+    return _relue(dm, vald, taga.id), _relue(dm, vald, cache.id)
+
+
+def test_le_recalcul_donne_a_chacun_sa_part_du_lrc(data_manager, vald):
+    """« Poisson », 124 s au bout de 315 : il commence à 191 s, neuf secondes de musique
+    avant son premier vers. L'observation de la source reste entière."""
+    taga, poisson = _avec_lrc_commun(data_manager, vald)
+    assert taga.lyrics.synced.splitlines()[-1] == "[02:30.00] voici le dernier vers ici"
+    assert taga.lyrics.synced_source == "LRCLIB"
+    lignes = poisson.lyrics.synced.splitlines()
+    assert lignes[0] == "[00:09.00] je suis un poisson dans l'eau"
+    assert lignes[-1] == "[02:04.00]"  # la fin du fichier
+    assert poisson.lyrics.synced_source == mc.LABEL_LRC
+    assert data_manager.rematerialiser() == {}  # le recalcul est stable
+
+
+def test_un_lrc_publie_pour_le_cache_seul_passe_devant(data_manager, vald):
+    _, poisson = _avec_lrc_commun(data_manager, vald)
+    sien = mc.decouper_lrc(LRC_COMMUN, VERS_CACHES, [315], 124)[1].replace("09.00", "09.50")
+    data_manager.upsert_observations(poisson.id, [Observation("lyrics_synced", sien, "lrclib")])
+    assert _relue(data_manager, vald, poisson.id).lyrics.synced_source == "LRCLIB"
+
+
+def test_sans_duree_la_part_du_cache_commence_a_son_premier_vers(data_manager, vald):
+    _, poisson = _avec_lrc_commun(data_manager, vald, duree_cache=None)
+    lignes = poisson.lyrics.synced.splitlines()
+    assert (lignes[0][:10], lignes[-1]) == ("[00:00.00]", "[01:55.00]")  # 315 - 200
+
+
+def test_une_intro_ecrite_autrement_se_retrouve_au_silence():
+    """« Règlement de compte » de Sinik : Genius ouvre sur des mots que le LRC n'a pas."""
+    intro = "[Intro]\nPour Yonea Neochrome\nIls sont la depuis\nToujours inquiets\nInclassable\n"
+    assert mc.debut_dans_le_lrc(LRC_COMMUN, intro + VERS_CACHES) == 200.0
+    assert mc.debut_dans_le_lrc(LRC_COMMUN, intro + "Un tout autre texte\nsans rapport") is None

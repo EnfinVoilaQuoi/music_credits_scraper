@@ -463,6 +463,22 @@ def test_les_paroles_de_leur_page(data_manager, isha, garder, titre, en_base, vu
     assert [x.nature for x in cas] == vus
 
 
+def test_le_texte_d_un_morceau_cache_ne_manque_pas(data_manager, isha, garder):
+    """« Quidam » de Vald : sa page porte aussi « Nichon », qui a sa fiche."""
+    _fiche(
+        data_manager,
+        isha,
+        "Un",
+        genius_url="https://genius.com/un",
+        lyrics=COUPLET[: len(COUPLET) // 2],
+        lyrics_source="genius",
+        relationships='[{"type": "morceau_cache", "title": "Deux", "coupure": "[Deux]"}]',
+    )
+    _page_web(garder, COUPLET)
+    with closing(au._connexion(data_manager.db_path)) as c:
+        assert au.paroles_de_leur_page(au._pistes(c, None)) == []
+
+
 @pytest.mark.parametrize(
     ("paroles", "titre_lu", "duree", "vus"),
     [

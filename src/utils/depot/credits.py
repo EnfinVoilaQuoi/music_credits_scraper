@@ -10,6 +10,7 @@ from src.utils.credit_normalize import cle_de_doublon
 from src.utils.credit_sources import ecrire as ecrire_confirmations
 from src.utils.credit_sources import ecrire_graphies, lire_graphies
 from src.utils.credit_sources import lire as lire_confirmations
+from src.utils.graphies_personnes import cle_de_refus
 from src.utils.logger import get_logger
 from src.utils.track_soeurs import effacer_chez_les_soeurs, ids_soeurs
 
@@ -250,14 +251,19 @@ class DepotCredits:
             with self.engine.begin() as conn:
                 # Toutes les graphies de la personne (« Lucci » = « Lucci’ (FRA) ») :
                 # le juge du refus qui suit (`credits_refuses_des_lignes`).
-                cle = cle_de_doublon(name, role)
+                # Une graphie fondue dans une autre ne retire que ses propres lignes.
+                cle = cle_de_refus(name, role)
 
                 def retirer(tid: int) -> int:
                     lignes = conn.execute(
                         text("SELECT id, name FROM credits WHERE track_id = :t AND role = :r"),
                         {"t": tid, "r": role},
                     ).fetchall()
-                    ids = [i for i, n in lignes if cle and cle_de_doublon(n, role) == cle]
+                    ids = [
+                        i
+                        for i, n in lignes
+                        if cle and cle in (cle_de_doublon(n, role), cle_de_refus(n, role))
+                    ]
                     for i in ids:
                         conn.execute(text("DELETE FROM credits WHERE id = :i"), {"i": i})
                     return len(ids)

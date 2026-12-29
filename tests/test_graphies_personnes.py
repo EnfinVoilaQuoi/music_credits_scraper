@@ -220,15 +220,43 @@ class TestEcriture:
             ("Vaz Studio", "Mixing Engineer", "youtube_clip", None, '{"youtube_clip": "Vaz"}'),
         ]
 
-    def test_un_refus_vaut_pour_toutes_les_graphies(self, decisions, data_manager):
+    def test_refuser_la_graphie_gardee_refuse_toutes_les_graphies(self, decisions, data_manager):
         from src.utils.corrections_fiches import memoriser_credit_refuse
 
         t = _fiche(data_manager, credits=[_c("Shiruken Music", "genius")])
-        memoriser_credit_refuse(t, "Shiruken", "Producer")
+        memoriser_credit_refuse(t, "Shiruken Music", "Producer")
         relu = data_manager.get_artist_tracks(t.artist.id)[0]
         relu.add_credit(_c("Shiruken", "discogs"))
         data_manager.save_track(relu)
         assert _lignes(data_manager, t.id) == []
+
+    def test_refuser_une_autre_graphie_garde_la_personne(self, decisions, data_manager):
+        """« Shiruken » refusé comme doublon emportait « Shiruken Music » de
+        « Sobre », et « Dkz Records » le label de 13 fiches (2026-12-29)."""
+        from src.utils.corrections_fiches import memoriser_credit_refuse
+
+        t = _fiche(data_manager, credits=[_c("Shiruken Music", "genius")])
+        memoriser_credit_refuse(t, "Shiruken", "Producer")
+        assert data_manager.forget_credit(t.id, "Shiruken", "Producer") == 0
+        relu = data_manager.get_artist_tracks(t.artist.id)[0]
+        relu.add_credit(_c("Shiruken", "discogs"))
+        data_manager.save_track(relu)
+        assert _lignes(data_manager, t.id) == [
+            ("Shiruken Music", "Producer", "genius", "discogs", '{"discogs": "Shiruken"}')
+        ]
+
+    def test_retirer_une_autre_graphie_ne_retire_que_ses_lignes(self, decisions, data_manager):
+        t = _fiche(data_manager, credits=[_c("Shiruken Music", "genius")])
+        with data_manager.engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO credits (track_id, name, role, source) "
+                    "VALUES (:t, 'Shiruken', 'Producer', 'discogs')"
+                ),
+                {"t": t.id},
+            )
+        assert data_manager.forget_credit(t.id, "Shiruken", "Producer") == 1
+        assert [x[0] for x in _lignes(data_manager, t.id)] == ["Shiruken Music"]
 
 
 class TestRattrapage:

@@ -241,6 +241,17 @@ def cle_de_personne(
     return _cle_brute(p.garder if p else nom)
 
 
+def cle_de_refus(nom: str | None, role: str | None = None) -> str:
+    """La clé que vise le REFUS de `nom`. Refuser la graphie gardée refuse la
+    personne, sous toutes ses graphies. Refuser une AUTRE graphie ne vise qu'elle :
+    ce refus dit « ce nom-là est un doublon », il laisse la personne sur la fiche
+    (« Shiruken » refusé emportait « Shiruken Music » de « Sobre », 2026-12-29)."""
+    p = personne_de(nom, role)
+    if p is not None and _cle_brute(nom) != _cle_brute(p.garder):
+        return _cle_brute(nom)
+    return cle_de_personne(nom, role)
+
+
 def graphie_gardee(
     nom: str | None,
     role: str | None = None,

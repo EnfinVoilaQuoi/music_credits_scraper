@@ -671,14 +671,16 @@ def _cles_de_credits_refuses(lignes) -> set[tuple[str, str]]:
     `credit_normalize.cle_de_doublon` du nom d'ORIGINE (`detail`), le juge des
     graphies d'une même personne sur un morceau. Comparer des noms normalisés
     laissait une autre source reposer la personne sous une autre graphie
-    (« Lucci » refusé, « Lucci’ (FRA) » écrit ; CORRECTIFS 2026-11-25)."""
-    from src.utils.credit_normalize import cle_de_doublon
+    (« Lucci » refusé, « Lucci’ (FRA) » écrit ; CORRECTIFS 2026-11-25).
+    Une graphie que `graphies.json` fond dans une autre ne refuse qu'elle-même
+    (`graphies_personnes.cle_de_refus`)."""
+    from src.utils.graphies_personnes import cle_de_refus
 
     cles = set()
     for r in lignes:
         nom_cle, role = json.loads(r["valeur"])
         detail = json.loads(r["detail"]) if r["detail"] else {}
-        cle = cle_de_doublon(detail.get("nom") or nom_cle, role)
+        cle = cle_de_refus(detail.get("nom") or nom_cle, role)
         if cle:
             cles.add((cle, role))
     return cles

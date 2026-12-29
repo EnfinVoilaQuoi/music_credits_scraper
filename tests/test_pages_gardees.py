@@ -639,6 +639,27 @@ def test_la_parution_remise_en_ligne(
     assert len(_cas(data_manager, au.parutions_remises_en_ligne)) == vus
 
 
+@pytest.mark.parametrize(("source", "vus"), [("genius_media", 1), ("manual", 0)])
+def test_une_video_confirmee_a_la_main_garde_sa_duree(data_manager, isha, source, vus):
+    """« Souleros [V2] » devenu « Me2 [V2] » sur Genius : sa vidéo garde l'ancien titre."""
+    f = _fiche(data_manager, isha, "Me2 [V2]", duration=283)
+    _sql(
+        data_manager,
+        "INSERT INTO track_videos (track_id, video_id, url, title, source) "
+        "VALUES (:t, 'V', 'u', 'Kanye West - Souleros', :s)",
+        t=f,
+        s=source,
+    )
+    _sql(
+        data_manager,
+        "INSERT INTO observations (track_id, field, value, source) "
+        "VALUES (:t, 'duration', '283', 'youtube_video')",
+        t=f,
+    )
+    cas = [x for x in _cas(data_manager, au.durees) if x[0] == "duree_video"]
+    assert len(cas) == vus
+
+
 # ── Projets sans lien, LRC décalés (décisions utilisateur 2026-12-26) ───────
 def _edition(dm, artiste, projet, titre, fiches, scope="own"):
     r = _sql(

@@ -25,6 +25,7 @@ import copy
 
 from src.models import Artist, Track
 from src.models.track import CreditRole
+from src.utils import deezer_identity
 from src.utils.corrections_fiches import ids_refuses
 from src.utils.logger import get_logger
 from src.utils.title_matching import normalize_name, normalize_title
@@ -51,6 +52,21 @@ def interpretes_en_base(track: Track, artistes: list[Artist], proprietaire_id) -
     featuring sur `track` — nom EXACT à la normalisation près."""
     voix = {normalize_title(c.name) for c in track.credits if c.role in ROLES_DE_VOIX and c.name}
     return [a for a in artistes if a.id != proprietaire_id and normalize_title(a.name) in voix]
+
+
+def homonyme_sur_la_piste(piste: dict | None, artiste: Artist) -> bool:
+    """PUR. La piste Deezer crédite quelqu'un du nom de `artiste`, sous un AUTRE profil que
+    le sien : un homonyme (le Lorenzo d'une mixtape marseillaise de 2004). Mesuré le
+    2026-12-29 : 360 lignes d'invité au profil de l'artiste, 3 à un autre. Sans page lue ou
+    sans profil connu, rien ne le dit."""
+    if not piste or not artiste.deezer_id:
+        return False
+    profils = {
+        int(c["id"])
+        for c in piste.get("contributors") or []
+        if c.get("id") and normalize_name(c.get("name") or "") == normalize_name(artiste.name)
+    }
+    return bool(profils) and int(artiste.deezer_id) not in profils
 
 
 def _principal_de_la_ligne(track: Track, proprietaire: Artist, artiste: Artist) -> str | None:
@@ -81,6 +97,11 @@ def donner_aux_interpretes(dm, track: Track, proprietaire: Artist) -> list[str]:
         if proprietaire.id in formations:
             continue
         if any(_meme_enregistrement(track, t) for t in dm.get_artist_tracks(artiste.id)):
+            continue
+        if track.deezer_id and homonyme_sur_la_piste(
+            deezer_identity.lire_piste_http(track.deezer_id), artiste
+        ):
+            logger.info(f"« {track.title} » : l'invité {artiste.name} est un homonyme (Deezer)")
             continue
         ligne = Track(title=track.title, artist=artiste)
         ligne.album = track.album

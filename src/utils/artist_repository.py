@@ -356,13 +356,15 @@ class ArtistRepository:
         ]
 
     def artistes_de_la_base(self) -> list[Artist]:
-        """Tous les artistes en base, LÉGERS (id et nom, sans morceaux) — pour
+        """Tous les artistes en base, LÉGERS (id, nom et profil Deezer, sans morceaux) — pour
         repérer qu'une fiche en concerne un autre (`services.lignes_tiers`)."""
         with self.engine.connect() as conn:
-            lignes = conn.execute(select(artists.c.id, artists.c.name)).fetchall()
+            lignes = conn.execute(
+                select(artists.c.id, artists.c.name, artists.c.deezer_id)
+            ).fetchall()
         faits = []
-        for aid, nom in lignes:
-            a = Artist(name=nom)
+        for aid, nom, profil in lignes:
+            a = Artist(name=nom, deezer_id=profil)
             a.id = aid
             faits.append(a)
         return faits

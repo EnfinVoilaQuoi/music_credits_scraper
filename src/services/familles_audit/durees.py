@@ -46,10 +46,15 @@ def durees(c, pistes) -> list[Cas]:
         # La MÊME règle que le run YTM (`duree_youtube`, CORRECTIFS 1.10).
         fiche = SimpleNamespace(title=t["title"])
         vids = videos.get(t["id"], [])
+        # Une vidéo confirmée à la main ne se juge plus sur son titre : la page Genius a
+        # changé de titre, pas elle (« Souleros [V2] » devenu « Me2 [V2] », 2026-12-29).
         if not any(
-            not NON_MORCEAU.search(v.title)
-            and not est_un_clip(v.title, fiche.title)
-            and video_nomme(fiche, v)
+            v.source == "manual"
+            or (
+                not NON_MORCEAU.search(v.title)
+                and not est_un_clip(v.title, fiche.title)
+                and video_nomme(fiche, v)
+            )
             for v in vids
         ):
             cas.append(

@@ -64,6 +64,28 @@ def test_la_ligne_garde_le_principal_de_la_fiche(data_manager, principal, attend
     assert not data_manager.get_artist_tracks(sdm.id)
 
 
+@pytest.mark.parametrize(
+    ("contributeurs", "donnee"),
+    [
+        ([(1, "Booba"), (77, "SDM")], True),
+        ([(1, "Booba"), (99, "SDM")], False),  # un homonyme : « Lorenzo », 2004
+        ([(1, "Booba"), (99, "SDM"), (77, "SDM")], True),
+        ([(1, "Booba")], True),  # la page ne le nomme pas : rien ne le dément
+        (None, True),  # page illisible
+    ],
+)
+def test_un_homonyme_sur_deezer_ne_recoit_pas_la_ligne(
+    data_manager, monkeypatch, contributeurs, donnee
+):
+    booba, sdm = _artiste(data_manager, "Booba"), _artiste(data_manager, "SDM")
+    data_manager.update_artist_deezer_id(sdm.id, 77)
+    remix = _remix(data_manager, booba, CreditRole.FEATURED)
+    piste = contributeurs and {"contributors": [{"id": i, "name": n} for i, n in contributeurs]}
+    monkeypatch.setattr("src.utils.deezer_identity.lire_piste_http", lambda _id: piste)
+    assert bool(donner_aux_interpretes(data_manager, remix, booba)) == donnee
+    assert len(data_manager.get_artist_tracks(sdm.id)) == donnee
+
+
 def test_rien_quand_il_a_deja_la_ligne(data_manager):
     booba, sdm = _artiste(data_manager, "Booba"), _artiste(data_manager, "SDM")
     remix = _remix(data_manager, booba, CreditRole.FEATURED)

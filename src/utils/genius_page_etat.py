@@ -15,24 +15,36 @@ from __future__ import annotations
 import json
 import re
 
+from src.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
 _ETAT = re.compile(r"window\.__PRELOADED_STATE__\s*=\s*JSON\.parse\('(.*?)'\);", re.S)
+#: Un échappement JavaScript : `\$` ou `\'` y valent le caractère seul, JSON les refuse.
+_ECHAPPEMENT = re.compile(r"\\(.)", re.S)
+_CONNUS_DE_JSON = frozenset('"\\/bfnrtu')
 
 
 def etat_precharge(html: str | None) -> dict | None:
     """L'objet `__PRELOADED_STATE__` de la page, None s'il manque ou se lit mal.
 
     Il est servi en chaîne JavaScript entre apostrophes, contenant du JSON :
-    les échappements JavaScript (`\\'`) se ramènent à ceux de JSON, puis la
-    chaîne se lit deux fois (littéral, puis le JSON qu'il contient)."""
+    les échappements JavaScript (`\\'`, `\\$`) se ramènent à ceux de JSON, puis la
+    chaîne se lit deux fois (littéral, puis le JSON qu'il contient). Un état
+    présent mais illisible se SIGNALE : un « $ » (A$AP, Ty Dolla $ign) privait en
+    silence toute la page de ses ID (2026-12-29)."""
     if not html:
         return None
     m = _ETAT.search(html)
     if not m:
         return None
     try:
-        texte = json.loads('"' + m.group(1).replace("\\'", "'") + '"')
-        etat = json.loads(texte)
-    except ValueError:
+        litteral = _ECHAPPEMENT.sub(
+            lambda e: e.group(0) if e.group(1) in _CONNUS_DE_JSON else e.group(1), m.group(1)
+        )
+        etat = json.loads(json.loads('"' + litteral + '"'))
+    except ValueError as e:
+        logger.warning(f"Page Genius : état préchargé illisible, crédits sans ID ({e})")
         return None
     return etat if isinstance(etat, dict) else None
 

@@ -17,7 +17,7 @@ from src.utils.credit_normalize import (
 )
 from src.utils.credits_genius_api import credits_du_detail, personnes_du_detail
 from src.utils.credits_genius_ids import AMBIGU, id_du_credit
-from src.utils.genius_page_etat import cle_adresse, ids_par_adresse
+from src.utils.genius_page_etat import cle_adresse, etat_precharge, ids_par_adresse
 from src.utils.participation import Participation, a_produit, participation
 
 PAGE = Path(__file__).parent / "fixtures" / "genius" / "song_page.html"
@@ -43,6 +43,24 @@ class TestLecteurDePage:
         assert ids[("Eazy Dew", "Producer")] == 335885
         assert ids[("Marius Gonzalez", "Video Director")] == 690708
         assert ids[("Choke Industry", "Label")] == 1112111
+
+    def test_un_dollar_ne_prive_pas_la_page_de_ses_id(self, caplog):
+        """« Ty Dolla \\$ign » : JavaScript échappe le dollar, JSON refuse l'échappement, et la
+        page perdait tous ses ID sans rien dire (4 372 en un après-midi, 2026-12-29)."""
+        page = (
+            r"""<script>window.__PRELOADED_STATE__ = JSON.parse('{\"entities\":{\"artists\":"""
+            r"""{\"24\":{\"id\":24,\"name\":\"Ty Dolla \$ign, l\'ami \\\"né\\\" \u00e9\","""
+            r"""\"url\":\"https://genius.com/artists/Ty-dolla-sign\"}}}}');</script>"""
+        )
+        assert ids_par_adresse(page) == {"genius.com/artists/ty-dolla-sign": 24}
+        nom = etat_precharge(page)["entities"]["artists"]["24"]["name"]
+        assert nom == 'Ty Dolla $ign, l\'ami "né" é'
+        assert not caplog.records
+
+    def test_un_etat_illisible_se_signale(self, caplog):
+        page = "<script>window.__PRELOADED_STATE__ = JSON.parse('{oups');</script>"
+        assert ids_par_adresse(page) == {}
+        assert "illisible" in caplog.text
 
     def test_sans_etat_precharge_aucun_id(self):
         assert ids_par_adresse("<html></html>") == {}

@@ -193,6 +193,19 @@ class PagesGardees:
             return None
         return artiste.nom if artiste else None
 
+    def credits_affiches(self, genius_url: str | None, depuis: str) -> list[Credit] | None:
+        """Les crédits que la page WEB gardée affiche, si elle fut lue après `depuis` (la
+        réponse de l'API) ; None sinon, ou si elle n'en montre aucun. L'API gardée peut dater :
+        la page relue depuis dit seule ce que Genius crédite."""
+        from src.scrapers.genius_scraper_v3 import GeniusScraperV3
+
+        source = GeniusScraperV3.HEALTH_KEY
+        lue_le = self._lu_le(source, genius_url) if genius_url else None
+        if not lue_le or lue_le < depuis:
+            return None
+        html = next(self._corps(source, genius_url), b"").decode("utf-8", "replace")
+        return GeniusScraperV3()._extract_fallback_bs4(html) or None
+
     def chanson_genius(self, genius_id) -> dict | None:
         """La clé `song` de la dernière réponse de l'API."""
         d = self._derniere("genius_api", URL_GENIUS.format(id=genius_id))

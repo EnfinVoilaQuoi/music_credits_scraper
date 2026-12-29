@@ -282,6 +282,40 @@ class TestGenius:
         _genius(garder, producteurs=[(1, "Stan")])
         assert _cas(data_manager) == [("credit_retire_de_la_page", "run")] * vus
 
+    @pytest.mark.parametrize(
+        ("affiches", "vus"),
+        [
+            ({"Producer": "Stan"}, ["credit_retire_de_la_page"]),
+            # La page relue, par une ligne sœur ou après l'API, a raison contre elle.
+            ({"Producer": "Stan", "Label": "Delabel"}, []),
+            (
+                {"Producer": "Stan", "Label": "Delabel", "Guitar": "Paco"},
+                ["credit_de_la_page"],
+            ),
+        ],
+    )
+    def test_la_page_web_gardee_tranche(self, data_manager, isha, garder, affiches, vus):
+        url = "https://genius.com/un"
+        f = _fiche(data_manager, isha, "Un", genius_id=5, genius_url=url)
+        _credit(data_manager, f, "Stan", "Producer", 1)
+        _credit(data_manager, f, "Delabel", "Label", 2)
+        guitare = [{"label": "Guitar", "artists": [{"id": 3, "name": "Paco"}]}]
+        _genius(garder, producteurs=[(1, "Stan")], custom_performances=guitare)
+        blocs = "".join(
+            f'<div class="Credit__Container"><div class="Credit__Label">{role}</div>'
+            f'<div class="Credit__Contributor"><a href="/a">{nom}</a></div></div>'
+            for role, nom in affiches.items()
+        )
+        brut.consigner("genius_scrape", url, 200, f"<html>{blocs}</html>".encode())
+        assert [famille for famille, _ in _cas(data_manager)] == vus
+
+    def test_une_fiche_desactivee_n_attend_aucune_relecture(self, data_manager, isha, garder):
+        f = _fiche(data_manager, isha, "Un", genius_id=5)
+        _genius(garder, producteurs=[(1, "Stan")], song_relationships=[_samples("deux")])
+        assert len(_cas(data_manager)) == 2
+        sans = lambda c, ps: familles.ecarts_avec_les_pages(c, ps, {f})  # noqa: E731
+        assert _cas(data_manager, sans) == []
+
     def test_les_samples_de_la_page(self, data_manager, isha, garder):
         f = _fiche(data_manager, isha, "Un", genius_id=5)
         _genius(garder, song_relationships=[_samples("Neuf")])

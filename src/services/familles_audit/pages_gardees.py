@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import collections
+import functools
 import json
 import sqlite3
 from contextlib import closing
@@ -12,6 +13,7 @@ from src.persistence.brut import DonneesAbsentes
 from src.services.familles_audit.modele import ERREUR, Cas, _lib
 from src.services.panneau.modele import DECISION, RUN
 from src.utils.credit_sources import lire as lire_confirmations
+from src.utils.credits_genius_api import est_credite
 from src.utils.dates_parutions import date_de_piste_deezer, memes_jours
 from src.utils.pages_gardees import (
     Page,
@@ -54,7 +56,7 @@ def _noms_de_l_artiste(c) -> dict[str, set[str]]:
     return noms
 
 
-def ecarts_avec_les_pages(c, pistes) -> list[Cas]:
+def ecarts_avec_les_pages(c, pistes, desactivees: set[int] = frozenset()) -> list[Cas]:
     """Sept familles, une seule lecture du brut par fiche. Sans brut lisible (un
     worktree, une base de test) : rien."""
     try:
@@ -62,10 +64,10 @@ def ecarts_avec_les_pages(c, pistes) -> list[Cas]:
     except DonneesAbsentes:
         return []
     with closing(pages):
-        return _ecarts(c, pistes, pages)
+        return _ecarts(c, pistes, pages, desactivees)
 
 
-def _ecarts(c, pistes, pages: PagesGardees) -> list[Cas]:
+def _ecarts(c, pistes, pages: PagesGardees, desactivees: set[int] = frozenset()) -> list[Cas]:
     voulues = {t["id"] for t in pistes}
     credits = collections.defaultdict(lambda: collections.defaultdict(set))
     de_genius = collections.defaultdict(list)
@@ -109,8 +111,14 @@ def _ecarts(c, pistes, pages: PagesGardees) -> list[Cas]:
         genius = t["genius_id"] and pages.genius(t["genius_id"])
         if genius:
             cas += _date_genius(t, genius, dates.get((t["id"], "genius")))
-            cas += _de_genius(t, genius, siens, refuses[int(t["genius_id"])], artistes)
-            cas += _retires_par_genius(t, genius, de_genius[t["id"]])
+            # Aucun run ne relit une fiche désactivée : ses écarts resteraient pour toujours.
+            affiches = functools.partial(pages.credits_affiches, t["genius_url"], genius.lu_le)
+            relisible = t["id"] not in desactivees
+            cas += _de_genius(
+                t, genius, siens, refuses[int(t["genius_id"])], artistes, affiches, relisible
+            )
+            if relisible:
+                cas += _retires_par_genius(t, genius, de_genius[t["id"]], affiches)
     return cas
 
 
@@ -297,14 +305,20 @@ def mesures_reccobeats(c, pistes) -> list[Cas]:
     return cas
 
 
-def _de_genius(t, page, siens, refuses: set[str], artistes: dict) -> list[Cas]:
+def _de_genius(
+    t, page, siens, refuses: set[str], artistes: dict, affiches, relisible: bool
+) -> list[Cas]:
     cas = []
     # La page web, lue BIEN après la réponse de l'API, fait foi : Genius a retiré un crédit
     # depuis (« SLIDE », Wheezy). Un même run lit l'API puis la page web, à quelques heures.
     depassee = _jours_apres(t["last_scraped"], page.lu_le) > MARGE_PAGE_WEB_J
-    absents = [] if depassee else credits_absents(page, siens, refuses)
+    absents = credits_absents(page, siens, refuses) if relisible and not depassee else []
     # L'artiste de la fiche n'est pas son propre invité.
     absents = [(r, n) for r, n in absents if normalize_name(n) != normalize_name(t["artiste"])]
+    # Relue depuis la réponse de l'API, la page web tranche (88-Keys, « BEAUTY AND THE BEAST »).
+    web = affiches() if absents else None
+    if web:
+        absents = [(r, n) for r, n in absents if est_credite(web, n, r, None)]
     if absents:
         dits = ", ".join(f"{nom} ({role})" for role, nom in absents[:5])
         texte = f"{_lib(t)} : absents de la base, {dits}"
@@ -317,7 +331,7 @@ def _de_genius(t, page, siens, refuses: set[str], artistes: dict) -> list[Cas]:
     return cas
 
 
-def _retires_par_genius(t, page, de_genius) -> list[Cas]:
+def _retires_par_genius(t, page, de_genius, affiches) -> list[Cas]:
     """Ce que la fiche garde d'une page que Genius a changée depuis sa lecture : la page
     web relue tranche (`credits --force-credits --fiches`). Les liens entre morceaux ne
     viennent que de l'API, la même relecture les reprend."""
@@ -327,6 +341,10 @@ def _retires_par_genius(t, page, de_genius) -> list[Cas]:
         not t["last_scraped"] or _jours_apres(page.lu_le, t["last_scraped"]) > MARGE_PAGE_WEB_J
     )
     partis = credits_en_trop(page, de_genius) if changee else []
+    # La page a pu être relue par une ligne sœur (« Fugitif », Shurik'n et IAM).
+    web = affiches() if partis else None
+    if web:
+        partis = [(r, n) for r, n in partis if not est_credite(web, n, r, None)]
     if partis:
         dits = ", ".join(f"{nom} ({role})" for role, nom in partis[:5])
         texte = f"{_lib(t)} : que Genius ne crédite plus, {dits}"

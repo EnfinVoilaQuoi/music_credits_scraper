@@ -237,7 +237,10 @@ def auditer(
             audit.cas += etape("total_sous_une_piste", lambda: totaux_sous_une_piste(c, pistes))
             audit.cas += etape("total_ytm_perime", lambda: totaux_ytm_perimes(dm.engine, pistes))
             audit.cas += etape("piste_sans_numero", lambda: pistes_sans_numero(dm.engine, pistes))
-            audit.cas += etape("pages_gardees", lambda: ecarts_avec_les_pages(c, pistes))
+            audit.cas += etape(
+                "pages_gardees",
+                lambda: ecarts_avec_les_pages(c, pistes, pages_desactivees(pistes)),
+            )
             audit.cas += etape(
                 "date_de_remise_en_ligne", lambda: parutions_remises_en_ligne(c, pistes)
             )

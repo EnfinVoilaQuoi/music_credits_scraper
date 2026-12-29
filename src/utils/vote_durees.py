@@ -134,3 +134,25 @@ def voter(
     else:
         nature = INDECISE
     return Vote(nature, pour, contre, fragiles)
+
+
+def deezer_seul_contre_tous(durees: dict, editions=()) -> bool:
+    """PUR. La durée que Deezer annonce est démentie par au moins deux catalogues
+    solides d'accord ENTRE EUX, et aucune source ne la soutient, même fragile.
+
+    Deezer annonce parfois une durée que son propre lecteur ne joue pas : « In
+    Retrospect » 301 s, « Numb Numb Juice » 116 s deviennent 288 s et 107 s à la
+    lecture, comme partout ailleurs (utilisateur, 2026-12-29). La page est la bonne,
+    seule sa durée est fausse. La durée d'un LRC de LRCLIB ne la soutient pas : elle
+    recopie souvent celle de Deezer (« Numb Numb Juice » : 116 s aussi)."""
+    valeur = durees.get("deezer")
+    vote = voter(durees, valeur, editions=editions)
+    if vote is None or vote.nature != ISOLEE or vote.pour != {"deezer"}:
+        return False
+    if any(
+        durees.get(s) and abs(int(durees[s]) - int(valeur)) <= MEME_ENREGISTREMENT_S
+        for s in FRAGILES
+    ):
+        return False
+    contre = [int(d) for s, d in durees.items() if d and famille(s) in vote.contre]
+    return max(contre) - min(contre) <= MEME_ENREGISTREMENT_S

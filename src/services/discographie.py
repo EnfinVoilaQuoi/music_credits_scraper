@@ -75,6 +75,7 @@ class BilanDisco(Bilan):
     titres_album: int = 0
     #: Doublons « X (Unreleased) » / « X » fusionnés (même morceau inédit).
     fusions_inedits: list = field(default_factory=list)
+    titres_suivis: list = field(default_factory=list)
     #: Pages d'édition de diffusion absorbées par leur original (`editions`).
     fusions_editions: list = field(default_factory=list)
     #: Medleys liés à leurs fiches par la règle des titres joints.
@@ -860,7 +861,10 @@ def run(runtime: Runtime, artist: Artist, options: OptionsDisco, hooks: Hooks) -
 def _reunir_les_fiches(dm, artist: Artist, bilan: BilanDisco) -> None:
     """Les pages d'un même morceau n'en font qu'une : inédits en double, puis éditions
     de diffusion. `artist.tracks` est relue."""
+    from src.services.titres_genius import suivre_les_titres
+
     artist.tracks = dm.get_artist_tracks(artist.id)
+    bilan.titres_suivis = suivre_les_titres(dm, artist.tracks)
     bilan.fusions_inedits = fusionner_doublons_inedits(dm, artist, artist.tracks)
     if bilan.fusions_inedits:
         artist.tracks = dm.get_artist_tracks(artist.id)
@@ -1048,6 +1052,9 @@ def resume(bilan: BilanDisco, artist: Artist) -> str:
     msg = f"✅ {bilan.recuperes} morceaux récupérés pour {artist.name}"
     msg += f"\n🆕 {bilan.nouveaux} nouveaux morceaux"
     msg += f"\n🔄 {bilan.mis_a_jour} morceaux mis à jour"
+    if bilan.titres_suivis:
+        msg += f"\n🏷️ {len(bilan.titres_suivis)} titre(s) renommé(s) comme leur page Genius : "
+        msg += ", ".join(f"« {avant} » → « {neuf} »" for _, avant, neuf in bilan.titres_suivis[:5])
     if bilan.fusions_inedits:
         msg += f"\n🔁 {len(bilan.fusions_inedits)} doublon(s) inédit(s) fusionné(s) : "
         msg += ", ".join(bilan.fusions_inedits[:5])

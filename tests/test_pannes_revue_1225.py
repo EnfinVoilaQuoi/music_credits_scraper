@@ -254,8 +254,8 @@ def test_les_copies_interrompues_s_en_vont(tmp_path):
         conn.execute("CREATE TABLE brut (id INTEGER)")
     dossier = tmp_path / "copies"
     dossier.mkdir()
-    vieille, neuve = (dossier / f"brut_{n}.db.part" for n in ("20261220_050000", "20261225_045900"))
-    for chemin, age in ((vieille, timedelta(days=5)), (neuve, timedelta(minutes=1))):
+    vieille, neuve = (dossier / f"brut_{n}.db.part" for n in ("20261220_050000", "20261225_040000"))
+    for chemin, age in ((vieille, timedelta(days=5)), (neuve, timedelta(hours=1))):
         chemin.write_bytes(b"x")
         quand = (T0 - age).timestamp()
         os.utime(chemin, (quand, quand))

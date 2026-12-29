@@ -6,6 +6,7 @@ import customtkinter as ctk
 
 from src.gui import helpers
 from src.services import gestes_fiche
+from src.utils.corrections_fiches import memoriser_titre_accepte
 from src.utils.logger import get_logger
 from src.utils.youtube_integration import (
     clear_youtube_link,
@@ -163,6 +164,7 @@ def rename_track(app, index: int):
         return
     if app.data_manager.rename_track(track.id, new_title.strip()):
         track.title = new_title.strip()
+        memoriser_titre_accepte(track)
         logger.info(f"🏷️ Renommé : #{track.id} → '{track.title}'")
         app._populate_tracks_table()
     else:

@@ -10,7 +10,8 @@ from src.models import ReleaseObservation
 from src.utils.certifs_projets import retirer_celles_du_disque_quitte
 from src.utils.codes_barres import cle_upc
 from src.utils.corrections_fiches import cle_album_apple, parutions_refusees_de
-from src.utils.dates import completer, la_plus_ancienne, meme_jour
+from src.utils.dates import completer, meme_jour
+from src.utils.dates_parutions import date_de_parution_retenue
 from src.utils.depot.commun import _est_album_repere
 from src.utils.forme_parution import parution_compatible
 from src.utils.logger import get_logger
@@ -624,7 +625,7 @@ class DepotParutions:
                 text("SELECT release_date FROM releases WHERE id = :id"), {"id": release_id}
             ).scalar()
             if connue is not None:
-                date = completer(la_plus_ancienne(date, connue)) or date
+                date = completer(date_de_parution_retenue(date, connue)) or date
         conn.execute(
             text(
                 "UPDATE releases SET credited_artist_name = COALESCE(:credited_artist_name, credited_artist_name), "

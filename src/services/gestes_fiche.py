@@ -136,6 +136,7 @@ def renommer(dm, track, titre: str) -> str:
         raise SaisieInvalide(f"« {titre} » : une autre fiche de l'artiste porte déjà ce titre.")
     logger.info(f"🏷️ Renommé : #{track.id} « {track.title} » → « {titre} »")
     track.title = titre
+    corrections_fiches.memoriser_titre_accepte(track)
     return titre
 
 

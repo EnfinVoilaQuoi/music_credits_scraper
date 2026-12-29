@@ -269,6 +269,21 @@ def _veto_du_vote(observations: list, ordre, editions) -> list:
     return restantes
 
 
+def _sans_deezer_seul(observations: list, editions, colonne) -> list:
+    """Les observations sans la durée de Deezer quand elle est seule contre tous
+    (`vote_durees.deezer_seul_contre_tous`). Le lecteur d'une fiche n'a pas les durées
+    d'éditions : il garde Deezer si la colonne écrite le porte encore."""
+    from src.utils.track_mapper import _clean_duration
+    from src.utils.vote_durees import deezer_seul_contre_tous
+
+    durees = {o.source: _clean_duration(o.value) for o in observations}
+    if not deezer_seul_contre_tous(durees, editions):
+        return observations
+    if colonne is not _ECRIVAIN and _clean_duration(colonne) == durees["deezer"]:
+        return observations
+    return [o for o in observations if o.source != "deezer"]
+
+
 #: DT1 (2026-10-31) : écart au-delà duquel le LRC confirmé dément une vidéo,
 #: et écart en deçà duquel un autre témoin la confirme (mesures du rapport
 #: panneau-familles, groupe de contrôle à ≥ 2 catalogues).
@@ -368,6 +383,9 @@ def resoudre_duree(
     compris pour ce qui a été posé avant elle. La même fonction pour
     `reconcile` et le repository.
 
+    La durée de Deezer cède quand au moins deux autres catalogues, d'accord entre eux,
+    la démentent et que rien ne la soutient (`_sans_deezer_seul`, 2026-12-29).
+
     `veto` (None = `VETO_DU_VOTE`) : écarte en plus les valeurs que le vote des
     catalogues isole (`_veto_du_vote`) ; `editions` = durées des autres
     éditions connues de la fiche, qui expliquent un témoin au lieu de
@@ -412,6 +430,7 @@ def resoudre_duree(
     retenues = [o for o in observations if recevable(o)]
     if fichier_commun:
         retenues = durees_du_morceau_seul(retenues)
+    retenues = _sans_deezer_seul(retenues, editions, colonne)
     if VETO_DU_VOTE if veto is None else veto:
         retenues = _veto_du_vote(retenues, ordre, editions)
     return resolve_by_priority(retenues, "duration", ordre)

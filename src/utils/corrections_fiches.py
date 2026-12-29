@@ -616,6 +616,16 @@ def oublier_id_accepte(track, spotify_id: str) -> bool:
     return _oublier(track, "id_spotify", spotify_id, "acceptations")
 
 
+def titre_accepte(track) -> bool:
+    """Le titre de la fiche a-t-il été SAISI à la main ? La page Genius ne le change
+    plus (`services.titres_genius`)."""
+    return any(r["valeur"] == track.title for r in _lignes(track, "titre", "acceptations"))
+
+
+def memoriser_titre_accepte(track) -> bool:
+    return _memoriser(track, "titre", track.title, "acceptations")
+
+
 def deezer_refuses(track) -> set[int]:
     return {int(r["valeur"]) for r in _lignes(track, "id_deezer")}
 

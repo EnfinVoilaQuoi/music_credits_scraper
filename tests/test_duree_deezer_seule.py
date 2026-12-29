@@ -3,7 +3,9 @@ deux catalogues d'accord entre eux, elle cède. Écoutes de l'utilisateur : « I
 « Putain de journée », « Numb Numb Juice »."""
 
 import pytest
+from sqlalchemy import text
 
+from src.models import Artist, Track
 from src.utils.observation import Observation
 from src.utils.reconcile import DISCOGRAPHY_PRIORITIES, reconcile, resoudre_duree
 from src.utils.vote_durees import deezer_seul_contre_tous
@@ -51,6 +53,27 @@ def test_une_edition_connue_explique_l_ecart():
     durees = {"deezer": 301, "youtube": 288, "spotify_web": 288}
     assert _verdict(durees, editions=(288,)) == 301
     assert _verdict(durees, editions=(301,)) == 301
+
+
+def test_l_ecriture_en_base_connait_les_editions(data_manager):
+    """Le dépôt ne lisait pas les éditions : leur protection ne jouait qu'en théorie."""
+    artiste = Artist(name="Caballero & JeanJass")
+    artiste.id = data_manager.save_artist(artiste)
+    durees = {}
+    for titre, edition in (("Sur mon nom", 255), ("In Retrospect", None)):
+        t = Track(title=titre, artist=artiste)
+        t.id = data_manager.save_track(t)
+        if edition:
+            data_manager.record_track_edition(
+                t.id, "Double Hélice 2", title=titre, source="deezer", duration=edition
+            )
+        for source, d in (("deezer", 263), ("reccobeats", 255), ("youtube", 256)):
+            data_manager.record_duration_observation(t.id, d, source)
+        with data_manager.engine.connect() as conn:
+            durees[titre] = conn.execute(
+                text("SELECT duration FROM tracks WHERE id = :t"), {"t": t.id}
+            ).scalar()
+    assert durees == {"Sur mon nom": 263, "In Retrospect": 256}
 
 
 def test_le_lecteur_s_en_remet_a_la_colonne():

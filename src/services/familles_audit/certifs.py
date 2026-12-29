@@ -19,7 +19,9 @@ from src.utils.version_descriptors import (
 )
 
 
-def certifs(pistes) -> list[Cas]:
+def certifs(pistes, noms_de=None) -> list[Cas]:
+    """`noms_de(piste)` : les noms de l'artiste, alias compris, comme à la pose ; son
+    seul nom sinon (« NAS / N.T.M. » ne nommait pas « Suprême NTM », 2026-12-29)."""
     from src.utils.cert_titres import cle
     from src.utils.certification_enricher import (
         certif_du_generique,
@@ -29,10 +31,12 @@ def certifs(pistes) -> list[Cas]:
         titre_nu_du_remix_de_l_invite,
     )
 
+    noms_de = noms_de or (lambda t: (t["artiste"],))
+
     def du_remix_de_l_invite(t, titre, credit) -> bool:
         """La pose donne au remix la certif au titre nu qui nomme son invité (décision
         utilisateur 2026-12-25) : le même juge, sur la discographie de l'artiste."""
-        if not credite_l_invite(credit, t["primary_artist_name"], (t["artiste"],)):
+        if not credite_l_invite(credit, t["primary_artist_name"], noms_de(t)):
             return False
         siennes = {u["id"]: _forme(u) for u in pistes if u["artist_id"] == t["artist_id"]}
         nu = titre_nu_du_remix_de_l_invite(siennes[t["id"]], siennes.values())

@@ -12,7 +12,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from src.models import Track
 from src.persistence.schema import tracks
 from src.utils import morceaux_caches
-from src.utils import reconcile as _reconcile
 from src.utils.journal_fusions import JournalDeFusion
 from src.utils.logger import get_logger
 from src.utils.lyrics_sync import en_ordre
@@ -165,10 +164,8 @@ class DepotVerdicts:
 
     @staticmethod
     def _durees_editions(conn, track_id: int) -> tuple[int, ...]:
-        """Durées des éditions connues de la fiche (`track_editions`), pour le
-        veto du vote — lues seulement s'il est levé (`reconcile.VETO_DU_VOTE`)."""
-        if not _reconcile.VETO_DU_VOTE:
-            return ()
+        """Durées des éditions connues de la fiche (`track_editions`) : elles expliquent
+        un témoin au lieu d'accuser Deezer (`reconcile._sans_deezer_seul`)."""
         return tuple(
             int(d)
             for (d,) in conn.execute(

@@ -183,7 +183,12 @@ def auditer(
             )
             audit.cas += etape("instrumentaux", lambda: instrumentaux(pistes))
             audit.cas += etape("durees", lambda: durees(c, pistes))
-            audit.cas += etape("certifs", lambda: certifs(pistes))
+            audit.cas += etape(
+                "certifs",
+                lambda: certifs(
+                    pistes, lambda t: dm.noms_de_lartiste(t["artist_id"], t["artiste"])
+                ),
+            )
             audit.cas += etape(
                 "certif_non_reliee",
                 lambda: certifs_non_reliees(c, pistes, magasin_des_certifs()),

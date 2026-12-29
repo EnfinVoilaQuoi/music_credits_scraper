@@ -1052,6 +1052,30 @@ def test_certif_admise_par_le_juge_n_est_qu_une_information(titre, titre_certif,
     assert cas.nature == nature
 
 
+def test_la_certif_du_remix_nomme_l_invite_par_son_alias():
+    """L'or « NAS / N.T.M. » sur le remix de Nas avec Suprême NTM : l'audit juge avec
+    les mêmes noms que la pose, alias compris (2026-12-29)."""
+    certif = {
+        "title": "AFFIRMATIVE ACTION",
+        "artist_name": "NAS / N.T.M.",
+        "category": "single",
+        "release_date": "1997-01-15",
+    }
+    piste = {
+        "id": 1,
+        "artist_id": 1,
+        "title": "Affirmative Action (Saint-Denis Style Remix)",
+        "artiste": "Suprême NTM",
+        "primary_artist_name": "Nas",
+        "is_featuring": 1,
+        "album": "Best of Nas",
+        "release_date": "1996-12-30",
+        "certifications": json.dumps([certif]),
+    }
+    assert [c.famille for c in au.certifs([piste])] == ["certif_version"]
+    assert au.certifs([piste], lambda _t: ("Suprême NTM", "N.T.M.")) == []
+
+
 def test_la_certif_du_generique_de_son_disque_n_est_pas_un_cas():
     """SNEP « INTRO » sur « Intro (Jefe) » : le juge de la pose, partagé ; à une
     autre sortie, c'est l'« Intro » d'un autre disque (2026-12-17)."""

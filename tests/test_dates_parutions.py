@@ -213,3 +213,11 @@ def test_les_pistes_de_genius_doivent_etre_la_moitie_du_disque():
 )
 def test_un_1er_janvier_ne_vieillit_pas_une_date_au_jour(nouvelle, connue, attendu):
     assert date_de_parution_retenue(nouvelle, connue) == attendu
+
+
+def test_deezer_seul_ne_redate_pas_un_vieux_disque():
+    # NTM *Come Again 2 - Le Retour* : 1996 (Wikipedia), mis en ligne en 2008.
+    pistes = ["1996-07-02", *["2008-01-07"] * 3]
+    assert date_d_album("1996-07-02", None, "2008-01-07", pistes) is None
+    pistes = ["2017-12-15", *["2018-03-23"] * 3]
+    assert date_d_album("2017-12-15", None, "2018-03-23", pistes) == "2018-03-23"

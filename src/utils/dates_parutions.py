@@ -78,7 +78,13 @@ def date_d_album(
     if genius:
         annee_seule = deezer and deezer[:4] == genius[:4] and deezer.endswith("-01-01")
         juste = genius if not deezer or annee_seule else min(genius, deezer)
-    elif commune and abs(_jours(commune, deezer)) <= MEME_SORTIE_JOURS:
+    elif (
+        commune
+        and abs(_jours(commune, deezer)) <= MEME_SORTIE_JOURS
+        # Plus d'un an après : une mise en ligne, et la date des pistes en vient aussi
+        # (NTM *Come Again 2 - Le Retour*, 1996, sur Deezer en 2008).
+        and _jours(deezer, parution) <= REMISE_EN_LIGNE_JOURS
+    ):
         juste = deezer
     else:
         return None

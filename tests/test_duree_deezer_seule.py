@@ -39,6 +39,8 @@ def test_deezer_seul_contre_deux_catalogues_d_accord_cede(durees, attendue):
         {"deezer": 301, "youtube": 288, "spotify_web": 250},  # désaccord entre eux
         {"deezer": 301, "youtube": 297, "spotify_web": 298},  # même enregistrement
         {"youtube": 288, "spotify_web": 288},  # pas de Deezer
+        {"deezer": 203, "manual": 190},  # saisie à la main : elle tranche seule
+        {"deezer": 301, "youtube": 288, "spotify_web": 288, "manual": 301},
     ],
 )
 def test_dans_le_doute_deezer_garde_sa_voix(durees):

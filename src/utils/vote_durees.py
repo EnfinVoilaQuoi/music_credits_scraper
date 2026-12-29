@@ -144,7 +144,10 @@ def deezer_seul_contre_tous(durees: dict, editions=()) -> bool:
     Retrospect » 301 s, « Numb Numb Juice » 116 s deviennent 288 s et 107 s à la
     lecture, comme partout ailleurs (utilisateur, 2026-12-29). La page est la bonne,
     seule sa durée est fausse. La durée d'un LRC de LRCLIB ne la soutient pas : elle
-    recopie souvent celle de Deezer (« Numb Numb Juice » : 116 s aussi)."""
+    recopie souvent celle de Deezer (« Numb Numb Juice » : 116 s aussi). Une durée
+    saisie à la main tranche seule : rien à juger."""
+    if durees.get("manual"):
+        return False
     valeur = durees.get("deezer")
     vote = voter(durees, valeur, editions=editions)
     if vote is None or vote.nature != ISOLEE or vote.pour != {"deezer"}:

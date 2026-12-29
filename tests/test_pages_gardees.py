@@ -545,15 +545,20 @@ def test_le_numero_de_la_liste_deezer(data_manager, isha, garder, en_base, titre
 
 
 @pytest.mark.parametrize(
-    ("titre", "date_des_fiches", "vus"),
+    ("titre", "date_des_fiches", "deezer", "vus"),
     [
-        ("Sales Gones", "2012-03-22", 1),
+        ("Sales Gones", "2012-03-22", "2012-03-22", 1),
         # Ses fiches portent cette date : c'est l'album Deezer qui se trompe.
-        ("Eat At Whitey's", "2022-09-10", 0),
-        ("Sales Gones (Remastered 2022)", "2012-03-22", 0),
+        ("Eat At Whitey's", "2022-09-10", "2012-03-22", 0),
+        ("Sales Gones (Remastered 2022)", "2012-03-22", "2012-03-22", 0),
+        # Une année seule de Deezer, avant tous les morceaux du single.
+        ("Prototype / Ghetto Musick", "2003-09-23", "2001-01-01", 0),
+        ("Sales Gones", "2012-01-01", "2012-01-01", 1),
     ],
 )
-def test_la_parution_remise_en_ligne(data_manager, isha, garder, titre, date_des_fiches, vus):
+def test_la_parution_remise_en_ligne(
+    data_manager, isha, garder, titre, date_des_fiches, deezer, vus
+):
     f = _fiche(data_manager, isha, "Un", release_date=date_des_fiches)
     r = _sql(
         data_manager,
@@ -565,7 +570,7 @@ def test_la_parution_remise_en_ligne(data_manager, isha, garder, titre, date_des
     _sql(
         data_manager, "INSERT INTO release_tracks (release_id, track_id) VALUES (:r, :t)", r=r, t=f
     )
-    page = {"title": titre, "release_date": "2012-03-22", "tracks": {"data": []}}
+    page = {"title": titre, "release_date": deezer, "tracks": {"data": []}}
     garder("deezer", pg.URL_DEEZER.format(genre="album", id=9), page)
     assert len(_cas(data_manager, au.parutions_remises_en_ligne)) == vus
 

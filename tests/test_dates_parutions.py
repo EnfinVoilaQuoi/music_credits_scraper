@@ -2,7 +2,13 @@
 
 import pytest
 
-from src.utils.dates_parutions import date_confirmee, date_d_album, date_juste
+from src.utils.dates_parutions import (
+    date_confirmee,
+    date_d_album,
+    date_de_parution_retenue,
+    date_juste,
+    date_portee_par_genius,
+)
 
 
 @pytest.mark.parametrize(
@@ -157,3 +163,53 @@ def test_une_autre_source_confirme_un_ecart_de_plus_d_un_an():
     pistes = ["2006-02-12"] * 13
     assert date_confirmee("2005-01-01", None, "2006-02-13", pistes) is None
     assert date_confirmee("2005-01-01", None, "2006-02-12", pistes, (), pistes) == "2006-02-12"
+
+
+@pytest.mark.parametrize(
+    ("parution", "genius", "deezer", "jour", "titre", "attendu"),
+    [
+        # Drake *Take Care* : la base portait la date d'un single (Wikipedia : 15/11/2011).
+        ("2011-06-28", None, None, "2011-11-15", "Take Care (Deluxe Version)", "2011-11-15"),
+        # J. Cole *Cole World* : plus d'un an d'écart, les pistes ont raison.
+        ("2010-04-30", None, None, "2011-09-27", "Cole World", "2011-09-27"),
+        # Busta Flex : l'année de l'album Genius, sans contredire.
+        ("2008-01-01", "2008", None, "2008-11-10", "Vol. 2", "2008-11-10"),
+        # Demi Portion *8 titres et demi* : Genius dit 2007, les pistes 2009.
+        ("2007-01-01", "2007", "2009-06-15", "2009-11-11", "8 titres et demi", None),
+        # L'album Genius confirme la base au jour (Lucio Bukowski *L'Homme Alité*).
+        ("2015-07-14", "2015-07-14", None, "2015-08-28", "L’Homme Alité", None),
+        # Deezer la confirme aussi, la même année (Médine *Grand Médine*).
+        ("2020-10-08", None, "2020-10-08", "2020-11-06", "Grand Médine", None),
+        # Une réédition que Deezer date plus tard que ses pistes.
+        ("1993-01-01", None, "2014-11-24", "1993-11-09", "Ombre (Réédition 2014)", None),
+        # Future *EVOL* : six jours, la même sortie.
+        ("2016-02-06", None, None, "2016-02-12", "EVOL", None),
+        # Au mois près : pas un jour.
+        ("2024-01-01", None, None, "2024-09", "Zushiboyz, volume 4", None),
+    ],
+)
+def test_date_portee_par_genius(parution, genius, deezer, jour, titre, attendu):
+    pistes = [jour] * 4
+    assert date_portee_par_genius(parution, genius, deezer, pistes, pistes, titre) == attendu
+
+
+def test_les_pistes_de_genius_doivent_etre_la_moitie_du_disque():
+    # NTM *Live* : Deezer date seul ; et une minorité de pistes ne dit rien.
+    assert date_portee_par_genius("1995-12-11", None, None, ["2009-03-31"] * 5, []) is None
+    fiches = ["2011-11-15"] * 4 + ["2012-01-01"] * 5
+    assert date_portee_par_genius("2011-06-28", None, None, fiches, fiches[:4]) is None
+
+
+@pytest.mark.parametrize(
+    ("nouvelle", "connue", "attendu"),
+    [
+        ("2010-01-01", "2010-06-15", "2010-06-15"),
+        ("2010-06-15", "2010-01-01", "2010-06-15"),
+        ("2009-01-01", "2010-06-15", "2009-01-01"),
+        ("2010-03-08", "2010-06-15", "2010-03-08"),
+        ("2010", "2010-06-15", "2010-06-15"),
+        (None, "2010-06-15", "2010-06-15"),
+    ],
+)
+def test_un_1er_janvier_ne_vieillit_pas_une_date_au_jour(nouvelle, connue, attendu):
+    assert date_de_parution_retenue(nouvelle, connue) == attendu

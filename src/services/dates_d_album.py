@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from src.persistence import brut
-from src.utils.dates_parutions import date_confirmee, date_d_album
+from src.utils.dates_parutions import date_confirmee, date_d_album, date_portee_par_genius
 
 _PARUTIONS = """
 SELECT id, artist_id, title, substr(release_date, 1, 10), deezer_album_id, scope FROM releases
@@ -142,7 +142,7 @@ def dates_dementies(
             if juste is None and sien:
                 juste = date_confirmee(
                     jour, g, d, fiches[rid], ajouts.get(rid, ()), hors_deezer[rid]
-                )
+                ) or date_portee_par_genius(jour, g, d, fiches[rid], hors_deezer[rid], titre)
             if juste:
                 trouvees.append(DateDementie(rid, artiste, titre, jour, g, d, juste))
     return trouvees

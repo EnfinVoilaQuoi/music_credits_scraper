@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import Collection
 from datetime import date
 
-from src.utils.dates import completer
+from src.utils.dates import completer, la_plus_ancienne
 
 #: Au-delà, deux dates de la même année ne disent pas la même sortie (*Idlewild* :
 #: avril chez Genius, août chez Deezer).
@@ -140,6 +140,58 @@ def date_confirmee(
         if _jours(juste, parution) > MEME_JOUR_JOURS:
             return juste
     return None
+
+
+def date_portee_par_genius(
+    parution: str | None,
+    genius: str | None,
+    deezer: str | None,
+    fiches: Collection[str],
+    hors_deezer: Collection[str],
+    titre: str = "",
+) -> str | None:
+    """La date qu'au moins la moitié des pages Genius des pistes portent au jour, quand la
+    parution en porte une plus ancienne ; None sinon (décision utilisateur 2026-12-29).
+
+    Vérifiée contre Wikipedia et MusicBrainz sur les 88 disques que les catalogues ne
+    départageaient pas : les dates de pistes venues de Genius sont celles du disque, celles
+    que Deezer est seul à donner une mise en ligne (NTM *Live*, 1995 / 2009). Au doute,
+    rien : l'album Genius d'une autre année (Demi Portion *8 titres et demi*, 2007, pistes
+    de 2009), ou une réédition que Deezer date plus tard que ses pistes."""
+    dates = [f[:10] for f in hors_deezer if f]
+    commune = _commune_precise(dates, FICHES_MIN_APPUI)
+    if not parution or commune is None or len(commune) != 10:
+        return None
+    if dates.count(commune) * 2 < len(fiches) or _jours(commune, parution) <= MEME_SORTIE_JOURS:
+        return None
+    if genius and len(genius) < 10 or (genius or "").endswith("-01-01"):
+        # Un album daté à l'année ou au mois : d'accord avec les pistes, ou rien ; et une
+        # année seule ne départage pas deux années.
+        mois = "" if genius.endswith("-01-01") else genius
+        if not commune.startswith(mois or genius[:4]):
+            return None
+        if len(mois) <= 4 and parution[:4] != commune[:4]:
+            return None
+    elif genius and abs(_jours(genius, commune)) > MEME_SORTIE_JOURS:
+        return None
+    if deezer and not deezer.endswith("-01-01"):
+        if _REEDITION.search(titre) and _jours(deezer, commune) > ECART_DES_TEMOINS_JOURS:
+            return None
+        if deezer[:4] == commune[:4] and _jours(commune, deezer) > MEME_SORTIE_JOURS:
+            return None
+    return commune
+
+
+def date_de_parution_retenue(nouvelle, connue) -> str | None:
+    """La plus ancienne des deux (`la_plus_ancienne`), sauf un 1er janvier face à un jour de
+    la même année : c'est une année seule, que Deezer reposait à chaque passage (*Thank Me
+    Later*, 2010-01-01 pour 2010-06-15)."""
+    dates = [completer(d) for d in (nouvelle, connue)]
+    if all(dates) and dates[0][:4] == dates[1][:4]:
+        precises = [d for d in dates if not d.endswith("-01-01")]
+        if len(precises) == 1:
+            return precises[0]
+    return la_plus_ancienne(nouvelle, connue)
 
 
 def date_juste(parution: str, genius: str | None, deezer: str | None, fiches: str) -> str | None:

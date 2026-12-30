@@ -106,6 +106,7 @@ CONTRAT: dict[str, dict[str, list[str] | None]] = {
         "meme_enregistrement": ["a", "b"],
         "meme_titre_normalise": ["a", "b"],
     },
+    "src.utils.version_heritage": {"est_instrumental": ["titre"]},
 }
 
 # Méthodes de DataManager appelées par le studio.

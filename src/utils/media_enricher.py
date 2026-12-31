@@ -42,9 +42,11 @@ from src.utils.photos_personnes import (
     DEEZER,
     GENIUS,
     NOM_DU_REGISTRE,
+    Refus,
     Registre,
     ou_ecrire,
     photo_de,
+    photo_utilisable,
 )
 from src.utils.profils_genius import canonique
 from src.utils.youtube_utils import extract_video_id, thumbnail_urls
@@ -255,6 +257,7 @@ class _MediaRun:
         self._contributeurs_lus: dict[int, list[dict]] = {}
         self.introuvables = Introuvables(IMAGES_DIR / "introuvables.json")
         self.registre = Registre(IMAGES_DIR / NOM_DU_REGISTRE)
+        self.refus = Refus()
         self._pages: PagesGardees | None = None
         self._photos_genius: dict[int, str] = {}
         self._pages_lues: set[int] = set()
@@ -444,12 +447,17 @@ class _MediaRun:
         return self._photos_genius.get(gid) if gid else None
 
     def _photos_candidates(self, personne: _Personne, label: str) -> Iterator[tuple[str, str]]:
-        """`(source, adresse)` des photos prouvées de la personne, la plus sûre d'abord."""
-        if url := self._photo_genius(personne):
+        """`(source, adresse)` des photos prouvées de la personne, la plus sûre d'abord,
+        sans celles qu'un humain a refusées pour ce nom."""
+        nom = personne.nom
+        if (url := self._photo_genius(personne)) and not self.refus.refuse(nom, url=url):
             yield GENIUS, url
         if self.deezer:
-            for profil in self._profils_prouves(personne.nom, personne.tracks, label):
-                if url := self.photo_du_profil(profil, label):
+            for profil in self._profils_prouves(nom, personne.tracks, label):
+                if self.refus.refuse(nom, deezer_id=profil.get("id")):
+                    continue
+                url = self.photo_du_profil(profil, label)
+                if url and not self.refus.refuse(nom, url=url):
                     yield DEEZER, url
 
     def photo_du_profil(self, profil: dict, label: str) -> str | None:
@@ -491,9 +499,10 @@ class _MediaRun:
                 continue
             base = ou_ecrire(personne.nom, personne.genius_id, self.registre)
             for source, url in self._photos_candidates(personne, label):
-                # Une image par défaut est refusée au téléchargement : la preuve
+                # Une image par défaut ou un aplat ne se garde pas : la preuve
                 # suivante a sa chance.
-                if ecrit := download_image(url, base):
+                ecrit = download_image(url, base)
+                if ecrit and (ecrit := photo_utilisable(ecrit)):
                     self.registre.noter(ecrit, source, personne.genius_id, url)
                     self.report.downloaded[category] += 1
                     break

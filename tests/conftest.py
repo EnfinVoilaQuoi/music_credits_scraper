@@ -219,6 +219,9 @@ def _corrections_de_fiches_isolees(tmp_path, monkeypatch):
 
     monkeypatch.setattr(profils_genius, "FICHIER", tmp_path / "profils_genius.json")
     profils_genius.recharger()
+    from src.utils import photos_personnes
+
+    monkeypatch.setattr(photos_personnes, "REFUS", tmp_path / "photos_refusees.json")
     # Le moteur est posé par chaque `DataManager` construit : sans remise à
     # zéro, un test SANS base lirait et écrirait la base d'un test précédent.
     monkeypatch.setattr(corrections_fiches, "moteur", None)

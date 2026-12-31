@@ -86,6 +86,7 @@ data/certifications/snep/certif-.ecartees.csv
 !data/certifications/**/manual_fixes.json
 !data/corrections/fiches.json
 !data/corrections/graphies.json
+!data/corrections/photos_refusees.json
 !data/corrections/profils_genius.json
 
 # Outillage IA (suivi de travail, skills, mémoire) : privé

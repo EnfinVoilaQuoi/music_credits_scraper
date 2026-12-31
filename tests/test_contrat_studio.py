@@ -49,6 +49,7 @@ CONTRAT: dict[str, dict[str, list[str] | None]] = {
     },
     "src.utils.credit_normalize": {
         "SEPARATEUR_D_ID": None,
+        "cle_de_doublon": ["name", "role", "source", "artiste"],
         "cle_du_credit": ["credit", "homonymes"],
         "cles_des_homonymes": ["tracks"],
         "cles_fondues": ["tracks"],

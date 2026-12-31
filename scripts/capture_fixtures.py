@@ -115,6 +115,18 @@ def _bpi_liste_url(page: int = 1) -> str:
     return BpiScraper().url_liste(debut=_BPI_DEBUT, fin=_BPI_FIN, page=page)
 
 
+# WhoSampled : Cloudflare Turnstile → route CDP obligatoire (cf. whosampled_fetch).
+# Jungle Jack « Dragons Aquatiques » : 3 samples, « Multiple Elements » (DOM relevé
+# le 2026-12-31) ; la page sample porte le type fin et les deux ID YouTube.
+_WS_ARTISTE = "https://www.whosampled.com/Jungle-Jack/"
+_WS_MORCEAU = "https://www.whosampled.com/Jungle-Jack/Dragons-Aquatiques/"
+_WS_SAMPLE = (
+    "https://www.whosampled.com/sample/1214587/"
+    "Jungle-Jack-Dragons-Aquatiques-Patrice-Gelsi-"
+    "Les-Fleurs-Enchant%C3%A9es-Du-Jardin-De-Zabriska/"
+)
+
+
 CAPTURES: list[dict] = [
     {
         "name": "deezer_album_upc",
@@ -332,6 +344,24 @@ CAPTURES: list[dict] = [
         "url": f"{_BPZ_BASE}/media?search=isha&per_page=20&media_type=image",
         "method": "requests",
     },
+    {
+        "name": "whosampled_artist",
+        "path": "whosampled/artist.html",
+        "url": _WS_ARTISTE,
+        "method": "whosampled",
+    },
+    {
+        "name": "whosampled_track",
+        "path": "whosampled/track.html",
+        "url": _WS_MORCEAU,
+        "method": "whosampled",
+    },
+    {
+        "name": "whosampled_sample",
+        "path": "whosampled/sample.html",
+        "url": _WS_SAMPLE,
+        "method": "whosampled",
+    },
 ]
 
 
@@ -414,6 +444,19 @@ def _fetch_ultratop(params: dict) -> str | None:
         print("   Chrome introuvable — route CDP obligatoire pour Ultratop (cf. JOURNAL)")
         return None
     return fetch_ultratop_html(params["year"], params["category"])
+
+
+def _fetch_whosampled(url: str) -> str | None:
+    """WhoSampled = Cloudflare Turnstile interactif : seule la route CDP passe
+    (comme Ultratop). La PREMIÈRE capture peut demander de résoudre le défi UNE
+    fois dans le profil du Chrome de debug (ensuite le cookie cf_clearance
+    persiste), WhoSampled n'étant pas encore vu par ce profil."""
+    from src.scrapers.whosampled_fetch import fetch_whosampled_html, preparer_route_cdp
+
+    if not preparer_route_cdp():
+        print("   Chrome introuvable — route CDP obligatoire pour WhoSampled")
+        return None
+    return fetch_whosampled_html(url)
 
 
 def _fetch_bpi(url: str, *, hx: bool = True) -> str | None:
@@ -527,6 +570,8 @@ def capture_one(entry: dict) -> bool:
         content = _fetch_riaa(entry["url"])
     elif method == "ultratop":
         content = _fetch_ultratop(entry["params"])
+    elif method == "whosampled":
+        content = _fetch_whosampled(entry["url"])
     elif method == "bpi":
         content = _fetch_bpi(entry["url"])
     elif method == "bpi_nu":

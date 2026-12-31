@@ -27,6 +27,7 @@ normal (base déjà stampée) ne paie jamais le coût d'import.
 
 import functools
 import sqlite3
+import subprocess
 from contextlib import closing
 from pathlib import Path
 
@@ -161,8 +162,62 @@ def _head_revision() -> str:
     return ScriptDirectory.from_config(make_alembic_config()).get_current_head()
 
 
+class MigrationHorsDeMain(RuntimeError):
+    """Une migration que `main` n'a pas allait s'appliquer à la vraie base."""
+
+
+def _revisions_en_attente(db_path: str) -> list[Path]:
+    """Les fichiers des révisions qu'un upgrade appliquerait à cette base."""
+    from alembic.script import ScriptDirectory
+
+    script = ScriptDirectory.from_config(make_alembic_config())
+    revisions = script.iterate_revisions(_head_revision(), _current_revision(db_path))
+    return [Path(r.path) for r in revisions]
+
+
+def absentes_de_main(fichiers: list[Path], depot: Path) -> list[str]:
+    """Ceux de ces fichiers du dépôt que la branche `main` n'a pas (commités). Sans git ni
+    branche `main` (archive téléchargée), rien ne se vérifie : aucun."""
+
+    def git(*args: str) -> bool:
+        commande = ["git", "-C", str(depot), *args]
+        return subprocess.run(commande, capture_output=True, check=False).returncode == 0
+
+    try:
+        main = next(
+            (r for r in ("main", "origin/main") if git("rev-parse", "--verify", "-q", r)), None
+        )
+        if main is None:
+            return []
+        racine = depot.resolve()
+        chemins = {f.name: f.resolve().relative_to(racine).as_posix() for f in fichiers}
+        return sorted(n for n, c in chemins.items() if not git("cat-file", "-e", f"{main}:{c}"))
+    except FileNotFoundError:  # git n'est pas installé
+        return []
+
+
+def refuser_migration_hors_de_main(db_path: str) -> None:
+    """La vraie base ne reçoit que les migrations de `main` : l'ouvrir suffit à la migrer,
+    et une branche ouverte dans le dossier principal l'a passée en e79, que `main` ne
+    savait plus ouvrir (2026-12-31). Une copie n'est pas visée."""
+    from src.utils.donnees_lues import est_la_base_du_depot
+
+    if not est_la_base_du_depot(db_path):
+        return
+    absentes = absentes_de_main(_revisions_en_attente(db_path), _ALEMBIC_DIR.parent)
+    if absentes:
+        raise MigrationHorsDeMain(
+            f"Migration absente de `main` ({', '.join(absentes)}) : la vraie base n'est pas "
+            "migrée, sinon `main` ne l'ouvrirait plus. Fusionner la branche dans `main` "
+            "d'abord, ou travailler sur une copie (scripts/copie_base.py)."
+        )
+
+
 def backup_before_upgrade(db_path: str) -> "Path | None":
     """Sauvegarde la base SI un upgrade va réellement s'appliquer.
+
+    Refuse d'abord la vraie base à une migration que `main` n'a pas
+    (`refuser_migration_hors_de_main`) : l'exception arrête l'upgrade.
 
     No-op dans les deux cas où il n'y a rien à protéger : base déjà à head
     (démarrage normal, aucun coût) ou base VIERGE (rien dedans).
@@ -182,6 +237,7 @@ def backup_before_upgrade(db_path: str) -> "Path | None":
         return None
     if not _has_schema(db_path):
         return None
+    refuser_migration_hors_de_main(db_path)
 
     from src.utils.database_backup import DatabaseBackupManager
 

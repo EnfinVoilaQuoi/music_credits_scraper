@@ -666,6 +666,57 @@ track_editions = Table(
 )
 
 
+# Samples et interpolations d'un morceau (e79, 2026-12-31). Un FAIT avec sa
+# PROVENANCE : une ligne par (morceau, SOURCE, original) — Genius et WhoSampled
+# sont des PAIRS, aucun ne subsume l'autre (décision utilisateur 2026-12-31).
+# L'accord entre sources se calcule à la MATÉRIALISATION (comme un verdict
+# d'observation), qui alimente `relationships` pour les types samples/interpolates.
+# Les cover_of / remix_of / version_of RESTENT dans `relationships` : ils pilotent
+# l'héritage de versions (`version_heritage`), hors de cette table. `element`
+# (« Multiple Elements »…) et le minutage ne viennent que de WhoSampled.
+track_samples = Table(
+    "track_samples",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("track_id", Integer, ForeignKey("tracks.id"), nullable=False),
+    # samples | interpolates (jamais cover_of / remix_of / version_of).
+    Column("type", Text, nullable=False),
+    # genius | whosampled | manual.
+    Column("source", Text, nullable=False),
+    # Élément pris (WhoSampled) : « Multiple Elements », « Vocals / Lyrics »…
+    Column("element", Text),
+    # Fiche de l'original en base, si rapprochée (lien SOUPLE, sans FK, comme
+    # relationships.track_id) ; NULL sinon.
+    Column("sampled_track_id", Integer),
+    Column("sampled_title", Text),
+    Column("sampled_artist", Text),
+    Column("sampled_year", Integer),
+    # Adresse de l'original : page Genius, ou page /sample/ WhoSampled.
+    Column("sampled_url", Text),
+    # Minutage des deux côtés (WhoSampled, page /sample/) : rattrapage Analyse.
+    Column("minutage_morceau", Text),
+    Column("minutage_original", Text),
+    Column("created_at", TIMESTAMP),
+    Column("updated_at", TIMESTAMP),
+    sqlite_autoincrement=True,
+)
+
+# Clé par SOURCE, sûre face aux NULL (comme `ux_credits_cle`) : l'original est
+# identifié par son adresse, sinon par son titre. L'accord inter-sources se
+# calcule à part (il n'est pas une contrainte d'unicité).
+Index(
+    "ux_track_samples_cle",
+    track_samples.c.track_id,
+    track_samples.c.source,
+    track_samples.c.type,
+    text("IFNULL(sampled_url, '')"),
+    text("IFNULL(sampled_title, '')"),
+    unique=True,
+)
+Index("ix_track_samples_track_id", track_samples.c.track_id)
+Index("ix_track_samples_sampled_track_id", track_samples.c.sampled_track_id)
+
+
 # Observations (phase E4) : provenance scalaire par (morceau, champ, source).
 # Modèle UPSERT — au plus une valeur par (track_id, field, source), la dernière
 # vue (`seen_at`). Alimentée par backfill E4 (bpm/key/mode depuis les colonnes

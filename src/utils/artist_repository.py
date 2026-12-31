@@ -489,6 +489,9 @@ class ArtistRepository:
                     "UPDATE track_spotify_ids SET variant_track_id = NULL "
                     "WHERE variant_track_id IN {morceaux}",
                     "DELETE FROM track_editions WHERE track_id IN {morceaux}",
+                    "DELETE FROM track_samples WHERE track_id IN {morceaux}",
+                    "UPDATE track_samples SET sampled_track_id = NULL "
+                    "WHERE sampled_track_id IN {morceaux}",
                     "DELETE FROM source_track_failures WHERE track_id IN {morceaux} "
                     "OR artist_id = :aid",
                     "DELETE FROM source_track_absences WHERE track_id IN {morceaux}",

@@ -864,6 +864,23 @@ class DepotFusion:
                 self._ytm_apres_fusion(conn, keep_id, delete_id)
                 self._fusionner_constats(conn, keep_id, delete_id)
                 self._repointer_les_decisions(conn, keep_id, delete_id)
+                # Samples/interpolations (e79) : union chez la gardée (la clé
+                # unique dédoublonne par source), le reste part ; le lien souple
+                # vers l'absorbée en tant qu'ORIGINAL suit la gardée.
+                conn.execute(
+                    text("UPDATE OR IGNORE track_samples SET track_id = :k WHERE track_id = :d"),
+                    {"k": keep_id, "d": delete_id},
+                )
+                conn.execute(
+                    text("DELETE FROM track_samples WHERE track_id = :d"), {"d": delete_id}
+                )
+                conn.execute(
+                    text(
+                        "UPDATE track_samples SET sampled_track_id = :k "
+                        "WHERE sampled_track_id = :d"
+                    ),
+                    {"k": keep_id, "d": delete_id},
+                )
                 conn.execute(
                     text("DELETE FROM tracks WHERE id = :delete_id"), {"delete_id": delete_id}
                 )

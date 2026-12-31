@@ -52,6 +52,7 @@ from src.utils.depot.parutions import DepotParutions
 from src.utils.depot.parutions_sources import DepotParutionsSources
 from src.utils.depot.relations import DepotRelations
 from src.utils.depot.reparations import DepotReparations
+from src.utils.depot.samples import DepotSamples
 from src.utils.depot.singles_fondus import DepotSinglesFondus
 from src.utils.depot.spotify_ids import DepotSpotifyIds
 from src.utils.depot.streams import DepotStreams
@@ -165,6 +166,7 @@ class TrackRepository(
     DepotCredits,
     DepotCreditsAlbum,
     DepotRelations,
+    DepotSamples,
     DepotFusion,
     DepotParutions,
     DepotParutionsSources,
@@ -881,6 +883,19 @@ class TrackRepository(
                 )
                 conn.execute(
                     text("DELETE FROM track_editions WHERE track_id = :tid"), {"tid": track_id}
+                )
+                # Samples/interpolations (e79) : idem ; et le lien SOUPLE vers
+                # cette fiche en tant qu'ORIGINAL tombe (comme `_repointer_relations`
+                # vers None pour `relationships`).
+                conn.execute(
+                    text("DELETE FROM track_samples WHERE track_id = :tid"), {"tid": track_id}
+                )
+                conn.execute(
+                    text(
+                        "UPDATE track_samples SET sampled_track_id = NULL "
+                        "WHERE sampled_track_id = :tid"
+                    ),
+                    {"tid": track_id},
                 )
                 # IDs Spotify (e23) : idem.
                 conn.execute(

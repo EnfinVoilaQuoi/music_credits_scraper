@@ -224,6 +224,12 @@ ABSENCE_CREDITS_GENIUS = cle_absence("genius_scrape", "credits")
 #: au disque connu se redemandaient à chaque run (2026-12-22, D10).
 ABSENCE_CREDITS_DISCOGS = cle_absence("discogs", "credits")
 
+#: Page morceau WhoSampled LUE sans sample (ou fiche sans page WhoSampled trouvée) :
+#: constat daté (`credits._phase_whosampled`). Sans lui, une fiche sans sample
+#: WhoSampled serait redemandée à chaque run (e79, 2026-12-31). Les fiches qui ONT
+#: un sample WhoSampled sont écartées par la présence même de la ligne.
+ABSENCE_SAMPLES_WHOSAMPLED = cle_absence("whosampled", "samples")
+
 
 #: Sources (clés d'observabilité) dont une RÉPONSE « rien » couvre la donnée
 #: d'un flux. Une donnée manquante n'est plus redemandée (hors mode forcé) quand

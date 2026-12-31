@@ -217,6 +217,7 @@ def _credits_args(p: argparse.ArgumentParser) -> None:
     )
     _bool_flags(p, "musixmatch", False, "timestamps Musixmatch (dernier recours)")
     p.add_argument("--force-sync", action="store_true")
+    _bool_flags(p, "whosampled", False, "samples WhoSampled (route CDP ; après Genius)")
     p.add_argument(
         "--lrc-sans-duree-audio",
         action="store_true",
@@ -524,6 +525,7 @@ def options_credits(a: argparse.Namespace) -> credits.OptionsCredits:
         albums_seuls=getattr(a, "albums_seuls", False),
         track_ids=_ids_de_fiches(getattr(a, "fiches", None)),
         rejeu_genius_depuis=getattr(a, "rejeu_genius", None),
+        whosampled=getattr(a, "whosampled", False),
     )
 
 

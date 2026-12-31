@@ -20,6 +20,7 @@ from src.services.detail_genius_garde import rafraichir
 from src.services.runtime import (
     ABSENCE_CREDITS_DISCOGS,
     ABSENCE_CREDITS_GENIUS,
+    ABSENCE_SAMPLES_WHOSAMPLED,
     Bilan,
     Hooks,
     Manque,
@@ -82,6 +83,10 @@ class OptionsCredits:
     #: autres attendent le prochain passage (`--rejeu-genius`, 2026-12-06 : 6 h
     #: de lectures de Future perdues par un délai, les pages restées au brut).
     rejeu_genius_depuis: datetime | None = None
+    #: Samples/interpolations depuis WhoSampled (PAIR de Genius, e79), après la
+    #: phase Genius. OPT-IN : la route CDP (Turnstile interactif) est obligatoire,
+    #: donc coupée par défaut — jamais dans un lot ordinaire (`--whosampled`).
+    whosampled: bool = False
 
     @property
     def paroles(self) -> bool:
@@ -121,6 +126,8 @@ class OptionsCredits:
                 if on
             ]
             out.append(f"Timestamps {'/'.join(srcs)}{'(forcé)' if self.force_sync else ''}")
+        if self.whosampled:
+            out.append("Samples WhoSampled")
         return out
 
     def force(self) -> bool:
@@ -145,6 +152,8 @@ class OptionsCredits:
             cles.append("deezer_paroles")
         if self.sync_musixmatch:
             cles.append("musixmatch")
+        if self.whosampled:
+            cles.append("whosampled")
         return tuple(cles)
 
     def secondes_par_morceau(self) -> int:
@@ -154,6 +163,7 @@ class OptionsCredits:
             + (1 if self.youtube else 0)
             + (2 if self.paroles else 0)
             + (2 if self.sync else 0)
+            + (3 if self.whosampled else 0)
         )
 
 
@@ -178,6 +188,9 @@ class BilanCredits(Bilan):
     discogs_ignores: int = 0
     #: Phase des crédits d'ALBUM Genius (`credits_album.BilanAlbums`).
     albums: object | None = None
+    #: Phase WhoSampled (samples) : {pages, confirmes_youtube, confirmes_titre,
+    #: samples_poses, sans_page, non_confirmes, echecs}.
+    whosampled: dict | None = None
 
 
 #: Une page Genius lue depuis moins longtemps n'est pas relue, sauf crédits
@@ -370,6 +383,15 @@ def _ytmusic_api():
     return YTMusicAPI()
 
 
+def _whosampled_fetch(url: str):
+    """Récupère une page WhoSampled (soup) via la route CDP. Fabrique paresseuse,
+    remplacée par un faux dans les tests ; None rendu par le fetch = pas de route
+    ou défi non résolu (la phase le compte en échec, sans contourner)."""
+    from src.scrapers.whosampled_fetch import fetch_whosampled_soup
+
+    return fetch_whosampled_soup(url)
+
+
 @dataclass
 class Clients:
     """Fabriques paresseuses — remplacées par des factices dans les tests."""
@@ -381,6 +403,8 @@ class Clients:
     #: Client de l'API Genius (`fiche_album`) : phase des crédits d'album.
     #: None = celui du runtime, sinon un neuf.
     genius_api: Callable[[], object] | None = None
+    #: Fetch d'une page WhoSampled (url -> soup | None) : phase des samples.
+    whosampled_fetch: Callable[[str], object] = _whosampled_fetch
 
 
 def _manque_production(track: Track) -> bool:
@@ -1028,6 +1052,115 @@ def _conclure(p: _Passage) -> BilanCredits:
     return bilan
 
 
+def _morceaux_whosampled_a_lire(p: _Passage, tracks: list[Track], ont_ws: set[int]) -> list[Track]:
+    """Sélection de la phase WhoSampled. Forcé (`force_credits`) : toutes les
+    fiches. Sinon : celles qu'un échec WhoSampled a laissées, plus celles sans
+    sample WhoSampled et sans constat d'absence récent (page lue sans sample, ou
+    sans page trouvée) — ni l'une ni l'autre n'est redemandée à chaque run."""
+    from src.services import runtime as module_runtime
+
+    avec_id = [t for t in tracks if t.id]
+    if p.options.force_credits:
+        return avec_id
+    absents = module_runtime.absences_recentes(p.runtime, (ABSENCE_SAMPLES_WHOSAMPLED,))
+    en_echec = module_runtime.morceaux_en_echec(p.runtime, ("whosampled",))
+    return [t for t in avec_id if t.id in en_echec or (t.id not in ont_ws and t.id not in absents)]
+
+
+def _phase_whosampled(p: _Passage) -> None:
+    """Phase WhoSampled (après Genius) : samples/interpolations depuis WhoSampled,
+    PAIR de Genius (e79). Opt-in : la route CDP (Turnstile interactif) est
+    obligatoire, jamais contournée. La page artiste donne la liste EXACTE des
+    morceaux et l'identité (ID Discogs, contre les homonymes) ; chaque page
+    morceau est RECONFIRMÉE par l'ID YouTube (sinon titre) — on n'écrit rien
+    d'incertain, un conflit de type part au panneau (`sample_type`)."""
+    from src.scrapers.whosampled_parse import parser_page_artiste, parser_page_morceau
+    from src.services import runtime as module_runtime
+    from src.services import whosampled_samples as ws
+
+    bilan, tracks, dm = p.bilan, p.tracks, p.runtime.data_manager
+    deja = dm.get_artist_samples(p.artist.id)
+    ont_ws = {
+        tid for tid, rows in deja.items() if any(r.get("source") == "whosampled" for r in rows)
+    }
+    stats = {
+        "pages": 0,
+        "confirmes_youtube": 0,
+        "confirmes_titre": 0,
+        "samples_poses": 0,
+        "sans_page": 0,
+        "non_confirmes": 0,
+        "echecs": 0,
+    }
+    bilan.whosampled = stats
+    a_traiter = _morceaux_whosampled_a_lire(p, tracks, ont_ws)
+    fetch = p.clients.whosampled_fetch
+    if not a_traiter or fetch is None:
+        return
+    soup = _fetch_whosampled(fetch, ws.url_artiste(p.artist.name))
+    page_artiste = parser_page_artiste(soup, slug=ws.slug_artiste(p.artist.name)) if soup else None
+    if page_artiste is None:
+        logger.warning(f"WhoSampled : page artiste introuvable pour {p.artist.name}")
+        bilan.manque("WhoSampled (artiste)")
+        return
+    if not ws.identite_concorde(page_artiste, p.artist):
+        logger.warning(
+            f"WhoSampled : identité non concordante pour {p.artist.name} "
+            f"(Discogs {page_artiste.discogs_id} vs {getattr(p.artist, 'discogs_id', None)}) "
+            "— phase écartée"
+        )
+        bilan.manque("WhoSampled (identité)")
+        return
+    morceaux = page_artiste.morceaux
+    echecs_ws = echecs_par_source(p.runtime, ("whosampled",))
+    poser_abs: list[tuple[int, datetime]] = []
+    retirer_abs: list[int] = []
+    n = len(a_traiter)
+    for i, t in enumerate(a_traiter, 1):
+        if p.hooks.should_stop():
+            bilan.interrompu("arrêt demandé pendant WhoSampled")
+            break
+        p.hooks.progress(i, n, t.title, "WhoSampled")
+        url = ws.url_du_morceau(t.title, morceaux)
+        if not url:
+            stats["sans_page"] += 1
+            poser_abs.append((t.id, datetime.now()))
+            solder_sans_besoin(echecs_ws, t.id)
+            continue
+        with source_usage.track_scope(t.id):
+            soup = _fetch_whosampled(fetch, url)
+        page = parser_page_morceau(soup) if soup else None
+        if page is None:
+            stats["echecs"] += 1  # pas de réponse : échec suivi, repris au prochain run
+            continue
+        stats["pages"] += 1
+        genius_rows = [r for r in deja.get(t.id, []) if r.get("source") == "genius"]
+        a_poser = ws.samples_a_poser(page, t, genius_rows)
+        if a_poser is None:
+            stats["non_confirmes"] += 1  # ID étranger / titre ambigu : rien d'incertain
+            continue
+        lignes, preuve = a_poser
+        stats["confirmes_youtube" if preuve == "youtube" else "confirmes_titre"] += 1
+        dm.record_samples(t.id, "whosampled", lignes)
+        if lignes:
+            stats["samples_poses"] += len(lignes)
+            retirer_abs.append(t.id)
+        else:
+            poser_abs.append((t.id, datetime.now()))  # page lue, zéro sample : constat daté
+        solder_sans_besoin(echecs_ws, t.id)
+    module_runtime.constater_absences(p.runtime, ABSENCE_SAMPLES_WHOSAMPLED, poser_abs, retirer_abs)
+
+
+def _fetch_whosampled(fetch, url: str):
+    """Appelle le fetcher injecté, en avalant une panne du navigateur (frontière
+    CDP) : la phase compte un échec, elle ne crashe pas le run."""
+    try:
+        return fetch(url)
+    except Exception:
+        logger.exception(f"WhoSampled : échec fetch {url}")
+        return None
+
+
 def _sans_fiche_a_lire(
     runtime: Runtime,
     artist: Artist,
@@ -1084,6 +1217,11 @@ def run(
         if hooks.should_stop():
             bilan.interrompu("arrêt demandé après les crédits Genius")
             return p.sauver()
+
+        if options.whosampled:
+            _phase_whosampled(p)
+            if not bilan.complete:
+                return p.sauver()
 
         if options.discogs:
             _phase_discogs(p)
@@ -1369,6 +1507,15 @@ def resume(bilan: BilanCredits, options: OptionsCredits, desactives: int = 0) ->
         msg += f"  - Croisés (conf. 2): {s['cross']}\n"
         if s["review"]:
             msg += f"  - À vérifier (conf. 1): {s['review']}\n"
+    if bilan.whosampled:
+        w = bilan.whosampled
+        msg += "\n🎼 Samples WhoSampled:\n"
+        msg += (
+            f"  - Pages lues: {w['pages']} (ID YouTube: {w['confirmes_youtube']} • "
+            f"titre: {w['confirmes_titre']}) • samples posés: {w['samples_poses']}\n"
+            f"  - Sans page: {w['sans_page']} • non confirmés: {w['non_confirmes']} • "
+            f"échecs: {w['echecs']}\n"
+        )
     if bilan.corrections:
         msg += (
             f"\n⚡ {len(bilan.corrections)} correction(s) automatique(s) (LRC d'une autre fiche) "

@@ -9,6 +9,7 @@ import pytest
 from src.utils.lyrics_sync import (
     annotate_sections,
     compare_synced,
+    extract_sections,
     lrc_last_timestamp,
     meme_minutage,
     minutage_contredit,
@@ -241,3 +242,68 @@ class TestAnnotateSections:
     def test_sans_en_tetes_inchange(self):
         structured = "juste des lignes\nsans sections"
         assert annotate_sections(structured, "[00:05.00] juste des lignes") == structured
+
+
+class TestCalageDesSections:
+    """Deux Structures fausses de *M.A.N* (Josman), vues au tirage du 2026-12-31."""
+
+    def test_un_debut_commun_ne_saute_pas_une_ligne_identique(self):
+        # L'intro répète trois lignes au même début ; une seule est celle du couplet.
+        # Les trois comptées, le couplet partait sur le refrain final.
+        paroles = """[Intro]
+Yeah tout le monde
+Ça fait longtemps que ça dure
+Ça fait longtemps que ça dure encore
+Ça fait longtemps que
+[Couplet unique]
+Ça fait longtemps que ça dure
+Un vers du couplet seulement
+[Refrain]
+Ça fait longtemps que ça dure
+Un vers du refrain seulement"""
+        lrc = """[00:02.00] Yeah tout le monde
+[00:10.00] Ça fait longtemps que ça dure
+[00:16.00] Ça fait longtemps que ça dure encore
+[00:22.00] Ça fait longtemps que
+[00:30.00] Ça fait longtemps que ça dure
+[00:34.00] Un vers du couplet seulement
+[03:10.00] Ça fait longtemps que ça dure
+[03:14.00] Un vers du refrain seulement"""
+        assert [s.start for s in extract_sections(paroles, lrc)] == [2.0, 30.0, 190.0]
+
+    def test_une_section_ne_depasse_pas_une_ligne_sure_qui_la_suit(self):
+        # Le LRC note le premier pont autrement ; sa ligne n'est identique qu'à la fin.
+        # Sans borne, il s'y calait et le couplet disparaissait.
+        paroles = """[Refrain]
+Dans mon jardin il n'y a rien
+Le refrain se termine ici
+[Pont]
+Tous mes sentiments sont partis
+[Couplet unique]
+J'ai des envies de voyage
+Et puis le couplet continue
+[Pont]
+Tous mes sentiments sont partis"""
+        lrc = """[00:27.00] Dans mon jardin il n'y a rien
+[00:38.00] Le refrain se termine ici
+[00:44.00] Oh oh oh
+[00:58.00] J'ai des envies de voyage
+[01:02.00] Et puis le couplet continue
+[02:10.00] Tous mes sentiments sont partis"""
+        # Le pont introuvable commence après la dernière ligne sûre du refrain.
+        assert [s.start for s in extract_sections(paroles, lrc)] == [27.0, 44.0, 58.0, 130.0]
+
+    def test_un_refrain_ecrit_autrement_ne_borne_pas(self):
+        # Le LRC écrit la première reprise comme Genius écrit la seconde.
+        paroles = """[Refrain]
+Regarde dehors comme il fait beau
+[Couplet]
+Je suis entouré de tous mes amis
+Le couplet se finit ici
+[Refrain]
+Regarde dehors comme il fait trop beau"""
+        lrc = """[00:36.00] Regarde dehors comme il fait trop beau
+[00:48.00] Je suis entouré de tous mes amis
+[00:52.00] Le couplet se finit ici
+[01:25.00] Regarde dehors comme il ferait beau"""
+        assert [s.start for s in extract_sections(paroles, lrc)] == [36.0, 48.0, 85.0]

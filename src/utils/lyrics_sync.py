@@ -21,7 +21,9 @@ Deux rôles :
 """
 
 import re
+from bisect import bisect_left
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
@@ -140,6 +142,62 @@ class LyricSection:
     sung_end: float | None = None  # dernière ligne CHANTÉE (≠ `end` si plage instru)
 
 
+#: En dessous, une ligne unique (« yeah ») ne prouve pas où l'on est.
+_REPERE_MIN = 10
+#: Similarité à partir de laquelle deux lignes sont la même, écrite autrement.
+_SIMILAIRE = 0.82
+
+
+def _a_un_quasi_double(ligne: str, autres: Collection[str]) -> bool:
+    """PUR. Une AUTRE ligne dit presque la même chose : même début, ou similaire."""
+    juge = SequenceMatcher(None, "", ligne)
+    for autre in autres:
+        if autre == ligne:
+            continue
+        if _is_prefix_match(ligne, autre):
+            return True
+        juge.set_seq1(autre)
+        if (
+            juge.real_quick_ratio() >= _SIMILAIRE
+            and juge.quick_ratio() >= _SIMILAIRE
+            and juge.ratio() >= _SIMILAIRE
+        ):
+            return True
+    return False
+
+
+def _reperes(lignes: list[str], lrc: list[str]) -> list[tuple[int, int]]:
+    """PUR. Paires (ligne des paroles, ligne du LRC) SÛRES, croissantes des deux côtés :
+    la ligne est la même, et unique dans chacun des deux textes (normalisés). Un vers de
+    refrain dont une seule reprise est écrite autrement n'est pas unique pour autant : il
+    bornait au mauvais refrain (« Re Magnificat » de Vald)."""
+    n_lignes, n_lrc = Counter(lignes), Counter(lrc)
+    place = {x: i for i, x in enumerate(lrc) if n_lrc[x] == 1 and len(x) >= _REPERE_MIN}
+    toutes = sorted(n_lignes.keys() | n_lrc.keys())
+    paires = [
+        (g, place[x])
+        for g, x in enumerate(lignes)
+        if x in place and n_lignes[x] == 1 and not _a_un_quasi_double(x, toutes)
+    ]
+    # Plus longue suite croissante : une ligne déplacée d'un texte à l'autre s'écarte.
+    queues: list[int] = []
+    bouts: list[int] = []
+    avant: list[int | None] = []
+    for i, (_, pos) in enumerate(paires):
+        k = bisect_left(queues, pos)
+        avant.append(bouts[k - 1] if k else None)
+        if k == len(queues):
+            queues.append(pos)
+            bouts.append(i)
+        else:
+            queues[k], bouts[k] = pos, i
+    suite, i = [], bouts[-1] if bouts else None
+    while i is not None:
+        suite.append(paires[i])
+        i = avant[i]
+    return suite[::-1]
+
+
 def extract_sections(structured: str, lrc: str) -> list[LyricSection]:
     """Sections du texte structuré, datées par alignement sur le LRC.
 
@@ -150,6 +208,11 @@ def extract_sections(structured: str, lrc: str) -> list[LyricSection]:
     Le matching est **monotone** : chaque section cherche après la dernière ligne
     alignée, ce qui empêche un refrain répété de se caler sur une occurrence
     antérieure (piège documenté dans CLAUDE.md, verrouillé par les tests).
+
+    Il est aussi BORNÉ par les lignes uniques aux deux textes (`_reperes`) : une
+    section ne se cale jamais au-delà d'une ligne sûre qui la suit. Sans borne, un
+    pont mal retrouvé partait sur celui de la fin et avalait le couplet (« Mort Ce
+    soir » de Josman, 2026-12-31).
     """
     lrc_lines = parse_lrc(lrc)
     if not lrc_lines or not structured:
@@ -158,17 +221,19 @@ def extract_sections(structured: str, lrc: str) -> list[LyricSection]:
     norm_lrc = [(_norm2(txt), t) for t, txt in lrc_lines if txt.strip()]
     n_lrc = len(norm_lrc)
 
-    def find_from(text: str, start_idx: int, skip: int = 0):
+    def find_from(text: str, start_idx: int, stop_idx: int, pending: list[str]):
         """
-        Timestamp alignant `text` à une position >= start_idx (recherche EN AVANT).
+        Timestamp alignant `text` dans [start_idx, stop_idx[ (recherche EN AVANT).
         Trois passes, de la plus sûre à la plus permissive : match exact, **préfixe**
         (découpage différent des deux sources, cf. `_PREFIX_MIN`), puis similarité
         >= 0.82. Renvoie (time, index) ou None.
         La contrainte « en avant » impose la monotonie.
 
-        `skip` = nombre d'occurrences à ignorer, quand la ligne cherchée figure
-        aussi dans la section PRÉCÉDENTE (elle y a donc déjà été consommée).
-        Borné au dernier candidat : un `skip` trop grand ne fait jamais échouer.
+        `pending` = lignes de la section PRÉCÉDENTE pas encore passées, au même début :
+        autant d'occurrences à ignorer. Parmi des lignes IDENTIQUES, celle qui a sa
+        propre ligne dans le LRC n'en consomme aucune : comptée, elle envoyait le
+        couplet de « La Danse de la Joie » (Josman) sur le refrain final.
+        Borné au dernier candidat : un décompte trop grand ne fait jamais échouer.
         """
         nt = _norm2(text)
         if len(nt) < 3:
@@ -176,11 +241,14 @@ def extract_sections(structured: str, lrc: str) -> list[LyricSection]:
         passes = (
             lambda other: other == nt,
             lambda other: _is_prefix_match(nt, other),
-            lambda other: SequenceMatcher(None, nt, other).ratio() >= 0.82,
+            lambda other: SequenceMatcher(None, nt, other).ratio() >= _SIMILAIRE,
         )
-        for matches in passes:
-            hits = [i for i in range(start_idx, n_lrc) if matches(norm_lrc[i][0])]
+        meme_debut = [p for p in pending if p == nt or _is_prefix_match(nt, p)]
+        ailleurs = {norm_lrc[i][0] for i in range(start_idx, stop_idx)} - {nt}
+        for rang_passe, matches in enumerate(passes):
+            hits = [i for i in range(start_idx, stop_idx) if matches(norm_lrc[i][0])]
             if hits:
+                skip = sum(1 for p in meme_debut if rang_passe or p not in ailleurs)
                 i = hits[min(skip, len(hits) - 1)]
                 return norm_lrc[i][1], i
         return None
@@ -200,6 +268,14 @@ def extract_sections(structured: str, lrc: str) -> list[LyricSection]:
     if not sections:
         return []
 
+    # Rang de la 1ʳᵉ ligne de chaque section parmi toutes les lignes de paroles.
+    rangs, contenu = [], []
+    for sec in sections:
+        rangs.append(len(contenu))
+        contenu.extend(_norm2(line) for line in sec["lines"])
+    reperes = _reperes(contenu, [txt for txt, _ in norm_lrc])
+    repere_de = dict(reperes)
+
     # Start de chaque section = timestamp de sa 1ʳᵉ ligne alignable (parmi les 3 premières).
     starts: list[float | None] = []
     indexes: list[int | None] = []
@@ -209,24 +285,40 @@ def extract_sections(structured: str, lrc: str) -> list[LyricSection]:
     # à la précédente, pas à celle-ci. « On peut t'éteindre… » clôt l'[Intro] ET
     # ouvre le [Couplet unique] de « 3ein / Risotto Gambas » — sans ce décompte
     # le couplet démarrait 7 s trop tôt, sur la ligne de l'intro.
-    pending: list[str] = []
-    for sec in sections:
+    pending: list[tuple[int, str]] = []
+    for sec, rang in zip(sections, rangs, strict=True):
         found, matched_pos = None, 0
+        # Dernière ligne sûre avant la section : on repart après elle, et les lignes de
+        # la section précédente qui la précèdent sont déjà passées.
+        g_avant, l_avant = next((r for r in reversed(reperes) if r[0] < rang), (-1, -1))
+        debut = max(cursor, l_avant + 1)
+        reste = [p for g, p in pending if g > g_avant]
         for pos, line in enumerate(sec["lines"][:3]):
-            # Le décompte doit suivre la MÊME relation que le matching : la ligne
-            # d'ouverture du couplet est souvent une ligne fusionnée par Genius,
-            # elle ne s'égale pas à celle de la section précédente, elle la préfixe.
-            nt = _norm2(line)
-            skip = sum(1 for p in pending if p == nt or _is_prefix_match(nt, p))
-            found = find_from(line, cursor, skip=skip)
+            g = rang + pos
+            fin = next((lu + (gu == g) for gu, lu in reperes if gu >= g), n_lrc)
+            found = find_from(line, debut, fin, reste)
             if found is not None:
                 matched_pos = pos
                 break
+        if found is None and sec["lines"] and rang - 1 in repere_de:
+            # Section introuvable (vocalises écrites autrement), mais la ligne qui la
+            # précède est sûre : elle commence à la suivante, si celle-ci est libre.
+            suivante = repere_de[rang - 1] + 1
+            fin = next((lu for gu, lu in reperes if gu >= rang), n_lrc)
+            if cursor <= suivante < fin:
+                found = norm_lrc[suivante][1], suivante
+        if found is None:
+            # Ses trois premières lignes manquent, une plus lointaine est sûre.
+            sienne = next((lu for gu, lu in reperes if rang <= gu < rang + len(sec["lines"])), None)
+            if sienne is not None and sienne >= cursor:
+                found = norm_lrc[sienne][1], sienne
         if found is not None:
             starts.append(found[0])
             indexes.append(found[1])
             cursor = found[1] + 1  # la section suivante repart après ce point
-            pending = [_norm2(line) for line in sec["lines"][matched_pos + 1 :]]
+            pending = [
+                (rang + i, _norm2(line)) for i, line in enumerate(sec["lines"]) if i > matched_pos
+            ]
         else:
             starts.append(None)  # non alignée : on ne recule pas le curseur
             indexes.append(None)

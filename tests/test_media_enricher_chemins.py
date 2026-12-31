@@ -21,7 +21,7 @@ class _DeezerCasse(FakeDeezer):
     def search_track(self, artist, title, strict=False):
         raise KeyError("data")
 
-    def search_artist(self, name):
+    def get_artist(self, artist_id):
         raise TypeError("hit inattendu")
 
 
@@ -34,10 +34,10 @@ def _fichier(media_env, *parts):
 
 class TestDeezerForme:
     def test_erreurs_consignees_pas_levees(self, media_env):
-        artist = _artist()
+        artist = _artist(deezer_id=7)
         t = _track("Single", artist)
         report = _apply(artist, [t], deezer=_DeezerCasse())
-        assert any("search_artist 'Jul'" in e for e in report.errors)
+        assert any("Deezer artist 'Jul'" in e for e in report.errors)
         assert any("search_track 'Jul - Single'" in e for e in report.errors)
         assert report.failed["artist"] == 1 and report.failed["cover"] == 1
 

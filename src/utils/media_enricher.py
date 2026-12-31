@@ -25,6 +25,8 @@ from datetime import datetime
 from pathlib import Path
 
 from src.config import DELAY_BETWEEN_REQUESTS, IMAGES_DIR
+from src.models.track import CreditRole
+from src.persistence.brut import DonneesAbsentes
 from src.utils.credit_normalize import cle_de_doublon, display_name, identity_key
 from src.utils.fichiers_json import ecrire_atomique, lire_cache
 from src.utils.image_downloader import (
@@ -35,6 +37,16 @@ from src.utils.image_downloader import (
     vignette_image_path,
 )
 from src.utils.logger import get_logger
+from src.utils.pages_gardees import PagesGardees
+from src.utils.photos_personnes import (
+    DEEZER,
+    GENIUS,
+    NOM_DU_REGISTRE,
+    Registre,
+    ou_ecrire,
+    photo_de,
+)
+from src.utils.profils_genius import canonique
 from src.utils.youtube_utils import extract_video_id, thumbnail_urls
 from src.youtube.track_classifier import TrackClassifier, TrackType
 
@@ -110,6 +122,33 @@ def photo_d_un_projet_a_lui(personne_id, photo: str | None, disques: list[dict],
         if fiche and _a_lui_seul(fiche, personne_id) and fiche.get("cover_xl"):
             return fiche["cover_xl"]
     return None
+
+
+@dataclass
+class _Personne:
+    """Une personne créditée : son nom affiché, son ID Genius, les fiches qui la créditent."""
+
+    nom: str
+    genius_id: int | None
+    tracks: list = field(default_factory=list)
+
+
+def _personnes(credits_par_fiche) -> list[_Personne]:
+    """Une entrée par personne de `[(fiche, crédit)]`, triées. Deux ID Genius sous un même
+    nom sont deux personnes ; un crédit sans ID va à la seule qui porte ce nom."""
+    par_cle: dict[tuple[str, int | None], _Personne] = {}
+    for track, credit in credits_par_fiche:
+        cle = identity_key(credit.name)
+        if not cle:
+            continue
+        gid = canonique(credit.genius_artist_id)
+        nom = display_name(credit.name)
+        par_cle.setdefault((cle, gid), _Personne(nom, gid)).tracks.append(track)
+    for cle, gid in [c for c in par_cle if c[1] is None]:
+        avec_id = [p for (c, i), p in par_cle.items() if c == cle and i]
+        if len(avec_id) == 1:
+            avec_id[0].tracks += par_cle.pop((cle, gid)).tracks
+    return sorted(par_cle.values(), key=lambda p: (p.nom, p.genius_id or 0))
 
 
 def _index_des_ids(ids: Mapping[str, int] | None) -> dict[str, int]:
@@ -215,6 +254,10 @@ class _MediaRun:
         self.pistes_des_fiches = pistes_des_fiches or {}
         self._contributeurs_lus: dict[int, list[dict]] = {}
         self.introuvables = Introuvables(IMAGES_DIR / "introuvables.json")
+        self.registre = Registre(IMAGES_DIR / NOM_DU_REGISTRE)
+        self._pages: PagesGardees | None = None
+        self._photos_genius: dict[int, str] = {}
+        self._pages_lues: set[int] = set()
 
     # ── Utilitaires ──────────────────────────────────────────────────────────
     def _rel(self, path: Path) -> str:
@@ -270,6 +313,9 @@ class _MediaRun:
                 step()
         finally:
             self.introuvables.ecrire()
+            self.registre.ecrire()
+            if self._pages:
+                self._pages.close()
         return self.report
 
     # ── 1. Photo de l'artiste principal ──────────────────────────────────────
@@ -288,21 +334,19 @@ class _MediaRun:
 
         self.progress(f"Photo artiste : {artist.name}")
         url = None
-        if self.deezer:
+        if self.deezer and artist.deezer_id:
             try:
-                # e30 : l'id tranché par l'oracle d'identité, jamais le premier
-                # hit d'une recherche par nom (la photo d'Isha venait de
-                # l'homonyme 259696952, 5 fans).
-                if getattr(artist, "deezer_id", None):
-                    found = self.deezer.get_artist(artist.deezer_id)
-                else:
-                    found = self.deezer.search_artist(artist.name)
+                # e30 : l'id tranché par l'oracle d'identité, jamais une recherche
+                # par nom (Isha : l'homonyme 259696952, 5 fans ; sans ID, « Lucci’ (FRA) »
+                # montrait Fran Lucci et « Ärsenik (FRA) » des supporters d'Arsenal,
+                # 2026-12-31) : sans ID, la photo Genius.
+                found = self.deezer.get_artist(artist.deezer_id)
             except (AttributeError, KeyError, TypeError) as e:
-                self.report.errors.append(f"Deezer search_artist '{artist.name}': {e}")
+                self.report.errors.append(f"Deezer artist '{artist.name}': {e}")
                 found = None
             if found:
                 url = found.get("picture_xl")
-        result = download_image(url, base)
+        result = download_image(url, base) if url else None
         # Fallback Genius (nécessite le genius_id de l'artiste principal) : aussi
         # quand Deezer n'a servi que sa silhouette par défaut, refusée au
         # téléchargement (Freeze Corleone, Népal, Sadek, 2026-11-03).
@@ -379,6 +423,35 @@ class _MediaRun:
             if profil:
                 yield profil
 
+    def _photo_genius(self, personne: _Personne) -> str | None:
+        """La photo de sa page Genius, prise par son ID dans la page GARDÉE d'un morceau
+        qui la crédite : aucune requête. C'est la première source (décision utilisateur
+        2026-12-31) : l'ID prouve la personne, et Genius montre un visage là où Deezer
+        sert souvent une pochette."""
+        gid = personne.genius_id
+        for track in personne.tracks if gid else ():
+            if gid in self._photos_genius:
+                break
+            if not track.genius_id or track.genius_id in self._pages_lues:
+                continue
+            self._pages_lues.add(track.genius_id)
+            try:
+                self._pages = self._pages or PagesGardees()
+            except DonneesAbsentes:
+                return None
+            for i, url in self._pages.photos_genius(track.genius_id).items():
+                self._photos_genius.setdefault(canonique(i), url)
+        return self._photos_genius.get(gid) if gid else None
+
+    def _photos_candidates(self, personne: _Personne, label: str) -> Iterator[tuple[str, str]]:
+        """`(source, adresse)` des photos prouvées de la personne, la plus sûre d'abord."""
+        if url := self._photo_genius(personne):
+            yield GENIUS, url
+        if self.deezer:
+            for profil in self._profils_prouves(personne.nom, personne.tracks, label):
+                if url := self.photo_du_profil(profil, label):
+                    yield DEEZER, url
+
     def photo_du_profil(self, profil: dict, label: str) -> str | None:
         """`picture_xl` du profil, sauf pochette d'une collaboration
         (`photo_d_un_projet_a_lui`)."""
@@ -400,64 +473,54 @@ class _MediaRun:
 
         return photo_d_un_projet_a_lui(personne_id, photo, disques or [], lire)
 
-    def _person_photos(self, personnes: dict[str, list], category: str, label: str) -> None:
-        """Télécharge la photo Deezer PROUVÉE de chaque personne sans fichier.
+    def _person_photos(self, personnes: list[_Personne], category: str, label: str) -> None:
+        """Télécharge la photo PROUVÉE de chaque personne sans fichier.
 
-        `personnes` : nom → les fiches qui le créditent. Aucune ligne en base
-        pour ces personnes : c'est l'EXISTENCE DU FICHIER qui fait état.
-        Conséquence utile — une photo déposée à la main sous
+        Aucune ligne en base pour ces personnes : c'est l'EXISTENCE DU FICHIER qui
+        fait état. Conséquence utile — une photo déposée à la main sous
         `data/images/artistes/` est reprise telle quelle et jamais réécrasée
-        (hors `force`), ce qui rattrape les noms que Deezer ne connaît pas. Sans
-        preuve, aucune photo : le visuel retombe sur un cercle plein, ce qui vaut
-        mieux que le visage d'un homonyme.
+        (hors `force`), ce qui rattrape les noms sans photo. Sans preuve, aucune
+        photo : le visuel retombe sur un cercle plein, ce qui vaut mieux que le
+        visage d'un homonyme.
         """
-        for name, tracks in sorted(personnes.items()):
+        for personne in personnes:
             if self.should_stop():
                 return
-            name = name.strip()
-            if not name:
-                continue
-            base = artist_image_path(name)
-            if not self.force and existing_image(base):
+            if not self.force and photo_de(personne.nom, personne.genius_id, self.registre):
                 self.report.skipped[category] += 1
                 continue
-            telechargee = False
-            if self.deezer:
-                for profil in self._profils_prouves(name, tracks, label):
-                    # La silhouette d'un profil sans photo est refusée au
-                    # téléchargement : la preuve suivante a sa chance.
-                    if download_image(self.photo_du_profil(profil, label), base):
-                        telechargee = True
-                        break
-            if telechargee:
-                self.report.downloaded[category] += 1
+            base = ou_ecrire(personne.nom, personne.genius_id, self.registre)
+            for source, url in self._photos_candidates(personne, label):
+                # Une image par défaut est refusée au téléchargement : la preuve
+                # suivante a sa chance.
+                if ecrit := download_image(url, base):
+                    self.registre.noter(ecrit, source, personne.genius_id, url)
+                    self.report.downloaded[category] += 1
+                    break
             else:
                 self.report.failed[category] += 1
 
     def _feat_photos(self) -> None:
-        personnes: dict[str, list] = {}
-        for track in self.tracks:
-            for name in track.featured_artists_list:
-                personnes.setdefault(name, []).append(track)
-        self._person_photos(personnes, CAT_FEAT, "feat")
+        invites = (
+            (track, credit)
+            for track in self.tracks
+            for credit in track.get_credits_by_role(CreditRole.FEATURED)
+        )
+        self._person_photos(_personnes(invites), CAT_FEAT, "feat")
 
     def _producer_photos(self) -> None:
         """Photos des producteurs — elles peuplent les cercles de « Bubble Prod ».
 
-        Dédup par `identity_key` (deux graphies d'un même beatmaker ne font
-        qu'une recherche), en gardant la graphie d'affichage. Deezer référence
-        mal les beatmakers : beaucoup d'échecs sont NORMAUX ici, le visuel
-        retombe alors sur un cercle plein.
+        Beaucoup de beatmakers n'ont de photo ni sur Genius ni sur Deezer : ces
+        échecs sont NORMAUX, le visuel retombe alors sur un cercle plein.
         """
-        par_cle: dict[str, tuple[str, list]] = {}
-        for track in self.tracks:
-            for credit in track.credits:
-                if credit.role.value not in _PRODUCER_ROLE_VALUES:
-                    continue
-                key = identity_key(credit.name)
-                if key:
-                    par_cle.setdefault(key, (display_name(credit.name), []))[1].append(track)
-        self._person_photos(dict(par_cle.values()), CAT_PRODUCER, "prod")
+        producteurs = (
+            (track, credit)
+            for track in self.tracks
+            for credit in track.credits
+            if credit.role.value in _PRODUCER_ROLE_VALUES
+        )
+        self._person_photos(_personnes(producteurs), CAT_PRODUCER, "prod")
 
     # ── 3 & 4. Covers d'albums (groupées) + singles/morceaux isolés ───────────
     def _album_and_single_covers(self) -> None:

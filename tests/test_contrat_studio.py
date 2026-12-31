@@ -49,6 +49,7 @@ CONTRAT: dict[str, dict[str, list[str] | None]] = {
     },
     "src.utils.credit_normalize": {
         "SEPARATEUR_D_ID": None,
+        "cle_de_doublon": ["name", "role", "source", "artiste"],
         "cle_du_credit": ["credit", "homonymes"],
         "cles_des_homonymes": ["tracks"],
         "cles_fondues": ["tracks"],
@@ -60,7 +61,7 @@ CONTRAT: dict[str, dict[str, list[str] | None]] = {
     "src.utils.disabled_tracks_manager": {"DisabledTracksManager": None},
     "src.utils.image_downloader": {
         "cover_image_path": ["artist_name", "album_or_title"],  # pochettes des samples
-        "find_artist_image": ["name"],
+        "find_artist_image": ["name", "genius_id", "sure"],
     },
     "src.utils.logger": {"get_logger": ["name"]},
     "src.utils.lyrics_sync": {

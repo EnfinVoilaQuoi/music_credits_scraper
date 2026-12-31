@@ -120,26 +120,30 @@ def _apply(artist, tracks, deezer=None, genius=None, **kw):
 
 
 # ── 1. Photo de l'artiste ────────────────────────────────────────────────────
+def _deezer_de_jul(photo="http://cdn/jul.jpg"):
+    return FakeDeezer(profils={7: {"id": 7, "picture_xl": photo}})
+
+
 def test_artist_photo_telechargee(media_env):
-    artist = _artist()
-    report = _apply(artist, [], deezer=FakeDeezer())
+    artist = _artist(deezer_id=7)
+    report = _apply(artist, [], deezer=_deezer_de_jul())
     assert artist.image_path == "artistes/Jul.jpg"
     assert (media_env / "artistes" / "Jul.jpg").exists()
     assert report.downloaded["artist"] == 1
 
 
 def test_artist_photo_idempotente(media_env):
-    artist = _artist()
-    _apply(artist, [], deezer=FakeDeezer())
-    r2 = _apply(artist, [], deezer=FakeDeezer())
+    artist = _artist(deezer_id=7)
+    _apply(artist, [], deezer=_deezer_de_jul())
+    r2 = _apply(artist, [], deezer=_deezer_de_jul())
     assert r2.skipped["artist"] == 1
     assert r2.downloaded["artist"] == 0
 
 
 def test_artist_photo_force_retelecharge(media_env):
-    artist = _artist()
-    _apply(artist, [], deezer=FakeDeezer())
-    r2 = _apply(artist, [], deezer=FakeDeezer(), force=True)
+    artist = _artist(deezer_id=7)
+    _apply(artist, [], deezer=_deezer_de_jul())
+    r2 = _apply(artist, [], deezer=_deezer_de_jul(), force=True)
     assert r2.downloaded["artist"] == 1
     assert r2.skipped["artist"] == 0
 
@@ -164,11 +168,9 @@ def test_artist_photo_fallback_genius_quand_deezer_ne_sert_que_sa_silhouette(
         return None if url == "http://cdn/silhouette.jpg" else _fake_download(url, dest)
 
     monkeypatch.setattr(me, "download_image", download)
-    artist = _artist(genius_id=999)
+    artist = _artist(genius_id=999, deezer_id=7)
     genius = FakeGenius(artist_image="http://genius/jul.jpg")
-    report = _apply(
-        artist, [], deezer=FakeDeezer(artist_pic="http://cdn/silhouette.jpg"), genius=genius
-    )
+    report = _apply(artist, [], deezer=_deezer_de_jul("http://cdn/silhouette.jpg"), genius=genius)
     assert genius.calls == [999]
     assert artist.image_path == "artistes/Jul.jpg"
     assert report.downloaded["artist"] == 1

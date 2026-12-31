@@ -44,6 +44,7 @@ from pathlib import Path
 
 from src.config import DATA_DIR
 from src.utils.fichiers_json import MemoireIllisible, ecrire_atomique, lire_memoire
+from src.utils.image_downloader import est_url_par_defaut
 
 FICHIER = Path(DATA_DIR) / "corrections" / "profils_genius.json"
 
@@ -114,7 +115,7 @@ def profil_de(artiste: dict) -> Profil:
         autres_noms=tuple(n for n in artiste.get("alternate_names") or [] if n),
         comptes=comptes,
         # Genius sert une image générique aux profils sans photo.
-        a_une_photo=bool(image) and "default_avatar" not in image,
+        a_une_photo=not est_url_par_defaut(image),
         a_une_description=bool(description.strip()) and description.strip() != "?",
     )
 

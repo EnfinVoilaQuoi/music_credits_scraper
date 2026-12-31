@@ -24,6 +24,7 @@ from src.utils.annees_relations import annee_de, dater_relations
 from src.utils.apple_identity import CHAMP_APPLE_PROPOSE
 from src.utils.credit_roles import map_role
 from src.utils.encodage import reparer_c1
+from src.utils.image_downloader import est_url_par_defaut
 from src.utils.inedits import porte_le_marqueur, titre_sans_marqueur
 from src.utils.logger import get_logger, log_api
 from src.utils.observation import Observation
@@ -1443,7 +1444,7 @@ class GeniusAPI:
     def get_artist_image(self, genius_id) -> str | None:
         """URL de la photo de profil d'un artiste (`GET /artists/{id}` → image_url).
 
-        Ignore les avatars par défaut de Genius (URL contenant ``default_avatar``,
+        Ignore les avatars par défaut de Genius (`est_url_par_defaut`,
         générique et sans intérêt). Renvoie None sur erreur ou avatar par défaut.
         """
         if not genius_id:
@@ -1455,9 +1456,7 @@ class GeniusAPI:
             logger.warning(f"genius.artist({genius_id}) échec: {e}")
             return None
         image_url = ((data or {}).get("artist") or {}).get("image_url")
-        if not image_url or "default_avatar" in image_url:
-            return None
-        return image_url
+        return None if est_url_par_defaut(image_url) else image_url
 
     @staticmethod
     def declarer_apple_music(track: "Track", song: dict) -> bool:

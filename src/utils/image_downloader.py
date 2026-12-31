@@ -70,6 +70,8 @@ _URLS_PAR_DEFAUT = (
     "default_avatar",
     "default_cover_image",
     "/e2f7b67415e62ce7333931e31620ef64.",
+    "/bcc57c2c692fc14727e14b53cf0225bb.",
+    "/acec9bec945291fe55fb4a386469f1a9.",
     "/c37e9fdfdbfc6ad94df030e51f445c76.",
     "/93b274280698075333c30a074a1cd2b9.",
 )

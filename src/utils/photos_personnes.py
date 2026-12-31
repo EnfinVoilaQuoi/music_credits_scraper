@@ -13,12 +13,54 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
-from src.config import IMAGES_DIR
-from src.utils.fichiers_json import ecrire_atomique, lire_cache
+from PIL import Image, ImageStat
+
+from src.config import DATA_DIR, IMAGES_DIR
+from src.utils.credit_normalize import display_name
+from src.utils.fichiers_json import ecrire_atomique, lire_cache, lire_memoire
 from src.utils.image_downloader import artist_image_path, existing_image, slugify_filename
 
 GENIUS, DEEZER, HUMAIN = "genius", "deezer", "humain"
 NOM_DU_REGISTRE = "photos_personnes.json"
+
+#: Les refus humains, VERSIONNÉS : `{nom affiché, plié: {"deezer": [ID], "images": [adresse]}}`.
+#: Un profil Deezer refusé pour un nom reste bon pour un autre. Sans eux, une photo
+#: retirée à la main revenait au téléchargement suivant.
+REFUS = DATA_DIR / "corrections" / "photos_refusees.json"
+
+# Écart type des gris sous lequel une image est un aplat (carré rouge de DIOGENES) : les
+# 17 images Genius sous ce seuil le 2026-12-31 étaient toutes un fond uni.
+_ECART_MIN = 6
+
+
+class Refus:
+    """Ce qu'un humain a refusé comme photo, lu une fois par passage."""
+
+    def __init__(self, chemin: Path | None = None):
+        self._refus: dict[str, dict] = lire_memoire(chemin or REFUS)
+
+    def refuse(self, nom: str, *, deezer_id=None, url: str | None = None) -> bool:
+        refus = self._refus.get(display_name(nom).casefold(), {})
+        return deezer_id in refus.get("deezer", ()) or url in refus.get("images", ())
+
+
+def photo_utilisable(fichier: Path) -> Path | None:
+    """Le fichier à garder, ou None (effacé) si l'image est un aplat. Un WebP devient un
+    JPEG : le visuel se monte dans Illustrator."""
+    try:
+        with Image.open(fichier) as image:
+            image.load()
+            if ImageStat.Stat(image.convert("L")).stddev[0] < _ECART_MIN:
+                fichier.unlink()
+                return None
+            if fichier.suffix.lower() != ".webp":
+                return fichier
+            jpeg = fichier.with_name(fichier.name.removesuffix(fichier.suffix) + ".jpg")
+            image.convert("RGB").save(jpeg, "JPEG", quality=93)
+    except OSError:
+        return fichier  # illisible ici : ce n'est pas à cette règle d'en juger
+    fichier.unlink()
+    return jpeg
 
 
 class Registre:

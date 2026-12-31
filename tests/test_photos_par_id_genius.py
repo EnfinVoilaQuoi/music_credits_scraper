@@ -10,11 +10,12 @@ import zlib
 from contextlib import closing
 
 import pytest
+from PIL import Image
 
 from src.models.track import Credit, CreditRole
 from src.utils.image_downloader import download_image, est_url_par_defaut, find_artist_image
 from src.utils.pages_gardees import URL_GENIUS, PagesGardees
-from src.utils.photos_personnes import GENIUS, Registre, ou_ecrire, photo_de
+from src.utils.photos_personnes import GENIUS, Registre, ou_ecrire, photo_de, photo_utilisable
 from tests import test_media_enricher as _tme
 
 media_env = _tme.media_env
@@ -110,6 +111,30 @@ def test_l_invite_se_range_a_son_nom_affiche(images, monkeypatch):
     invite = Credit(name="Ali (FRA)", role=CreditRole.FEATURED, genius_artist_id=1806)
     _apply([_fiche("T", 10, invite)])
     assert find_artist_image("Ali", 1806).name == "Ali.jpg"
+
+
+def test_une_photo_refusee_a_la_main_ne_revient_pas(images, monkeypatch):
+    """« Koto » chez Médine n'est pas le groupe italo-disco, crédité au même nom."""
+    import src.utils.photos_personnes as pp
+
+    refus = {"kore": {"deezer": [9], "images": ["http://genius/flou.jpg"]}}
+    pp.REFUS.write_text(json.dumps(refus), encoding="utf-8")
+    _pages(monkeypatch, {10: {5: "http://genius/flou.jpg"}})
+    deezer = _tme.FakeDeezer(
+        contributeurs={1: [_tme._contributeur(9, "Kore"), _tme._contributeur(9, "Autre")]}
+    )
+    fiche = _fiche("T", 10, _prod("Kore", 5), _prod("Autre"), deezer_id=1)
+    _apply([fiche], deezer=deezer)
+    # Le même profil reste bon pour un autre nom.
+    assert find_artist_image("Kore", 5) is None and find_artist_image("Autre")
+
+
+def test_un_aplat_n_est_pas_une_photo_et_un_webp_devient_un_jpeg(tmp_path):
+    aplat, photo = tmp_path / "aplat.webp", tmp_path / "M.A.N.webp"
+    Image.new("RGB", (40, 40), "red").save(aplat)
+    Image.linear_gradient("L").convert("RGB").save(photo)
+    assert photo_utilisable(aplat) is None and not aplat.exists()
+    assert photo_utilisable(photo) == tmp_path / "M.A.N.jpg" and not photo.exists()
 
 
 def test_l_image_par_defaut_de_genius_n_est_pas_une_photo(tmp_path):

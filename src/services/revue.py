@@ -137,6 +137,7 @@ from src.services.panneau.detecteurs.paroles import (
     _titres_parents,
     paroles_d_une_autre_fiche,
 )
+from src.services.panneau.detecteurs.samples import type_de_sample_divergent
 from src.services.panneau.detecteurs.signalements import (
     _cas_des_signalements,
     cas_de_run,
@@ -381,6 +382,7 @@ __all__ = [
     "temoins_des_liens",
     "tonalite_desaccord",
     "tous_les_detecteurs",
+    "type_de_sample_divergent",
     "verdict_de_place",
     "verdict_page_et_plateforme",
     "video_d_une_autre_chaine",

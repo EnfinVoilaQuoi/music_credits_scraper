@@ -49,10 +49,13 @@ def _rang(ligne: dict) -> int:
     return _PRIORITE.get(ligne.get("source") or "", 0)
 
 
-def _cle_original(ligne: dict) -> tuple:
+def cle_original(ligne: dict) -> tuple:
     """Identité de l'original, inter-sources : la fiche en base si rapprochée,
     sinon le couple (titre, artiste) normalisé. Les adresses diffèrent d'une
-    source à l'autre (page Genius vs page /sample/), elles ne dédoublonnent pas."""
+    source à l'autre (page Genius vs page /sample/), elles ne dédoublonnent pas.
+
+    Juge UNIQUE du regroupement par original : la matérialisation (union) et le
+    détecteur de conflits du panneau le partagent (`un verdict, un seul endroit`)."""
     tid = ligne.get("sampled_track_id")
     if tid:
         return ("track", int(tid))
@@ -114,7 +117,7 @@ def materialiser_relations(relations: list | None, lignes_samples: list[dict]) -
     groupes: dict[tuple, list[dict]] = {}
     for ligne in lignes_samples or []:
         if ligne.get("type") in TYPES_SAMPLE:
-            groupes.setdefault(_cle_original(ligne), []).append(ligne)
+            groupes.setdefault(cle_original(ligne), []).append(ligne)
     samples = [_fusionner_groupe(g) for g in groupes.values()]
     samples.sort(
         key=lambda r: (r["type"], r.get("url") or "", normalize_title(r.get("title") or ""))

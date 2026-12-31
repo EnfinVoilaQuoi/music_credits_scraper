@@ -151,6 +151,29 @@ class DepotSamples:
                 {"r": nouvelles, "t": track_id},
             )
 
+    def get_artist_samples(self, artist_id: int) -> dict[int, list[dict]]:
+        """Tous les samples de l'artiste, par fiche (lecture seule) — le contexte
+        du panneau (`Contexte.samples`) le lit une fois. Une requête, jointe sur
+        `tracks` ; l'ordre suit la fiche puis l'id (déterministe)."""
+        par_fiche: dict[int, list[dict]] = {}
+        with self.engine.connect() as conn:
+            for ligne in (
+                conn.execute(
+                    text(
+                        "SELECT ts.track_id, ts.source, ts.type, ts.element, "
+                        "ts.sampled_track_id, ts.sampled_title, ts.sampled_artist, "
+                        "ts.sampled_year, ts.sampled_url FROM track_samples ts "
+                        "JOIN tracks t ON t.id = ts.track_id "
+                        "WHERE t.artist_id = :a ORDER BY ts.track_id, ts.id"
+                    ),
+                    {"a": artist_id},
+                )
+                .mappings()
+                .all()
+            ):
+                par_fiche.setdefault(ligne["track_id"], []).append(dict(ligne))
+        return par_fiche
+
     def get_track_samples(self, track_id: int) -> list[dict]:
         """Les samples de la fiche, toutes sources, triés par id (lecture seule)."""
         with self.engine.connect() as conn:

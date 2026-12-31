@@ -162,6 +162,11 @@ class Contexte:
     #: lus par `charger_contexte` : `compteur_partage` y cherche les compteurs
     #: égaux à l'unité (2026-12-24).
     lectures_web: dict = field(default_factory=dict)
+    #: `{track_id: [lignes track_samples]}` de l'artiste (`get_artist_samples`),
+    #: lus par `charger_contexte` : le détecteur `sample_type` y voit les
+    #: conflits de type entre Genius et WhoSampled (e79, 2026-12-31). Le
+    #: détecteur reste pur.
+    samples: dict = field(default_factory=dict)
     #: Index calculés UNE fois par ouverture (un détecteur qui compare chaque
     #: fiche à toute la discographie coûtait des minutes chez Kanye).
     _memo: dict = field(default_factory=dict, repr=False)

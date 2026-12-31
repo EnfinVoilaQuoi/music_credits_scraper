@@ -43,6 +43,7 @@ from src.services.panneau.detecteurs.pages import (
     page_traduction,
 )
 from src.services.panneau.detecteurs.paroles import paroles_d_une_autre_fiche
+from src.services.panneau.detecteurs.samples import type_de_sample_divergent
 from src.services.panneau.detecteurs.songbpm import (
     songbpm_copie_de_l_original,
     songbpm_de_l_original,
@@ -199,6 +200,12 @@ DETECTEURS: tuple[Detecteur, ...] = (
         "🎫",
         credits_api_seuls,
         nature_du_cas=nature_credits_api,
+    ),
+    Detecteur(
+        "sample_type",
+        "Samples : type en désaccord (Genius/WhoSampled)",
+        "🎼",
+        type_de_sample_divergent,
     ),
     Detecteur(
         "creee_sans_trace",

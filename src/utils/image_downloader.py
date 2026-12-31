@@ -64,6 +64,22 @@ _SILHOUETTE_8X8 = (
 _ECART_MAX_SILHOUETTE = 5
 
 
+# Ce que Genius sert à un artiste SANS photo (la seconde depuis fin 2026 : 988 personnes le
+# 2026-12-31), puis des bouche-trous que des contributeurs y ont mis (un bébé, une silhouette).
+_URLS_PAR_DEFAUT = (
+    "default_avatar",
+    "default_cover_image",
+    "/e2f7b67415e62ce7333931e31620ef64.",
+    "/c37e9fdfdbfc6ad94df030e51f445c76.",
+    "/93b274280698075333c30a074a1cd2b9.",
+)
+
+
+def est_url_par_defaut(url: str | None) -> bool:
+    """Vrai si l'adresse est celle d'une image par défaut de Genius, ou s'il n'y en a pas."""
+    return not url or any(morceau in url for morceau in _URLS_PAR_DEFAUT)
+
+
 def est_image_par_defaut(path: Path) -> bool:
     """Vrai si le fichier est l'image par défaut d'une source (silhouette Deezer)."""
     try:
@@ -132,7 +148,7 @@ def download_image(url: str | None, dest: Path, *, timeout: int = 15) -> Path | 
     reste valide) ou ``None`` en cas d'échec (URL vide, réponse non-image, image
     par défaut d'une source, erreur réseau). Ne lève jamais.
     """
-    if not url:
+    if est_url_par_defaut(url):
         return None
 
     dest = Path(dest)
@@ -197,9 +213,12 @@ def existing_image(base: Path) -> Path | None:
     return None
 
 
-def find_artist_image(name: str) -> Path | None:
-    """Photo déjà présente pour cet artiste (quelle que soit son extension)."""
-    return existing_image(artist_image_path(name))
+def find_artist_image(name: str, genius_id: int | None = None, sure: bool = False) -> Path | None:
+    """Photo déjà présente pour cet artiste (quelle que soit son extension) ; avec son
+    ID Genius, jamais celle d'un homonyme (`photos_personnes.photo_de`)."""
+    from src.utils.photos_personnes import photo_de
+
+    return photo_de(name, genius_id, sure=sure)
 
 
 def cover_image_path(artist_name: str, album_or_title: str) -> Path:

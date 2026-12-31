@@ -141,7 +141,7 @@ class TestSansPreuve:
         deezer = FakeDeezer()
         report = _apply(artist, tracks, deezer=deezer)
         assert report.failed["feat"] == 1 and report.failed["producteur"] == 1
-        assert deezer.search_artist_calls == ["Jul"]  # l'artiste principal seulement
+        assert deezer.search_artist_calls == []
         assert not (media_env / "artistes" / "Inconnu.jpg").exists()
         assert not (media_env / "artistes" / "Beatmaker.jpg").exists()
 

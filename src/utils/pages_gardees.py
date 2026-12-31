@@ -21,6 +21,7 @@ from src.models.track import Credit
 from src.persistence import brut
 from src.utils.credit_normalize import cle_de_doublon
 from src.utils.credits_genius_api import credits_du_detail, est_credite
+from src.utils.image_downloader import est_url_par_defaut
 from src.utils.title_matching import meme_personne, normalize_name
 from src.utils.version_descriptors import (
     meme_socle,
@@ -211,6 +212,21 @@ class PagesGardees:
         d = self._derniere("genius_api", URL_GENIUS.format(id=genius_id))
         s = (d.get("response") or d).get("song") if d else None
         return s if isinstance(s, dict) and s.get("title") else None
+
+    def photos_genius(self, genius_id) -> dict[int, str]:
+        """`{ID Genius de la personne: adresse de sa photo}` des artistes que la page crédite."""
+        photos: dict[int, str] = {}
+        a_lire: list = [self.chanson_genius(genius_id)]
+        while a_lire:
+            x = a_lire.pop()
+            if isinstance(x, list):
+                a_lire += x
+            elif isinstance(x, dict):
+                artiste = x.get("id") and "/artists/" in str(x.get("api_path") or "")
+                if artiste and not est_url_par_defaut(x.get("image_url")):
+                    photos[int(x["id"])] = x["image_url"]
+                a_lire += [v for v in x.values() if isinstance(v, dict | list)]
+        return photos
 
     def genius(self, genius_id) -> PageGenius | None:
         s = self.chanson_genius(genius_id)

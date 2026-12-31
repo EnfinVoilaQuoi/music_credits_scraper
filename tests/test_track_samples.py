@@ -4,6 +4,8 @@ La fixture `data_manager` donne une base migrée jusqu'à head : ces tests valid
 donc aussi que la migration e79 (création + backfill) s'applique proprement.
 """
 
+import json
+
 from sqlalchemy import text
 
 from src.models import Artist, Track
@@ -68,28 +70,26 @@ def test_relecture_ne_remplace_que_sa_source(data_manager):
 
 def test_backfill_prend_les_samples_pas_les_covers(data_manager):
     t = _fiche(data_manager, "Coeur", 333)
-    data_manager.record_relationships(
-        t.id,
-        [
-            {
-                "type": "samples",
-                "title": "Solaire",
-                "artist": "Yaron Herman",
-                "url": "/s/",
-                "year": 2017,
-            },
-            {"type": "interpolates", "title": "I", "artist": "Z", "url": "/i/"},
-            {"type": "cover_of", "title": "C", "artist": "Y", "url": "/c/"},
-            {
-                "type": "samples",
-                "title": "Manuel",
-                "artist": "M",
-                "url": "/m/",
-                "origine": "manuel",
-            },
-        ],
-    )
+    # Le backfill lit l'ANCIENNE colonne `relationships` (données d'avant le flip) :
+    # on la pose en SQL brut, sans passer par record_relationships (qui, depuis le
+    # flip, retirerait justement les samples de la colonne).
+    rels = [
+        {
+            "type": "samples",
+            "title": "Solaire",
+            "artist": "Yaron Herman",
+            "url": "/s/",
+            "year": 2017,
+        },
+        {"type": "interpolates", "title": "I", "artist": "Z", "url": "/i/"},
+        {"type": "cover_of", "title": "C", "artist": "Y", "url": "/c/"},
+        {"type": "samples", "title": "Manuel", "artist": "M", "url": "/m/", "origine": "manuel"},
+    ]
     with data_manager.engine.begin() as conn:
+        conn.execute(
+            text("UPDATE tracks SET relationships = :r WHERE id = :t"),
+            {"r": json.dumps(rels), "t": t.id},
+        )
         conn.execute(text(SQL_BACKFILL_SAMPLES))
     rows = data_manager.get_track_samples(t.id)
     vu = sorted((r["type"], r["source"]) for r in rows)
@@ -102,3 +102,23 @@ def test_backfill_prend_les_samples_pas_les_covers(data_manager):
     with data_manager.engine.begin() as conn:
         conn.execute(text(SQL_BACKFILL_SAMPLES))
     assert len(data_manager.get_track_samples(t.id)) == 3
+
+
+def test_la_fusion_reprend_les_samples_de_l_absorbee(data_manager):
+    artiste = Artist(name="Fusion")
+    artiste.id = data_manager.save_artist(artiste)
+    gardee = Track(title="Gardée", artist=artiste)
+    absorbee = Track(title="Absorbée", artist=artiste)
+    data_manager.save_track(gardee)
+    data_manager.save_track(absorbee)
+    data_manager.record_samples(
+        absorbee.id,
+        "whosampled",
+        [{"type": "samples", "sampled_title": "O", "sampled_url": "/o/", "element": "Vocals"}],
+    )
+    assert data_manager.merge_tracks(gardee.id, absorbee.id)
+    rows = data_manager.get_track_samples(gardee.id)
+    assert [(r["source"], r["sampled_title"], r["element"]) for r in rows] == [
+        ("whosampled", "O", "Vocals")
+    ]
+    assert data_manager.get_track_samples(absorbee.id) == []

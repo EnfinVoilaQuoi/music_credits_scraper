@@ -16,6 +16,7 @@ from src.persistence.brut import DonneesAbsentes
 from src.utils.credits_genius_api import poser
 from src.utils.logger import get_logger
 from src.utils.pages_gardees import PagesGardees
+from src.utils.samples_materialisation import TYPES_SAMPLE, rels_en_samples
 from src.utils.track_soeurs import relations_de_la_page
 
 logger = get_logger(__name__)
@@ -37,6 +38,13 @@ def rafraichir(tracks: list[Track]) -> int:
             lues = (
                 GeniusAPI._extract_relationships(song) if song.get("song_relationships") else None
             )
+            if lues is not None:
+                # Flip 2b : samples/interpolations → track_samples (genius), le
+                # reste (reprise, remix…) reste dans relationships.
+                t._samples_pending = rels_en_samples(lues)
+                if t._samples_pending:
+                    change = True
+                lues = [r for r in lues if r.get("type") not in TYPES_SAMPLE]
             relations = relations_de_la_page(t.relationships, lues)
             if relations is not None:
                 t.relationships = relations

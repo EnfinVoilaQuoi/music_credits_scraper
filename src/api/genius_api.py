@@ -28,6 +28,7 @@ from src.utils.inedits import porte_le_marqueur, titre_sans_marqueur
 from src.utils.logger import get_logger, log_api
 from src.utils.observation import Observation
 from src.utils.pages_genius import page_non_morceau, role_de_version
+from src.utils.samples_materialisation import TYPES_SAMPLE, rels_en_samples
 from src.utils.spotify_identity import valider_identite
 from src.utils.track_soeurs import relations_de_la_page
 
@@ -1124,19 +1125,28 @@ class GeniusAPI:
             changed = True
 
         rels = self._extract_relationships(song)
+        a_dit_liens = bool(song.get("song_relationships"))
+        # Flip 2b : les samples/interpolations vont dans `track_samples` (faits) ;
+        # le reste (reprise, remix, traduction) reste dans `relationships`.
+        autres_rels = [r for r in rels if r.get("type") not in TYPES_SAMPLE]
+        if a_dit_liens:
+            # Posés pour TOUTES les lignes sœurs par `record_pending` (source
+            # `genius`), puis matérialisés dans `relationships` ; liste vide = la
+            # page a parlé sans sample, les samples `genius` partent.
+            track._samples_pending = rels_en_samples(rels)
+            if track._samples_pending:
+                changed = True
         # Sans la clé, la réponse ne dit rien des liens : elle n'en retire aucun.
-        posees = relations_de_la_page(
-            track.relationships, rels if song.get("song_relationships") else None
-        )
+        posees = relations_de_la_page(track.relationships, autres_rels if a_dit_liens else None)
         if posees is not None:
             track.relationships = posees
             # `save_track` n'écrit plus la colonne : c'est
             # `DataManager.record_pending` qui l'enregistre après le save.
             track._relationships_pending = True
             changed = True
-        elif rels:
+        elif autres_rels:
             # Relations déjà posées : seule l'année manquante s'ajoute (2026-11-20).
-            datees = dater_relations(track.relationships, rels)
+            datees = dater_relations(track.relationships, autres_rels)
             if datees is not None:
                 track.relationships = datees
                 track._relationships_pending = True

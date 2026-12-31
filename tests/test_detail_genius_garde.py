@@ -18,11 +18,12 @@ def _r(titre, type_="samples", **plus):
 
 class TestRelationsDeLaPage:
     def test_la_derniere_lecture_fait_foi(self):
-        gardee = _r("Garde", year=1999)
-        assert relations_de_la_page([_r("Parti"), gardee], [_r("Neuf"), _r("Garde")]) == [
-            _r("Neuf"),
-            gardee,
-        ]
+        # cover_of : un type encore géré dans la colonne (les samples sont partis
+        # dans track_samples au flip 2b).
+        gardee = _r("Garde", "cover_of", year=1999)
+        assert relations_de_la_page(
+            [_r("Parti", "cover_of"), gardee], [_r("Neuf", "cover_of"), _r("Garde", "cover_of")]
+        ) == [_r("Neuf", "cover_of"), gardee]
 
     def test_rien_ne_change(self):
         a, b = _r("A"), _r("B")
@@ -30,8 +31,8 @@ class TestRelationsDeLaPage:
         assert relations_de_la_page(None, []) is None
 
     def test_une_reponse_muette_ne_retire_rien_une_liste_vide_si(self):
-        assert relations_de_la_page([_r("Parti")], None) is None
-        assert relations_de_la_page([_r("Parti")], []) == []
+        assert relations_de_la_page([_r("Parti", "cover_of")], None) is None
+        assert relations_de_la_page([_r("Parti", "cover_of")], []) == []
 
     @pytest.mark.parametrize(
         "posee",
@@ -104,8 +105,10 @@ def test_les_samples_se_reprennent(garder):
     lien = {"relationship_type": "samples", "songs": [{"title": "Neuf", "url": "u"}]}
     garder(song_relationships=[lien])
     t = _fiche(_producteur("Stan", 1))
-    assert rafraichir([t]) == 1 and t._relationships_pending
-    assert [r["title"] for r in t.relationships] == ["Neuf"]
+    assert rafraichir([t]) == 1
+    # Flip 2b : le sample part dans track_samples (via _samples_pending), pas dans
+    # la colonne relationships ; `record_pending` le versera sous la source genius.
+    assert [s["sampled_title"] for s in t._samples_pending] == ["Neuf"]
     # La réponse ne crédite personne : elle ne retire personne.
     assert [c.name for c in t.credits] == ["Stan"]
 

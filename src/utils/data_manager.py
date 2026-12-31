@@ -100,6 +100,12 @@ class DataManager(ArtistRepository, TrackRepository, RevueRepository):
             track.id, track.relationships
         ):
             track._relationships_pending = False
+        # Samples/interpolations de l'API Genius (flip 2b) : versés sous la source
+        # `genius` dans track_samples ; la matérialisation les remet dans relationships.
+        if track._samples_pending is not None and self.record_samples(
+            track.id, "genius", track._samples_pending
+        ):
+            track._samples_pending = None
         # IDs Spotify découverts ce run (e23) : même raison d'être qu'au-dessus,
         # `save_track` n'écrit pas `track_spotify_ids`.
         if track._spotify_ids_pending and self.record_track_spotify_ids(

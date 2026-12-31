@@ -10,6 +10,7 @@ from src.persistence.schema import tracks
 from src.utils.logger import get_logger
 from src.utils.track_soeurs import (
     avec_relations_manuelles,
+    hors_page,
     ids_soeurs,
     relations_a_stocker,
     serialiser_relations,
@@ -98,7 +99,22 @@ class DepotRelations:
         relations posées À LA MAIN chez une sœur sont gardées
         (`avec_relations_manuelles`, comme l'alignement des sœurs).
         """
-        brut = serialiser_relations(relations_a_stocker(relationships))
+        from src.utils.samples_materialisation import TYPES_SAMPLE, rels_en_samples
+
+        # Flip 2b : les samples/interpolations ne vivent plus dans la colonne
+        # `relationships` (matérialisés depuis `track_samples`). On les en retire ;
+        # un sample MANUEL (correction) est routé vers track_samples(manual), en
+        # AJOUT seulement — un retrait de manuel passe par son propre geste.
+        rels = relationships or []
+        autres = [r for r in rels if not (isinstance(r, dict) and r.get("type") in TYPES_SAMPLE)]
+        manuels = rels_en_samples(
+            [
+                r
+                for r in rels
+                if isinstance(r, dict) and hors_page(r) and r.get("type") in TYPES_SAMPLE
+            ]
+        )
+        brut = serialiser_relations(relations_a_stocker(autres))
         try:
             with self._ecrire() as conn:  # chantier A : recalcul en fin de transaction
                 self._toucher(conn, track_id)
@@ -107,6 +123,10 @@ class DepotRelations:
                 ).scalar()
                 # Sans page Genius, les relations sont propres à la ligne.
                 jumelles = ids_soeurs(conn, track_id, gid)[0] if gid else []
+                if manuels:
+                    self._ecrire_samples_source(
+                        conn, [track_id, *jumelles], "manual", manuels, remplacer=False
+                    )
                 if jumelles:
                     # Re-sérialisé sous LA forme stockée : deux sœurs se
                     # comparent comme des chaînes.

@@ -11,7 +11,6 @@ d'écriture inoffensif.
 """
 
 import json
-from datetime import datetime
 
 import pytest
 from sqlalchemy import text
@@ -426,18 +425,19 @@ def test_un_credit_ote_par_genius_part_aussi_des_soeurs(data_manager, famille):
 
 
 def test_un_sample_ote_par_genius_part_aussi_des_soeurs(data_manager, famille):
+    """Flip 2b : les samples genius vivent dans track_samples et se matérialisent
+    dans relationships ; une relecture (écrite pour la famille entière) remplace
+    les anciens chez TOUTES les sœurs."""
     riche, pauvre = famille
-    ancien = [{"type": "samples", "title": "Ôté", "url": "u1"}]
-    for t in (pauvre, riche):
-        data_manager.record_relationships(t.id, ancien)
-    riche.relationships = [{"type": "samples", "title": "Neuf", "url": "u2"}]
-    riche.last_scraped = datetime.now()
-    data_manager.save_track(riche)
-    data_manager.record_relationships(riche.id, riche.relationships)
+    data_manager.record_samples(
+        riche.id, "genius", [{"type": "samples", "sampled_title": "Ôté", "sampled_url": "u1"}]
+    )
+    data_manager.record_samples(
+        riche.id, "genius", [{"type": "samples", "sampled_title": "Neuf", "sampled_url": "u2"}]
+    )
     for t in (riche, pauvre):
-        assert [r["title"] for r in json.loads(_colonne(data_manager, t.id, "relationships"))] == [
-            "Neuf"
-        ]
+        rel = json.loads(_colonne(data_manager, t.id, "relationships"))
+        assert [r["title"] for r in rel if r["type"] == "samples"] == ["Neuf"]
 
 
 def test_le_total_youtube_de_la_soeur_suit_ses_videos(data_manager, famille):

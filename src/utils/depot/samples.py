@@ -57,42 +57,99 @@ class DepotSamples:
     """Classe mixte de `TrackRepository`. Requiert `self.engine`."""
 
     def record_samples(self, track_id: int, source: str, samples: list[dict]) -> bool:
-        """Remplace les samples de CETTE source pour la fiche par `samples`.
+        """Remplace les samples de CETTE source pour l'ENREGISTREMENT par `samples`.
+
+        Un sample est un fait de l'enregistrement (même page Genius → toutes les
+        lignes sœurs) : l'écriture vaut pour la fiche ET ses jumelles de page, comme
+        `record_relationships`. Sans page Genius, il reste propre à la ligne (les
+        relations d'une fiche sans page viennent de l'original chez chaque artiste).
 
         Chaque dict porte au moins `type` (dans `TYPES_SAMPLE`) ; les autres champs
-        de `_CHAMPS` sont facultatifs. Par `_ecrire`/`_toucher` : la fiche est
-        recalculée au commit (la matérialisation de `relationships` s'y branchera).
-        Une liste vide efface simplement les lignes de la source (elle a répondu
-        « aucun »)."""
-        maintenant = datetime.now()
+        de `_CHAMPS` sont facultatifs. Par `_ecrire`/`_toucher` : la fiche (et ses
+        sœurs) est recalculée au commit, où la matérialisation de `relationships`
+        se branche. Une liste vide efface les lignes de la source (réponse « aucun »)."""
+        from src.utils.track_soeurs import ids_soeurs
+
         try:
             with self._ecrire() as conn:
-                self._toucher(conn, track_id)
-                conn.execute(
-                    text("DELETE FROM track_samples WHERE track_id = :t AND source = :s"),
-                    {"t": track_id, "s": source},
-                )
-                for s in samples:
-                    if s.get("type") not in TYPES_SAMPLE:
-                        continue
-                    params = {c: s.get(c) for c in _CHAMPS}
-                    params.update({"track_id": track_id, "source": source, "now": maintenant})
-                    conn.execute(
-                        text(
-                            "INSERT OR IGNORE INTO track_samples "
-                            "(track_id, source, type, element, sampled_track_id, "
-                            " sampled_title, sampled_artist, sampled_year, sampled_url, "
-                            " minutage_morceau, minutage_original, created_at, updated_at) "
-                            "VALUES (:track_id, :source, :type, :element, :sampled_track_id, "
-                            " :sampled_title, :sampled_artist, :sampled_year, :sampled_url, "
-                            " :minutage_morceau, :minutage_original, :now, :now)"
-                        ),
-                        params,
-                    )
+                gid = conn.execute(
+                    text("SELECT genius_id FROM tracks WHERE id = :t"), {"t": track_id}
+                ).scalar()
+                famille = [track_id, *(ids_soeurs(conn, track_id, gid)[0] if gid else [])]
+                self._ecrire_samples_source(conn, famille, source, samples)
             return True
         except SQLAlchemyError as e:
             logger.error(f"Erreur record_samples({track_id}, {source}): {e}")
             return False
+
+    def _ecrire_samples_source(
+        self, conn, famille: list[int], source: str, samples: list[dict], *, remplacer: bool = True
+    ) -> None:
+        """Dans la transaction `conn` : pose les `samples` de `source` pour toute
+        la `famille` (chaque fiche touchée pour le recalcul). `remplacer` (défaut)
+        efface d'abord les lignes de la source — une relecture remplace les
+        siennes ; `remplacer=False` ajoute seulement (samples manuels d'une
+        correction, via `record_relationships`). Partagé par `record_samples`."""
+        maintenant = datetime.now()
+        lignes = [s for s in samples if s.get("type") in TYPES_SAMPLE]
+        for tid in famille:
+            self._toucher(conn, tid)
+            if remplacer:
+                conn.execute(
+                    text("DELETE FROM track_samples WHERE track_id = :t AND source = :s"),
+                    {"t": tid, "s": source},
+                )
+            for s in lignes:
+                params = {c: s.get(c) for c in _CHAMPS}
+                params.update({"track_id": tid, "source": source, "now": maintenant})
+                conn.execute(
+                    text(
+                        "INSERT OR IGNORE INTO track_samples "
+                        "(track_id, source, type, element, sampled_track_id, "
+                        " sampled_title, sampled_artist, sampled_year, sampled_url, "
+                        " minutage_morceau, minutage_original, created_at, updated_at) "
+                        "VALUES (:track_id, :source, :type, :element, :sampled_track_id, "
+                        " :sampled_title, :sampled_artist, :sampled_year, :sampled_url, "
+                        " :minutage_morceau, :minutage_original, :now, :now)"
+                    ),
+                    params,
+                )
+
+    def _materialiser_samples_en_base(self, conn, track_id: int) -> None:
+        """Réécrit la part samples/interpolations de `relationships` depuis
+        `track_samples` (flip 2b) ; le reste (reprise, remix, traduction…) est
+        laissé tel quel. Appelée par `_rematerialiser_fiche`, donc à chaque
+        écriture touchant la fiche — idempotent."""
+        import json
+
+        from src.utils.samples_materialisation import materialiser_relations
+        from src.utils.track_soeurs import serialiser_relations
+
+        brut = conn.execute(
+            text("SELECT relationships FROM tracks WHERE id = :t"), {"t": track_id}
+        ).scalar()
+        try:
+            relations = json.loads(brut) if brut else []
+        except (TypeError, ValueError):
+            relations = []
+        lignes = [
+            dict(r)
+            for r in conn.execute(
+                text(
+                    "SELECT source, type, element, sampled_track_id, sampled_title, "
+                    "sampled_artist, sampled_year, sampled_url FROM track_samples "
+                    "WHERE track_id = :t"
+                ),
+                {"t": track_id},
+            ).mappings()
+        ]
+        nouvelles = serialiser_relations(materialiser_relations(relations, lignes))
+        # Ne pose pas « [] » là où la colonne est NULL, mais écrit tout changement.
+        if nouvelles != (brut or "[]"):
+            conn.execute(
+                text("UPDATE tracks SET relationships = :r WHERE id = :t"),
+                {"r": nouvelles, "t": track_id},
+            )
 
     def get_track_samples(self, track_id: int) -> list[dict]:
         """Les samples de la fiche, toutes sources, triés par id (lecture seule)."""

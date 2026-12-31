@@ -403,11 +403,12 @@ class TestApplicationDesMetadonnees:
         assert t.spotify_id == "SP1"
         assert t.youtube_url == "https://youtu.be/xyz"
         assert t.youtube_url_source == "genius_media"
-        assert len(t.relationships) == 1
+        # Flip 2b : le sample part dans _samples_pending → track_samples.
+        assert len(t._samples_pending) == 1
 
-    def test_relations_posees_recoivent_seulement_l_annee(self):
-        """Le producteur est ADDITIF : une relation déjà posée n'était jamais
-        relue, son année manquait pour toujours (2026-11-20)."""
+    def test_le_sample_recoit_son_annee(self):
+        """Flip 2b : le sample lu part dans track_samples (via _samples_pending),
+        avec son année — elle n'est plus posée dans la colonne relationships."""
         api = self._api_avec(
             {
                 "song_relationships": [
@@ -420,10 +421,18 @@ class TestApplicationDesMetadonnees:
                 ]
             }
         )
-        t = _track(relationships=[{"type": "samples", "title": "Gardé", "url": "u"}])
+        t = _track()
         assert api.apply_song_metadata(t) is True
-        assert t.relationships == [{"type": "samples", "title": "Gardé", "url": "u", "year": 1997}]
-        assert t._relationships_pending is True
+        assert t._samples_pending == [
+            {
+                "type": "samples",
+                "sampled_title": "Neuf",
+                "sampled_artist": None,
+                "sampled_year": 1997,
+                "sampled_url": "u",
+                "sampled_track_id": None,
+            }
+        ]
 
     def test_marqueur_d_inedit_retire_de_la_fiche_comme_de_la_parution(self):
         """« H1* » : l'observation était nettoyée, pas `track.album` — le même
@@ -478,14 +487,11 @@ class TestApplicationDesMetadonnees:
         api = self._api_avec(
             {"song_relationships": [{"relationship_type": "samples", "songs": [{"title": "X"}]}]}
         )
-        t = _track(
-            relationships=[
-                {"type": "version_of", "title": "La nôtre"},
-                {"type": "samples", "title": "Ôté par Genius"},
-            ]
-        )
+        t = _track(relationships=[{"type": "version_of", "title": "La nôtre"}])
         assert api.apply_song_metadata(t) is True
-        assert [r["title"] for r in t.relationships] == ["X", "La nôtre"]
+        # Flip 2b : le sample part dans track_samples ; notre version_of reste.
+        assert [s["sampled_title"] for s in t._samples_pending] == ["X"]
+        assert [r["title"] for r in t.relationships if r["type"] == "version_of"] == ["La nôtre"]
 
     def test_une_reponse_sans_liens_n_en_retire_aucun(self):
         t = _track(relationships=[{"type": "samples", "title": "Là"}])

@@ -155,7 +155,11 @@ COLONNES_NON_REPRISES = {
 }
 
 _VALEURS = {
-    "relationships": json.dumps([{"type": "samples", "title": "Autre"}]),
+    # cover_of : une relation qui RESTE dans la colonne. Depuis le flip 2b les
+    # samples sont matérialisés depuis track_samples et n'y survivent pas
+    # verbatim ; leur conservation en fusion vit dans track_samples
+    # (test_la_fusion_reprend_les_samples_de_l_absorbee).
+    "relationships": json.dumps([{"type": "cover_of", "title": "Autre"}]),
     "certifications": json.dumps([OR_RIAA]),
     "album_certifications": json.dumps([OR_RIAA]),
 }

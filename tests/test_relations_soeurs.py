@@ -17,7 +17,10 @@ from src.models import Artist, Track
 from src.services import audit
 
 _GENIUS = 7101
-_SAMPLE = {"type": "samples", "title": "Keep Ya Head Up", "artist": "2Pac"}
+# Depuis le flip 2b, les samples/interpolations ne vivent plus dans la colonne
+# `relationships` (ils sont dans track_samples). Ces tests portent sur la MÉCANIQUE
+# sœurs de la colonne, qui vaut pour les relations qui y restent (reprise, version).
+_SAMPLE = {"type": "cover_of", "title": "Keep Ya Head Up", "artist": "2Pac"}
 _MANUELLE = {"type": "version_of", "title": "SKY CITY", "artist": "¥$", "origine": "manuel"}
 
 

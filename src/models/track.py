@@ -635,6 +635,10 @@ class Track:
     # `Certs.needs_write` : `save_track` n'écrit plus la colonne `relationships`,
     # c'est `TrackRepository.record_relationships` qui le fait.
     _relationships_pending: bool = field(default=False, repr=False)
+    # Samples/interpolations lus de l'API Genius ce run, à verser dans
+    # `track_samples` (flip 2b) ; None = rien à écrire. `record_pending` les pose
+    # sous la source `genius`, pour TOUTES les lignes sœurs de page.
+    _samples_pending: list[dict] | None = field(default=None, repr=False)
     # « Crédits de la page Genius relus ce run » : la page est celle de TOUTES
     # les lignes sœurs (même genius_id), `save_track` y remplace donc les
     # crédits `genius` au lieu de laisser l'union réinjecter les anciens.

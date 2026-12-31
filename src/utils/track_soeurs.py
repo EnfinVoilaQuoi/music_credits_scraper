@@ -259,9 +259,12 @@ def hors_page(relation: dict) -> bool:
     return origine == ORIGINE_MANUELLE or origine.startswith("regle:")
 
 
-#: Les types que seule la page Genius pose : elle seule peut les retirer. « remix_of » et
-#: « version_of » viennent aussi de nos règles, sans marque d'origine sur les anciennes.
-_TYPES_DE_LA_PAGE = frozenset({"samples", "interpolates", "cover_of", "translation_fr"})
+#: Les types que seule la page Genius GÈRE dans `relationships` : elle seule peut
+#: les retirer. Les samples/interpolations N'EN SONT PLUS (flip 2b) : ils vivent
+#: dans `track_samples`, `relationships` n'en reçoit que la matérialisation.
+#: « remix_of » et « version_of » viennent aussi de nos règles, sans marque
+#: d'origine sur les anciennes.
+_TYPES_DE_LA_PAGE = frozenset({"cover_of", "translation_fr"})
 
 
 def relations_de_la_page(actuelles, lues: list | None) -> list | None:
@@ -1058,6 +1061,65 @@ def unir_editions(conn, ids: list[int]) -> int:
     return ecrites
 
 
+#: Colonnes d'une ligne `track_samples` copiées d'une sœur à l'autre (hors id).
+_COLONNES_SAMPLE = (
+    "source",
+    "type",
+    "element",
+    "sampled_track_id",
+    "sampled_title",
+    "sampled_artist",
+    "sampled_year",
+    "sampled_url",
+    "minutage_morceau",
+    "minutage_original",
+    "created_at",
+    "updated_at",
+)
+
+
+def unir_samples(conn, ids: list[int]) -> int:
+    """Chaque ligne sœur de page reçoit les `track_samples` de ses sœurs.
+
+    Un sample décrit l'ENREGISTREMENT (même page Genius) : `record_samples` écrit
+    déjà pour toute la famille, cette union ne sert qu'à une sœur NOUVELLE (créée
+    entre deux écritures de samples), sans quoi son `relationships` matérialisé
+    divergerait (invariant `soeurs_divergentes`). Additive (clé unique par
+    source) ; les RETRAITS passent par `record_samples`, family-wide. Idempotent.
+    Rend le nombre de lignes écrites."""
+    from sqlalchemy import text
+
+    marques = ", ".join(f":i{n}" for n in range(len(ids)))
+    lignes = (
+        conn.execute(
+            text(
+                f"SELECT track_id, {', '.join(_COLONNES_SAMPLE)} "  # noqa: S608
+                f"FROM track_samples WHERE track_id IN ({marques})"
+            ),
+            {f"i{n}": tid for n, tid in enumerate(ids)},
+        )
+        .mappings()
+        .all()
+    )
+    if not lignes:
+        return 0
+    liste = ", ".join(_COLONNES_SAMPLE)
+    valeurs = ", ".join(":" + c for c in _COLONNES_SAMPLE)
+    ecrites = 0
+    for tid in ids:
+        for r in lignes:
+            if r["track_id"] == tid:
+                continue
+            ecrites += conn.execute(
+                text(
+                    f"INSERT OR IGNORE INTO track_samples (track_id, {liste}) "  # noqa: S608
+                    f"VALUES (:track_id, {valeurs})"
+                ),
+                {"track_id": tid, **{c: r[c] for c in _COLONNES_SAMPLE}},
+            ).rowcount
+    return ecrites
+
+
 def _synchroniser_sans_page(conn, famille: list[int]) -> dict:
     """Vues, streams et identifiants d'une famille sans page (`COLONNES_SANS_PAGE`)."""
     from sqlalchemy import text
@@ -1196,6 +1258,7 @@ def synchroniser_soeurs(conn, track_id: int, genius_id=None) -> dict:
     # APRÈS l'union : chaque ligne connaît alors tous les ID de la famille.
     rapport["principal_spotify"] = aligner_principal_spotify(conn, famille)
     rapport["editions"] = unir_editions(conn, famille)
+    rapport["samples"] = unir_samples(conn, famille)
     # `is_primary` RECOPIE `tracks.spotify_id` : une colonne comblée par une
     # sœur et un ID reçu par l'union n'étaient jamais marqués principaux
     # (2026-10-11 : 82 lignes sœurs sans ID principal dans la table).

@@ -635,6 +635,9 @@ class DepotVerdicts:
             ),
             {"t": track_id},
         )
+        # La part samples/interpolations de `relationships` suit `track_samples`
+        # (flip 2b) ; le reste de `relationships` (reprise, remix…) est laissé tel quel.
+        self._materialiser_samples_en_base(conn, track_id)
 
     #: Colonnes d'IDENTITÉ d'un enregistrement partagées par les sœurs : leur
     #: divergence ne se corrige jamais seule (aucune n'est « la plus récente »),
